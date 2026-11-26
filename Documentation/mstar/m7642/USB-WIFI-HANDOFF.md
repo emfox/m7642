@@ -160,3 +160,27 @@ adb push probes/probeRW/probeRW.ko probes/pmbase/pmbase.ko /data/local/tmp/
 - `0x1f247000`（`mdla_tzpc_nonpm_bank_config` 映射过）
 
 差分方法已就绪：厂侧用 `probeRW op=r32`，我方在 PHY probe 里 dump（`m7642_riu + offset`）。
+
+## 十一、静态分析到顶：相关代码在闭源模块里，但时间线指向 boot 路径
+
+全树搜 `0x1f247000` / `0x1f21f000` / `0x1f221000` 等候选选择页的**字面量：一个都没有**。
+而 `/proc/vmallocinfo` 显示这些页是被 **闭源模块** 触碰的（`[utpa2k]`、`[kdrv_alg]`、`[kdrv_xc]`），
+例如 `mdla_tzpc_nonpm_bank_config+0x28/0x40 [utpa2k] phys=1f247000`。
+
+⟹ 如果存在那个"选择位"，它的设置代码**不在我们能读的源码里**，静态分析到此为止。
+
+### 但时间线把矛头指回 boot 路径
+
+厂方 EHCI 在**开机约 1 秒**读 caps 就成功，而 Android 的模块（`utpa2k` 等）要晚得多才加载
+⟹ 选择位（如果存在）**不可能由模块设置**，只能由 **mboot / ATF** 在交棒前设好。
+
+而我们的内核是从**recovery 槽**启动的，厂内核是正常启动——**mboot 在两条路径上对 USB 的配置
+完全可能不同**。
+
+⟹ **最便宜且决定性的实验仍然是第六节第 1 条：把我们的镜像刷进 `boot` 槽跑一次**
+（厂方 boot 备份：`~/coding/.work/vendor-boot.img`，33 554 432 B）。
+- 若在 boot 槽下 `caps` 读到 `0x10`、EHCI 起来 ⟹ 根因就是"recovery 启动下 USB 未被配置"，
+  之后要么让我们的内核自己补那段配置，要么接受"从 boot 槽跑"的开发方式；
+- 若仍是 0 ⟹ 排除 boot 路径差异，只剩整体移植那条路。
+
+**这一条需要用户批准**（启动失败时只能靠 recovery 槽 + 插座/红外救回）。
