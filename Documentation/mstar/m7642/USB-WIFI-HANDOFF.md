@@ -108,7 +108,34 @@ caps+0x38 = 递增      FRINDEX
 修好之后行为确实变了：控制器开始走驱动的列表，**卡点前移到 URB 数据缓冲区**
 （qTD 的 `buf` 指向 `0x99a00000`，DRAM 顶端那一带）。
 
-### 下一个障碍：URB 数据缓冲区地址
+### 已修：URB 数据缓冲区（低地址 DMA 池）
+
+`usb_hcd_setup_local_mem(hcd, phys, bus, size)` 的第三个参数是**总线地址**（不是物理地址）：
+- 传物理地址 `0x23400000` ⟹ `hcd_alloc_coherent()` 把 **`0x03400000`** 写进 qTD 的 buf
+- 传 `0x43400000` ⟹ qTD buf 读回 **`0x23400000`** ✓（就是池子，在 DRAM 里）
+
+⟹ 这颗 SoC 的 **USB DMA 路径上存在 `-0x20000000` 的换算**（与厂方 `BUS2PA/PA2BUS` 同源）。
+现在 DTS 保留了 `PA 0x23400000 + 4 MiB`（`no-map`，因为 `memremap(WC)` 拒绝映射 System RAM），
+驱动把这块交给 USB core 做 URB 数据 bounce。
+
+### 仍然卡住的一步
+
+- 端口 high speed ✓、描述符已 clean ✓、qTD 的 buf 已指向可达的池子 ✓
+- **但第一个 SETUP 还是不完成**，而且 `USBSTS` 里**没有任何错误位**（无 `USBERRINT`、无 HSE）
+  ⟹ 硬件并没有去执行那个 qTD，而不是执行失败。
+- 已知唯一能让控制器"走起来"的配置：**从端点 QH（`0x20c0_0080`）起走**（门铃 `IAA` 秒回）；
+  从驱动的**列表头**（`0x20c0_0000`）起走则毫无动静。把 `ASYNCLISTADDR` 直接改成端点 QH
+  也没有改善 ⟹ 差异不在入口地址，而在**列表头那个节点本身**，或控制器对"head"的处理。
+
+#### 下一轮（精确到动作）
+
+1. **用非缓存映射读回 DRAM 里的描述符**（内核里 `memremap(pa, size, MEMREMAP_WB)` 或新建一个
+   `probeRW` 式的 uncached 读），确认"驱动写的 head/qTD"在 DRAM 里到底是什么样。
+   现在所有 dump 都是 CPU 视角（cache），判断不了。
+2. 据此对比：head 的 `hw_next`/`hw_info1`（`QH_HEAD`=bit15）、qTD 的 `token` 是否和驱动认为的一致。
+3. 若 head 内容正确却仍不执行 ⟹ 试"把 head 也 regular QH 化"（`hw_info2`/`hw_current` 显式清零），
+   或把 head 换到另一个 128 字节对齐地址再试。
+4. 顺手把中断补上（现在靠 2 ms 轮询 `ehci_irq` 代偿；`irqs=0`、GIC `hwirq 68` 已使能但 `pend=0`）。
 
 - 试过 `usb_hcd_setup_local_mem(hcd, 0x23400000, 0x23400000, 4M)`（厂方 flags 里本来就有
   `HCD_LOCAL_MEM`）想让 URB 数据走一块**低地址 DMA 池**，结果 `memremap(WC)` 对 System RAM
