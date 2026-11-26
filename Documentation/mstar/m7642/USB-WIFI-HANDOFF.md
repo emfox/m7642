@@ -126,3 +126,37 @@ adb push probes/probeRW/probeRW.ko probes/pmbase/pmbase.ko /data/local/tmp/
 
 ⟹ 至此"地址别名 / 保护 / DT 属性"三类解释都已排除，剩下只有第六节列的两个方向：
 **boot 槽启动差异**，或**整体移植那套 EHCI fork**。
+
+## 九、静态对比：`ehci_reset()` 与主线逐行相同（所以 `-110` 不是缺厂方补丁）
+
+厂方 `ehci-hcd.c:300` 的 `ehci_reset()` 与主线 7.3.5 **完全一致**，只有两处 `#if`：
+
+```c
+#if (MP_USB_MSTAR==1) && defined(ENABLE_UHC_RUN_BIT_ALWAYS_ON_ECO)
+	ehci_writel(ehci, ehci_readl(ehci, &ehci->regs->hcmisc) | BIT7, &ehci->regs->hcmisc);
+#endif
+#if (MP_USB_MSTAR==1)   /* 清 SW frame index 标志 */
+```
+
+关键：第一处在 `ehci_handshake()` **之后**才执行 ⟹ 它**不可能**修复"复位位不清"，
+而且它被 ECO 宏门控。第二处只清一个软件标志。
+
+⟹ 我们的 `-110`（`can't setup: -110` = HCRESET 握手超时）**不是因为少了厂方的复位补丁**，
+而是"写进 `CMD_RESET` 的那一位永远不会被硬件清掉"——与我们读 `caps` 得 0、`usbcmd`
+读数与厂方不同（厂 `0xb31` vs 我们 `0x02000001`）是**同一个现象**：**我们写的那个地址没有
+真正落到这颗控制器上**。
+
+## 十、由此推出的唯一剩余解释与下一步
+
+同一映射（`0x1f204800` 对照一致）⟹ **映射正确**；
+同一 PA ⟹ 数据不同 ⟹ 只可能是**别处有一个选择位**决定 `0x1f222xxx` 这段解码到谁。
+厂方驱动/启动路径把它设成 USB 控制器，我们没有。
+
+**下一步（需要上机，一轮即可）**：把更多 PM/RIU 控制页在**两个内核**里各 dump 一次做差分，
+找那个不同的位。候选页（按可疑度）：
+- `0x1f200000`–`0x1f2000ff`（PM bank 低区；厂方读数全 0，我们未测）
+- `0x1f203000`（`stall_debug_init` 曾 ioremap 过）
+- `0x1f21f000`–`0x1f221000`（与 port 3 紧邻；`mdla_dsp_pll_bank_config` 映射过 `0x1f221000`）
+- `0x1f247000`（`mdla_tzpc_nonpm_bank_config` 映射过）
+
+差分方法已就绪：厂侧用 `probeRW op=r32`，我方在 PHY probe 里 dump（`m7642_riu + offset`）。
