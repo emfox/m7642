@@ -105,3 +105,18 @@ adb push probes/probeRW/probeRW.ko probes/pmbase/pmbase.ko /data/local/tmp/
 #    probeRW: insmod ... addr=<hex> len=<hex> op=r32 ; rmmod probeRW ; cat probeRW.out
 #    pmbase : insmod pmbase.ko ; rmmod pmbase ; dmesg | grep pmbase
 ```
+
+## 八、静态侧已排除的假设（不动机器，纯读代码/DTB）
+
+| 假设 | 依据 | 结论 |
+|---|---|---|
+| 存在 RIU "bank select" 寄存器切换 | 厂方树里 `bank_config`/`bank_sel`/`riu_bank` 全无 MStar 实现（只有无关的 powerpc/opl3） | ❌ 排除 |
+| 该窗口受 TrustZone 保护、非安全访问被过滤 | `tzpc`/`trustzone` 在 `drivers/mstar2/`、`arch/arm64/` 里**没有任何编程代码**（只有无关的 `CT_CA9X4_TZPC` 定义）⟹ TZ 由 mboot/ATF 统一配置，两个内核一致 | ❌ 排除 |
+| 厂方 DTB 里 USB 节点还带有时钟/phandle/bank 属性 | 厂 DTB 中所有 usb 相关节点只有 `compatible`（外加中断节点的 `interrupts`） | ❌ 排除 |
+
+顺带确认的中断号（厂 DTB）：`usb_int=6`、`usb_int1=33`、`usb_int2=36`、`usb_int3=62`。
+其中 **36 就是 WiFi 那口**，两面一致；我方 dtsi 的 `ehci1` 写的是 SPI 7（厂方为 6），
+是个次要差异，与当前卡点无关，但重新开工时应顺手对齐。
+
+⟹ 至此"地址别名 / 保护 / DT 属性"三类解释都已排除，剩下只有第六节列的两个方向：
+**boot 槽启动差异**，或**整体移植那套 EHCI fork**。
