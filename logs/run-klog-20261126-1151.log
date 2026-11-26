@@ -1,0 +1,18 @@
+[11:50:53] == klog md5=1a26bcfeb43321a4812b0d7f192db2a9 size=33554432
+[11:50:53] android up
+[11:51:02]   push ok
+[11:51:04]   dd: 33554432 bytes (32.0MB) copied, 1.169799 seconds, 27.4MB/s
+[11:51:05]   slot verified
+[11:51:06] == adb reboot recovery
+[11:51:38] == RETURNED +20s
+[11:51:43] == report page: magic bytes [34 36 37 4d] (M764 = '34 36 37 4d')  dmesg len=6880
+  dmesg -> /home/emfox/coding/.work/rb4.dmesg.txt 6880 bytes
+[11:51:47] == dmesg head:
+   <6>[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x411fd090]
+   <5>[    0.000000] Linux version 7.3.5+ (emfox@emfox) (aarch64-buildroot-linux-gnu-gcc.br_real (Buildroot 2021.11-12449-g1bef613319) 13.3.0, GNU ld (GNU Binutils) 2.41) #16 SMP PREEMPT Wed Nov 25 05:23:10 CST 2026
+   <6>[    0.000000] Machine model: TCL 65S535D Pro
+[11:51:47] == dmesg tail:
+   <7>[    0.305412]   with environment:
+   <7>[    0.308560]     HOME=/
+   <7>[    0.310926]     TERM=linux
+[11:51:47] == VERDICT klog: RAN (userspace reached: 'Run /init as init process')
