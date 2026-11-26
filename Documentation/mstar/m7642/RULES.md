@@ -61,9 +61,11 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
 
 1. 我们内核写 eMMC 不落盘（`FLUSH_CACHE` 完成判定未修）。
 2. `ramoops` 内核侧三段已验证，Android 不导出。
-3. **USB WiFi（MT7663）**：**已枚举成功**（基线 bl2，`idVendor=0e8d idProduct=7663`）；
-   仍未解的两项：① 这颗 UHC 不拉中断线（靠 2 ms 轮询代偿）；② WiFi 驱动（mt7615）未跑通。
-   见 `USB-WIFI-HANDOFF.md` 第五节。
+3. **USB WiFi（MT7663）**：枚举已成功且是**中断驱动**（基线 `up7`，上游形态）；
+   中断根因已查明并修好（MStar legacy INTC 的源屏蔽位，见 `USB-UPSTREAM.md` §三）。
+   仍未解：**bulk 通路一有真实流量就整机硬挂**（`mt7663u` probe 走到 RX 提交），
+   而所有观测通道都不可用（无串口/屏幕不显示/GICv2 无 pseudo-NMI/WDT 不咬）。
+   见 `USB-WIFI-HANDOFF.md` §8 的"收口"一节与 `HANDOFF.md` §三。
 
 ## 六·补二、2026-11-27 新增的四条（都是这一轮白跑换来的）
 

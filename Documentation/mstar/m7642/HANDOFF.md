@@ -85,6 +85,12 @@ tools/host/build-image.sh linux-735-base upX && FAST=1 tools/host/run-image.sh u
 | 模块 .ko 与用法 | `~/coding/m7642-build/modules-staging/`（含 README.txt） |
 | 中断控制器 / 寄存器事实 | `USB-UPSTREAM.md §三`、`artifacts/usb/factory-*.txt` |
 
+---
+
+> ⚠ **以下是 2026-11-26 23:4x 的历史交接，仅作考古。** 其中"中断不通、靠 2 ms 轮询"、
+> "CONFIG_NET 一开就挂"等结论都已被 2026-11-27 的工作取代：中断已修（MStar legacy INTC
+> 源屏蔽位）、2 ms 轮询已删、WiFi 挂死点是 bulk 流量硬挂。**现状看本文顶部。**
+
 # 交接：当前状态与下一步（2026-11-26 23:4x 重写）
 
 > 本文件**取代**此前所有交接版本。旧的 `HANDOFF.md`/`NEXT-SESSION.md`
