@@ -32,7 +32,20 @@ ts(){ date +%T; }
 log(){ echo "[$(ts)] $*"; }
 sw(){ timeout 8 $M prop-get --did "$DID" --siid 2 --piid 1 2>/dev/null | tail -1 | sed 's/.*= //'; }
 tog(){ timeout 10 $M action --did "$DID" --siid 2 --aiid 1 >/dev/null 2>&1; }
-adb_reset(){ timeout 8 $ADB kill-server >/dev/null 2>&1; timeout 10 $ADB start-server >/dev/null 2>&1; timeout 10 $ADB connect "$TV" >/dev/null 2>&1; }
+# One adb owner at a time (RULES 3): concurrent adb is what crashes the server.
+LOCK=${TMPDIR:-/tmp}/m7642-adb.lock
+exec 9>"$LOCK"
+flock -w 900 9 || { log "ABORT: another adb owner holds $LOCK"; exit 1; }
+
+# Only restart the server when the connection is genuinely dead - kill-server in a
+# hot loop was tearing the server down under itself.
+adb_reset(){
+	timeout 8 $ADB connect "$TV" >/dev/null 2>&1
+	have && return 0
+	timeout 8 $ADB kill-server >/dev/null 2>&1
+	timeout 10 $ADB start-server >/dev/null 2>&1
+	timeout 10 $ADB connect "$TV" >/dev/null 2>&1
+}
 have(){ [ "$(timeout 6 $ADB -s $TV shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; }
 sh_(){ timeout 60 $ADB -s $TV shell "su -c '$1'" </dev/null 2>&1 | tr -d '\r'; }
 
