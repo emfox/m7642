@@ -109,6 +109,23 @@ static void __exit proberw_exit(void)
 				emit(" %02x", p[i + j]);
 			emit("\n");
 		}
+	} else if (!strcmp(op, "wt")) {
+		/* Writability probe: save, write a pattern, read back, restore.
+		 * EHCI capability registers are read-only but USBCMD/PORTSC accept
+		 * writes, so "the value stuck" identifies a live controller window
+		 * far more reliably than looking for a capability signature. */
+		for (i = 0; i + 4 <= len; i += 4) {
+			void __iomem *a = (void __iomem *)(p + i);
+			u32 orig = readl(a), rb;
+
+			writel(0xa5a5a5a5, a);
+			rb = readl(a);
+			writel(orig, a);
+			if (rb != 0 || orig != 0)
+				emit("%016lx: orig=%08x wrote=a5a5a5a5 readback=%08x %s\n",
+				     addr + i, orig, rb,
+				     rb == 0xa5a5a5a5 ? "WRITABLE" : "");
+		}
 	} else if (!strcmp(op, "r32")) {
 		for (i = 0; i + 4 <= len; i += 16) {
 			unsigned int j;
