@@ -75,3 +75,41 @@ hub 1-0:1.0: 1 port detected
 - 根 hub 报 `1 port detected`，但**没有 `usb 1-1: new high-speed USB device … 0e8d:7663`**；`/init` 已加 4 秒延迟再 dump，仍然没有。
 - 在厂内核里读 `PORTSC`（reg 0x44）也是 0，而三个候选窗口的 `0x34/0x40/0x54` 值完全相同 ⟹ **怀疑这几个窗口存在地址别名**，`0x1f6e2800` 未必是 WiFi 那一颗的真实寄存器组。
 - 下一步（按性价比）：① 在我们的 PHY 驱动 probe 时把 `0x1f6e2800` 前 0x100 字节 dump 进 dmesg，看**初始化前**的 PORTSC/端口号与 HCCPARAMS；② 试 vendor 的 "UHC select enable"（`USBC+0x02*2` bit0）与端口映射位；③ 若确认别名，再用 unbind/bind 与 `FRINDEX` 变化做关联锁定真窗口。
+
+---
+
+# 第三轮（2026-11-26 14:2x–14:5x）：端口定位仍未完成
+
+## 厂方完整逻辑（已照搬进驱动）
+
+```
+set_utmi_param(of_node)   chirp=0x80 squelch=0x02 disconnect=0x60 eye=98/02/10/01
+ehci_mstar_hw_init()      Titania3_series_start_ehc（414 行原样）
+usb_bc_enable(hcd,false)  bc+0xc*2 &= ~0x40 ; bc+0x3*2-1 &= ~0x40 ; utmi+0x1*2-1 &= ~0x40
+usb_add_hcd()             到这里 EHCI 核心才第一次读寄存器
+```
+
+`bc_base` 只有赋值、从不使用；`_MSTAR_EHC*/COMP_PORT` 在厂方构建里未定义（已排除 companion 路由）。
+
+## 否证的地址（都在真机上验过）
+
+| 地址 | 结果 |
+|---|---|
+| `0x1f202600` | `caps=0x04210275`，不是 EHCI |
+| `0x1f222600`（反汇编解出的 port3） | 厂内核读：`CAPLENGTH=0`；整页 4KB 无 EHCI 特征 |
+| `0x1f227200`（厂方源码宏 UHC2） | 全 0；我们内核让 EHCI 核心去读它会挂死 |
+| `0x1f220000–0x1f229000` | 4KB×4 扫完，无 EHCI |
+| `0x1f230000–0x1f280000` | 64KB×5 扫完，无 EHCI |
+| `0x1f210000–0x1f21c000` | 有页会把设备挂死，未扫完 |
+
+## 新事实
+
+- 厂内核 4 个 root hub **全部 `MxCh=1`**（单口控制器），不是"4 口共基址"。`Bus=03` 是唯一有流量/中断的（`Alloc=16us #Int=1`）⟹ 确认 usb3＝WiFi。
+- 三个已知 EHCI（`0x1f204800`/`0x1f201a00`/`0x1f6e2800`）在厂内核**和我们内核**里 `PORTSC` 都是 0。
+- `/proc/kcore` 未编译，拿不到厂内核内存里的 `hcd->rsrc_start`。
+
+## 下一轮
+
+反汇编要重做：厂方源码有 **port1..port5 五个分支**，子代理只对 4 个名字做了映射，很可能**整体错位一格**。
+用硬件已验证的锚点（`ehci-1`→`0x1f204800`、`ehci-4`→`0x1f6e2800`）先定住分支与名字的对应关系，
+再取"其 UHC 不属于 {0x204800, 0x201a00, 0x6e2800}"的那个分支——那就是 WiFi 的控制器。
