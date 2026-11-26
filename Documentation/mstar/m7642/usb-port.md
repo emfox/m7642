@@ -38,3 +38,40 @@
 在 `m7642-usb-seq.c` 的 ~95 个寄存器访问之间插里程碑（`MSTAMP()`），用 `-DM7642_MS=<n>`
 选择"走到第 n 个里程碑就 panic" ⟹ panic 被 tramp 截住 ⟹ 盒子回来 = 该里程碑到了；
 不回来 = 挂在该里程碑之前。二分 8~10 次即可定位到具体寄存器。
+
+---
+
+# 第二轮（2026-11-26 12:5x–13:2x）：序列跑通，卡在端口
+
+## 三处地址错了，不是序列错
+
+用 probeRW 在厂内核活着的时候读寄存器（不是二分 95 次写）定位到：
+
+| 用途 | 我们 DT 里写的 | 实测正确 |
+|---|---|---|
+| WiFi 那颗 EHCI（`Mstar-ehci-3`, IRQ 68 = SPI 36, 带 `0e8d:7663`） | `0x1f202600` | **`0x1f6e2800`**（`CAPLENGTH=0x10/HCIVERSION=0x0100`，`USBCMD.RUN=1`，`FRINDEX` 在走） |
+| 它的 UTMI | `0x1f202900` | **`0x1f6e2400`**（内容与 port0/1 的 UTMI 一致） |
+| 它的 USBC | `0x1f202400` | **`0x1f6e2200`**（内容与 port1 的 USBC 一致） |
+
+`usb_phy3` 那份是猜的，已删除；`ehci3` 的 `phys` 指向 `usb_phy4`。
+
+## 结果（image `usbj` `071aecac`）
+
+```
+m7642 usb: CA done, polls=0, utmi+0x78=0x7e32      ← 厂方上电序列第一次跑通
+phy phy-1f6e2400.phy.0: sequence done
+ehci-platform 1f6e2800.usb: USB 2.0 started, EHCI 1.00
+hub 1-0:1.0: 1 port detected
+```
+
+## 两个"会一直骗人"的构建陷阱（已修进 build-image.sh）
+
+1. `dtbs` 因 `duplicate_node_names` 失败，但 `make` **仍然用旧的 .dtb 编 Image** ⟹ 连续三次上机改的是空气（日志一直是旧的 `1f202900.phy`）。
+2. `make ... | tail` 把退出码吞了，失败看起来像成功。
+   ⟹ 现在删 `.dtb`+`m7642-dtb.o`、开 `pipefail`、`dtbs` 失败直接中止。
+
+## 还没通的：端口上没有设备
+
+- 根 hub 报 `1 port detected`，但**没有 `usb 1-1: new high-speed USB device … 0e8d:7663`**；`/init` 已加 4 秒延迟再 dump，仍然没有。
+- 在厂内核里读 `PORTSC`（reg 0x44）也是 0，而三个候选窗口的 `0x34/0x40/0x54` 值完全相同 ⟹ **怀疑这几个窗口存在地址别名**，`0x1f6e2800` 未必是 WiFi 那一颗的真实寄存器组。
+- 下一步（按性价比）：① 在我们的 PHY 驱动 probe 时把 `0x1f6e2800` 前 0x100 字节 dump 进 dmesg，看**初始化前**的 PORTSC/端口号与 HCCPARAMS；② 试 vendor 的 "UHC select enable"（`USBC+0x02*2` bit0）与端口映射位；③ 若确认别名，再用 unbind/bind 与 `FRINDEX` 变化做关联锁定真窗口。
