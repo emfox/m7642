@@ -13,27 +13,55 @@
 2. **改任何东西之前先记下当前台阶**；每级台阶的判定至少**跑两遍**（同一镜像会时通时挂）。
 3. **`out/` 里的历史镜像不要删**——它们是"当时确实能跑"的物证，配置丢了也能拿镜像回归。
 
-## 一、基线总表
+## 一、基线总表（**当前基线 = up7**）
 
-| # | 名称 | 镜像（`out/`） | 镜像 md5（当次产物） | git tag | config 文件（**归一化** md5） | 状态 |
+| # | 名称 | 镜像（`out/`） | 镜像 md5（当次产物） | git tag / 分支 | config 文件 | 状态 |
 |---|---|---|---|---|---|---|
-| 1 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8` | `probes/configs/m7642-bl1.config`（`b35b32680cc08e202b8cb457ae9678a0`） | ✅ 2 跑通过 |
-| 2 | **bl2**：+ 厂方 EHCI 栈，**MT7663 枚举** | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8` | `probes/configs/m7642-bl2.config`（`1aaf0f59a39e85b9acd5aaa78de725fa`） | ✅ 3 跑通过 |
-| 3 | **up1**：上游形态 EHCI glue（`ehci-mstar.c` + phy 驱动 + DTS），**MT7663 枚举** | `m7642-up1.img` | `cdec8c59881b7a5227d4a61ac8a60189` | `m7642-up1` → 分支 `m7642-usb-upstream` | `probes/configs/m7642-735-up1.config` | ✅ 3 跑通过（含 1 次整槽校验） |
-| 4 | **wu1**：up1 + 完整 WiFi 栈（NET/WLAN/CFG80211/MAC80211/MT76/MT7663U）+ 固件走 `EXTRA_FIRMWARE` | `m7642-wu1.img` | `f466e12e519610adc280a0e4be692e74` | 同上 | `probes/configs/m7642-735-wifi-up.config` | ❌ `/init` 之前挂死（NO RETURN，数据未取得） |
-| 5 | **wu2**：up1 + `NET/WLAN/CFG80211/MAC80211`（**无 mt76**） | `m7642-wu2.img` | `15d7eeb25cba60b9b3f080e6539b5272` | `m7642-up1` | `probes/configs/m7642-735-wifi-up-nodrv.config` | ✅ 跑通并枚举 |
-| 6 | **wu3**：wu1 但 `CONFIG_EXTRA_FIRMWARE=""`（固件缺席） | `m7642-wu3.img` | `ee24049d8c76f173ec3d09b4f801af38` | `m7642-up1` | `probes/configs/m7642-735-wifi-up-nofw.config` | ❌ 同样挂死 ⟹ 挂点在 mt7663u probe，不在固件 |
-| 7 | **up3**：up1 + 看门狗工具（默认不启用，行为同 up1）——分支当前 tip | `m7642-up3.img` | `b2e3f646fe72653e6ae8e86b63777677` | `m7642-up3` | `probes/configs/m7642-735-up1.config` | ✅ 跑通 + 枚举 |
-| 8 | **up5**：up1 + 看门狗工具（默认关）+ 可调 `/init` 日志窗口 —— 分支当前 tip | `m7642-up5.img` | `c78dcd03775105d53adc752d59b31dfe` | `m7642-up5` | `probes/configs/m7642-735-up1.config` | ✅ 跑通 + 枚举 |
-| 9 | **up7**：glue 收尾（无板级常量、无 hub_control 覆写、时序去噪）+ DT `memory-region` 池 —— 分支当前 tip | `m7642-up7.img` | `45525a459c6f005d29c49340a9a70f7a` | `m7642-up7` | `probes/configs/m7642-735-up1.config` | ✅ 跑通 + 枚举 |
-| 10 | **mod17**：模块化 WiFi 栈，停下在 bulk 提交之前 —— **可用** | `m7642-mod17.img` | — | `m7642-up7` + `m7642-735-wifi-mod.config` | `probes/configs/m7642-735-wifi-mod.config` | ✅ RAN（WiFi 未起） |
-| 11 | **mod9**：模块化 + 全量加载（复现 bulk 提交硬挂） | `m7642-mod9.img` | — | 同上 | 同上 | ❌ 硬挂（用于回归挂点） |
-| — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…`（见 HANDOFF） | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
+| 1 | **up7**：上游形态（5 个提交：寄存器布局 quirk / 128B 对齐 / phy 驱动 / glue / DTS）+ 4 个 bring-up 提交，**MT7663 枚举** | `m7642-up7.img` | `45525a459c6f005d29c49340a9a70f7a` | `m7642-up7` → 分支 **`m7642-usb-upstream`** | `probes/configs/m7642-735-up1.config` | ✅ 累计 6 跑通过（含整槽校验） |
+| 2 | **mod17**：WiFi 全栈做成**模块**（`CONFIG_MODULES=y`），由 `/init` 逐个 `init_module`；停在 bulk 提交之前 | `m7642-mod17.img` | `3b77240ae3df92888913ec243538d1ae` | `m7642-up7` + 模块化 config | `probes/configs/m7642-735-wifi-mod.config` | ✅ RAN（WiFi 未起，见 USB-WIFI-HANDOFF §8） |
+| 3 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8`（旧分支） | `probes/configs/m7642-bl1.config`（归一 `b35b3268…`） | ✅ 2 跑通过 |
+| 4 | **bl2**：旧厂方 EHCI 栈，**MT7663 枚举**（历史基线，仅作回退） | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8`（旧分支 `m7642-usb-mstar`，tag `vstack-20261126`） | `probes/configs/m7642-bl2.config`（归一 `1aaf0f59…`） | ✅ 3 跑通过 |
+| — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…` | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
-- 内核仓库：`~/coding/m7642-build/kernel/linux-git`，分支 **`m7642-usb-mstar`**
-- **两个基线共用同一个代码提交**，差别只有 `.config` 里 6 个 USB 符号（见下表）——
-  这正是上游的常态：**代码进 git，配置不进 git**。所以"基线"是 **(git tag, config 文件) 这一对**。
+- 内核仓库：`~/coding/m7642-build/kernel/linux-git`
+  - **`m7642-usb-upstream`**（当前工作分支，base `m7642-7.3.5`）：5 个上游候选提交 + 4 个 bring-up 提交；
+  - `m7642-usb-mstar`（旧的整体厂方移植，22,645 行）：保留在 tag **`vstack-20261126`**，只作参照/回退。
+- 基线身份 = **(git tag, config 文件)** 这一对；代码进 git，配置不进 git。
+- 2026-11-27 05:32 收尾时把实验用的 9 个 `.ko` 移出 `initramfs/`（移到
+  `~/coding/m7642-build/modules-staging/`）后重建过一次：`up8`（md5 `0ccd23a6…`）——
+  **RAN + `0e8d:7663` 枚举**，命令行无任何 `m7642_*` 实验开关，确认清理没有破坏基线。
 - 构建树（out-of-tree）：`~/coding/m7642-build/kernel/linux-735-base`
+
+## 一·补、实验镜像索引（**不是基线**，但都是真机跑过的物证）
+
+同一份代码，只改配置或命令行；判读时必须先 `grep "Kernel command line" <readback>` 确认开关真的进了内核。
+
+| 镜像 | md5 | 一句话 | 结果 |
+|---|---|---|---|
+| `up1`/`up3`/`up5` | `cdec8c59…` / `b2e3f646…` / `c78dcd03…` | up7 之前的迭代（工具逐步加入） | ✅ 枚举 |
+| `ab32` | `a2946761…` | 128→32 字节 qTD/QH 对齐 | ✅ 枚举（对齐非必需） |
+| `abphy` | `1bb5e0cc…` | 去掉 `hub_control` 里的 PHY 唤醒 | ✅ high-speed 枚举（唤醒本是空操作） |
+| `clean1` | `ed6468f9…` | 时序去噪 + probe 里 `phy_power_on` | ✅ 枚举 |
+| `dtpool` | `9a139516…` | URB 池改由 DT `memory-region` 描述 | ✅ 枚举 |
+| `wu1` | `f466e12e…` | 完整 WiFi 栈内建 + `EXTRA_FIRMWARE` | ❌ 不启动 |
+| `wu2` | `15d7eeb2…` | 同上但**无 mt76** | ✅ 跑通并枚举 |
+| `wu3` | `ee24049d…` | wu1 但固件缺席 | ❌ 不启动 |
+| `wu4` | `ea6a6636…` | wu3 + 30 s 看门狗（panic） | ❌ 不回（内核态 panic 换不来交接） |
+| `wu5` | `885d2988…` | wu4 + 关 local-mem 池 | ❌ 不回 |
+| `wu6`/`wu6p` | `3ab655f0…`/`a43f8b53…` | 换 `MT76x0U`（不 probe）/ 其 PLAIN 镜像 | ❌ 不回 |
+| `wu8` | `061a8b2f…` | mt76 代码在核里但不注册驱动 | ❌ 不回 |
+| `wu9` | `cda2d373…` | 完整 WiFi 栈但关掉本移植的 EHCI/PHY | ❌ 不回 |
+| `odd1`/`odd2` | `e721f345…`/`cba5283e…` | 想单独验证 `NET_DEVMEM`/`PAGE_POOL`/`ZCRX` | ⚠ 都是空转（符号被 Kconfig 丢弃/无法独立开关） |
+| `bloat1` | `82342bd7…` | up1 + 3.5 MB **数据** | ✅ 跑通 |
+| `tb610`/`tb620`/`textbloat` | `578d43f8…`/`d6a8089d…`/`6e98e2b6…` | up1 + 2.5/2.7/2.8 MB **text** | ✅ / ❌ / ❌（text 悬崖，与 WiFi 无关） |
+| `mod1` | `3790ef1e…` | 模块化 WiFi，首个能启动的 WiFi 内核 | ✅ RAN |
+| `mod2`/`mod9` | `cb18758e…`/`58a40ba9…` | 全量模块加载 | ❌ 硬挂（bulk 流量） |
+| `mod8`/`mod10` | `6082de96…`/`b8a46419…` | 少加载一个 / probe 桩 | ✅ RAN |
+| `mod14`/`mod16` | `afbe8218…`/`f1c0d1c0…` | 停在 power-on 之后 / 停在 `alloc_mcu_queue` | ✅ / ❌ |
+| `mod18` | `e9b7661f…` | mod9 但关 local-mem 池 | ❌ 硬挂 |
+| `calib3`/`fb1`/`paint1` | `956debe9…`/`82a0d787…`/`501f2e0c…` | 屏幕通道标定（fbcon 活、面板只显示 logo） | — |
+| `os1` | `1a73fd35…` | WiFi 内核用 `-Os` 压 text 到 0x510000 | ❌ 仍不启动（⟹ text 不是 WiFi 的原因） |
+| `flush1` | `afef0acd…` | 加回厂方 MIU 冲刷 | ❌ 硬挂 |
 
 > ⚠ **镜像 md5 不是稳定身份**。同一对 (tag, config) 重复构建，md5 也会变
 > （内核版本串/initramfs 里文件 mtime 等）。镜像 md5 只用来指认"磁盘上这一份产物"；
@@ -41,7 +69,18 @@
 > 一键复现/校验：`tools/host/build-baseline.sh bl1|bl2 [--check]`（会校验 tag、config md5，
 > 再用它构建，最后提示去 `run-image.sh` 验证行为）。
 
-### 两级台阶的差别（就这些）
+### 基线之间差什么（就这些）
+
+| 项 | bl1 | bl2（历史） | **up7（当前）** |
+|---|---|---|---|
+| `CONFIG_USB_SUPPORT` / `CONFIG_USB` | 关 | y | **y** |
+| `CONFIG_USB_EHCI_HCD` / `_ROOT_HUB_TT` | 关 | y / y | **y / y** |
+| `CONFIG_MP_USB_MSTAR`（旧厂方 glue） | — | y | **符号已不存在** |
+| `CONFIG_USB_EHCI_MSTAR` + `CONFIG_PHY_MSTAR_M7642_USB2` | — | — | **y / y** |
+| `CONFIG_USB_ANNOUNCE_NEW_DEVICES` | 关 | y | y |
+| 其余（DEVMEM/SYSRQ/DEVTMPFS/内建 initramfs/无 NET） | — | — | 一致 |
+
+### 判定标记（读 dmesg 时看这几行）
 
 | 项 | bl1 | bl2 |
 |---|---|---|
@@ -57,6 +96,7 @@
 |---|---|---|
 | bl1 | `Run /init as init process`、`Linux version 7.3.5+` | 任何 `usb 1-1:` / `0e8d:7663` |
 | bl2 | `hub 1-0:1.0: 1 port detected`、**`usb 1-1: New USB device found, idVendor=0e8d, idProduct=7663`** | `device descriptor read/…, error -71/-110` |
+| **up7** | `ehci-mstar 1f022600.usb: USB 2.0 started, EHCI 1.00`、`hub 1-0:1.0: 1 port detected`、**`usb 1-1: New USB device found, idVendor=0e8d, idProduct=7663`**、`Product: Wireless_Device` | 任何 `device descriptor read/…, error -71/-110`；`intc: SPI 36` 的 unmask 失败（会表现为中断永不来、枚举不动） |
 
 ## 二、怎么跑（读 dmesg 的标准路径）
 
@@ -114,11 +154,21 @@ open("/proc/sysrq-trigger"); write("c");   // 触发 panic → tramp 交接
 for (;;) pause();
 ```
 
-**改日志窗口**：默认 10 s（够看到枚举 + 一次失败重试）。自 2026-11-27 起不用重编 init：
-内核命令行加 `m7642_init_sleep_ms=N` 即可（`/init` 解析 `/proc/cmdline`，毫秒）。
-这是把"挂死点"二分出来的唯一手段 —— 只有 `/init` 从用户态 panic 才能换来 tramp 交接
-（看门狗从内核上下文 panic 换不来，实测 wdg4 vs wdg5）。
-代价：每加 1 s，每次上机多 1 s。
+**当前 `init.c` 已参数化**（全部通过内核命令行，不用重编）：源码备份在本仓
+`probes/initramfs-init.c`（与设备上的 `~/coding/m7642-build/initramfs/init.c` 同步）。
+
+| 命令行 | 作用 |
+|---|---|
+| `m7642_init_sleep_ms=N` | 日志窗口（默认 10000 ms）。**这是二分"挂死点"的唯一手段** —— 只有 `/init` 从用户态 panic 才能换来 tramp 交接（内核上下文 panic 换不来，wdg4 vs wdg5 实测） |
+| `m7642_paint` | 把整块 scan-out buffer 涂成纯绿（判"面板到底扫不扫我们写的 framebuffer"；实测本机面板不显示） |
+| `m7642_load_mods` | 依次 `init_module(2)` 加载 `/lib/modules/*.ko`（模块化 WiFi 用） |
+| `m7642_mods=N` | 只加载前 N 个模块（二分挂点） |
+| `m7642_fork_last` | 最后一个模块在 fork 的子进程里加载；父进程 4 s 后照常 dump+panic |
+| `m7642_mod_args=...` | 给最后一个模块传 insmod 参数（如 `m7642_mod_args=m7642_rx_limit=1`） |
+
+⚠ **纪律**：这些开关写在板级 DTS 的 `bootargs` 里，`git checkout` 恢复 DTS 时会被**一并回退**
+⟹ 每发实验**先 `grep "Kernel command line" <readback>` 确认开关真的进了内核**再判读结果
+（这一轮因此白跑过两次）。
 
 **换 /init 的做法（标准三步）**：
 

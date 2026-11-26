@@ -64,3 +64,20 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
 3. **USB WiFi（MT7663）**：**已枚举成功**（基线 bl2，`idVendor=0e8d idProduct=7663`）；
    仍未解的两项：① 这颗 UHC 不拉中断线（靠 2 ms 轮询代偿）；② WiFi 驱动（mt7615）未跑通。
    见 `USB-WIFI-HANDOFF.md` 第五节。
+
+## 六·补二、2026-11-27 新增的四条（都是这一轮白跑换来的）
+
+1. **每发实验先验命令行**：实验开关写在板级 DTS 的 `bootargs` 里，`git checkout` 恢复 DTS
+   时会被**一并回退**。开跑前先 `grep "Kernel command line" <readback>`（或看构建日志），
+   确认开关真的进了内核 —— 这一轮因此白跑过三次。
+2. **`CONFIG_MODULES=n` 时 `module_param` 根本不解析**（内核报 "Unknown kernel command line
+   parameters"）。要命令行参数就用 `__setup()` / `early_param()`。
+3. **只有 `/init` 从用户态 panic 才能换来 tramp 交接**；从内核线程/工作队列/定时器里
+   `panic()` 换不来（`wdg4` 不回 / `wdg5` 只打印就正常，对照过）。所以"没有 dmesg"
+   **不能**推断"挂死早于某个时间点"。
+4. **硬挂（bulk 流量那种）没有日志可读**：CPU 死在不可中断的访问里，printk/panic 都不会发生。
+   这种情形只能靠**功能性判据**（回不回来、有没有枚举、有没有 wlan），或者把可疑操作改成
+   可超时 panic 的设计。
+5. 模块化实验的 `.ko` **不要放回 `initramfs/`**（会让基线镜像悄悄变大）：放在
+   `~/coding/m7642-build/modules-staging/`，用 `/init` 的 `m7642_load_mods` 从
+   `/lib/modules/` 加载；装载顺序见那里的 README。

@@ -1,38 +1,89 @@
-# ★ 新会话从这里开始（2026-11-26 22:0x）
+# ★ 新会话从这里开始（2026-11-27 05:3x 定稿）
 
-> **先读这三个，再动手：**
-> 1. **[BASELINES.md](BASELINES.md)** —— 两级基线（`bl1` 裸内核 / `bl2` **MT7663 已枚举**）、
->    镜像与 config 的 md5、git tag、**怎么跑 / 怎么读 dmesg / 怎么换 `/init`、怎么回退**。
->    一键复现：`tools/host/build-baseline.sh bl1|bl2`；快速一轮：`FAST=1 tools/host/run-image.sh bl2`。
-> 2. **[RULES.md](RULES.md)** —— 用失败换来的硬约束（路线、电源时序、adb 会撒谎、四校验、判据）。
-> 3. **[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— USB 移植的完整状态：**枚举已成功**、
->    根因（地址窗口 `PA = bus + 0x20000000`，用 `dma-ranges` 表达）、还剩什么（中断、WiFi 驱动）。
->
-> 历史/背景：[usb-port.md](usb-port.md)（逐轮日志）、[baseline.md](baseline.md)（最早的跑镜像路线）、
-> [confirmed-facts.md](confirmed-facts.md)（实测事实库）。
+> 这份是**总入口**。两条任务线的最终状态、可复现产物、以及"下次能接着干什么"都在这里；
+> 细节按链接跳。历史记录在本文后半段（2026-11-26 的旧交接）保持原样，只作考古。
 
-## 下一步的两个任务（用户 22:00 定）
+## 〇、一句话现状
 
-### 任务 1：把 USB 成果重写成**上游可提交**的形态
-见 **[UPSTREAM-PLAN.md](UPSTREAM-PLAN.md)**：地址窗口→`dma-ranges`（已做）、16 位寄存器→
-`split-registers`（上游已有）、PHY 序列→`drivers/phy/`、寄存器布局差异→私有 struct/glue、
-`CONFIG_MP_USB_MSTAR` 必须消失；核心文件（`hub.c`/`hcd.c`/`ehci-q.c`）里的 SoC 分支全部清零。
-验收判据与 commit 顺序都在那份文档里。
+- **任务①（USB 栈上游化）✅ 完成**：分支 `m7642-usb-upstream`，5 个上游候选提交 + 4 个
+  bring-up 提交，18 文件 **+818/−623**；`up7` 镜像累计 **6 次**真机验证 **MT7663 枚举成功**
+  （中断驱动，2 ms 轮询已删）。验收 grep 全 0 命中。
+- **任务②（WiFi 出 `wlanX`）❌ 卡住并已标记 blocked**：这颗 UHC 在这套 EHCI 驱动下，
+  **bulk 通路只要有真实流量就整机硬挂**（无 printk、无 panic），而**所有观测通道都不可用**。
+  详见 [USB-WIFI-HANDOFF.md §8·补·八](USB-WIFI-HANDOFF.md) 的"收口"一节。
 
-### 任务 2：继续搞通 WiFi（`mt7615`/MT7663）
-**上一轮"开网络栈就挂死"已经查明不是网络栈**：是 initramfs 里那 720 KiB 固件
-（同代码同 config，把固件移出去就 RAN+枚举）。所以下一步是：
+## 一、先读这四份
 
-1. 用 `probes/configs/m7642-735-wifi-usb.config`（NET/NETDEVICES/WLAN/CFG80211/MAC80211/
-   MT76_CORE/USB/MT7615_COMMON/MT7663U 都开）做底
-2. 固件**不要**放 initramfs，改用
-   `CONFIG_EXTRA_FIRMWARE="mediatek/mt7663pr2h_rebb.bin mediatek/m7663_n9_rebb.bin"` +
-   `CONFIG_EXTRA_FIRMWARE_DIR="~/coding/m7642-build/fw-mt7663"`
-   （内核自身路径是 `mediatek/xxx.bin`，目录取 `.../fw-mt7663/mediatek` 的上一级）
-3. 判据：dmesg 出现 `mt7663u` 探针 / firmware 加载 / `wlan` 注册；注意中断仍不通，
-   现在靠 2 ms 轮询 `ehci_irq` 代偿（`ehci-hcd.c` 里的 `m7642_start_irq_poll`）
-4. 若又挂死：按 `USB-WIFI-HANDOFF.md` 里的层级顺序二分配置（`NET`→`NETDEVICES`→`WLAN`→
-   `CFG80211`→`MAC80211`→`mt76`→`MT7663U`），每级两跑
+1. **[BASELINES.md](BASELINES.md)** —— 当前基线 `up7` + 13 行实验镜像索引（含 md5）、
+   怎么跑 / 怎么读 dmesg / **`/init` 的全部命令行开关** / 怎么回退。
+2. **[RULES.md](RULES.md)** —— 用失败换来的硬约束（含 2026-11-27 新增的四条）。
+3. **[USB-UPSTREAM.md](USB-UPSTREAM.md)** —— 上游化结果：5 个提交、实测事实表、
+   验收判据、这一轮做掉的 A/B、还剩什么。
+4. **[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— WiFi 全过程（§8 按轮次记到收口）。
+
+## 二、任务①的产物（可直接拿去评审/提交）
+
+```sh
+cd ~/coding/m7642-build/kernel/linux-git
+git log --oneline m7642-7.3.5..HEAD          # 9 个提交，前 5 个是上游候选
+git diff --stat m7642-7.3.5..HEAD            # 18 文件 +818/−623
+```
+
+| 提交 | 内容 |
+|---|---|
+| `usb: ehci: support the MStar UHC operational register map` | `ehci.h` 访问器 + `mstar_uhc` 标志 + bmcs 速度解码 |
+| `usb: ehci: use 128-byte descriptor alignment on the MStar UHC` | `ehci-mem.c` 一行 |
+| `phy: mstar: add the m7642 USB2 UTMI PHY driver` | `phy_ops` + 厂方时序（去噪）+ binding |
+| `usb: host: add the MStar m7642 EHCI glue` | ~215 行 glue（`ehci-brcm.c` 形态） |
+| `arm64: dts: mstar: describe the USB port the WiFi module sits on` | `usb-dma-window` + ehci3/phy3 + DT `memory-region` 池 |
+| 另 4 个 `arm64: m7642: ...` | beacon / watchdog / 参数解析，**明确标注不上游** |
+
+复现一次基线（约 5 分钟）：
+```sh
+cd ~/coding/m7642 && tools/host/build-baseline.sh bl2   # 或按 BASELINES §六 手工
+cp probes/configs/m7642-735-up1.config ~/coding/m7642-build/kernel/linux-735-base/.config
+tools/host/build-image.sh linux-735-base upX && FAST=1 tools/host/run-image.sh upX
+```
+
+## 三、任务②的卡点（下次要接的话，先确认外部条件）
+
+**硬事实**：控制传输/枚举/读芯片 ID（`rev=76630010`）/power-on/MCU 全正常；
+**bulk 一有真实流量整机硬挂**（CPU 死在不可中断的访问里，既无 printk 也无 panic）。
+不是本次上游化引入的回归 —— 旧的整体厂方栈在 WiFi 配置下同样从未到 `wlanX`。
+
+**已排除**（都是真机证据，见 BASELINES 的实验索引与 HANDOFF §8）：设备 probe、驱动注册、
+本移植的 USB 驱动（`wu9`）、local-mem 池（`wu5`/`mod18`）、内核体积/数据体积（`bloat1`/`os1`）、
+固件提供方式（`wu1`/`wu3`）、`PAGE_POOL` 连带项（编不过）、32/128 字节对齐（`a32full`）、
+厂方 MIU 冲刷（`flush1`）、队深 1（`qd3`）。
+
+**为什么停**：观测手段全用尽 ——
+- 电视**没有串口**且用户不愿拆机；屏幕只有 bootloader logo（fbcon 活但面板不扫我们那块 buffer，
+  `calib3`/`fb1`/`paint1` 标定过）；GICv2 无 pseudo-NMI；SoC WDT 不咬（`wdt-beacon.md` 实测四轮）；
+- **内核态 panic 换不来 tramp 交接**（`wdg4` vs `wdg5` 对照），只有 `/init` 用户态 panic 可以；
+- QEMU 起不了这份内核（`virt`/`zcu102` 都无任何输出）。
+
+**要继续需要外部条件之一**：可接串口的机器/旧电视或把主板拿到台面；独立 arm64 平台
+（另一块板 / PCIe USB 卡 / 该 IP 的 QEMU 模型）；或明确接受"盲改 + 功能性判据"的低效试错。
+
+**已经搭好、下次可直接用的脚手架**（别重复劳动）：
+- **模块化 WiFi 启动路径**：`CONFIG_MODULES=y` + mt76 全模块，`/init` 逐个 `init_module`，
+  支持"只加载前 N 个"和"最后一个 fork 出去"（`mod17` 已跑通）；
+  .ko 放在 `~/coding/m7642-build/modules-staging/`（**不要放回 initramfs**，会污染基线），
+  用法见那里的 `README.txt`。
+- **bisect 挂点的标准手法**：在 `mt7615/usb.c` 的 `mt7663u_probe` 里插 `pr_info` + 提前 `return`，
+  重编**单个模块**（~30 s）→ 换 .ko → 重打镜像 → 上一发；每一发都能从 dmesg 读到"走到哪一步"。
+
+## 四、可复现性清单（离开前都归档了）
+
+| 东西 | 在哪 |
+|---|---|
+| 内核代码 | `~/coding/m7642-build/kernel/linux-git`，分支 `m7642-usb-upstream`，tag `m7642-up7` |
+| 旧厂方栈（参照/回退） | 同仓 tag `vstack-20261126`，分支 `m7642-usb-mstar` |
+| 基线镜像 | `~/coding/m7642-build/out/m7642-*.img`（md5 见 BASELINES） |
+| 配置 | `probes/configs/`（up1 / wifi-up / wifi-up-nodrv / wifi-up-nofw / wifi-mod / wifi-os / odd / up-odd…） |
+| `/init` 源码（参数化版） | 设备：`~/coding/m7642-build/initramfs/init.c`；本仓备份：`probes/initramfs-init.c` |
+| 模块 .ko 与用法 | `~/coding/m7642-build/modules-staging/`（含 README.txt） |
+| 中断控制器 / 寄存器事实 | `USB-UPSTREAM.md §三`、`artifacts/usb/factory-*.txt` |
 
 # 交接：当前状态与下一步（2026-11-26 23:4x 重写）
 

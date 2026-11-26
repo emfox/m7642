@@ -1,6 +1,7 @@
 # 上游化计划（UPSTREAM-PLAN）
 
-> **2026-11-26 23:0x 状态**：本计划已执行完毕（除末节列出的三项收尾），结果见
+> **2026-11-27 05:3x 状态**：本计划已执行完毕（三项收尾里的 A/B 与 DT 池都做了，只剩
+> "128 字节对齐在真实 USB 流量下是否必需"这一条要等 WiFi 跑通才能验），结果见
 > **[USB-UPSTREAM.md](USB-UPSTREAM.md)**。要点：
 > - 分支 `m7642-usb-upstream`（base `m7642-7.3.5`），6 个提交 ~1200 行；
 > - `CONFIG_MP_USB_MSTAR` 消失，`drivers/usb/core/` 零改动，`ehci-q.c` 零改动；

@@ -39,6 +39,9 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 | [uart.md](uart.md) | 串口：基址、8 字节寄存器步距、中断号（零驱动工作） |
 | [gop-registers.md](gop-registers.md) | GOP 全量寄存器图、黄金基线、易变寄存器 |
 | [usb.md](usb.md) | USB 寄存器地图（四路基址、16 位拼接访问器） |
+| [USB-UPSTREAM.md](USB-UPSTREAM.md) | **USB 栈上游化结果**：5 个提交、实测事实表、验收判据、A/B 结果、还剩什么 |
+| [USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md) | **USB WiFi（MT7663）全过程**：枚举根因、中断根因、模块化观测、挂点定位到 bulk 流量（§8 按轮次） |
+| [UPSTREAM-PLAN.md](UPSTREAM-PLAN.md) | 上游化计划（已执行完毕，保留"当初怎么想"的记录） |
 | [usb-phy.md](usb-phy.md) | UTMI 上电序列：活体 vs m7322 源码对照 |
 | [hdmi.md](hdmi.md) | HDMI RX/TX 盘点（两条链路都零源码） |
 | [smp.md](smp.md) | 多核启动协议（非标准 spin-table） |
