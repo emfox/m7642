@@ -18,12 +18,20 @@
 
 ## 二、怎么跑（唯一的可靠路线）
 
+**一条命令：`tools/host/run-image.sh <tag>`** —— 刷写（推送 md5 → busybox dd → 全槽 md5）
+→ `adb reboot recovery` → 等返回 → 读回报告页与日志页 → 打印判定。
+2026-11-26 11:29 用它跑 `klog`：**RETURNED +20 s，magic=M764，dmesg 6880 字节，判定 RAN**
+（同一天 11:24 手工跑过一次，结果一致 ⟹ 可重复 2/2）。
+
 ```
-flash: 推送 → md5 → dd conv=notrunc → sync → 读回**全镜像** md5
+flash: 推送 → md5 → busybox dd conv=notrunc → sync → 读回**全镜像** md5
 boot : adb reboot recovery
-等   : ~40 秒（本次实测：11:23:45 发命令 → 11:23:56 起 → 11:24:24 boot_completed=1）
+等   : ~20–40 秒（实测 11:23:45 → 11:24:24；11:29:10 → 11:29:43）
 ```
 
+- **不要用 toybox 的 `dd`**：`dd if=… of=/dev/block/by-name/recovery bs=4096 conv=notrunc`
+  返回成功但**一个字节都没写**（槽 md5 仍是厂值 `7c2f467b…`），2026-11-26 11:28 实测。
+  必须 `/vendor/bin/busybox dd` 并检查它打印的 `bytes`。
 - **不要用 BCB 路线**（`run-bcb.sh`）：同一天同机器，`pctl` / `cbase` / `green` 三次走 BCB
   全部不回来（6 分钟无 adb、功率恒定 76 W）。原因未查清。
 - Android 在**它自己启动之后**会把 recovery 槽还原成厂内镜像 `7c2f467b…`（本次再次确认）。
