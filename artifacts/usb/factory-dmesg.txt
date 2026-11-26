@@ -1,0 +1,963 @@
+[   15.226680] (2)[3764:DBC_backlight_c]  please init first 
+[   15.226687] (2)[3764:DBC_backlight_c] OK
+[   15.247161] (0)[3764:DBC_backlight_c] strength u8Percent: 186 
+[   15.247442] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.247448] (1)[3764:DBC_backlight_c]  please init first 
+[   15.247454] (1)[3764:DBC_backlight_c] OK
+[   15.267938] (0)[3764:DBC_backlight_c] strength u8Percent: 184 
+[   15.268061] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.268067] (0)[3764:DBC_backlight_c]  please init first 
+[   15.268073] (0)[3764:DBC_backlight_c] OK
+[   15.290639] (2)[3764:DBC_backlight_c] strength u8Percent: 183 
+[   15.290758] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.290763] (2)[3764:DBC_backlight_c]  please init first 
+[   15.290769] (2)[3764:DBC_backlight_c] OK
+[   15.311267] (2)[3764:DBC_backlight_c] strength u8Percent: 181 
+[   15.311393] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.311398] (2)[3764:DBC_backlight_c]  please init first 
+[   15.311404] (2)[3764:DBC_backlight_c] OK
+[   15.311597] (2)[2794:logd.auditd] type=1400 audit(946684813.772:232): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.311619] (2)[2794:logd.auditd] type=1400 audit(1795194809.775:372): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.311766] (2)[2794:logd.auditd] type=1400 audit(1795194809.775:372): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.311783] (2)[2794:logd.auditd] type=1400 audit(1795194809.775:373): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.311872] (2)[2794:logd.auditd] type=1400 audit(1795194809.775:373): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.311889] (2)[2794:logd.auditd] type=1400 audit(1795194809.775:374): avc: denied { ioctl } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 ioctlcmd=0x4c06 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.314359] (2)[1:init] init: Received control message 'interface_start' for 'android.hardware.usb.gadget@1.0::IUsbGadget/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.314387] (2)[1:init] init: Could not find service hosting interface android.hardware.usb.gadget@1.0::IUsbGadget/default
+[   15.331329] (2)[1:init] init: Received control message 'interface_start' for 'android.hardware.usb@1.0::IUsb/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.331358] (2)[1:init] init: Could not find service hosting interface android.hardware.usb@1.0::IUsb/default
+[   15.331979] (2)[3764:DBC_backlight_c] strength u8Percent: 180 
+[   15.332107] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.332112] (2)[3764:DBC_backlight_c]  please init first 
+[   15.332118] (2)[3764:DBC_backlight_c] OK
+[   15.332291] (2)[2794:logd.auditd] type=1400 audit(1795194809.775:374): avc: denied { ioctl } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 ioctlcmd=0x4c06 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.332313] (2)[2794:logd.auditd] type=1400 audit(1795194809.795:375): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.332460] (2)[2794:logd.auditd] type=1400 audit(1795194809.795:375): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.332478] (2)[2794:logd.auditd] type=1400 audit(1795194809.795:376): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   15.336558] (0)[1:init] init: Received control message 'interface_start' for 'android.hardware.thermal@1.0::IThermal/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.336625] (0)[1:init] init: Could not find service hosting interface android.hardware.thermal@1.0::IThermal/default
+[   15.352857] (2)[3764:DBC_backlight_c] strength u8Percent: 178 
+[   15.352933] (2)[3764:DBC_backlight_c] audit: audit_lost=319 audit_rate_limit=5 audit_backlog_limit=64
+[   15.352938] (2)[3764:DBC_backlight_c] audit: rate limit exceeded
+[   15.352989] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.352995] (2)[3764:DBC_backlight_c]  please init first 
+[   15.353001] (2)[3764:DBC_backlight_c] OK
+[   15.360805] (1)[1:init] init: Received control message 'interface_start' for 'android.hardware.contexthub@1.0::IContexthub/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.360836] (1)[1:init] init: Could not find service hosting interface android.hardware.contexthub@1.0::IContexthub/default
+[   15.373931] (2)[3764:DBC_backlight_c] strength u8Percent: 177 
+[   15.374042] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.374048] (2)[3764:DBC_backlight_c]  please init first 
+[   15.374054] (2)[3764:DBC_backlight_c] OK
+[   15.395144] (2)[3764:DBC_backlight_c] strength u8Percent: 175 
+[   15.395281] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.395286] (2)[3764:DBC_backlight_c]  please init first 
+[   15.395292] (2)[3764:DBC_backlight_c] OK
+[   15.415800] (2)[3764:DBC_backlight_c] strength u8Percent: 174 
+[   15.415918] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.415924] (2)[3764:DBC_backlight_c]  please init first 
+[   15.415930] (2)[3764:DBC_backlight_c] OK
+[   15.430521] (1)[1:init] init: Received control message 'interface_start' for 'android.hardware.weaver@1.0::IWeaver/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.430549] (1)[1:init] init: Could not find service hosting interface android.hardware.weaver@1.0::IWeaver/default
+[   15.432128] (2)[1:init] init: Received control message 'interface_start' for 'android.hardware.authsecret@1.0::IAuthSecret/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.432156] (2)[1:init] init: Could not find service hosting interface android.hardware.authsecret@1.0::IAuthSecret/default
+[   15.436805] (2)[3764:DBC_backlight_c] strength u8Percent: 172 
+[   15.436929] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.436935] (2)[3764:DBC_backlight_c]  please init first 
+[   15.436941] (2)[3764:DBC_backlight_c] OK
+[   15.457376] (2)[3764:DBC_backlight_c] strength u8Percent: 171 
+[   15.457508] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.457514] (2)[3764:DBC_backlight_c]  please init first 
+[   15.457520] (2)[3764:DBC_backlight_c] OK
+[   15.469621] (1)[3206:wificond] [wlan][3206]mtk_cfg_get_txpower:(REQ WARN) STA doesn't support this function
+[   15.470152] (0)[3206:wificond] Process wificond granted CAP_NET_RAW from Android group net_raw.
+[   15.470157] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_RAW'
+[   15.470160] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   15.470279] (0)[3206:wificond] Process wificond granted CAP_NET_RAW from Android group net_raw.
+[   15.470284] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_RAW'
+[   15.470288] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   15.470320] (0)[3206:wificond] Process wificond granted CAP_NET_RAW from Android group net_raw.
+[   15.470324] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_RAW'
+[   15.470328] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   15.478000] (1)[3764:DBC_backlight_c] strength u8Percent: 169 
+[   15.478200] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.478206] (1)[3764:DBC_backlight_c]  please init first 
+[   15.478241] (1)[3764:DBC_backlight_c] OK
+[   15.498812] (2)[3764:DBC_backlight_c] strength u8Percent: 168 
+[   15.498932] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.498938] (2)[3764:DBC_backlight_c]  please init first 
+[   15.498944] (2)[3764:DBC_backlight_c] OK
+[   15.503902] (2)[2894:Binder:2761_2] Mstar_emac: MDev_EMAC_open: stat=0x9, stat_sch=0x0
+[   15.503909] (2)[2894:Binder:2761_2] Mstar_emac: napi_enable RX!!!
+[   15.503991] (3)[2894:Binder:2761_2] \x1b[37;41m [MDev_EMAC_open 1406] netif_carrier_off link down\x1b[0m\x0a 
+[   15.511277] (3)[2894:Binder:2761_2] IPv6: ADDRCONF(NETDEV_UP): eth0: link is not ready
+[   15.520387] (2)[3764:DBC_backlight_c] strength u8Percent: 166 
+[   15.520523] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.520529] (2)[3764:DBC_backlight_c]  please init first 
+[   15.520536] (2)[3764:DBC_backlight_c] OK
+[   15.541020] (2)[3764:DBC_backlight_c] strength u8Percent: 165 
+[   15.541126] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.541131] (2)[3764:DBC_backlight_c]  please init first 
+[   15.541137] (2)[3764:DBC_backlight_c] OK
+[   15.561801] (0)[3764:DBC_backlight_c] strength u8Percent: 163 
+[   15.561927] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.561933] (0)[3764:DBC_backlight_c]  please init first 
+[   15.561940] (0)[3764:DBC_backlight_c] OK
+[   15.582838] (0)[3764:DBC_backlight_c] strength u8Percent: 162 
+[   15.583334] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.583340] (0)[3764:DBC_backlight_c]  please init first 
+[   15.583346] (0)[3764:DBC_backlight_c] OK
+[   15.603849] (1)[3764:DBC_backlight_c] strength u8Percent: 160 
+[   15.603965] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.603970] (1)[3764:DBC_backlight_c]  please init first 
+[   15.603976] (1)[3764:DBC_backlight_c] OK
+[   15.625215] (1)[3764:DBC_backlight_c] strength u8Percent: 159 
+[   15.625317] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.625322] (1)[3764:DBC_backlight_c]  please init first 
+[   15.625328] (1)[3764:DBC_backlight_c] OK
+[   15.648422] (0)[3764:DBC_backlight_c] strength u8Percent: 157 
+[   15.648538] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.648544] (0)[3764:DBC_backlight_c]  please init first 
+[   15.648549] (0)[3764:DBC_backlight_c] OK
+[   15.670177] (1)[3764:DBC_backlight_c] strength u8Percent: 156 
+[   15.673321] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.673329] (1)[3764:DBC_backlight_c]  please init first 
+[   15.673338] (1)[3764:DBC_backlight_c] OK
+[   15.694740] (1)[3764:DBC_backlight_c] strength u8Percent: 154 
+[   15.694849] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.694855] (1)[3764:DBC_backlight_c]  please init first 
+[   15.694861] (1)[3764:DBC_backlight_c] OK
+[   15.715693] (0)[3764:DBC_backlight_c] strength u8Percent: 153 
+[   15.715815] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.715821] (0)[3764:DBC_backlight_c]  please init first 
+[   15.715827] (0)[3764:DBC_backlight_c] OK
+[   15.740037] (0)[3764:DBC_backlight_c] strength u8Percent: 151 
+[   15.740153] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.740158] (0)[3764:DBC_backlight_c]  please init first 
+[   15.740164] (0)[3764:DBC_backlight_c] OK
+[   15.760736] (0)[3764:DBC_backlight_c] strength u8Percent: 150 
+[   15.760850] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.760865] (0)[3764:DBC_backlight_c]  please init first 
+[   15.760872] (0)[3764:DBC_backlight_c] OK
+[   15.782049] (2)[3764:DBC_backlight_c] strength u8Percent: 148 
+[   15.782200] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.782206] (2)[3764:DBC_backlight_c]  please init first 
+[   15.782264] (2)[3764:DBC_backlight_c] OK
+[   15.790847] (3)[3969:sdcard] sdcardfs version 2.0
+[   15.790855] (3)[3969:sdcard] sdcardfs: dev_name -> /data/media
+[   15.790860] (3)[3969:sdcard] sdcardfs: options -> fsuid=1023,fsgid=1023,multiuser,derive_gid,default_normal,mask=6,userid=0,gid=1015
+[   15.790865] (3)[3969:sdcard] sdcardfs: mnt -> ffffffc02b7a2c60
+[   15.790916] (3)[3969:sdcard] sdcardfs: mounted on top of /data/media type ext4
+[   15.791308] (3)[3969:sdcard] Remount options were mask=23,gid=9997 for vfsmnt ffffffc02b11baa0.
+[   15.791318] (3)[3969:sdcard] sdcardfs : options - debug:1
+[   15.791322] (3)[3969:sdcard] sdcardfs : options - gid:9997
+[   15.791325] (3)[3969:sdcard] sdcardfs : options - mask:23
+[   15.791478] (3)[3969:sdcard] Remount options were mask=7,gid=9997 for vfsmnt ffffffc02b11d560.
+[   15.791485] (3)[3969:sdcard] sdcardfs : options - debug:1
+[   15.791488] (3)[3969:sdcard] sdcardfs : options - gid:9997
+[   15.791492] (3)[3969:sdcard] sdcardfs : options - mask:7
+[   15.797237] (3)[3966:iptables-restor] x_tables: ip_tables: owner match: used from hooks INPUT, but only valid from OUTPUT/POSTROUTING
+[   15.800949] (3)[3978:ip6tables-resto] x_tables: ip6_tables: owner match: used from hooks INPUT, but only valid from OUTPUT/POSTROUTING
+[   15.803580] (1)[3764:DBC_backlight_c] strength u8Percent: 147 
+[   15.803721] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.803726] (1)[3764:DBC_backlight_c]  please init first 
+[   15.803733] (1)[3764:DBC_backlight_c] OK
+[   15.825754] (1)[3764:DBC_backlight_c] strength u8Percent: 145 
+[   15.825900] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.825906] (1)[3764:DBC_backlight_c]  please init first 
+[   15.825913] (1)[3764:DBC_backlight_c] OK
+[   15.846729] (2)[3764:DBC_backlight_c] strength u8Percent: 144 
+[   15.846883] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.846889] (2)[3764:DBC_backlight_c]  please init first 
+[   15.846896] (2)[3764:DBC_backlight_c] OK
+[   15.851902] (2)[1:init] init: Received control message 'interface_start' for 'android.hardware.wifi.supplicant@1.0::ISupplicant/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.851948] (2)[1:init] init: Could not find service hosting interface android.hardware.wifi.supplicant@1.0::ISupplicant/default
+[   15.867496] (2)[3764:DBC_backlight_c] strength u8Percent: 142 
+[   15.867649] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.867654] (2)[3764:DBC_backlight_c]  please init first 
+[   15.867661] (2)[3764:DBC_backlight_c] OK
+[   15.888147] (3)[3764:DBC_backlight_c] strength u8Percent: 141 
+[   15.888281] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.888287] (3)[3764:DBC_backlight_c]  please init first 
+[   15.888293] (3)[3764:DBC_backlight_c] OK
+[   15.908909] (2)[3764:DBC_backlight_c] strength u8Percent: 139 
+[   15.909021] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.909027] (2)[3764:DBC_backlight_c]  please init first 
+[   15.909032] (2)[3764:DBC_backlight_c] OK
+[   15.929544] (2)[3764:DBC_backlight_c] strength u8Percent: 138 
+[   15.929647] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.929652] (2)[3764:DBC_backlight_c]  please init first 
+[   15.929658] (2)[3764:DBC_backlight_c] OK
+[   15.930014] (2)[1:init] init: Received control message 'interface_start' for 'android.hardware.gnss@1.1::IGnss/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.930042] (2)[1:init] init: Could not find service hosting interface android.hardware.gnss@1.1::IGnss/default
+[   15.931429] (1)[1:init] init: Received control message 'interface_start' for 'android.hardware.gnss@1.0::IGnss/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   15.931458] (1)[1:init] init: Could not find service hosting interface android.hardware.gnss@1.0::IGnss/default
+[   15.950197] (2)[3764:DBC_backlight_c] strength u8Percent: 136 
+[   15.950360] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.950366] (2)[3764:DBC_backlight_c]  please init first 
+[   15.950372] (2)[3764:DBC_backlight_c] OK
+[   15.971070] (2)[3764:DBC_backlight_c] strength u8Percent: 135 
+[   15.971229] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.971235] (2)[3764:DBC_backlight_c]  please init first 
+[   15.971242] (2)[3764:DBC_backlight_c] OK
+[   15.991859] (2)[3764:DBC_backlight_c] strength u8Percent: 133 
+[   15.991991] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   15.991996] (2)[3764:DBC_backlight_c]  please init first 
+[   15.992004] (2)[3764:DBC_backlight_c] OK
+[   16.012634] (1)[3764:DBC_backlight_c] strength u8Percent: 132 
+[   16.012742] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.012748] (1)[3764:DBC_backlight_c]  please init first 
+[   16.012753] (1)[3764:DBC_backlight_c] OK
+[   16.033209] (2)[3764:DBC_backlight_c] strength u8Percent: 130 
+[   16.033331] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.033336] (2)[3764:DBC_backlight_c]  please init first 
+[   16.033342] (2)[3764:DBC_backlight_c] OK
+[   16.053803] (3)[3764:DBC_backlight_c] strength u8Percent: 129 
+[   16.053919] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.053924] (3)[3764:DBC_backlight_c]  please init first 
+[   16.053931] (3)[3764:DBC_backlight_c] OK
+[   16.066511] (2)[3052:vendor.ipel.eng] ipel: pdata == g_ipeldata?  true
+[   16.074861] (3)[3764:DBC_backlight_c] strength u8Percent: 127 
+[   16.074977] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.074982] (3)[3764:DBC_backlight_c]  please init first 
+[   16.074988] (3)[3764:DBC_backlight_c] OK
+[   16.095612] (0)[3764:DBC_backlight_c] strength u8Percent: 126 
+[   16.095747] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.095754] (0)[3764:DBC_backlight_c]  please init first 
+[   16.095760] (0)[3764:DBC_backlight_c] OK
+[   16.118542] (2)[3764:DBC_backlight_c] strength u8Percent: 124 
+[   16.118660] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.118666] (2)[3764:DBC_backlight_c]  please init first 
+[   16.118671] (2)[3764:DBC_backlight_c] OK
+[   16.139439] (3)[3764:DBC_backlight_c] strength u8Percent: 123 
+[   16.139556] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.139562] (3)[3764:DBC_backlight_c]  please init first 
+[   16.139567] (3)[3764:DBC_backlight_c] OK
+[   16.160268] (3)[3764:DBC_backlight_c] strength u8Percent: 121 
+[   16.160399] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.160405] (3)[3764:DBC_backlight_c]  please init first 
+[   16.160411] (3)[3764:DBC_backlight_c] OK
+[   16.167312] (3)[1:init] selinux: avc:  denied  { set } for property=wifi.driver.status pid=2999 uid=1010 gid=1010 scontext=u:r:hal_wifi_default:s0 tcontext=u:object_r:system_prop:s0 tclass=property_service permissive=0\x0a
+[   16.167353] (3)[1:init] init: Unable to set property 'wifi.driver.status' to 'ok' from uid:1010 gid:1010 pid:2999: SELinux permission check failed
+[   16.181476] (0)[3764:DBC_backlight_c] strength u8Percent: 120 
+[   16.181590] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.181596] (0)[3764:DBC_backlight_c]  please init first 
+[   16.181601] (0)[3764:DBC_backlight_c] OK
+[   16.202418] (3)[3764:DBC_backlight_c] strength u8Percent: 118 
+[   16.202575] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.202581] (3)[3764:DBC_backlight_c]  please init first 
+[   16.202588] (3)[3764:DBC_backlight_c] OK
+[   16.204387] (2)[1:init] init: Received control message 'start' for 'wpa_supplicant' from pid: 3206 (/system/bin/wificond)
+[   16.212772] (1)[1:init] init: starting service 'wpa_supplicant'...
+[   16.215131] (2)[4044:init] init: Created socket '/dev/socket/wpa_wlan0', mode 660, user 1010, group 1010
+[   16.223366] (0)[3764:DBC_backlight_c] strength u8Percent: 117 
+[   16.223495] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.223500] (0)[3764:DBC_backlight_c]  please init first 
+[   16.223507] (0)[3764:DBC_backlight_c] OK
+[   16.244191] (0)[3764:DBC_backlight_c] strength u8Percent: 115 
+[   16.244321] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.244327] (0)[3764:DBC_backlight_c]  please init first 
+[   16.244334] (0)[3764:DBC_backlight_c] OK
+[   16.265971] (1)[3764:DBC_backlight_c] strength u8Percent: 114 
+[   16.266085] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.266090] (1)[3764:DBC_backlight_c]  please init first 
+[   16.266096] (1)[3764:DBC_backlight_c] OK
+[   16.287035] (1)[3764:DBC_backlight_c] strength u8Percent: 112 
+[   16.287154] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.287159] (1)[3764:DBC_backlight_c]  please init first 
+[   16.287166] (1)[3764:DBC_backlight_c] OK
+[   16.307754] (1)[3764:DBC_backlight_c] strength u8Percent: 111 
+[   16.307891] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.307897] (1)[3764:DBC_backlight_c]  please init first 
+[   16.307904] (1)[3764:DBC_backlight_c] OK
+[   16.329329] (0)[3764:DBC_backlight_c] strength u8Percent: 109 
+[   16.329507] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.329513] (0)[3764:DBC_backlight_c]  please init first 
+[   16.329520] (0)[3764:DBC_backlight_c] OK
+[   16.331100] (3)[2794:logd.auditd] type=1400 audit(1795194809.795:376): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.331154] (3)[2794:logd.auditd] type=1400 audit(1795194810.791:520): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.331331] (3)[2794:logd.auditd] type=1400 audit(1795194810.791:520): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.331352] (3)[2794:logd.auditd] type=1400 audit(1795194810.791:521): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.331951] (3)[2794:logd.auditd] type=1400 audit(1795194810.791:521): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.331977] (3)[2794:logd.auditd] type=1400 audit(1795194810.791:522): avc: denied { ioctl } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 ioctlcmd=0x4c06 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.350052] (3)[3764:DBC_backlight_c] strength u8Percent: 108 
+[   16.350186] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.350192] (3)[3764:DBC_backlight_c]  please init first 
+[   16.350198] (3)[3764:DBC_backlight_c] OK
+[   16.350302] (2)[2794:logd.auditd] type=1400 audit(1795194810.791:522): avc: denied { ioctl } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 ioctlcmd=0x4c06 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.350328] (2)[2794:logd.auditd] type=1400 audit(1795194810.811:523): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.350490] (2)[2794:logd.auditd] type=1400 audit(1795194810.811:523): avc: denied { read write } for pid=3094 comm="DBC_backlight_c" name="localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.350508] (2)[2794:logd.auditd] type=1400 audit(1795194810.811:524): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   16.371278] (1)[3764:DBC_backlight_c] strength u8Percent: 106 
+[   16.371375] (1)[3764:DBC_backlight_c] audit: audit_lost=462 audit_rate_limit=5 audit_backlog_limit=64
+[   16.371381] (1)[3764:DBC_backlight_c] audit: rate limit exceeded
+[   16.371439] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.371445] (1)[3764:DBC_backlight_c]  please init first 
+[   16.371452] (1)[3764:DBC_backlight_c] OK
+[   16.392054] (1)[3764:DBC_backlight_c] strength u8Percent: 105 
+[   16.392186] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.392191] (1)[3764:DBC_backlight_c]  please init first 
+[   16.392198] (1)[3764:DBC_backlight_c] OK
+[   16.396400] (2)[4044:wpa_supplicant] [wlan][4044]mtk_cfg_get_txpower:(REQ WARN) STA doesn't support this function
+[   16.396495] (2)[4044:wpa_supplicant] [wlan][4044]mtk_cfg_get_txpower:(REQ WARN) STA doesn't support this function
+[   16.396973] (2)[4044:wpa_supplicant] [wlan][4044]mtk_cfg_get_txpower:(REQ WARN) STA doesn't support this function
+[   16.397048] (2)[4044:wpa_supplicant] [wlan][4044]mtk_cfg_get_txpower:(REQ WARN) STA doesn't support this function
+[   16.399285] (2)[4044:wpa_supplicant] [wlan][4044]mtk_cfg_get_txpower:(REQ WARN) STA doesn't support this function
+[   16.399500] (2)[4044:wpa_supplicant] IPv6: ADDRCONF(NETDEV_UP): wlan0: link is not ready
+[   16.412880] (1)[3764:DBC_backlight_c] strength u8Percent: 103 
+[   16.413016] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.413021] (1)[3764:DBC_backlight_c]  please init first 
+[   16.413028] (1)[3764:DBC_backlight_c] OK
+[   16.435026] (1)[3764:DBC_backlight_c] strength u8Percent: 102 
+[   16.435138] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.435144] (1)[3764:DBC_backlight_c]  please init first 
+[   16.435149] (1)[3764:DBC_backlight_c] OK
+[   16.455668] (0)[3764:DBC_backlight_c] strength u8Percent: 100 
+[   16.455832] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.455838] (0)[3764:DBC_backlight_c]  please init first 
+[   16.455845] (0)[3764:DBC_backlight_c] OK
+[   16.459537] (2)[4044:wpa_supplicant] IPv6: ADDRCONF(NETDEV_UP): p2p0: link is not ready
+[   16.476384] (0)[3764:DBC_backlight_c] strength u8Percent: 99 
+[   16.476510] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.476515] (0)[3764:DBC_backlight_c]  please init first 
+[   16.476522] (0)[3764:DBC_backlight_c] OK
+[   16.496359] (2)[4044:wpa_supplicant] [wlan][4044]mtk_cfg_flush_pmksa:(REQ WARN) P2P/AP don't support this function
+[   16.497379] (3)[3764:DBC_backlight_c] strength u8Percent: 97 
+[   16.497515] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.497521] (3)[3764:DBC_backlight_c]  please init first 
+[   16.497528] (3)[3764:DBC_backlight_c] OK
+[   16.518383] (2)[3764:DBC_backlight_c] strength u8Percent: 96 
+[   16.518526] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.518532] (2)[3764:DBC_backlight_c]  please init first 
+[   16.518539] (2)[3764:DBC_backlight_c] OK
+[   16.548857] (2)[3764:DBC_backlight_c] strength u8Percent: 94 
+[   16.548988] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.548994] (2)[3764:DBC_backlight_c]  please init first 
+[   16.549000] (2)[3764:DBC_backlight_c] OK
+[   16.570212] (3)[3764:DBC_backlight_c] strength u8Percent: 93 
+[   16.570391] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.570397] (3)[3764:DBC_backlight_c]  please init first 
+[   16.570403] (3)[3764:DBC_backlight_c] OK
+[   16.590955] (3)[3764:DBC_backlight_c] strength u8Percent: 91 
+[   16.591074] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.591079] (3)[3764:DBC_backlight_c]  please init first 
+[   16.591085] (3)[3764:DBC_backlight_c] OK
+[   16.611886] (3)[3764:DBC_backlight_c] strength u8Percent: 90 
+[   16.612016] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.612022] (3)[3764:DBC_backlight_c]  please init first 
+[   16.612029] (3)[3764:DBC_backlight_c] OK
+[   16.632676] (3)[3764:DBC_backlight_c] strength u8Percent: 88 
+[   16.632813] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.632819] (3)[3764:DBC_backlight_c]  please init first 
+[   16.632826] (3)[3764:DBC_backlight_c] OK
+[   16.653749] (0)[3764:DBC_backlight_c] strength u8Percent: 87 
+[   16.653875] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.653881] (0)[3764:DBC_backlight_c]  please init first 
+[   16.653888] (0)[3764:DBC_backlight_c] OK
+[   16.667804] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_fops_open: 20210929 Mediatek Bluetooth USB driver ver 9.0.2021022301
+[   16.667812] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_fops_open: major 111 minor 0 (pid 2986), probe counter: 1
+[   16.667818] (1)[2986:bluetooth@1.0-s] [btmtk_info] enable bulk in urb
+[   16.667823] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_start_acl_traffic
+[   16.667826] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_submit_bulk_in_urb: begin
+[   16.667850] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_submit_bulk_in_urb: end
+[   16.667855] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_send_wmt_power_on_cmd_7668: begin
+[   16.667858] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_send_wmt_power_on_cmd_7668: begin
+[   16.676738] (0)[3764:DBC_backlight_c] strength u8Percent: 85 
+[   16.676889] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.676895] (0)[3764:DBC_backlight_c]  please init first 
+[   16.676901] (0)[3764:DBC_backlight_c] OK
+[   16.708314] (0)[3764:DBC_backlight_c] strength u8Percent: 84 
+[   16.708432] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.708438] (0)[3764:DBC_backlight_c]  please init first 
+[   16.708445] (0)[3764:DBC_backlight_c] OK
+[   16.730158] (1)[3206:wificond] [wlan][3206]mtk_cfg_get_txpower:(REQ WARN) STA doesn't support this function
+[   16.730732] (2)[3764:DBC_backlight_c] strength u8Percent: 82 
+[   16.730846] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.730851] (2)[3764:DBC_backlight_c]  please init first 
+[   16.730858] (2)[3764:DBC_backlight_c] OK
+[   16.734482] (1)[1:init] init: Received control message 'interface_start' for 'android.hardware.wifi.offload@1.0::IOffload/default' from pid: 2766 (/system/bin/hwservicemanager)
+[   16.734514] (1)[1:init] init: Could not find service hosting interface android.hardware.wifi.offload@1.0::IOffload/default
+[   16.751364] (1)[3764:DBC_backlight_c] strength u8Percent: 81 
+[   16.751486] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.751491] (1)[3764:DBC_backlight_c]  please init first 
+[   16.751497] (1)[3764:DBC_backlight_c] OK
+[   16.768059] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_send_wmt_power_on_cmd_7668: OK
+[   16.768410] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_send_hci_tci_set_sleep_cmd_7668: OK
+[   16.768414] (3)[2986:bluetooth@1.0-s] btmtk_usb_send_vendor_cfg
+[   16.768423] (3)[2986:bluetooth@1.0-s] [btmtk_info] enable interrupt in urb
+[   16.768427] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_start_intr_traffic
+[   16.768431] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_submit_intr_urb: begin
+[   16.768444] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_submit_intr_urb: maximum packet size:260
+[   16.768455] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_submit_intr_urb: end
+[   16.768460] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_fops_set_state: FOPS_INIT(1) -> FOPS_OPENED(2)
+[   16.768464] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_fops_open: OK
+[   16.773995] (1)[3764:DBC_backlight_c] strength u8Percent: 79 
+[   16.774117] (3)[2986:bluetooth@1.0-s] [btmtk_warn] btmtk_usb fwlog queue size is full(bluetooth_kpi)
+[   16.774124] (3)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_fops_write: got command: 0x03 0C 00 (HCI_RESET)
+[   16.774199] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.774205] (1)[3764:DBC_backlight_c]  please init first 
+[   16.774244] (1)[3764:DBC_backlight_c] OK
+[   16.790585] (1)[2986:bluetooth@1.0-s] [btmtk_info] btmtk_usb_fops_write: got command: 0x01 10 00 (READ_LOCAL_VERSION)
+[   16.795278] (0)[3764:DBC_backlight_c] strength u8Percent: 78 
+[   16.795408] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.795414] (0)[3764:DBC_backlight_c]  please init first 
+[   16.795420] (0)[3764:DBC_backlight_c] OK
+[   16.818167] (3)[3764:DBC_backlight_c] strength u8Percent: 76 
+[   16.818385] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.818392] (3)[3764:DBC_backlight_c]  please init first 
+[   16.818398] (3)[3764:DBC_backlight_c] OK
+[   16.839626] (3)[3764:DBC_backlight_c] strength u8Percent: 75 
+[   16.839787] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.839793] (3)[3764:DBC_backlight_c]  please init first 
+[   16.839800] (3)[3764:DBC_backlight_c] OK
+[   16.861254] (2)[3764:DBC_backlight_c] strength u8Percent: 73 
+[   16.861398] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.861404] (2)[3764:DBC_backlight_c]  please init first 
+[   16.861411] (2)[3764:DBC_backlight_c] OK
+[   16.882177] (2)[3764:DBC_backlight_c] strength u8Percent: 72 
+[   16.882341] (2)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.882347] (2)[3764:DBC_backlight_c]  please init first 
+[   16.882353] (2)[3764:DBC_backlight_c] OK
+[   16.903909] (1)[3764:DBC_backlight_c] strength u8Percent: 70 
+[   16.904054] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.904059] (1)[3764:DBC_backlight_c]  please init first 
+[   16.904067] (1)[3764:DBC_backlight_c] OK
+[   16.924893] (3)[3764:DBC_backlight_c] strength u8Percent: 69 
+[   16.925014] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.925020] (3)[3764:DBC_backlight_c]  please init first 
+[   16.925026] (3)[3764:DBC_backlight_c] OK
+[   16.945560] (3)[3764:DBC_backlight_c] strength u8Percent: 67 
+[   16.945722] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.945729] (3)[3764:DBC_backlight_c]  please init first 
+[   16.945735] (3)[3764:DBC_backlight_c] OK
+[   16.970454] (1)[3764:DBC_backlight_c] strength u8Percent: 66 
+[   16.970603] (1)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.970610] (1)[3764:DBC_backlight_c]  please init first 
+[   16.970616] (1)[3764:DBC_backlight_c] OK
+[   16.976699] !(3)[4243:tc] HTB: quantum of class 10001 is big. Consider r2q change.
+[   16.991577] (0)[3764:DBC_backlight_c] strength u8Percent: 66 
+[   16.991726] (0)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_SetGlobalStrength:3863: \x1b[0m
+[   16.991732] (0)[3764:DBC_backlight_c]  please init first 
+[   16.991737] (0)[3764:DBC_backlight_c] OK
+[   17.014799] !(2)[4258:tc] HTB: quantum of class 10011 is big. Consider r2q change.
+[   17.687359] (0)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   17.687366] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   17.687370] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   17.687393] (0)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   17.687397] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   17.687400] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   17.687748] (0)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [IDLE] -> [SCAN]
+[   17.687756] (0)[3404:main_thread] [wlan][3404]secPrivacySeekForBcEntry:(RSN WARN) Always install gtk in same wtbl
+[   17.687779] (0)[3404:main_thread] [wlan][3404]scnFsmSteps:(SCN STATE) [SCAN]TRANSITION: [IDLE] -> [SCANNING]
+[   17.704079] (0)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN ERROR) IE len(527) > Max IE buffer size(512), truncate IE!
+[   17.704091] (0)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN WARN) IE is truncated!
+[   19.081359] (1)[3404:main_thread] [wlan][3404]scnFsmSteps:(SCN STATE) [SCAN]TRANSITION: [SCANNING] -> [IDLE]
+[   19.081821] (1)[3404:main_thread] [wlan][3404]kalIndicateAgpsNotify:(INIT WARN) CONFIG_NL80211_TESTMODE not enabled
+[   19.081836] (1)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [SCAN] -> [IDLE]
+[   19.239695] (0)[3052:vendor.ipel.eng] ipel: pdata == g_ipeldata?  true
+[   19.239723] (0)[3052:vendor.ipel.eng] ipel: render boost  4559
+[   19.291317] (0)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   19.291325] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   19.291328] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   19.291355] (0)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   19.291358] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   19.291361] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   19.291997] (3)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [IDLE] -> [SCAN]
+[   19.292012] (3)[3404:main_thread] [wlan][3404]secPrivacySeekForBcEntry:(RSN WARN) Always install gtk in same wtbl
+[   19.292039] (3)[3404:main_thread] [wlan][3404]scnFsmSteps:(SCN STATE) [SCAN]TRANSITION: [IDLE] -> [SCANNING]
+[   19.305619] (3)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN ERROR) IE len(527) > Max IE buffer size(512), truncate IE!
+[   19.305632] (3)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN WARN) IE is truncated!
+[   19.308479] (3)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN ERROR) IE len(527) > Max IE buffer size(512), truncate IE!
+[   19.308490] (3)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN WARN) IE is truncated!
+[   19.633419] (0)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   19.633426] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   19.633430] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   19.633437] (0)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   19.633441] (0)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   19.633444] (0)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   19.633494] (0)[3404:main_thread] [wlan][3404]aisFsmStateAbort_SCAN:(AIS STATE) aisFsmStateAbort_SCAN
+[   19.633510] (0)[3404:main_thread] [wlan][3404]scnFsmSteps:(SCN STATE) [SCAN]TRANSITION: [SCANNING] -> [IDLE]
+[   19.633730] (0)[3404:main_thread] [wlan][3404]kalIndicateAgpsNotify:(INIT WARN) CONFIG_NL80211_TESTMODE not enabled
+[   19.633744] (0)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [SCAN] -> [IDLE]
+[   19.756203] (3)[4044:wpa_supplicant] [wlan][4044]mtk_cfg80211_auth:(REQ STATE) SSID len 393, ssid zzz_5G\x01\x08\x8c\x12\x98$\xb0H`l\x03\x01$\x07\x0aCN $\x08#\x95\x05#, 6
+[   19.756211] (3)[4044:wpa_supplicant] [wlan][4044]mtk_cfg80211_auth:(REQ WARN) auth param update
+[   19.756235] (3)[3404:main_thread] [wlan][3404]aisFsmRunEventAbort:(AIS STATE) EVENT-ABORT: Current State IDLE, ucReasonOfDisconnect:4
+[   19.756245] (3)[3404:main_thread] [wlan][3404]aisFsmStateAbort:(AIS STATE) aisFsmStateAbort DiscReason[4], CurState[0]
+[   19.756276] (3)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [IDLE] -> [IDLE]
+[   19.756284] (3)[3404:main_thread] [wlan][3404]secPrivacySeekForBcEntry:(RSN WARN) Always install gtk in same wtbl
+[   19.756292] (3)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [IDLE] -> [SEARCH]
+[   19.756304] (3)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [SEARCH] -> [REQ_CHANNEL_JOIN]
+[   19.811962] (2)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [REQ_CHANNEL_JOIN] -> [JOIN]
+[   19.822811] (0)[4044:wpa_supplicant] [wlan][4044]kalIoctl:(OID WARN) kalIoctl: ret ErrCode: 0xC0010014
+[   19.822820] (0)[4044:wpa_supplicant] [wlan][4044]mtk_cfg80211_assoc:(SEC WARN) [wapi] set wapi assoc info error:c0010014
+[   19.830356] (0)[3404:main_thread] [wlan][3404]mqmProcessAssocRsp:(QM WARN) QM: remove assoc resp qosmapset ie
+[   19.830367] (0)[3404:main_thread] [wlan][3404]nicQmUpdateWmmParms:(QM EVENT) sizeof(struct AC_QUE_PARMS): 10
+[   19.830372] (0)[3404:main_thread] [wlan][3404]nicQmUpdateWmmParms:(QM EVENT) sizeof(CMD_UPDATE_WMM_PARMS): 44
+[   19.830377] (0)[3404:main_thread] [wlan][3404]nicQmUpdateWmmParms:(QM EVENT) sizeof(struct WIFI_CMD): 64
+[   19.830446] (0)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [JOIN] -> [NORMAL_TR]
+[   19.840758] (0)[3404:main_thread] [wlan][3404]nicRxProcessMgmtPacket:(RX WARN) Unexpected MMPDU(0x0D) returned with abnormal status
+[   19.851362] (3)[3404:main_thread] [wlan][3404]secPrivacySeekForBcEntry:(RSN WARN) Always install gtk in same wtbl
+[   20.182193] -(0)[3404:main_thread] bpm: force remove breakpoint 0xffffffc0a6c280c0
+[   20.182209] (0)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   20.182256] -(0)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6c50f82
+[   20.241698] (3)[1:init] init: processing action (sys.sysctl.tcp_def_init_rwnd=*) from (/init.rc:763)
+[   20.474895] (3)[988:kworker/3:2] ==RTC== MHAL_RTC_GetCounter, 240, time:0x6b0801a4, val:0x23, cnt:3
+[   20.832459] (2)[2794:logd.auditd] type=1400 audit(1795194810.811:524): avc: denied { read write open } for pid=3094 comm="DBC_backlight_c" path="/dev/localdimming" dev="tmpfs" ino=11487 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:localdimming_device:s0 tclass=chr_file permissive=1
+[   20.832489] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:616): avc: denied { search } for pid=4657 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   20.832994] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:616): avc: denied { search } for pid=4657 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   20.833015] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:617): avc: denied { search } for pid=4657 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   20.833105] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:617): avc: denied { search } for pid=4657 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   20.833122] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:618): avc: denied { search } for pid=4657 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   20.833193] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:618): avc: denied { search } for pid=4657 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   20.833209] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:619): avc: denied { search } for pid=4657 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   21.770417] (2)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   21.770423] (2)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   21.770427] (2)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   21.770436] (2)[3206:wificond] Process wificond granted CAP_NET_ADMIN from Android group net_admin.
+[   21.770444] (2)[3206:wificond]   Please update the .rc file to explictly set 'capabilities NET_ADMIN'
+[   21.770448] (2)[3206:wificond]   Implicit grants are deprecated and will be removed in the future.
+[   21.910774] (3)[1:init] ----- Boot animation finish -----\x0a: 
+[   21.916311] (3)[1:init] [AT][AN][finish boot]\x0a: 
+[   22.025949] (3)[3672:audioInit] [_MI_AOUT_SetMultiMute:2762][3672] ePath:4, pszMuteName:mif_audio_out_set_mute_type, bMute:0, u32AutoUnmuteTimer:0, u32AoutMuteFlag:0x0
+[   22.025961] (3)[3672:audioInit] [_MI_AOUT_ApplyMute:2474][3672] ePath:4, apply bMuteStatus:FALSE
+[   22.029039] (2)[2794:logd.auditd] type=1400 audit(1795686820.604:619): avc: denied { search } for pid=4657 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   22.029071] (2)[2794:logd.auditd] type=1400 audit(1795686821.800:620): avc: denied { ioctl } for pid=3094 comm="audioInit" path="/dev/mik!acap" dev="tmpfs" ino=11512 ioctlcmd=0x3814 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:mstar_mik_acap_device:s0 tclass=chr_file permissive=1
+[   22.149154] (0)[1:init] init: Service 'bootanim' (pid 3606) exited with status 0
+[   22.226268] (1)[3828:factory_remote] bpm: arch_uninstall_breakpoint success
+[   22.226282] -(1)[3828:factory_remote] bpm: register breakpoint success at 0xffffffc0a6c59000
+[   22.347479] (0)[1:init] ----- Boot animation finish -----\x0a: 
+[   22.352089] (0)[1:init] [AT][AN][finish boot]\x0a: 
+[   22.401617] (3)[1:init] init: processing action (sys.boot_completed=1) from (/init.rc:753)
+[   22.401757] (3)[1:init] init: processing action (sys.boot_completed=1) from (/init.rc:842)
+[   22.401858] (3)[1:init] init: processing action (sys.boot_completed=1) from (/init.rc:904)
+[   22.406841] (1)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/hw/init.m7642.rc:527)
+[   22.407407] (0)[1:init] init: starting service 'xiriservice'...
+[   22.408918] (0)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/hw/init.m7642.rc:536)
+[   22.409852] (3)[1:init] init: starting service 'ChinaDRMKeyBurn'...
+[   22.411739] (3)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/hw/init.m7642.rc:576)
+[   22.411930] (0)[4705:init] selinux: SELinux: Skipping restorecon_recursive(/data/system_ce/0)\x0a
+[   22.412824] (3)[1:init] init: starting service 'histreamingservice'...
+[   22.415134] (3)[1:init] init: Async property child exited with status 0
+[   22.415553] (3)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/hw/init.m7642.rc:585)
+[   22.417076] (3)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/hw/init.m7642.rc:590)
+[   22.417187] (2)[4707:init] selinux: SELinux: Skipping restorecon_recursive(/data/misc_ce/0)\x0a
+[   22.418039] (3)[1:init] init: starting service 'tstreamingservice'...
+[   22.419451] (3)[1:init] init: Async property child exited with status 0
+[   22.421162] (3)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/hw/init.m7642.rc:633)
+[   22.421438] (3)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/hw/init.m7642.rc:646)
+[   22.421583] (3)[1:init] init: processing action (sys.boot_completed=1 && sys.logbootcomplete=1) from (/system/etc/init/bootstat.rc:70)
+[   22.422330] (3)[1:init] init: starting service 'exec 3 (/system/bin/bootstat --set_system_boot_reason --record_boot_complete --record_boot_reason --record_time_since_factory_reset -l)'...
+[   22.423468] (3)[1:init] init: processing action (sys.boot_completed=1 && sys.wifitracing.started=0) from (/system/etc/init/wifi-events.rc:20)
+[   22.519699] (2)[1:init] init: Command 'mkdir /sys/kernel/debug/tracing/instances/wifi 711' action=sys.boot_completed=1 && sys.wifitracing.started=0 (/system/etc/init/wifi-events.rc:22) took 96ms and succeeded
+[   22.522163] (2)[2794:logd.auditd] type=1400 audit(1795686821.800:621): avc: denied { ioctl } for pid=3094 comm="audioInit" path="/dev/mik!acap" dev="tmpfs" ino=11512 ioctlcmd=0x3814 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:mstar_mik_acap_device:s0 tclass=chr_file permissive=1
+[   22.522188] (2)[2794:logd.auditd] type=1400 audit(1795686822.292:622): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   22.522683] (0)[2892:netd] audit: audit_lost=552 audit_rate_limit=5 audit_backlog_limit=64
+[   22.522689] (0)[2892:netd] audit: rate limit exceeded
+[   22.522854] (2)[2794:logd.auditd] type=1400 audit(1795686822.292:622): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   22.522873] (2)[2794:logd.auditd] type=1400 audit(1795686822.296:623): avc: denied { use } for pid=2761 comm="netd" path="socket:[32903]" dev="sockfs" ino=32903 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   22.523149] (2)[2794:logd.auditd] type=1400 audit(1795686822.296:623): avc: denied { use } for pid=2761 comm="netd" path="socket:[32903]" dev="sockfs" ino=32903 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   22.523168] (2)[2794:logd.auditd] type=1400 audit(1795686822.296:624): avc: denied { read write } for pid=2761 comm="netd" path="socket:[32903]" dev="sockfs" ino=32903 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   22.523281] (2)[2794:logd.auditd] type=1400 audit(1795686822.296:624): avc: denied { read write } for pid=2761 comm="netd" path="socket:[32903]" dev="sockfs" ino=32903 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   22.523297] (2)[2794:logd.auditd] type=1400 audit(1795686822.296:625): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   22.559905] (2)[1:init] init: Service 'exec 3 (/system/bin/bootstat --set_system_boot_reason --record_boot_complete --record_boot_reason --record_time_since_factory_reset -l)' (pid 4711) exited with status 0
+[   22.561731] (2)[1:init] init: processing action (sys.boot_completed=1) from (/vendor/etc/init/init.fusion.rc:163)
+[   22.570171] (0)[1:init] init: starting service 'limit_android_bg'...
+[   22.575664] (0)[1:init] init: processing action (dev.bootcomplete=1) from (/vendor/etc/init/hw/init.m7642.rc:663)
+[   22.576938] (0)[1:init] init: starting service 'tlk_loader'...
+[   22.581063] (0)[1:init] init: processing action (ro.boot.bootreason=*) from (/system/etc/init/bootstat.rc:4)
+[   22.617008] (3)[3764:DBC_backlight_c] _MI_DISPOUT_SetPanelBfiEnable[3614][MI] BFI enable = 0
+[   22.617016] (3)[3764:DBC_backlight_c] Bfi bEnable: 0 
+[   22.617151] (3)[3764:DBC_backlight_c] \x1b[0;33m[LDM INFO] MDrv_LD_Set_BFIEn:4016: \x1b[0m
+[   22.617157] (3)[3764:DBC_backlight_c]  please init first 
+[   22.617163] (3)[3764:DBC_backlight_c] OK
+[   22.617168] (3)[3764:DBC_backlight_c] _MI_DISPOUT_SetPanelBfiEnable[3617]: _MI_DISPOUT_SetPanelBfiEnable[3617] _MI_DISPOUT_SetPanelBfiEnable failed!
+[   22.672384] (2)[4741:insmod] tlkaraoke: unknown parameter 'sample_rate' ignored
+[   22.672673] (2)[4741:insmod] [global_mic][line = 1012]  [karaoke] Enter [ tlcy_global_mic_init ]
+[   22.672680] (2)[4741:insmod] [global_mic][line = 0042]  [tlk_common] Version = 1.1.6
+[   22.672685] (2)[4741:insmod] [global_mic][line = 0098]  [tlk_common] tlk_debug_mode: debug_mode = 0
+[   22.672696] (2)[4741:insmod] [global_mic][line = 0416]  [tlk_common]  tlk_prop_init: sampleRate = 44100, EffMode = 1--->>>
+[   22.673071] (2)[4741:insmod] [global_mic][line = 0251]  [tlk_common] tlk_loop_buffer_init: Size: dry = 32768,wet = 32768,music = 131072
+[   22.673158] (2)[4741:insmod] [global_mic][line = 0461]  [tlk_common]  ---tlk_global_vars_init---
+[   22.673245] (2)[4741:insmod] [global_mic][line = 0029]  [effcet] effect_loop_buffer_init: loopbuffer->buffer = ffffff802490e000
+[   22.673626] (2)[4741:insmod] [global_mic][line = 0138]  [Effect]  fixed_effect_set_effect_id: id = 11
+[   22.676317] (2)[4741:insmod] [global_mic][line = 0294]  [kmsg]  net_id = 30, init Sucess!
+[   22.676324] (2)[4741:insmod] [global_mic][line = 0978]  [karaoke]  delay_work_init: delay_wq 
+[   22.676328] (2)[4741:insmod] [global_mic][line = 0983]  [karaoke]  delay_work_init: card_wq
+[   22.676339] (2)[4741:insmod] [global_mic][line = 0048]  [tlk_common] =======platform Info=======
+[   22.676345] (2)[4741:insmod] [global_mic][line = 0049]     \x0aCPU: MTK9652\x0aRELEASE_VERSION = 1\x0aDEBUG_USER = 0\x0aMIC_CH_AUTO = 1\x0aCOMP_LS = 0\x0aframes = [ 128 ]\x0adrop dry = 2048 bytes\x0adrop Wet = 4096 bytes\x0acurrent sampleRate = 44100\x0acurrent cacheSize: [32768, 32768, 131072]\x0atime = 2022-07-01 <=Release=>\x0adebug level = 0x0000801C\x0adebug mode = 0\x0aversion = 1.1.6
+[   22.676349] (2)[4741:insmod] [global_mic][line = 0050]  [tlk_common] <<===========================>>
+[   22.737618] (0)[1:init] init: Untracked pid 4758 exited with status 0
+[   22.738324] (1)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   22.738338] -(1)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6c5a008
+[   23.031788] (2)[2794:logd.auditd] type=1400 audit(1795686822.296:625): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   23.031816] (2)[2794:logd.auditd] type=1400 audit(1795686822.804:925): avc: denied { add_name } for pid=4734 comm="sh" name="tasks" scontext=u:r:mt_limit_android_bg:s0 tcontext=u:object_r:cgroup:s0 tclass=dir permissive=1
+[   23.044310] (1)[1:init] init: Service 'limit_android_bg' (pid 4734) exited with status 0
+[   23.175317] (0)[3375:binder_server] [_MI_AOUT_SetVolumeDb:2353][3375] ePath = 4, u16VolumeReg = 0x1800.
+[   23.189164] (2)[2794:logd.auditd] type=1400 audit(1795686822.804:925): avc: denied { add_name } for pid=4734 comm="sh" name="tasks" scontext=u:r:mt_limit_android_bg:s0 tcontext=u:object_r:cgroup:s0 tclass=dir permissive=1
+[   23.189195] (2)[2794:logd.auditd] type=1400 audit(1795686822.960:926): avc: denied { ioctl } for pid=3094 comm="binder_server" path="/dev/mik!acap" dev="tmpfs" ino=11512 ioctlcmd=0x3818 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:mstar_mik_acap_device:s0 tclass=chr_file permissive=1
+[   23.191459] (3)[3375:binder_server] [_MI_AOUT_SetVolumeDb:2353][3375] ePath = 2, u16VolumeReg = 0x2800.
+[   23.209718] (0)[3375:binder_server] [_MI_AOUT_SetVolumeDb:2353][3375] ePath = 6, u16VolumeReg = 0x2800.
+[   23.762328] (0)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   23.762342] -(0)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6c5e002
+[   23.961419] (0)[5:kworker/0:1] ==RTC== MHAL_RTC_GetCounter, 240, time:0x6b0802d7, val:0x23, cnt:2
+[   24.171328] (2)[1070:kworker/2:1] ==RTC== MHAL_RTC_GetCounter, 240, time:0x6b0802d7, val:0x23, cnt:3
+[   24.212853] (2)[1070:kworker/2:1] ==RTC== MHAL_RTC_GetCounter, 240, time:0x6b0802d7, val:0x23, cnt:3
+[   24.286271] (3)[988:kworker/3:2] ==RTC== MHAL_RTC_GetCounter, 240, time:0x6b0802d7, val:0x23, cnt:2
+[   24.441664] (1)[2794:logd.auditd] type=1400 audit(1795686822.960:926): avc: denied { ioctl } for pid=3094 comm="binder_server" path="/dev/mik!acap" dev="tmpfs" ino=11512 ioctlcmd=0x3818 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:mstar_mik_acap_device:s0 tclass=chr_file permissive=1
+[   24.441691] (1)[2794:logd.auditd] type=1400 audit(1795687127.768:927): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.441814] (1)[2794:logd.auditd] type=1400 audit(1795687127.768:927): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.442603] (1)[2794:logd.auditd] type=1400 audit(1795687127.768:928): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.470047] (1)[2794:logd.auditd] type=1400 audit(1795687127.768:928): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.470090] (1)[2794:logd.auditd] type=1400 audit(1795687127.780:929): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.470283] (1)[2794:logd.auditd] type=1400 audit(1795687127.780:929): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.470301] (1)[2794:logd.auditd] type=1400 audit(1795687127.780:930): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.479490] (1)[2794:logd.auditd] type=1400 audit(1795687127.780:930): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.479531] (1)[2794:logd.auditd] type=1400 audit(1795687127.792:931): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.479679] (1)[2794:logd.auditd] type=1400 audit(1795687127.792:931): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.479696] (1)[2794:logd.auditd] type=1400 audit(1795687127.792:932): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.631239] (0)[3377:binder_server] audit: audit_lost=851 audit_rate_limit=5 audit_backlog_limit=64
+[   24.631246] (0)[3377:binder_server] audit: rate limit exceeded
+[   24.634737] (0)[2794:logd.auditd] type=1400 audit(1795687127.792:932): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.634765] (0)[2794:logd.auditd] type=1400 audit(1795687127.956:933): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.634889] (0)[2794:logd.auditd] type=1400 audit(1795687127.956:933): avc: denied { read } for pid=3094 comm="binder_server" name="usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.634906] (0)[2794:logd.auditd] type=1400 audit(1795687127.956:934): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   24.786682] (2)[4764:xiriservice_tcl] bpm: arch_uninstall_breakpoint success
+[   24.786696] -(2)[4764:xiriservice_tcl] bpm: register breakpoint success at 0xffffffc0a6c62fe8
+[   25.288262] (1)[1:init] init: Service 'tvhome' (pid 3244) exited with status 0
+[   25.808037] (0)[3052:vendor.ipel.eng] ipel: pdata == g_ipeldata?  true
+[   25.810278] (2)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [NORMAL_TR] -> [ONLINE_SCAN]
+[   25.810392] (2)[3404:main_thread] [wlan][3404]scnFsmSteps:(SCN STATE) [SCAN]TRANSITION: [IDLE] -> [SCANNING]
+[   25.818334] (0)[2794:logd.auditd] type=1400 audit(1795687127.956:934): avc: denied { read open } for pid=3094 comm="binder_server" path="/dev/bus/usb" dev="tmpfs" ino=221 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:usb_device:s0 tclass=dir permissive=1
+[   25.818362] (0)[2794:logd.auditd] type=1400 audit(1795687129.144:947): avc: denied { read write } for pid=5158 comm="sh" path="socket:[22195]" dev="sockfs" ino=22195 scontext=u:r:vendor_shell:s0 tcontext=u:r:hal_wifi_default:s0 tclass=udp_socket permissive=1
+[   25.845109] (3)[5159:tcl_voiced] audit: audit_lost=863 audit_rate_limit=5 audit_backlog_limit=64
+[   25.845116] (3)[5159:tcl_voiced] audit: rate limit exceeded
+[   25.904495] (0)[2794:logd.auditd] type=1400 audit(1795687129.144:947): avc: denied { read write } for pid=5158 comm="sh" path="socket:[22195]" dev="sockfs" ino=22195 scontext=u:r:vendor_shell:s0 tcontext=u:r:hal_wifi_default:s0 tclass=udp_socket permissive=1
+[   25.904516] (0)[2794:logd.auditd] type=1400 audit(1795687129.144:948): avc: denied { read write } for pid=5158 comm="sh" path="socket:[19331]" dev="sockfs" ino=19331 scontext=u:r:vendor_shell:s0 tcontext=u:r:hal_wifi_default:s0 tclass=unix_stream_socket permissive=1
+[   25.916705] (0)[2794:logd.auditd] type=1400 audit(1795687129.144:948): avc: denied { read write } for pid=5158 comm="sh" path="socket:[19331]" dev="sockfs" ino=19331 scontext=u:r:vendor_shell:s0 tcontext=u:r:hal_wifi_default:s0 tclass=unix_stream_socket permissive=1
+[   25.917489] (0)[2794:logd.auditd] type=1400 audit(1795687129.172:949): avc: denied { search } for pid=5159 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   25.917771] (0)[2794:logd.auditd] type=1400 audit(1795687129.172:949): avc: denied { search } for pid=5159 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   25.917792] (0)[2794:logd.auditd] type=1400 audit(1795687129.172:950): avc: denied { search } for pid=5159 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   25.917917] (0)[2794:logd.auditd] type=1400 audit(1795687129.172:950): avc: denied { search } for pid=5159 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   25.917935] (0)[2794:logd.auditd] type=1400 audit(1795687129.172:951): avc: denied { search } for pid=5159 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   25.941623] (3)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN ERROR) IE len(527) > Max IE buffer size(512), truncate IE!
+[   25.941638] (3)[3404:main_thread] [wlan][3404]scanAddToBssDesc:(SCN WARN) IE is truncated!
+[   26.560084] (1)[3052:vendor.ipel.eng] ipel: pdata == g_ipeldata?  true
+[   26.560120] (1)[3052:vendor.ipel.eng] ipel: render boost  5227
+[   26.780629] (2)[5255:su] !!!!!!!!!!!!!!!!!!!!!! from bootargs CORE_DUMP_PATH is:/data/vendor/core_dump.%%p.gz
+[   26.780637] (2)[5255:su]  you want a compress coredump file 
+[   26.780640] (2)[5255:su] !!!!!!!!!!!!!!!!!!!!!! from bootargs CORE_DUMP_PATH is:/data/vendor/core_dump.%%p.gz
+[   26.852827] (1)[2794:logd.auditd] type=1400 audit(1795687129.172:951): avc: denied { search } for pid=5159 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   26.852853] (1)[2794:logd.auditd] type=1400 audit(1795687130.180:958): avc: denied { write } for pid=5264 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   27.001836] (1)[2794:logd.auditd] type=1400 audit(1795687130.180:958): avc: denied { write } for pid=5264 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   27.001863] (1)[2794:logd.auditd] type=1400 audit(1795687130.328:959): avc: denied { dac_override } for pid=5268 comm="rm" capability=1 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+[   27.002199] (1)[2794:logd.auditd] type=1400 audit(1795687130.328:959): avc: denied { dac_override } for pid=5268 comm="rm" capability=1 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+[   27.111652] (1)[2794:logd.auditd] type=1400 audit(1795687130.328:960): avc: denied { remove_name } for pid=5268 comm="rm" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=dir permissive=1
+[   27.111897] (1)[2794:logd.auditd] type=1400 audit(1795687130.328:960): avc: denied { remove_name } for pid=5268 comm="rm" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=dir permissive=1
+[   27.111916] (1)[2794:logd.auditd] type=1400 audit(1795687130.328:961): avc: denied { unlink } for pid=5268 comm="rm" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   27.348683] (1)[5250:RxCachedThreadS] bpm: arch_uninstall_breakpoint success
+[   27.348699] -(1)[5250:RxCachedThreadS] bpm: register breakpoint success at 0xffffffc0a6c6d000
+[   27.381407] (2)[5361:su] audit: audit_lost=869 audit_rate_limit=5 audit_backlog_limit=64
+[   27.381414] (2)[5361:su] audit: rate limit exceeded
+[   27.382827] (1)[2794:logd.auditd] type=1400 audit(1795687130.328:961): avc: denied { unlink } for pid=5268 comm="rm" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   27.382853] (1)[2794:logd.auditd] type=1400 audit(1795687130.708:962): avc: denied { ioctl } for pid=5361 comm="su" path="socket:[43217]" dev="sockfs" ino=43217 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   27.858516] (1)[5282:RxCachedThreadS] bpm: arch_uninstall_breakpoint success
+[   27.858532] -(1)[5282:RxCachedThreadS] bpm: register breakpoint success at 0xffffffc0a6c6e048
+[   27.988062] (1)[1:init] init: Service 'tlk_loader' (pid 4735) exited with status 0
+[   27.988762] (1)[1:init] selinux: avc:  received setenforce notice (enforcing=0)\x0a
+[   28.288781] (2)[3404:main_thread] [wlan][3404]scnFsmSteps:(SCN STATE) [SCAN]TRANSITION: [SCANNING] -> [IDLE]
+[   28.289271] (2)[3404:main_thread] [wlan][3404]kalIndicateAgpsNotify:(INIT WARN) CONFIG_NL80211_TESTMODE not enabled
+[   28.289301] (2)[3404:main_thread] [wlan][3404]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [ONLINE_SCAN] -> [NORMAL_TR]
+[   28.312177] (3)[2794:logd.auditd] type=1400 audit(1795687130.708:962): avc: denied { ioctl } for pid=5361 comm="su" path="socket:[43217]" dev="sockfs" ino=43217 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   28.312224] (3)[2794:logd.auditd] type=1400 audit(1795687131.628:1001): avc: denied { read } for pid=5446 comm="getprop" name="u:object_r:boottime_prop:s0" dev="tmpfs" ino=10353 scontext=u:r:system_app:s0 tcontext=u:object_r:boottime_prop:s0 tclass=file permissive=1
+[   28.370496] (0)[5460:om.iflytek.xiri] bpm: arch_uninstall_breakpoint success
+[   28.370511] -(0)[5460:om.iflytek.xiri] bpm: register breakpoint success at 0xffffffc0a6c700b0
+[   28.374607] (2)[2794:logd.auditd] type=1400 audit(1795687131.628:1001): avc: denied { read } for pid=5446 comm="getprop" name="u:object_r:boottime_prop:s0" dev="tmpfs" ino=10353 scontext=u:r:system_app:s0 tcontext=u:object_r:boottime_prop:s0 tclass=file permissive=1
+[   28.374630] (2)[2794:logd.auditd] type=1400 audit(1795687131.628:1002): avc: denied { read } for pid=5446 comm="getprop" path="/dev/__properties__/u:object_r:boottime_prop:s0" dev="tmpfs" ino=10353 scontext=u:r:system_app:s0 tcontext=u:object_r:boottime_prop:s0 tclass=file permissive=1
+[   28.374775] (2)[2794:logd.auditd] type=1400 audit(1795687131.628:1003): avc: denied { read } for pid=5446 comm="getprop" path="/dev/__properties__/u:object_r:boottime_prop:s0" dev="tmpfs" ino=10353 scontext=u:r:system_app:s0 tcontext=u:object_r:boottime_prop:s0 tclass=file permissive=1
+[   28.374792] (2)[2794:logd.auditd] type=1400 audit(1795687131.628:1004): avc: denied { read } for pid=5446 comm="getprop" name="u:object_r:china_drm_prop:s0" dev="tmpfs" ino=10354 scontext=u:r:system_app:s0 tcontext=u:object_r:china_drm_prop:s0 tclass=file permissive=1
+[   28.374865] (2)[2794:logd.auditd] type=1400 audit(1795687131.628:1004): avc: denied { read } for pid=5446 comm="getprop" name="u:object_r:china_drm_prop:s0" dev="tmpfs" ino=10354 scontext=u:r:system_app:s0 tcontext=u:object_r:china_drm_prop:s0 tclass=file permissive=1
+[   28.374880] (2)[2794:logd.auditd] type=1400 audit(1795687131.628:1005): avc: denied { read open } for pid=5446 comm="getprop" path="/dev/__properties__/u:object_r:china_drm_prop:s0" dev="tmpfs" ino=10354 scontext=u:r:system_app:s0 tcontext=u:object_r:china_drm_prop:s0 tclass=file permissive=1
+[   28.383205] (2)[5446:getprop] audit: audit_lost=924 audit_rate_limit=5 audit_backlog_limit=64
+[   28.383212] (2)[5446:getprop] audit: rate limit exceeded
+[   30.092344] (2)[2794:logd.auditd] type=1400 audit(1795687131.628:1005): avc: denied { read open } for pid=5446 comm="getprop" path="/dev/__properties__/u:object_r:china_drm_prop:s0" dev="tmpfs" ino=10354 scontext=u:r:system_app:s0 tcontext=u:object_r:china_drm_prop:s0 tclass=file permissive=1
+[   30.092372] (2)[2794:logd.auditd] type=1400 audit(1795687133.416:1242): avc: denied { ioctl } for pid=5570 comm="su" path="socket:[44400]" dev="sockfs" ino=44400 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   30.092800] (2)[2794:logd.auditd] type=1400 audit(1795687133.416:1242): avc: denied { ioctl } for pid=5570 comm="su" path="socket:[44400]" dev="sockfs" ino=44400 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   30.092826] (2)[2794:logd.auditd] type=1400 audit(1795687133.416:1243): avc: denied { write } for pid=5570 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   30.172267] (2)[2794:logd.auditd] type=1400 audit(1795687133.416:1243): avc: denied { write } for pid=5570 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   30.172295] (2)[2794:logd.auditd] type=1400 audit(1795687133.500:1244): avc: denied { read } for pid=5572 comm="cat" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   30.172727] (2)[2794:logd.auditd] type=1400 audit(1795687133.500:1244): avc: denied { read } for pid=5572 comm="cat" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   30.172747] (2)[2794:logd.auditd] type=1400 audit(1795687133.500:1245): avc: denied { read open } for pid=5572 comm="cat" path="/data/local/tmp/probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   30.243680] (2)[5593:su] audit: audit_lost=1143 audit_rate_limit=5 audit_backlog_limit=64
+[   30.243687] (2)[5593:su] audit: rate limit exceeded
+[   30.243984] (2)[2794:logd.auditd] type=1400 audit(1795687133.500:1245): avc: denied { read open } for pid=5572 comm="cat" path="/data/local/tmp/probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   30.244008] (2)[2794:logd.auditd] type=1400 audit(1795687133.572:1246): avc: denied { ioctl } for pid=5593 comm="su" path="socket:[46180]" dev="sockfs" ino=46180 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   31.846878] (1)[2794:logd.auditd] type=1400 audit(1795687133.572:1246): avc: denied { ioctl } for pid=5593 comm="su" path="socket:[46180]" dev="sockfs" ino=46180 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   31.846910] (1)[2794:logd.auditd] type=1400 audit(1795687135.172:1264): avc: denied { ioctl } for pid=5656 comm="su" path="socket:[46349]" dev="sockfs" ino=46349 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   31.851799] (1)[2794:logd.auditd] type=1400 audit(1795687135.172:1264): avc: denied { ioctl } for pid=5656 comm="su" path="socket:[46349]" dev="sockfs" ino=46349 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   31.851822] (1)[2794:logd.auditd] type=1400 audit(1795687135.172:1265): avc: denied { write } for pid=5656 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   31.903274] (1)[2794:logd.auditd] type=1400 audit(1795687135.172:1265): avc: denied { write } for pid=5656 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   31.903308] (1)[2794:logd.auditd] type=1400 audit(1795687135.232:1266): avc: denied { sys_module } for pid=5658 comm="rmmod" capability=16 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+[   31.910972] (1)[5658:rmmod] audit: audit_lost=1160 audit_rate_limit=5 audit_backlog_limit=64
+[   31.910979] (1)[5658:rmmod] audit: rate limit exceeded
+[   31.911868] (1)[2794:logd.auditd] type=1400 audit(1795687135.232:1266): avc: denied { sys_module } for pid=5658 comm="rmmod" capability=16 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+[   31.911905] (1)[2794:logd.auditd] type=1400 audit(1795687135.240:1267): avc: denied { dac_override } for pid=5658 comm="rmmod" capability=1 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+[   31.912018] (1)[2794:logd.auditd] type=1400 audit(1795687135.240:1267): avc: denied { dac_override } for pid=5658 comm="rmmod" capability=1 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+[   31.912034] (1)[2794:logd.auditd] type=1400 audit(1795687135.240:1268): avc: denied { add_name } for pid=5658 comm="rmmod" name="probeRW.out" scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=dir permissive=1
+[   32.420668] (1)[1419:kworker/1:1] ux_enable :1, count:1
+[   32.508228] (1)[1419:kworker/1:1] binder: undelivered transaction 40515, process died.
+[   32.943150] (2)[1:init] init: Received control message 'start' for 'tmmgr' from pid: 3926 (com.tcl.guard)
+[   33.018626] (0)[2794:logd.auditd] type=1400 audit(1795687135.240:1268): avc: denied { add_name } for pid=5658 comm="rmmod" name="probeRW.out" scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=dir permissive=1
+[   33.018655] (0)[2794:logd.auditd] type=1400 audit(1795687136.344:1282): avc: denied { ioctl } for pid=5744 comm="su" path="socket:[44693]" dev="sockfs" ino=44693 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   33.019066] (0)[2794:logd.auditd] type=1400 audit(1795687136.344:1282): avc: denied { ioctl } for pid=5744 comm="su" path="socket:[44693]" dev="sockfs" ino=44693 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1
+[   33.019085] (0)[2794:logd.auditd] type=1400 audit(1795687136.348:1283): avc: denied { write } for pid=5744 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   33.078972] (0)[2794:logd.auditd] type=1400 audit(1795687136.348:1283): avc: denied { write } for pid=5744 comm="su" name="rootd.sock" dev="mmcblk0p26" ino=654341 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=sock_file permissive=1
+[   33.078999] (0)[2794:logd.auditd] type=1400 audit(1795687136.404:1284): avc: denied { read } for pid=5746 comm="cat" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   33.085479] (0)[2794:logd.auditd] type=1400 audit(1795687136.404:1284): avc: denied { read } for pid=5746 comm="cat" name="probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   33.085502] (0)[2794:logd.auditd] type=1400 audit(1795687136.404:1285): avc: denied { read open } for pid=5746 comm="cat" path="/data/local/tmp/probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   33.465893] (1)[5766:aliplayer_14173] audit: audit_lost=1173 audit_rate_limit=5 audit_backlog_limit=64
+[   33.465901] (1)[5766:aliplayer_14173] audit: rate limit exceeded
+[   33.467506] (1)[2794:logd.auditd] type=1400 audit(1795687136.404:1285): avc: denied { read open } for pid=5746 comm="cat" path="/data/local/tmp/probeRW.out" dev="mmcblk0p26" ino=654787 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   33.467549] (1)[2794:logd.auditd] type=1400 audit(1795687136.792:1286): avc: denied { read } for pid=5315 comm="aliplayer_14173" name="cmdline" dev="proc" ino=18085 scontext=u:r:platform_app:s0:c512,c768 tcontext=u:r:init:s0 tclass=file permissive=1
+[   34.432310] (2)[2794:logd.auditd] type=1400 audit(1795687136.792:1286): avc: denied { read } for pid=5315 comm="aliplayer_14173" name="cmdline" dev="proc" ino=18085 scontext=u:r:platform_app:s0:c512,c768 tcontext=u:r:init:s0 tclass=file permissive=1
+[   34.432589] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12691): avc: denied { read } for pid=5822 comm="sh" name="/" dev="mmcblk0p26" ino=2 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.432998] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12691): avc: denied { read } for pid=5822 comm="sh" name="/" dev="mmcblk0p26" ino=2 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.433015] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12692): avc: denied { read open } for pid=5822 comm="sh" path="/data" dev="mmcblk0p26" ino=2 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.433092] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12692): avc: denied { read open } for pid=5822 comm="sh" path="/data" dev="mmcblk0p26" ino=2 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.433108] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12693): avc: denied { read } for pid=5822 comm="sh" name="data" dev="mmcblk0p26" ino=1438977 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.433176] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12693): avc: denied { read } for pid=5822 comm="sh" name="data" dev="mmcblk0p26" ino=1438977 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.433201] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12694): avc: denied { read open } for pid=5822 comm="sh" path="/data/data" dev="mmcblk0p26" ino=1438977 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.433628] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12694): avc: denied { read open } for pid=5822 comm="sh" path="/data/data" dev="mmcblk0p26" ino=1438977 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_data_file:s0 tclass=dir permissive=1
+[   34.433647] (2)[2794:logd.auditd] type=1400 audit(1795687137.760:12695): avc: denied { read } for pid=5822 comm="sh" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:tmmgr:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   34.466701] (2)[3243:sh] audit: audit_lost=12591 audit_rate_limit=5 audit_backlog_limit=64
+[   34.466709] (2)[3243:sh] audit: rate limit exceeded
+[   35.066974] (0)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio@1.0::IRadio/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.067014] (0)[1:init] init: Could not find service hosting interface android.hardware.radio@1.0::IRadio/slot1
+[   35.069137] (1)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio@1.0::IRadio/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.069176] (1)[1:init] init: Could not find service hosting interface android.hardware.radio@1.0::IRadio/slot1
+[   35.070372] (0)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio.deprecated@1.0::IOemHook/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.070402] (0)[1:init] init: Could not find service hosting interface android.hardware.radio.deprecated@1.0::IOemHook/slot1
+[   35.126888] (2)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio@1.0::IRadio/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.126926] (2)[1:init] init: Could not find service hosting interface android.hardware.radio@1.0::IRadio/slot1
+[   35.195795] (3)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio@1.0::IRadio/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.195827] (3)[1:init] init: Could not find service hosting interface android.hardware.radio@1.0::IRadio/slot1
+[   35.402536] (3)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio@1.0::IRadio/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.402568] (3)[1:init] init: Could not find service hosting interface android.hardware.radio@1.0::IRadio/slot1
+[   35.429780] (1)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio@1.0::IRadio/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.429816] (1)[1:init] init: Could not find service hosting interface android.hardware.radio@1.0::IRadio/slot1
+[   35.434472] (0)[2794:logd.auditd] type=1400 audit(1795687137.760:12695): avc: denied { read } for pid=5822 comm="sh" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:tmmgr:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   35.434501] (0)[2794:logd.auditd] type=1400 audit(1795687138.760:20956): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/12fce437f6f9725f32293580c4aa82d2.0" dev="mmcblk0p26" ino=1442157 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435097] (0)[2794:logd.auditd] type=1400 audit(1795687138.760:20956): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/12fce437f6f9725f32293580c4aa82d2.0" dev="mmcblk0p26" ino=1442157 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435119] (0)[2794:logd.auditd] type=1400 audit(1795687138.764:20957): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/d1d2e575cda6711343f8149e0564b8f1.1" dev="mmcblk0p26" ino=1442067 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435292] (0)[2794:logd.auditd] type=1400 audit(1795687138.764:20957): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/d1d2e575cda6711343f8149e0564b8f1.1" dev="mmcblk0p26" ino=1442067 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435311] (0)[2794:logd.auditd] type=1400 audit(1795687138.764:20958): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/d0b833ff802067fc5d2e03d4e1f489b6.1" dev="mmcblk0p26" ino=1442004 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435388] (0)[2794:logd.auditd] type=1400 audit(1795687138.764:20958): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/d0b833ff802067fc5d2e03d4e1f489b6.1" dev="mmcblk0p26" ino=1442004 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435404] (0)[2794:logd.auditd] type=1400 audit(1795687138.764:20959): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/8e3f5175f44279ffb81989c785cf352f.1" dev="mmcblk0p26" ino=1440909 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435475] (0)[2794:logd.auditd] type=1400 audit(1795687138.764:20959): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/8e3f5175f44279ffb81989c785cf352f.1" dev="mmcblk0p26" ino=1440909 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.435491] (0)[2794:logd.auditd] type=1400 audit(1795687138.764:20960): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/fd251dc3ecf1fa29124a79a81846f1fa.0" dev="mmcblk0p26" ino=1441018 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   35.470432] (1)[5824:du] audit: audit_lost=21239 audit_rate_limit=5 audit_backlog_limit=64
+[   35.470439] (1)[5824:du] audit: rate limit exceeded
+[   35.613580] (1)[1:init] init: Received control message 'interface_start' for 'android.hardware.radio@1.0::IRadio/slot1' from pid: 2766 (/system/bin/hwservicemanager)
+[   35.613610] (1)[1:init] init: Could not find service hosting interface android.hardware.radio@1.0::IRadio/slot1
+[   36.438889] (2)[2794:logd.auditd] type=1400 audit(1795687138.764:20960): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.tcl.usercenter/cache/fd251dc3ecf1fa29124a79a81846f1fa.0" dev="mmcblk0p26" ino=1441018 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c512,c768 tclass=file permissive=1
+[   36.438919] (2)[2794:logd.auditd] type=1400 audit(1795687139.764:36730): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/c62900b53eb312e9242c914ae2b808cf.1" dev="mmcblk0p26" ino=1440507 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439048] (2)[2794:logd.auditd] type=1400 audit(1795687139.764:36730): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/c62900b53eb312e9242c914ae2b808cf.1" dev="mmcblk0p26" ino=1440507 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439066] (2)[2794:logd.auditd] type=1400 audit(1795687139.768:36731): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/26f6c880ef617f5090cdc5bfb4ad0587.0" dev="mmcblk0p26" ino=1440282 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439490] (2)[2794:logd.auditd] type=1400 audit(1795687139.768:36731): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/26f6c880ef617f5090cdc5bfb4ad0587.0" dev="mmcblk0p26" ino=1440282 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439510] (2)[2794:logd.auditd] type=1400 audit(1795687139.768:36732): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/7645979f58ae0fc80b373ceac5e3ebf4.0" dev="mmcblk0p26" ino=1440030 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439597] (2)[2794:logd.auditd] type=1400 audit(1795687139.768:36732): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/7645979f58ae0fc80b373ceac5e3ebf4.0" dev="mmcblk0p26" ino=1440030 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439627] (2)[2794:logd.auditd] type=1400 audit(1795687139.768:36733): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/cf906cac500b152b288ba27b4c2759d9.1" dev="mmcblk0p26" ino=1440882 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439702] (2)[2794:logd.auditd] type=1400 audit(1795687139.768:36733): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/cf906cac500b152b288ba27b4c2759d9.1" dev="mmcblk0p26" ino=1440882 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.439718] (2)[2794:logd.auditd] type=1400 audit(1795687139.768:36734): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/6614c060a8cd956691cebe380aa1c336.0" dev="mmcblk0p26" ino=1440492 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   36.475300] (2)[5824:du] audit: audit_lost=37174 audit_rate_limit=5 audit_backlog_limit=64
+[   36.475307] (2)[5824:du] audit: rate limit exceeded
+[   39.122322] -(0)[3404:main_thread] bpm: force remove breakpoint 0xffffffc0a6c700b0
+[   39.122338] (0)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   39.122350] -(0)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6c98f82
+[   40.856152] (1)[2794:logd.auditd] type=1400 audit(1795687139.768:36734): avc: denied { getattr } for pid=5824 comm="du" path="/data/data/com.spocky.projengmenu/cache/6614c060a8cd956691cebe380aa1c336.0" dev="mmcblk0p26" ino=1440492 scontext=u:r:tmmgr:s0 tcontext=u:object_r:app_data_file:s0:c32,c256,c512,c768 tclass=file permissive=1
+[   40.856187] (1)[2794:logd.auditd] type=1400 audit(1795687144.184:43540): avc: denied { search } for pid=6027 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   40.857043] (1)[2794:logd.auditd] type=1400 audit(1795687144.184:43540): avc: denied { search } for pid=6027 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   40.857071] (1)[2794:logd.auditd] type=1400 audit(1795687144.184:43541): avc: denied { search } for pid=6027 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   40.857211] (1)[2794:logd.auditd] type=1400 audit(1795687144.184:43541): avc: denied { search } for pid=6027 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   40.857233] (1)[2794:logd.auditd] type=1400 audit(1795687144.184:43542): avc: denied { search } for pid=6027 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   40.857347] (1)[2794:logd.auditd] type=1400 audit(1795687144.184:43542): avc: denied { search } for pid=6027 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   40.857468] (1)[2794:logd.auditd] type=1400 audit(1795687144.184:43543): avc: denied { search } for pid=6027 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   41.170303] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   41.170321] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6ca0f82
+[   41.425633] (0)[2794:logd.auditd] type=1400 audit(1795687144.184:43543): avc: denied { search } for pid=6027 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   41.425660] (0)[2794:logd.auditd] type=1400 audit(1795687144.752:43544): avc: denied { read } for pid=6028 comm=".appreciate.art" name="art" dev="mmcblk0p26" ino=12 scontext=u:r:platform_app:s0:c512,c768 tcontext=u:object_r:art_data_file:s0 tclass=lnk_file permissive=1
+[   41.426339] (3)[6028:.appreciate.art] audit: audit_lost=43411 audit_rate_limit=5 audit_backlog_limit=64
+[   41.426345] (3)[6028:.appreciate.art] audit: rate limit exceeded
+[   42.194323] (2)[2973:mali-cmar-backe] bpm: arch_uninstall_breakpoint success
+[   42.194374] -(2)[2973:mali-cmar-backe] bpm: register breakpoint success at 0xffffffc0a6ca4010
+[   42.706302] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   42.706319] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6ca6f82
+[   42.770725] (0)[2794:logd.auditd] type=1400 audit(1795687144.752:43544): avc: denied { read } for pid=6028 comm=".appreciate.art" name="art" dev="mmcblk0p26" ino=12 scontext=u:r:platform_app:s0:c512,c768 tcontext=u:object_r:art_data_file:s0 tclass=lnk_file permissive=1
+[   42.770756] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43584): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   42.771086] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43584): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   42.771109] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43585): avc: denied { use } for pid=2761 comm="netd" path="socket:[47923]" dev="sockfs" ino=47923 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   42.771240] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43585): avc: denied { use } for pid=2761 comm="netd" path="socket:[47923]" dev="sockfs" ino=47923 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   42.771261] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43586): avc: denied { read write } for pid=2761 comm="netd" path="socket:[47923]" dev="sockfs" ino=47923 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   42.771351] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43586): avc: denied { read write } for pid=2761 comm="netd" path="socket:[47923]" dev="sockfs" ino=47923 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   42.771371] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43587): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   42.771455] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43587): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   42.771474] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43588): avc: denied { setopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   42.808318] (2)[4704:ChinaDRMKeyBurn] audit: audit_lost=43450 audit_rate_limit=5 audit_backlog_limit=64
+[   42.808327] (2)[4704:ChinaDRMKeyBurn] audit: rate limit exceeded
+[   43.118116] (1)[3954:FreezeManager] binder: check_binder_calling_work get binder_proc by pid:4825
+[   44.758305] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   44.758323] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6caef82
+[   45.266313] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   45.266331] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cb0f82
+[   45.857952] (0)[2794:logd.auditd] type=1400 audit(1795687146.100:43588): avc: denied { setopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   45.857986] (0)[2794:logd.auditd] type=1400 audit(1795687149.184:43595): avc: denied { search } for pid=6110 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   45.858554] (0)[2794:logd.auditd] type=1400 audit(1795687149.184:43595): avc: denied { search } for pid=6110 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   45.858580] (0)[2794:logd.auditd] type=1400 audit(1795687149.184:43596): avc: denied { search } for pid=6110 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   45.858729] (0)[2794:logd.auditd] type=1400 audit(1795687149.184:43596): avc: denied { search } for pid=6110 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   45.858751] (0)[2794:logd.auditd] type=1400 audit(1795687149.184:43597): avc: denied { search } for pid=6110 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   45.859340] (0)[2794:logd.auditd] type=1400 audit(1795687149.184:43597): avc: denied { search } for pid=6110 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   45.859364] (0)[2794:logd.auditd] type=1400 audit(1795687149.184:43598): avc: denied { search } for pid=6110 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   46.021135] (2)[6112:sed] audit: audit_lost=43456 audit_rate_limit=5 audit_backlog_limit=64
+[   46.021144] (2)[6112:sed] audit: rate limit exceeded
+[   46.021666] (2)[2794:logd.auditd] type=1400 audit(1795687149.184:43598): avc: denied { search } for pid=6110 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   46.021696] (2)[2794:logd.auditd] type=1400 audit(1795687149.348:43599): avc: denied { read } for pid=6112 comm="sed" name="state" dev="mmcblk0p26" ino=654398 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   49.109419] (0)[3954:FreezeManager] binder: check_binder_calling_work get binder_proc by pid:5297
+[   49.861626] (1)[6224:su] !!!!!!!!!!!!!!!!!!!!!! from bootargs CORE_DUMP_PATH is:/data/vendor/core_dump.%%p.gz
+[   49.861633] (1)[6224:su]  you want a compress coredump file 
+[   49.861637] (1)[6224:su] !!!!!!!!!!!!!!!!!!!!!! from bootargs CORE_DUMP_PATH is:/data/vendor/core_dump.%%p.gz
+[   50.862401] (1)[2794:logd.auditd] type=1400 audit(1795687149.348:43599): avc: denied { read } for pid=6112 comm="sed" name="state" dev="mmcblk0p26" ino=654398 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   50.862432] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43602): avc: denied { search } for pid=6299 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   50.862888] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43602): avc: denied { search } for pid=6299 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   50.862914] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43603): avc: denied { search } for pid=6299 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   50.863026] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43603): avc: denied { search } for pid=6299 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   50.863048] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43604): avc: denied { search } for pid=6299 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   50.863152] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43604): avc: denied { search } for pid=6299 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   50.863186] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43605): avc: denied { search } for pid=6299 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   50.898312] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   50.898331] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cc6f82
+[   52.866848] (1)[2794:logd.auditd] type=1400 audit(1795687154.188:43605): avc: denied { search } for pid=6299 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   52.866902] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43606): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   52.867087] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43606): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   52.867134] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43607): avc: denied { use } for pid=2761 comm="netd" path="socket:[51480]" dev="sockfs" ino=51480 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   52.867234] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43607): avc: denied { use } for pid=2761 comm="netd" path="socket:[51480]" dev="sockfs" ino=51480 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   52.867256] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43608): avc: denied { read write } for pid=2761 comm="netd" path="socket:[51480]" dev="sockfs" ino=51480 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   52.867400] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43608): avc: denied { read write } for pid=2761 comm="netd" path="socket:[51480]" dev="sockfs" ino=51480 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   52.867421] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43609): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   52.867512] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43609): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   52.867532] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43610): avc: denied { setopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   52.905994] (1)[2892:netd] audit: audit_lost=43458 audit_rate_limit=5 audit_backlog_limit=64
+[   52.906002] (1)[2892:netd] audit: rate limit exceeded
+[   52.906427] (1)[2794:logd.auditd] type=1400 audit(1795687156.196:43610): avc: denied { setopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   52.906476] (1)[2794:logd.auditd] type=1400 audit(1795687156.232:43611): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   52.946292] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   52.946307] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cce002
+[   53.970317] (0)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   53.970332] -(0)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cd2f82
+[   54.994279] (1)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   54.994293] -(1)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cd6f82
+[   55.381698] (1)[3954:FreezeManager] binder: check_binder_calling_work get binder_proc by pid:5893
+[   55.506320] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   55.506337] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cd8002
+[   55.864581] (1)[2794:logd.auditd] type=1400 audit(1795687156.232:43611): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   55.864637] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43617): avc: denied { search } for pid=6369 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   55.865133] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43617): avc: denied { search } for pid=6369 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   55.865166] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43618): avc: denied { search } for pid=6369 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   55.865346] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43618): avc: denied { search } for pid=6369 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   55.865368] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43619): avc: denied { search } for pid=6369 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   55.865503] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43619): avc: denied { search } for pid=6369 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   55.865524] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43620): avc: denied { search } for pid=6369 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   56.184504] (3)[6371:sed] audit: audit_lost=43463 audit_rate_limit=5 audit_backlog_limit=64
+[   56.184513] (3)[6371:sed] audit: rate limit exceeded
+[   56.184604] (1)[2794:logd.auditd] type=1400 audit(1795687159.192:43620): avc: denied { search } for pid=6369 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   56.184633] (1)[2794:logd.auditd] type=1400 audit(1795687159.512:43621): avc: denied { read } for pid=6371 comm="sed" name="state" dev="mmcblk0p26" ino=654398 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   56.530304] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   56.530322] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cdcf82
+[   57.042291] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   57.042309] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cdef82
+[   59.090420] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   59.090445] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6ce6f82
+[   59.602299] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   59.602316] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6ce8002
+[   60.114313] (1)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   60.114332] -(1)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cea002
+[   60.626340] (1)[2774:composer@2.3-se] bpm: arch_uninstall_breakpoint success
+[   60.626356] -(1)[2774:composer@2.3-se] bpm: register breakpoint success at 0xffffffc0a6cecfa8
+[   60.867640] (3)[2794:logd.auditd] type=1400 audit(1795687159.512:43621): avc: denied { read } for pid=6371 comm="sed" name="state" dev="mmcblk0p26" ino=654398 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   60.867671] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43624): avc: denied { search } for pid=6393 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   60.867888] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43624): avc: denied { search } for pid=6393 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   60.867911] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43625): avc: denied { search } for pid=6393 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   60.868029] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43625): avc: denied { search } for pid=6393 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   60.868068] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43626): avc: denied { search } for pid=6393 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   60.868186] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43626): avc: denied { search } for pid=6393 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   60.868207] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43627): avc: denied { search } for pid=6393 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   61.650322] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   61.650339] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cf0f82
+[   62.162292] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   62.162309] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cf2002
+[   62.674308] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   62.674326] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cf4002
+[   62.956122] (3)[2794:logd.auditd] type=1400 audit(1795687164.196:43627): avc: denied { search } for pid=6393 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   62.956152] (3)[2794:logd.auditd] type=1400 audit(1795687166.284:43628): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   62.956617] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43628): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   62.956644] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43629): avc: denied { use } for pid=2761 comm="netd" path="socket:[49945]" dev="sockfs" ino=49945 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   62.956751] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43629): avc: denied { use } for pid=2761 comm="netd" path="socket:[49945]" dev="sockfs" ino=49945 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=fd permissive=1
+[   62.956772] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43630): avc: denied { read write } for pid=2761 comm="netd" path="socket:[49945]" dev="sockfs" ino=49945 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   62.956858] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43630): avc: denied { read write } for pid=2761 comm="netd" path="socket:[49945]" dev="sockfs" ino=49945 scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   62.956878] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43631): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   62.956960] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43631): avc: denied { getopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   62.956979] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43632): avc: denied { setopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   62.997479] (0)[2794:logd.auditd] type=1400 audit(1795687166.284:43632): avc: denied { setopt } for pid=2761 comm="netd" scontext=u:r:netd:s0 tcontext=u:r:ChinaDRMKeyBurn:s0 tclass=tcp_socket permissive=1
+[   62.997510] (0)[2794:logd.auditd] type=1400 audit(1795687166.324:43633): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   62.997520] (1)[2892:netd] audit: audit_lost=43465 audit_rate_limit=5 audit_backlog_limit=64
+[   62.997527] (1)[2892:netd] audit: rate limit exceeded
+[   64.083237] (0)[2794:logd.auditd] type=1400 audit(1795687166.324:43633): avc: denied { write } for pid=4704 comm="ChinaDRMKeyBurn" name="fwmarkd" dev="tmpfs" ino=1270 scontext=u:r:ChinaDRMKeyBurn:s0 tcontext=u:object_r:fwmarkd_socket:s0 tclass=sock_file permissive=1
+[   64.083268] (0)[2794:logd.auditd] type=1400 audit(1795687167.412:43639): avc: denied { write } for pid=6400 comm="sh" name="cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.083718] (0)[2794:logd.auditd] type=1400 audit(1795687167.412:43639): avc: denied { write } for pid=6400 comm="sh" name="cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.083737] (0)[2794:logd.auditd] type=1400 audit(1795687167.412:43640): avc: denied { write open } for pid=6400 comm="sh" path="/var/tmp/tguard_tms/tmp/cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.083822] (0)[2794:logd.auditd] type=1400 audit(1795687167.412:43640): avc: denied { write open } for pid=6400 comm="sh" path="/var/tmp/tguard_tms/tmp/cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.083839] (0)[2794:logd.auditd] type=1400 audit(1795687167.412:43641): avc: denied { write } for pid=6400 comm="sh" name="cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.102419] (2)[2794:logd.auditd] type=1400 audit(1795687167.412:43641): avc: denied { write } for pid=6400 comm="sh" name="cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.102453] (2)[2794:logd.auditd] type=1400 audit(1795687167.428:43642): avc: denied { setattr } for pid=3211 comm="tmmgr" name="cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.918772] (2)[4902:TMSTask] audit: audit_lost=43470 audit_rate_limit=5 audit_backlog_limit=64
+[   64.918780] (2)[4902:TMSTask] audit: rate limit exceeded
+[   64.919919] (2)[2794:logd.auditd] type=1400 audit(1795687167.428:43642): avc: denied { setattr } for pid=3211 comm="tmmgr" name="cpu_process_str3" dev="tmpfs" ino=51006 scontext=u:r:tmmgr:s0 tcontext=u:object_r:system_app_tmpfs:s0 tclass=file permissive=1
+[   64.919950] (2)[2794:logd.auditd] type=1400 audit(1795687168.248:43643): avc: denied { search } for pid=3926 comm="TMSTask" name="2774" dev="proc" ino=18347 scontext=u:r:system_app:s0 tcontext=u:r:hal_graphics_composer_mstar:s0 tclass=dir permissive=1
+[   65.234303] (1)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   65.234322] -(1)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6cfe002
+[   65.746346] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   65.746361] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6d00f82
+[   65.868950] (2)[2794:logd.auditd] type=1400 audit(1795687168.248:43643): avc: denied { search } for pid=3926 comm="TMSTask" name="2774" dev="proc" ino=18347 scontext=u:r:system_app:s0 tcontext=u:r:hal_graphics_composer_mstar:s0 tclass=dir permissive=1
+[   65.868979] (2)[2794:logd.auditd] type=1400 audit(1795687169.196:43653): avc: denied { search } for pid=6405 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   65.869558] (2)[2794:logd.auditd] type=1400 audit(1795687169.196:43653): avc: denied { search } for pid=6405 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   65.869580] (2)[2794:logd.auditd] type=1400 audit(1795687169.196:43654): avc: denied { search } for pid=6405 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   65.869704] (2)[2794:logd.auditd] type=1400 audit(1795687169.196:43654): avc: denied { search } for pid=6405 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   65.869722] (2)[2794:logd.auditd] type=1400 audit(1795687169.196:43655): avc: denied { search } for pid=6405 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   65.869982] (1)[2794:logd.auditd] type=1400 audit(1795687169.196:43655): avc: denied { search } for pid=6405 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   65.870002] (1)[2794:logd.auditd] type=1400 audit(1795687169.196:43656): avc: denied { search } for pid=6405 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   66.349846] (3)[6407:sed] audit: audit_lost=43479 audit_rate_limit=5 audit_backlog_limit=64
+[   66.349854] (3)[6407:sed] audit: rate limit exceeded
+[   66.349951] (0)[2794:logd.auditd] type=1400 audit(1795687169.196:43656): avc: denied { search } for pid=6405 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   66.349980] (0)[2794:logd.auditd] type=1400 audit(1795687169.676:43657): avc: denied { read } for pid=6407 comm="sed" name="state" dev="mmcblk0p26" ino=654398 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   66.770316] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   66.770333] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6d04f82
+[   66.906626] (1)[3954:FreezeManager] binder: check_binder_calling_work get binder_proc by pid:6126
+[   67.282310] (0)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   67.282327] -(0)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6d06f82
+[   67.794341] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   67.794358] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6d08002
+[   68.818305] (2)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   68.818323] -(2)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6d0cf82
+[   69.330298] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   69.330321] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6d0ef82
+[   70.354283] (3)[3404:main_thread] bpm: arch_uninstall_breakpoint success
+[   70.354300] -(3)[3404:main_thread] bpm: register breakpoint success at 0xffffffc0a6d12002
+[   70.870940] (1)[2794:logd.auditd] type=1400 audit(1795687169.676:43657): avc: denied { read } for pid=6407 comm="sed" name="state" dev="mmcblk0p26" ino=654398 scontext=u:r:shell:s0 tcontext=u:object_r:data_local_file:s0 tclass=file permissive=1
+[   70.870972] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43660): avc: denied { search } for pid=6426 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   70.871409] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43660): avc: denied { search } for pid=6426 comm="tcl_voiced" name="app" dev="mmcblk0p26" ino=1177346 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   70.871434] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43661): avc: denied { search } for pid=6426 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   70.871569] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43661): avc: denied { search } for pid=6426 comm="tcl_voiced" name="com.tcl.walleve-dO_W6AvPsd4pl5qyvR5iGA==" dev="mmcblk0p26" ino=1177406 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   70.871609] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43662): avc: denied { search } for pid=6426 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   70.871742] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43662): avc: denied { search } for pid=6426 comm="tcl_voiced" name="lib" dev="mmcblk0p26" ino=1177409 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   70.871775] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43663): avc: denied { search } for pid=6426 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   71.232388] (1)[2794:logd.auditd] type=1400 audit(1795687174.200:43663): avc: denied { search } for pid=6426 comm="tcl_voiced" name="arm" dev="mmcblk0p26" ino=1177410 scontext=u:r:sitatvservice:s0 tcontext=u:object_r:apk_data_file:s0 tclass=dir permissive=1
+[   71.232407] (0)[6429:su] audit: audit_lost=43481 audit_rate_limit=5 audit_backlog_limit=64
+[   71.232414] (0)[6429:su] audit: rate limit exceeded
+[   71.232419] (1)[2794:logd.auditd] type=1400 audit(1795687174.560:43664): avc: denied { ioctl } for pid=6429 comm="su" path="socket:[51098]" dev="sockfs" ino=51098 ioctlcmd=0x542a scontext=u:r:shell:s0 tcontext=u:r:adbd:s0 tclass=unix_stream_socket permissive=1

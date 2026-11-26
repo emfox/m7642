@@ -392,3 +392,58 @@ pm+0x204800: 10 00 00 00 | 00 01 00 00 | 01 00 00 00 | 00 00 00 00
 ⟹ 下一步：在**我们内核**里用同一个 `m7642_riu` 读 `0x1f204800`（已知好用的 EHCI）做对照：
 - 若读到 `0x10` ⟹ 我们的映射没问题，差异只能来自"我们的写改变了窗口解码"；
 - 若读不到 ⟹ 我们的 RIU 大映射本身有问题（例如被 `devm_ioremap` 的窗口映射覆盖/别名）。
+
+---
+
+# 第十五轮起（2026-11-26 17:1x–18:0x）：把"看不见"这件事彻底解决，控制器真的起来了
+
+> 详细状态与结论见 [USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)。这一节只记过程与判据变化。
+
+## 先解决观测，再解决内核
+
+1. **内核侧 dmesg 信标**（`m7642-logdump.c`）：1 Hz timer 把 dmesg 写进报告页/日志页，
+   DTS 把这两页（`0x23081000..0x23092000`）加进 `reserved-memory`（mapped，非 no-map）。
+   ⟹ 从此"挂住"也能读：单 CPU 自旋不阻止另一个 CPU 上的 timer。
+2. 顺手把厂方上电序列里**唯一的死循环**（`while (CA_END == 0);`）改成 100 ms 限时并允许中止。
+   `usm4` 双跑都"挂"（+242 s / +241 s、报告页没写）⟹ 挂点就是这个死循环，**不是硬件**。
+
+## 五个真错误（一次一轮，每轮都有 dmesg 作证）
+
+| 轮次 | 镜像 | 现象 | 根因 |
+|---|---|---|---|
+| 1 | `usm5` | `CA_END never set ca=0x0000`、所有窗口读 0 | 端口 3 基址是 **m7322** 的值（`0x227200` 等），m7642 应为 `pm+0x22600/0x22900/0x22400/0x22000` |
+| 2 | `usm6` | 窗口值正确（`10 100 1 0`、CA iters=0），但 `request interrupt 228 failed` | `ENABLE_IRQ_REMAP` 的 `E_IRQEXPL_UHC2P2`(228) 不是 Linux virq；DT 给的是 SPI 36 |
+| 3 | `usm7` | `usb_add_hcd -> 0`、`1 port detected`、**没有设备** | 操作寄存器布局不是标准 EHCI：`PORTSC` 在 `caps+0x20`，标准 0x44 读到的是常量 0x20 |
+| 4 | `usm9` | `PORTSC ccs=1 pe=1`，仍无设备 | 同上（布局修好后端口才看得见设备） |
+| 5 | `usm10/12` | `new full-speed USB device number 2` 后无下文 | 端口速度在 `bmcs` bit 10:9，占位代码读 PORTSC bit 27:26（恒 0）⟹ 误报 full speed |
+
+## 判据学（这几条以后别再踩）
+
+- **厂方正解 = 反汇编 + 活体寄存器 dump**，不是源码树里的头文件。这一轮所有地址/布局错误
+  都源自"源码树是 m7322 的"。
+- 比对要在**同一阶段**比：厂内核 dmesg ring 很小，Android 起来 10 s 就滚掉启动日志，
+  所以厂方基线只能靠 `probeRW op=r32` 抓活体寄存器（`artifacts/usb/factory-*.txt`）。
+- 厂内核里 **`unbind/bind` 不能用**：adb 跑在这颗 WiFi 上，解绑即断线。
+- 自己改 initramfs 的 `init.c` 后必须手工重编 `init`；一次 sed 吃掉注释结尾，`sleep()` 被吞，
+  白跑一轮（日志只到 1.2 s）。
+
+## 本轮最后一串（`usm14`–`usm22`）：HS 通了，卡在中断
+
+| 镜像 | 改动 | 结果 |
+|---|---|---|
+| `usm14` | squelch 0x0e（对齐厂方回读的 `0x6e`）+ 序列后清 `UTMI+0x52` | 仍 full-speed |
+| `usm15` | **`hub_port_reset()` 复位前 `usb_power_saving_enable(hcd,false)`**（厂方 `core/hub.c` 补丁） | **`new high-speed USB device`、`bmcs=0x508`** ✓ |
+| `usm16` | qTD/QH dma pool 改 128 字节对齐（厂方 `ehci-mem.c` 补丁） | 仍 `-110` |
+| `usm17/18` | 打印 async/端点 QH 覆盖区 | QH 正常（addr0/EP0/MPS64/HS，`qtd_next` 有效） |
+| `usm19` | `ehci_irq` 计数 | **`irqs=0`**：中断处理从未进入 |
+| `usm20` | 直接读 GICD（0x16001000） | hwirq 68 `en=1 pend=0 act=0` ⟹ **线没被拉起**，不是没使能 |
+| `usm21` | 补完厂方 chirp 补丁（复位期间压平 eye 参数 + UTMI 复位脉冲） | 无变化 |
+| `usm22` | 实验：置 `hcmisc` bit2 | 见 HANDOFF（若仍未通，则不是这一位） |
+
+**厂方 `/proc/interrupts` 对照**（活体，决定性）：
+
+```
+68: 5969 5511 GIC-0 68 Level ehci_hcd:usb3     ← 同一条线，厂内核正常触发
+```
+
+⟹ SPI 36 没写错；是我们的控制器不拉线。下一步见 HANDOFF 第五节。

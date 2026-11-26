@@ -4,76 +4,138 @@
 > 工作分支：`~/coding/m7642-build/kernel/linux-git` 的 **`m7642-usb-mstar`**（基线 `m7642-7.3.5` 保持干净）。
 > 路线：**整体移植厂方 EHCI 栈**（用户选定）。
 
-## 一、当前状态（最后更新 2026-11-26 17:0x）
+## 一、当前状态（2026-11-26 18:0x）
 
-**能编译、能链接、能刷机；首次上机未回来，待双跑判定。**
+**设备已经被认成 high-speed 并同意被复位使能了（`new high-speed USB device`）。
+剩下两件事：① 芯片不产生中断（`ehci_irq` 计数恒 0，GIC 侧 hwirq 68 已使能但从不 pending）；
+② 第一个控制传输超时（`device descriptor read/64, error -110`）。**
 
-- vmlinux 8,074,032 B，`Mstar_ehc_init` 字符串在镜像内 ⟹ 厂方驱动真正参与编译并注册
-- 镜像 `out/m7642-usm4.img`（`e4156a72c99ecd2a4599be4f377b2dd8`）：刷写/槽校验通过，启动流程走完，
-  **204 s 未回来**（单次不算证据）
-- 基线镜像仍可用：`out/m7642-klog.img`（`1a26bcfeb433…`），`run-image.sh klog` 4/4 通过
+- 工具链正常：每轮 `build-image.sh` → `run-image.sh`，**每次上机都有完整 dmesg**（见第二节，本轮最大的方法学进步）
+- 最近镜像 `out/m7642-usm13.img`（`ba09d7b9…`），启动 25 s 返回，判定 RAN
+- 基线镜像 `out/m7642-klog.img`（`1a26bcfe…`）仍可用
 
-## 二、移植做法（可复现）
+```
+[1.06] Mstar-ehci-3: EHCI Host Controller / hub 1-0:1.0: 1 port detected
+[1.08] [usb-diag] usb_add_hcd(Mstar-ehci-3, irq=13) -> 0
+[2.39] usb 1-1: new high-speed USB device number 2 using Mstar-ehci-3   ← HS ✓
+[2.54] [usb-diag] poll1 PORTSC=0x0000000d ccs=1 pe=1
+       [usb-diag] poll1 gicd hwirq68: en=1 pend=0        ← 线没被拉起
+       [usb-diag] poll1 irqs=0                            ← 中断处理从未进入
+[7.40] usb 1-1: device descriptor read/64, error -110
+```
 
-1. **干净剥离**：以官方 `v4.9.118`（`git.kernel.org` plain 文件）为基准，与厂方树
-   `~/coding/m7642-build/kernel/mstar-4.9` 逐文件 diff → `patches/usb-mstar-4.9/*.patch`
-   （9 个文件，含 `include/linux/usb/hcd.h`）。**判据**：补丁回放到官方 4.9 副本后与厂方树逐字节一致 ✓
-2. **对 7.3.5 可移植性**：`ehci.h`、`ehci-hub.c`、`ehci-timer.c`、`core/urb.c` 干净应用；其余 32 处冲突。
-3. **已采纳的适配**（都在 `m7642-usb-mstar` 分支）：
-   | 位置 | 处理 |
-   |---|---|
-   | `CONFIG_MP_USB_MSTAR` | 新增 Kconfig 并启用（**否则厂方代码全被 `#if` 编译掉**） |
-   | `include/linux/usb/hcd.h` | 打上厂方字段补丁（`utmi_base/ehc_base/bc_base/port_index/ms_flag`） |
-   | `ehci_hcd_init` | 7.3.5 无平台驱动注册点 → 显式注册 `third_ehci_hcd_mstar_driver` + `ehci_init_driver(&ehci_mstar_hc_driver)` |
-   | `ehci.h` | 厂方的 `bmcs` 寄存器不存在于任何树 → 端口速度改用 PORTSC 位 |
-   | `ehci-hcd.c` | `hcmisc` 那块 ECO 门控掉（在握手之后，不影响超时）；`Chip_Read_Memory` 注释掉 |
-   | `ehci-mstar.c` | `.remove` 改 void（5.0 签名） |
-   | `core/hcd.c` | `hcd_readb/hcd_writeb` 厂方只有声明 → 按语义实现 |
-   | `core/hub.c`、`core/message.c` | **回退基线**（其厂方补丁只关乎快连日志/省电/断连，枚举不需要） |
-   | `drivers/phy/mstar/*` | 关闭（`PHY_MSTAR_M7642_USB2=n`），与厂方驱动符号冲突；厂方驱动自己跑序列 |
-   | DT | 新增 `/ { Mstar-ehci-3 { compatible="Mstar-ehci-3"; interrupts=<GIC_SPI 36 …>; }; };` |
-   | `mstar_pm_base` | 新增 `postcore_initcall` 提前 `ioremap(0x1f000000, 0xa00000)`（本地只有 MMC/EMAC 会设它，可能太晚） |
+端口寄存器与厂方**完全一致**（`bmcs=0x508` = bit10 high-speed、`USBSTS=0xe000` 语义、
+`FRINDEX` 递增、`CONFIGFLAG=1`、`PORTSC=connect|PE`），所以寄存器这一层已经没问题。
 
-## 三、已确证的事实（实测，可作前提）
+## 二、★ 观测通道：内核侧 dmesg 信标（本轮新增，务必先用它）
 
-1. `Mstar-ehci-3` 就是 WiFi 那颗：解绑它 `0e8d:7663` 消失，重绑回来；IRQ 68（GIC SPI 36）。
-2. 厂方 `mstar_pm_base = 0xffffff800a000000`（两条独立证据：镜像内 PA `0x21558048` 的全局值 +
-   `/proc/vmallocinfo` 的 `phys=1f000000` 条目）；port 3 = `pm + 0x22600` = **PA `0x1f222600`**
-   （UTMI `0x222900`、USBC `0x222400`、BC `0x222000`）。
-3. 布局是**分裂式**，`split-registers` 正确：透过厂方 VA 读得 `caps=0x01000010`、`HCSPARAMS=1`、
-   `HCCPARAMS=6`。
-4. 厂方 probe 顺序：`set_utmi_param` → `Titania3_series_start_ehc`（414 行，含 MIU）→
-   `usb_bc_enable(hcd,false)` → `usb_add_hcd`。
-5. `ehci_reset()` 与主线 7.3.5 逐行相同（厂方只多两个 `#if`，其一在握手之后）⟹ `-110` 不是缺补丁。
+以前的判据只有"盒子回不回来"，一个挂死等于零信息。现在：
 
-## 四、已排除（不要再试）
+- `arch/arm64/kernel/m7642-logdump.c`：`postcore_initcall` 里起一个 1 Hz timer，
+  每秒把 dmesg 写进 **报告页 `0x23081000` + 日志页 `0x23082000`**（格式与 `/init` 相同，
+  `ver=4` 区分：`/init` 写 `ver=3`）
+- DTS `reserved-memory` 新增 `m7642-channel@23081000`（**mapped，不是 no-map**）：
+  这两个页从页分配器里摘出去了，所以周期性 dump 不会写坏内核自己的内存
+- 单 CPU 自旋不会阻止另一个 CPU 上的 timer ⟹ **probe 挂死也能读到它死前最后几行**
+- `run-image.sh` 不用改：它本来就是读这两个页
 
-时钟/PM（`clkgen 0x1f201000` 两内核逐字节相同；`clk_ignore_unused` 无效）、DT 解析、OTG 分支
-（`_USB_ENABLE_OTG_P2` 未定义）、probeRW 读宽（`r32` 与字节读一致）、RIU bank-select（厂方树无实现）、
-TrustZone 编程（厂方树无代码）、厂方 DTB 的 USB 属性（只有 `compatible`）、
-`DYNAMIC_MIU_SIZE_MAPPING`/`USB_MSTAR_BDMA`（均未定义，不编译）。
+## 三、本轮解决的问题（每一条都是实测确认的）
 
-## 五、未定 / 待查
+| # | 问题 | 真相 | 修法 |
+|---|---|---|---|
+| 1 | 盒子 204/241 s 才回来、报告页没写 | **厂方上电序列里 `while (CA_END == 0);` 是死循环**，CA 校准永远不完成（因为地址全错，见 #2） | 改成 100 ms 限时轮询，超时打印并**中止序列**，让内核继续跑到 `/init` |
+| 2 | 端口 3 的寄存器读出来全是 0 | 厂方源码树里的 `_MSTAR_*2_BASE` 是 **m7322** 的值（`0x27200/0x27000/0x44C00`）。m7642 的真实窗口（厂方二进制反汇编）是 **`pm+0x22600/0x22900/0x22400/0x22000`**，即 PA **`0x1f02_2600`** 一带 | 改 `ehci-mstar-40932.h`（顺手改 `m7642-usb-eco.h`） |
+| 3 | `request interrupt 228 failed` (-EINVAL) | `ENABLE_IRQ_REMAP` 把 DT 的 IRQ 换成厂方内部号 `E_IRQEXPL_UHC2P2`(228)，那不是 Linux virq | DT 优先，仅当解析失败才回退 |
+| 4 | `usb_add_hcd` 成功但**永远看不到设备** | **操作寄存器布局不是标准 EHCI**：本芯片 `CONFIGFLAG` 在 `caps+0x1c`、**`PORTSC` 在 `caps+0x20`**（标准是 0x44），`bmcs` 在 0x30。用标准偏移时所有操作寄存器都读错，PORTSC 恒为 `0x20` | 移植厂方 `ehci_def.h` 的 `MP_USB_MSTAR` 分支（`ehci_regs` 布局） |
+| 5 | 设备被报成 full-speed | 端口速度在 **`bmcs` 的 bit 10:9**（厂方 `ehci_mstar_port_speed`），原移植里没有 `bmcs` 成员，占位代码读的是 PORTSC 的 bit 27:26（恒 0） | 按厂方实现读 `bmcs` |
+| 6 | — | UPLL：m7642 机器码只在 `UTMI+0x44` 置 bit0（不是 m7322 的 `0x10e0` 序列），而 `ENABLE_UPLL_SETTING` 没定义 ⟹ 整段被编译掉 | 按 m7642 补上 |
+| 7 | 设备被报 full-speed（PHY 已正常） | 厂方驱动 probe 结束时**把 PHY 放进省电模式**，而端口复位必须先把 PHY 唤醒——厂方的 `core/hub.c` 补丁就是干这个的（我们一直没打） | `hub_port_reset()` 里复位前 `usb_power_saving_enable(hcd,false)` + 清 `UTMI+0x52`，复位后恢复 |
+| 8 | — | qTD/QH 的 dma pool 必须 **128 字节对齐**（`_USB_128_ALIGMENT=1`，厂方 `ehci-mem.c` 有此补丁，我们只对齐了结构体没对齐 pool） | 四个 pool 全部改 128 |
+| 9 | — | squelch 默认值：厂方四个控制器回读 `UTMI+0x2a` 都是 `0x6e` ⟹ squelch=0x0e，我们头文件是 0x02 | 改 `UTMI_DISCON_LEVEL_2A` |
 
-- **为什么首次上机未回来**：未定位。可能是厂方驱动 probe 卡住、EHCI 启动卡住，或单纯的 flaky。
-  ⇒ 下一轮先双跑 `usm4`。
-- `core/hcd.c` 的 4 处厂方 hunk **仍未打上**（含 URB 的 **PA↔BUS 平移 `phys+0x20000000`**）。
-  枚举前不影响 probe，一旦要真正传输就必须补。
-- `core/hub.c` 的 20 处厂方 hunk 未采纳（端口断开/PE 清理/省电调用点）。
+### 关键地址（已定稿，不要再改）
 
-## 六、工具
+| 用途 | 地址 |
+|---|---|
+| `Mstar-ehci-3` 的 UHC（EHCI 寄存器组） | **`0x1f022600`**（`pm+0x22600`） |
+| UTMI | `0x1f022900`（`pm+0x22900`） |
+| USBC | `0x1f022400`（`pm+0x22400`） |
+| BC | `0x1f022000`（`pm+0x22000`） |
+| GIC | SPI 36，本内核里 virq **13**（动态 sparse 分配，`hwirq=68` 已核对） |
+
+> ⚠ 旧文档里的 `0x1f222600` 是**算术笔误**（多算了一个 0x200000）。这个笔误让前面几轮
+> 一直在 0x1f22_xxxx 找控制器，而正确的窗口在 0x1f02_xxxx。判据：`0x1f204800`（port 1）
+> 在 `pm+0x204800`，port 3 在 `pm+0x22600`——同一个 `mstar_pm_base`，没有额外偏移。
+
+## 四、厂方内核（golden）参考数据
+
+`artifacts/usb/factory-*.txt`：在 Android（厂内核）里用 `probeRW op=r32` 抓的**活体**寄存器：
+
+```
+0x1f022600: 00000010 00000100 00000001 00000000 00000006 …   caps
+caps+0x1c = 1        CONFIGFLAG
+caps+0x20 = 0x00000805  PORTSC: connect|PE   ← 设备在跑 480 Mbit
+caps+0x28 = 0xe000   USBSTS: RECL|PSS|ASS
+caps+0x30 = 0x508    bmcs: bit10=1 ⟹ (bmcs>>9)&3 == 2 ⟹ high speed
+caps+0x38 = 递增      FRINDEX
+```
+
+新增探针：`probes/hcdinfo`（用 `usb_bus_type`/root-hub 找到 `usb_hcd`，打印 `regs`/`caps`/
+`PORTSC`——注意厂内核里平台设备的 drvdata 是空的，只能从根 hub 反推）、
+`probes/probeG`（按符号名 dump 机器码，`artifacts/disasm/ehci_hub_status_data.asm` 就是它抓的）。
+
+## 五、当前的障碍：没有中断 + 首个控制传输超时
+
+### 事实（全部实测）
+
+| 项 | 值 | 说明 |
+|---|---|---|
+| `ehci_irq` 进入次数 | **0**（5 s 内 8 次采样） | 处理函数从未被调用 |
+| GICD hwirq 68（SPI 36） | `en=1 pend=0 act=0` | **中断线没有被拉起**，不是"没使能" |
+| 厂方 `/proc/interrupts` | `68: 5969 5511 GIC-0 68 Level ehci_hcd:usb3` | 同一条线在厂内核正常触发 ⟹ SPI 36 是对的 |
+| USBINTR | `0x37`（INT\|ERR\|PCD\|FATAL\|IAA） | 控制器侧已开启 |
+| USBSTS | `0x8004`（PCD\|ASS） | PCD 已置位但线仍未拉起 |
+| 控制 QH 覆盖区 | `info1=40406000`（addr0/EP0/MPS64/**HS**）`qtd_next=20c01200 token=0` | QH 本身正常 |
+
+⟹ 芯片把"事件"记在 USBSTS 里，却没有把它的 IRQ 输出拉起来。可疑点（下一轮按顺序验）：
+1. `hcmisc`（`caps+0x24`）：我们 `0xc1`，厂方**连着设备**时 `0xc5`（bit2）。其它空闲端口都是 `0xc1`。
+2. 厂方 `core/hub.c` 的 `_USB_HS_CHIRP_PATCH` 段还有一半没打：**复位循环内部**
+   先把 eye 参数压成 `0x10/0x00/0x00/0x00`、复位完成后恢复，并在复位前检查/置 `RUN`。
+   这段用 `hcd_readb/hcd_writeb`；我们的实现是**平坦**的（`hcd->regs + offset`），
+   而厂方语义很可能带 2× 分裂映射——先核对这一点，再照抄。
+3. 首个控制传输超时也可能只是"没有中断 ⟹ 完成事件没人收割"（qTD 覆盖区的 `token=0`
+   说明控制器可能已经跑完了）。所以**中断优先**。
+
+判据：任何一轮修好后应当同时出现 `irqs>0` 与 `idVendor=0e8d idProduct=7663`。
+
+## 六、再往后（顺序）
+
+1. HS 起来后应能读到 `idVendor=0e8d idProduct=7663`（厂方 `/sys/bus/usb/devices/3-1/speed` = **480**）
+2. 驱动：本树 `mt7615` 支持 MT7663（`mt7615/usb.c` 里有 `MT7663_FIRMWARE_N9`/`MT7663_ROM_PATCH`），
+   固件名对应 `~/coding/m7642-build/fw-mt7663/mediatek/mt7663_n9_rebb.bin` 与 `mt7663pr2h_rebb.bin`。
+   需要 `CONFIG_MT7615E`/USB、`CONFIG_MT76_CONNAC_LIB`、`CONFIG_MAC80211`、`CONFIG_CFG80211`
+   + 固件进 initramfs 或 `CONFIG_EXTRA_FIRMWARE`
+3. 真正跑传输时才有意义的两块厂方 hunk（现在可以确认**不需要**）：
+   `core/hcd.c` 的 `BUS_PA_PATCH` 段在厂方构建里也未定义（已 grep 确认），所以没有 PA↔BUS 平移
+
+## 七、工具
 
 | 工具 | 用途 |
 |---|---|
 | `tools/host/run-image.sh <tag>` | 刷写+启动+读回+判定（pidfile 串行化 adb） |
 | `tools/host/build-image.sh linux-735-base <tag>` | 构建+容器化（DTB 陈旧防护） |
-| `probes/probeRW` | 物理内存读写：`op=r32`（32 位）、`op=wt`（写后读回）；**rmmod 必须用 toybox** |
-| `probes/pmbase` | 读厂内核 `mstar_pm_base` 并透过其 VA 读窗口（厂内核无 `CONFIG_KALLSYMS_ALL`，数据符号查不到） |
+| `probes/probeRW` | 厂内核里读写物理内存：`op=r32`（32 位）/`op=wt`（写后读回） |
+| `probes/probeG` | 按符号名 dump 厂内核机器码 / 调函数 |
+| `probes/hcdinfo` | 厂内核里打印 `usb_hcd` 的 `regs`/`caps`/`PORTSC`（drvdata 是空的，走根 hub） |
+| `artifacts/usb/` | 厂方活体寄存器 dump（`factory-*.txt`），比对基准 |
 
-## 七、血账（方法学）
+## 八、血账（本轮新增）
 
-1. **同一镜像会时通时挂** ⟹ 每个结论至少两跑。
-2. **诊断代码必须参数门控**：probe 里一段未门控的 RIU 扫描曾造成一整天的假"挂死"。
-3. **`make` 失败仍会用旧 `.dtb`**，`| tail` 又会吞掉退出码 ⟹ 三次改的是空气。
-4. `probeRW` 逐字节读对本 SoC 的 RIU 不可靠，用 `r32`。
-5. 后台任务输出接 `tail` 会缓冲到结束，用 `tee`。
+1. **`| tail` 会吞掉 make 的退出码**，`make` 失败仍用旧镜像 —— `build-image.sh` 已 `pipefail`，
+   但**手工 make 时别接 `tail`**。
+2. **改 initramfs 里的 `init.c` 后要手工重编 `init`**（`aarch64-…-gcc -static`），
+   否则镜像里还是旧 init；一次 sed 把注释的 `*/` 吃掉，`sleep()` 被吞，白跑一轮。
+3. **厂内核里的 `unbind/bind` 不能用来观测**：adb 走的就是这颗 USB WiFi，解绑即断线。
+4. 厂内核的 dmesg ring 很小，Android 起来 10 s 就开始滚 ⟹ 想抓厂方启动日志必须**在
+   `boot_completed` 后 2 s 内**读，否则只剩寄存器这一条路。
+5. 同一镜像"挂住"也曾是**内核侧死循环**而不是硬件问题；先加限时/信标，再谈别的。
