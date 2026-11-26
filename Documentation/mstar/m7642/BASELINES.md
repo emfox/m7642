@@ -22,6 +22,7 @@
 | 3 | **up1**：上游形态 EHCI glue（`ehci-mstar.c` + phy 驱动 + DTS），**MT7663 枚举** | `m7642-up1.img` | `cdec8c59881b7a5227d4a61ac8a60189` | `m7642-up1` → 分支 `m7642-usb-upstream` | `probes/configs/m7642-735-up1.config` | ✅ 3 跑通过（含 1 次整槽校验） |
 | 4 | **wu1**：up1 + 完整 WiFi 栈（NET/WLAN/CFG80211/MAC80211/MT76/MT7663U）+ 固件走 `EXTRA_FIRMWARE` | `m7642-wu1.img` | `f466e12e519610adc280a0e4be692e74` | 同上 | `probes/configs/m7642-735-wifi-up.config` | ❌ `/init` 之前挂死（NO RETURN，数据未取得） |
 | 5 | **wu2**：up1 + `NET/WLAN/CFG80211/MAC80211`（**无 mt76**） | `m7642-wu2.img` | `15d7eeb25cba60b9b3f080e6539b5272` | `m7642-up1` | `probes/configs/m7642-735-wifi-up-nodrv.config` | ✅ 跑通并枚举 |
+| 6 | **wu3**：wu1 但 `CONFIG_EXTRA_FIRMWARE=""`（固件缺席） | `m7642-wu3.img` | `ee24049d8c76f173ec3d09b4f801af38` | `m7642-up1` | `probes/configs/m7642-735-wifi-up-nofw.config` | ❌ 同样挂死 ⟹ 挂点在 mt7663u probe，不在固件 |
 | — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…`（见 HANDOFF） | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`，分支 **`m7642-usb-mstar`**
