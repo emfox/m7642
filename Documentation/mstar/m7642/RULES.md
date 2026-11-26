@@ -49,9 +49,18 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
 - 功率读数会失效（读到 0 W 但设备在跑）：不是唯一判据。
 - 后台任务输出**不要接 `tail`**（缓冲到结束才出），用 `tee` 到文件。
 
+## 六·补、本轮新增的两条硬约束
+
+- **initramfs 不许放固件**：把 mt7663 的两个 .bin（720 KiB）放进
+  `initramfs/lib/firmware/` 会让内核在 `/init` 之前挂死（同代码同 config，
+  移出去立刻恢复）。固件用 `CONFIG_EXTRA_FIRMWARE` 编进内核。
+- **不要在 timer/软中断里 `panic()`**：tramp 交接要整块切世界（TTBR/TCR），只能在进程上下文；
+  从 timer 里 panic 会把盒子挂死（那次提交已 revert，见 BASELINES.md）。
+
 ## 七、已知未解
 
 1. 我们内核写 eMMC 不落盘（`FLUSH_CACHE` 完成判定未修）。
 2. `ramoops` 内核侧三段已验证，Android 不导出。
-3. **USB WiFi（MT7663）**：厂方 EHCI 驱动已移植进 7.3.5 并能编译链接，首次上机未回来（需双跑，见
-   `USB-WIFI-HANDOFF.md`）。
+3. **USB WiFi（MT7663）**：**已枚举成功**（基线 bl2，`idVendor=0e8d idProduct=7663`）；
+   仍未解的两项：① 这颗 UHC 不拉中断线（靠 2 ms 轮询代偿）；② WiFi 驱动（mt7615）未跑通。
+   见 `USB-WIFI-HANDOFF.md` 第五节。

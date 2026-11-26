@@ -100,10 +100,18 @@ usb_dma_window: usb-dma-window {
      `NET` → `NETDEVICES` → `WLAN` → `WLAN_VENDOR_MEDIATEK` → `MT76_CORE`/`MT76_USB`
      → `MT7615_COMMON` → `MT7663U`，再加 `CFG80211`、`MAC80211`
      （当前内核原本 `CONFIG_NET is not set`，整棵 wireless 树都没被解析）
-   - 配置已存：`probes/configs/m7642-735-wifi-usb.config`（镜像 `out/m7642-usm64.img`）
-   - **结果：内核跑不回来**。`usm64`/`usm65` 都是 `NO RETURN`（430 s / 437 s），
-     连新加的"30 s 没到 /init 就 panic"看门狗都没触发 ⟹ 挂死时**中断被关**（timer 不跑），
-     或者挂得比 timer 更早。这是下一轮第一件事。
+   - 配置已存：`probes/configs/m7642-735-wifi-usb.config`（历史镜像 `out/m7642-usm64.img`）
+   - **★ 已查明当时为什么"跑不回来"：不是网络栈，而是 initramfs 里那 720 KiB 固件。**
+     证据链（同一代码、同一 config）：
+     * `initramfs/lib/firmware/mediatek/*.bin` 在 ⟹ `NO RETURN`（430 s / 201 s 两次）
+     * 只把这两个 .bin 移出 initramfs ⟹ **立刻 RAN 并枚举成功**（bl2 就是这样验的）
+     ⟹ 挂死与 `CONFIG_NET`/`NETDEVICES`/`mt76` **无关**（那几个符号当时都在）。
+   - **所以下一轮要试的第一件事**：网络栈配置 + 固件改用
+     `CONFIG_EXTRA_FIRMWARE="mediatek/mt7663pr2h_rebb.bin mediatek/mt7663_n9_rebb.bin"`
+     + `CONFIG_EXTRA_FIRMWARE_DIR="~/coding/m7642-build/fw-mt7663"`
+     （固件编进内核，initramfs 保持现在这 788 KiB 不变）。
+   - 判断成功：dmesg 里出现 `mt7663u`/`mt76x0` 探针与 firmware 加载信息、
+     且 `ls /sys/class/net` 里有 `wlanX`（首版 initramfs 里没有 ip 工具，看 dmesg 即可）。
    - 已知可用镜像：**基线 bl2**（`out/m7642-bl2.img`，md5 `5c6bf281…`，2 跑枚举成功，
   见 [BASELINES.md](BASELINES.md)）。历史上第一张枚举成功的镜像是 `out/m7642-usm63.img`
   （`489f6522…`）。

@@ -1,12 +1,38 @@
-> **动手前先读 [RULES.md](RULES.md)** —— 用失败换来的硬约束（跑镜像的路线、电源时序、adb 会撒谎、判据、DTB 编译陷阱）。
+# ★ 新会话从这里开始（2026-11-26 22:0x）
+
+> **先读这三个，再动手：**
+> 1. **[BASELINES.md](BASELINES.md)** —— 两级基线（`bl1` 裸内核 / `bl2` **MT7663 已枚举**）、
+>    镜像与 config 的 md5、git tag、**怎么跑 / 怎么读 dmesg / 怎么换 `/init`、怎么回退**。
+>    一键复现：`tools/host/build-baseline.sh bl1|bl2`；快速一轮：`FAST=1 tools/host/run-image.sh bl2`。
+> 2. **[RULES.md](RULES.md)** —— 用失败换来的硬约束（路线、电源时序、adb 会撒谎、四校验、判据）。
+> 3. **[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— USB 移植的完整状态：**枚举已成功**、
+>    根因（地址窗口 `PA = bus + 0x20000000`，用 `dma-ranges` 表达）、还剩什么（中断、WiFi 驱动）。
 >
-> **基线在这里：[baseline.md](baseline.md)** —— 2026-11-26 11:23 实测确认能跑的镜像（`klog.img` `1a26bcfe…`）、
-> 路线（`adb reboot recovery`，**不是** BCB）、以及读回 dmesg 的完整配方。不要再用 11-26 白天的"挂住"结论。
+> 历史/背景：[usb-port.md](usb-port.md)（逐轮日志）、[baseline.md](baseline.md)（最早的跑镜像路线）、
+> [confirmed-facts.md](confirmed-facts.md)（实测事实库）。
 
-> **USB / WiFi 移植单独有交接文件：[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— 当前状态、
-> 移植做法、已确证事实、已排除项与工具。路线已定为**整体移植厂方 EHCI 栈**（分支 `m7642-usb-mstar`），
-> 现在能编译链接并已刷机，首次上机未回来（待双跑）。`usb-port.md` 只是逐轮历史，结论以它为准。
+## 下一步的两个任务（用户 22:00 定）
 
+### 任务 1：把 USB 成果重写成**上游可提交**的形态
+见 **[UPSTREAM-PLAN.md](UPSTREAM-PLAN.md)**：地址窗口→`dma-ranges`（已做）、16 位寄存器→
+`split-registers`（上游已有）、PHY 序列→`drivers/phy/`、寄存器布局差异→私有 struct/glue、
+`CONFIG_MP_USB_MSTAR` 必须消失；核心文件（`hub.c`/`hcd.c`/`ehci-q.c`）里的 SoC 分支全部清零。
+验收判据与 commit 顺序都在那份文档里。
+
+### 任务 2：继续搞通 WiFi（`mt7615`/MT7663）
+**上一轮"开网络栈就挂死"已经查明不是网络栈**：是 initramfs 里那 720 KiB 固件
+（同代码同 config，把固件移出去就 RAN+枚举）。所以下一步是：
+
+1. 用 `probes/configs/m7642-735-wifi-usb.config`（NET/NETDEVICES/WLAN/CFG80211/MAC80211/
+   MT76_CORE/USB/MT7615_COMMON/MT7663U 都开）做底
+2. 固件**不要**放 initramfs，改用
+   `CONFIG_EXTRA_FIRMWARE="mediatek/mt7663pr2h_rebb.bin mediatek/m7663_n9_rebb.bin"` +
+   `CONFIG_EXTRA_FIRMWARE_DIR="~/coding/m7642-build/fw-mt7663"`
+   （内核自身路径是 `mediatek/xxx.bin`，目录取 `.../fw-mt7663/mediatek` 的上一级）
+3. 判据：dmesg 出现 `mt7663u` 探针 / firmware 加载 / `wlan` 注册；注意中断仍不通，
+   现在靠 2 ms 轮询 `ehci_irq` 代偿（`ehci-hcd.c` 里的 `m7642_start_irq_poll`）
+4. 若又挂死：按 `USB-WIFI-HANDOFF.md` 里的层级顺序二分配置（`NET`→`NETDEVICES`→`WLAN`→
+   `CFG80211`→`MAC80211`→`mt76`→`MT7663U`），每级两跑
 
 # 交接：当前状态与下一步（2026-11-26 23:4x 重写）
 

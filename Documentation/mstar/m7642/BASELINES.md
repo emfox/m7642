@@ -15,15 +15,22 @@
 
 ## 一、基线总表
 
-| # | 名称 | 镜像（`out/`） | md5 | 内核提交 | config | 状态 |
+| # | 名称 | 镜像（`out/`） | 镜像 md5（当次产物） | git tag | config 文件（**归一化** md5） | 状态 |
 |---|---|---|---|---|---|---|
-| 1 | **bl1**（裸 7.3.5 + dmesg 通道） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `254c5bbd8` | `probes/configs/m7642-bl1.config`（md5 `b35b3268…`） | ✅ 2 跑通过 |
-| 2 | **bl2**（+ 厂方 EHCI 栈，**MT7663 枚举**） | `m7642-bl2.img` | `5c6bf281357e1500c53da400ea83ba3d` | `254c5bbd8` | `probes/configs/m7642-bl2.config`（md5 `b114af6f…`，归一化后 `1aaf0f59…`） | ✅ 2 跑通过 |
-| — | klog（历史，一号基线的前身） | `m7642-klog.img` | `1a26bcfeb433…`（见 HANDOFF） | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
+| 1 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8` | `probes/configs/m7642-bl1.config`（`b35b32680cc08e202b8cb457ae9678a0`） | ✅ 2 跑通过 |
+| 2 | **bl2**：+ 厂方 EHCI 栈，**MT7663 枚举** | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8` | `probes/configs/m7642-bl2.config`（`1aaf0f59a39e85b9acd5aaa78de725fa`） | ✅ 3 跑通过 |
+| — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…`（见 HANDOFF） | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`，分支 **`m7642-usb-mstar`**
-- 基线 `254c5bbd8` = `9f5e35f94`（USB 枚举成功）+ revert 掉"卡死 panic 看门狗"
+- **两个基线共用同一个代码提交**，差别只有 `.config` 里 6 个 USB 符号（见下表）——
+  这正是上游的常态：**代码进 git，配置不进 git**。所以"基线"是 **(git tag, config 文件) 这一对**。
 - 构建树（out-of-tree）：`~/coding/m7642-build/kernel/linux-735-base`
+
+> ⚠ **镜像 md5 不是稳定身份**。同一对 (tag, config) 重复构建，md5 也会变
+> （内核版本串/initramfs 里文件 mtime 等）。镜像 md5 只用来指认"磁盘上这一份产物"；
+> **基线的可复现性靠"跑"来验证，不靠哈希**。
+> 一键复现/校验：`tools/host/build-baseline.sh bl1|bl2 [--check]`（会校验 tag、config md5，
+> 再用它构建，最后提示去 `run-image.sh` 验证行为）。
 
 ### 两级台阶的差别（就这些）
 
@@ -148,14 +155,21 @@ bl1 (裸内核 + dmesg 通道)
 ## 六、复现（从零重建某一级）
 
 ```sh
-cd ~/coding/m7642-build/kernel/linux-git
-git checkout m7642-usb-mstar            # 基线提交见上表
+cd ~/coding/m7642
+tools/host/build-baseline.sh bl2 --check   # 只校验：tag 指向、config 是否"归一化"
+tools/host/build-baseline.sh bl2           # 用归档的 (tag, config) 重建镜像
+FAST=1 tools/host/run-image.sh bl2         # 验证行为（看 BASELINES 的"应看到"标记）
+```
+
+手工等价步骤（脚本内部就是这些）：
+
+```sh
+git -C ~/coding/m7642-build/kernel/linux-git checkout m7642-bl2
 cp ~/coding/m7642/probes/configs/m7642-bl2.config \
    ~/coding/m7642-build/kernel/linux-735-base/.config
-make O=~/coding/m7642-build/kernel/linux-735-base ARCH=arm64 \
-     CROSS_COMPILE=aarch64-buildroot-linux-gnu- olddefconfig
-cd ~/coding/m7642 && tools/host/build-image.sh linux-735-base bl2
-# 产物 md5 应等于上表的 md5（若不等：先 diff .config，再看 kernel 版本行）
+make -C ~/coding/m7642-build/kernel/linux-git O=~/coding/m7642-build/kernel/linux-735-base \
+     ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- olddefconfig
+~/coding/m7642/tools/host/build-image.sh linux-735-base bl2
 ```
 
 > 注：`olddefconfig` 会把手写 config 归一化（`# CONFIG_X is not set` 的位置/写法会变），
