@@ -28,8 +28,8 @@
 |---|---|---|---|
 | 1 | `usb: ehci: support the MStar UHC operational register map` | `ehci.h` 加 `mstar_uhc` 标志 + `ehci_cfgflag_reg()`/`ehci_port_status_reg()`/bmcs 速度解码；`ehci-hcd/hub/dbg/timer.c` 的调用点改为访问器 | ~90 行 |
 | 2 | `usb: ehci: use 128-byte descriptor alignment on the MStar UHC` | `ehci-mem.c` 的 dma_pool 对齐 | 6 行 |
-| 3 | `phy: mstar: add the m7642 USB2 UTMI PHY driver` | PHY 驱动（`phy_ops`：init/power_on/power_off/exit）+ 逐字保留的厂方时序 + binding | ~600 行 |
-| 4 | `usb: host: add the MStar m7642 EHCI glue` | glue：取资源 → `phy_init` → local-mem 池 → `usb_add_hcd`；`hub_control` 复位前唤醒 PHY；顶层中断屏蔽位 | ~230 行 |
+| 3 | `phy: mstar: add the m7642 USB2 UTMI PHY driver` | PHY 驱动（`phy_ops`：init/power_on/power_off/exit）+ 厂方时序（已去掉调试 pr_info）+ binding | ~580 行 |
+| 4 | `usb: host: add the MStar m7642 EHCI glue` | glue：取资源 → `phy_init`/`phy_power_on` → DT `memory-region` 的 URB 池（`dma_map_resource` 换算总线地址）→ `usb_add_hcd`；顶层中断屏蔽位 | ~215 行 |
 | 5 | `arm64: dts: mstar: describe the USB port the WiFi module sits on` | dtsi（`usb-dma-window` + ehci3 + phy3）+ 板级 DTS（4 MiB DMA 池） | ~60 行 |
 | 6 | `arm64: m7642: dmesg beacon` | **仅 bring-up，不上游**：`/init` 之前的挂死可读 | 70 行 |
 
@@ -66,22 +66,32 @@ git grep -inE "mstar|m7642" -- drivers/usb/core drivers/usb/host/ehci-hcd.c \
 1. `ehci-mstar.c` 里直接清顶层 INTC 屏蔽位（正解是给这颗 INTC 写 irqchip 驱动）；
 2. 4 MiB local-mem 池的地址是板级常量（应当由 DT 描述并按 phandle 取）。
 
-## 五、还没做的
+## 五、这一轮做掉的 A/B（都在真机上跑过）
+
+| 问题 | 实验 | 结果 | 处置 |
+|---|---|---|---|
+| 128 字节 qTD/QH 对齐是否必需 | 把 `ehci-mem.c` 的对齐改回 32（`ab32`） | **仍能枚举**（`0e8d:7663`） | 保留（厂方就是这么设的、且注释写明是本芯片按 128 字节行取/回写），但把"枚举不需要它"记在这里，等 WiFi 真跑起来再复核 |
+| 端口复位前唤醒 PHY 是否必需 | 去掉 `hub_control` 里的 `phy_power_on()`（`abphy`） | **仍以 high-speed 枚举** | 我们从不给 PHY 断电，所以那次"唤醒"本来就是空操作。改成 probe 里 `phy_init` 之后调一次 `phy_power_on()`，删掉 `hub_control` 覆写（少 15 行 + 一处 hack） |
+| PHY 时序里的 `pr_info` 噪声 | 逐条删除（9 处 → 2 处） | 枚举不受影响（`clean1`） | 已删除并折进 PHY 提交 |
+
+对应镜像：`ab32` / `abphy` / `clean1`（见 `BASELINES.md` 的说明与 `probes/configs/`）。
+
+## 六、还没做的
 
 1. **`mstar,m7642-intc` irqchip 驱动**。做完之后 glue 里那句写寄存器可以删掉，且这颗 SoC 上
    所有外设（IR/eMMC/CEC…）的中断都会一起活过来。参考实现：厂方 `chip_irq.c` 的
    `chip_irq_unmask()`（`kernel-lab/.../hal/m7322/cpu/arm64/`）。
-2. **A/B 复核**（本轮为了先跑通，没逐项做）：
-   - 128 字节对齐（提交 2）是否真的必需；
-   - `ehci-mstar.c` 的 `hub_control` 里 `phy_power_on()` 是否必需（`power_off` 目前没有调用点）；
-   - 去掉 `m7642-usb-seq.c` 里的 `pr_info` 噪声。
-3. **local-mem 池改为 DT 描述**（`memory-region` + phandle），避免板级常量进驱动。
+2. **A/B 复核**：三项都已在第五节做掉；唯一还挂着的是"128 字节对齐是否在真实
+   USB 流量（WiFi）下必需"——等 WiFi 跑起来才能验。
+3. ~~local-mem 池改为 DT 描述~~：**已做**。板级 DTS 用 `memory-region = <&usb_dma_pool>`，
+   驱动用 `of_reserved_mem_lookup()` 取物理基址、`dma_map_resource()` 走 dma-ranges 得到总线地址，
+   再交给 `usb_hcd_setup_local_mem()`。驱动里不再有板级常量（实测 `dtpool` 仍枚举成功）。
 4. 中断极性/复位后补写（厂方提醒 "reset UHC reinit UART interupt to active low"）——本轮没遇到，
    但移植 suspend/resume 时会需要。
 5. **WiFi 本体**（`mt7615`/`MT7663U` + 固件 + `wpa_supplicant`），见 [USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)
    第五节；USB 侧现在已不再是瓶颈。
 
-## 六、工具（本轮新增）
+## 七、工具（本轮新增）
 
 | 工具 | 用途 |
 |---|---|

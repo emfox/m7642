@@ -25,6 +25,7 @@
 | 6 | **wu3**：wu1 但 `CONFIG_EXTRA_FIRMWARE=""`（固件缺席） | `m7642-wu3.img` | `ee24049d8c76f173ec3d09b4f801af38` | `m7642-up1` | `probes/configs/m7642-735-wifi-up-nofw.config` | ❌ 同样挂死 ⟹ 挂点在 mt7663u probe，不在固件 |
 | 7 | **up3**：up1 + 看门狗工具（默认不启用，行为同 up1）——分支当前 tip | `m7642-up3.img` | `b2e3f646fe72653e6ae8e86b63777677` | `m7642-up3` | `probes/configs/m7642-735-up1.config` | ✅ 跑通 + 枚举 |
 | 8 | **up5**：up1 + 看门狗工具（默认关）+ 可调 `/init` 日志窗口 —— 分支当前 tip | `m7642-up5.img` | `c78dcd03775105d53adc752d59b31dfe` | `m7642-up5` | `probes/configs/m7642-735-up1.config` | ✅ 跑通 + 枚举 |
+| 9 | **up7**：glue 收尾（无板级常量、无 hub_control 覆写、时序去噪）+ DT `memory-region` 池 —— 分支当前 tip | `m7642-up7.img` | `45525a459c6f005d29c49340a9a70f7a` | `m7642-up7` | `probes/configs/m7642-735-up1.config` | ✅ 跑通 + 枚举 |
 | — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…`（见 HANDOFF） | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`，分支 **`m7642-usb-mstar`**
