@@ -326,3 +326,29 @@ WiFi 就通了；若 insmod 时挂死，至少能确认"是 mt76 代码被执行
 
 **工具（都在 `~/coding/m7642-build/initramfs/init.c`，内核命令行开关）**：
 `m7642_load_mods`、`m7642_mods=N`、`m7642_fork_last`、`m7642_init_sleep_ms=N`、`m7642_paint`。
+
+### 八·补·五、第六轮：把"bulk 提交硬挂"切成 1 vs 2 条
+
+在模块化配置上（mt76 全是模块、`/init` 逐个 insmod）继续二分：
+
+| 实验 | 做法 | 结果 |
+|---|---|---|
+| `flush1` | glue 里加厂方 MIU 冲刷（`readw(RIU+0x4e8)` + `dma_wmb()`，包在 `.urb_enqueue` 之后） | ❌ 仍挂 ⟹ 冲刷不是全部原因 |
+| `one1` | `mt76u_submit_rx_buffers()` 只提交 **1** 条 URB（两条 RX 队列各 1 条） | ✅ RAN，两条都 `rc=0` |
+| `n16` / `n8` / `n4` / `n2` | 每个队列提交 2/4/8/16 条 | ❌ **N=2 就挂** |
+| `gap2` | 提交第 1 条 → `msleep(1000)` → 提交第 2 条 | ❌ 仍挂 |
+
+⟹ **同一 bulk IN 端点上"第二条 URB"一提交就整机硬挂**；与"第一条的完成事件插进来"无关
+（`gap2` 隔了 1 秒照样挂）。EP0 上的多条控制 URB 在枚举时是正常的，所以差别在 **bulk**。
+
+**现在的判断**：第二次 `usb_submit_urb` 里我们驱动要做的事（追加 qTD 到正在运行的 QH、
+或随后的门铃/寄存器写）在这颗 UHC 上把总线/XIU 卡死；CPU 随后死在一次不可中断的
+寄存器/描述符访问里，所以既没有 printk 也没有 panic —— 这正是厂方 `_USB_XIU_TIMEOUT_PATCH`
+想在描述的现象。
+
+**下一轮的候选（按性价比）**：
+1. 在 glue 的 `.urb_enqueue` 里对"同一端点第二次提交"做**分段标记**（把阶段号写进保留页），
+   并把可疑的等待改成超时 panic —— 目标是把硬挂变成可控 panic，拿到栈。
+2. 直接对照厂方 `ehci-q.c` 在 `qh_append_tds()`/`qh_link_async()` 附近的改动（除 MIU 冲刷
+   之外还有 128 字节对齐、`has_tt`、`i_thresh` 等，已逐个在此配置下重测）。
+3. 试把 `_USB_XIU_TIMEOUT_PATCH` 的语义（寄存器访问串行化 + 超时）以 glue 形式实现。
