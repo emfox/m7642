@@ -2,8 +2,8 @@
 """Document the relocation, the rebuild verification, and the lessons."""
 import os
 
-REPO = os.path.expanduser("~/Debian/m7642")
-BUILD = os.path.expanduser("~/Debian/m7642-build")
+REPO = os.path.expanduser("~/coding/m7642")
+BUILD = os.path.expanduser("~/coding/m7642-build")
 D = os.path.join(REPO, "Documentation/mstar/m7642")
 
 # ---------- 1. 构建树 README（仓库外，给未来的自己看）
@@ -24,13 +24,13 @@ open(os.path.join(BUILD, "README.md"), "w").write("""# m7642-build —— 构建
 | `scripts/` | `tvrun.sh`、`precheck.sh`、`scan5555.sh`、`wait-dmesg.sh`、`build-probe.sh`、`score-drivers.sh`、`scan_pkgs.py`、`mark.bin`。 |
 
 删掉的东西（历史镜像、4.19 树、老工具链、一次性脚本与 dump）在
-`~/Debian/m7642-deleted-manifest.txt` 里有完整名单。
+`~/coding/m7642-deleted-manifest.txt` 里有完整名单。
 
 ## 重建上机镜像
 
 ```sh
-cd ~/Debian/m7642/probes/handoff && ./build-postmmu.sh && ./mk-postmmu-images.sh && ./mk-emap-images.sh
-cd ~/Debian/m7642/probes/fcie && ./build-extra.sh && ./build-stage.sh && ./build-boot.sh
+cd ~/coding/m7642/probes/handoff && ./build-postmmu.sh && ./mk-postmmu-images.sh && ./mk-emap-images.sh
+cd ~/coding/m7642/probes/fcie && ./build-extra.sh && ./build-stage.sh && ./build-boot.sh
 ```
 
 2026-11-22 迁移后按上面跑过一遍，27 张已记录的镜像 md5 **逐一对上**
@@ -48,7 +48,7 @@ if "m7642-rec-73-cmin.img" not in s:
 
 ### 34.1 构建环境迁移与镜像可重建性（2026-11-22 11:0x）
 
-`~/kbuild/`（16 GB）清理后迁到 `~/Debian/m7642-build/`（6.6 GB），布局见该目录的 `README.md`
+`~/kbuild/`（16 GB）清理后迁到 `~/coding/m7642-build/`（6.6 GB），布局见该目录的 `README.md`
 与 `paths.md` §1。**4.19 退役**：`tcl-419/`（2.8 GB）与 `tcl-src/` 已删除——post-MMU 检查点
 仪器与 eMMC 读通道打通后，那条绕行路线不再需要。
 
@@ -103,7 +103,7 @@ s = open(p).read()
 if "构建树已迁到" not in s:
     i = s.index("\n## ")
     head = ("""
-> **2026-11-22 11:0x 环境变更**：`~/kbuild/` 已清理并迁到 `~/Debian/m7642-build/`
+> **2026-11-22 11:0x 环境变更**：`~/kbuild/` 已清理并迁到 `~/coding/m7642-build/`
 > （16 GB → 6.6 GB，布局见该目录 `README.md` 与 `paths.md` §1）。4.19 树已删除。
 > `out/` 里的 27 张上机镜像已按源码重建并逐一比过 md5，全部一致。
 > 设备当前是活的（adb 可达），上一发 `ps1` 的挂死已由拔插恢复。

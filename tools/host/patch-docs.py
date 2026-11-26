@@ -2,7 +2,7 @@
 """Fold the 2026-11-22 code1 eMMC results into the docs."""
 import os
 
-D = "/home/emfox/Debian/m7642"
+D = "/home/emfox/coding/m7642"
 
 # ---- confirmed-facts: point §32.6 item 1 at §32.8
 p = os.path.join(D, "Documentation/mstar/m7642/confirmed-facts.md")

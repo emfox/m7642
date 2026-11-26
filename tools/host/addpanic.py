@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/tools/host/ckpt.py")
+p = os.path.expanduser("~/coding/m7642/tools/host/ckpt.py")
 s = open(p).read()
 if '"panicpath"' not in s:
     s = s.replace('    "kc4":          ("kmem_cache_init", 0x298, "at bl __cpuhp_setup_state"),',

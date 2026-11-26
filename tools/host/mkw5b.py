@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/probes/handoff/tramp-postmmu.S"); s=open(p).read()
+p=os.path.expanduser("~/coding/m7642/probes/handoff/tramp-postmmu.S"); s=open(p).read()
 start = s.index("\t.globl\t_start_kva\n_start_kva:\n")
 end = s.index("\t.org\t0xc0")
 body = """	.globl	_start_kva

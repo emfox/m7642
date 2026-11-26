@@ -14,9 +14,9 @@
 # Usage: mk-kva-images.sh
 set -eu
 cd "$(dirname "$0")"
-CROSS=${CROSS:-$HOME/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-}
-IMAGE=${IMAGE:-$HOME/Debian/m7642-build/kernel/linux-main/arch/arm64/boot/Image}
-OUT=${OUT:-$HOME/Debian/m7642-build/out}
+CROSS=${CROSS:-$HOME/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-}
+IMAGE=${IMAGE:-$HOME/coding/m7642-build/kernel/linux-main/arch/arm64/boot/Image}
+OUT=${OUT:-$HOME/coding/m7642-build/out}
 MK=../../tools/host/mk-mainline-abort.py
 TRAMP_AT=0x36c000
 SHIM_AT=$((TRAMP_AT + 0xc0))

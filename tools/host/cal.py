@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/probes/handoff")
+D=os.path.expanduser("~/coding/m7642/probes/handoff")
 
 # ---- tramp: 在 _start_kva 里自校准，x27=kimage x28=memstart_addr x29=lin ----
 p=os.path.join(D,"tramp-postmmu.S"); s=open(p).read()

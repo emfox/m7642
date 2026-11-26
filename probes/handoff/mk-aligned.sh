@@ -18,9 +18,9 @@ set -eu
 cd "$(dirname "$0")"
 KADDR=0x20400000
 STUB_AT=0x1280000            # 0x20400000 + 0x1280000 = 0x21680000
-CROSS=${CROSS:-$HOME/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-}
-IMAGE=${IMAGE:-$HOME/Debian/m7642-build/kernel/linux-main/arch/arm64/boot/Image}
-OUT=${OUT:-$HOME/Debian/m7642-build/out}
+CROSS=${CROSS:-$HOME/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-}
+IMAGE=${IMAGE:-$HOME/coding/m7642-build/kernel/linux-main/arch/arm64/boot/Image}
+OUT=${OUT:-$HOME/coding/m7642-build/out}
 OFF=$1; TAG=$2; shift 2
 
 # rebuild the blobs with the aligned addresses baked in

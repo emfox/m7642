@@ -1,5 +1,5 @@
 import os
-H = os.path.expanduser("~/Debian/m7642/probes/handoff")
+H = os.path.expanduser("~/coding/m7642/probes/handoff")
 
 p = os.path.join(H, "build-postmmu.sh"); s = open(p).read()
 if "COUNT_N" not in s:

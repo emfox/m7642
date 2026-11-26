@@ -163,8 +163,8 @@ ramoops.mem_address=0x41980000 ramoops.mem_size=0x40000 ramoops.console_size=0x3
 | `tools/host/probe-cycle.sh` | 旧版循环（校验不如上面严） |
 | `probes/handoff/mk-multi.sh` | 生成探针镜像 |
 | `probes/configs/m7642-735-wifi.config` | 带 WiFi 的完整配置 |
-| `~/Debian/m7642-build/fw-mt7663/` | MT7663 固件（从设备取出，未入库） |
-| `~/Debian/m7642-build/kernel/mstar-4.9` | 厂内核源码（静态分析用） |
+| `~/coding/m7642-build/fw-mt7663/` | MT7663 固件（从设备取出，未入库） |
+| `~/coding/m7642-build/kernel/mstar-4.9` | 厂内核源码（静态分析用） |
 
 设备当前状态：**Android 正常；recovery 槽为 `base15`（`609d72b5…` 校验通过）**。
 

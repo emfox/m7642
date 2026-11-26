@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642/confirmed-facts.md")
+p=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642/confirmed-facts.md")
 s=open(p).read()
 start=s.index("- ★ **`reboot recovery` 之后会不会自己回来")
 end=s.index("- ⚠️ **DDR 能否保留，取决于复位方式")

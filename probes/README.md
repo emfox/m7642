@@ -20,7 +20,7 @@
 
 早期一次性探针（`probeD/`、`probe1..8.c`、颜色期与入口期的 `paint*/`、
 `entry2/`、`entry-race/`、`factory-hook/` 等）已移到仓库外
-`~/Debian/m7642-attic/probes/`；本目录只留仍在使用的源码。
+`~/coding/m7642-attic/probes/`；本目录只留仍在使用的源码。
 
 构建产物（`.bin`/`.elf`/`.ko`/`.o`）一律不入库，用各目录的 `build*.sh` 现生成。
 

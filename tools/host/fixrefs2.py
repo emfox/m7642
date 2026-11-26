@@ -1,5 +1,5 @@
 import os, re, glob
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 # wdt-beacon.md 重写后的新编号：§一 实验 / §二 待机切电 / §三 ramoops / §四 boot 槽通道
 MAP=[("wdt-beacon.md` §十六","wdt-beacon.md` §四"),
      ("wdt-beacon.md` §十四","wdt-beacon.md` §四"),

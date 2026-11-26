@@ -1,5 +1,5 @@
 import os
-H = os.path.expanduser("~/Debian/m7642/probes/handoff")
+H = os.path.expanduser("~/coding/m7642/probes/handoff")
 
 # 默认符号集（明天第一发用）
 p = os.path.join(H, "mk-multi.sh"); s = open(p).read()
@@ -8,7 +8,7 @@ s = s.replace('READOUT_SYMS=$(syms_to_vas "${READOUT_SYMS:-totalram_pages memblo
 open(p, "w").write(s)
 
 # 解码器：打印 0xB0..0xEF 的读数值
-p = os.path.expanduser("~/Debian/m7642/tools/host/decode-record.py"); s = open(p).read()
+p = os.path.expanduser("~/coding/m7642/tools/host/decode-record.py"); s = open(p).read()
 if "readout" not in s:
     s = s.replace('''    mpidr = q(b, 0xA8)''','''    # readout slots (only present when the record is 0xF0: the "readout" entry
     # parked kernel variables in the SAVE page and the stub rescued them)

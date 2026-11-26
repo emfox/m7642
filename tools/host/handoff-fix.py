@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 BLOCK = """
 ## ★ 当前最强结论（别再重推一遍）

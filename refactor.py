@@ -1,5 +1,5 @@
 import os, re
-D=os.path.expanduser("~/Debian/m7642/probes/fcie")
+D=os.path.expanduser("~/coding/m7642/probes/fcie")
 
 # ---- 1. fcie_read.c: 换成共享头，删掉重复定义 ----
 p=os.path.join(D,"fcie_read.c"); s=open(p).read()

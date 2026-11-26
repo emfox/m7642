@@ -8,7 +8,7 @@
 # `bl` path (see README 4.25); this script is the cheap static companion.
 set -u
 CD=$(cd "$(dirname "$0")" && pwd); cd "$CD"
-REPO=${REPO:-/home/emfox/Debian/m7642}
+REPO=${REPO:-/home/emfox/coding/m7642}
 ENV=$REPO/probes/handoff/tramp-entries.env
 [ -f "$ENV" ] || { echo "no $ENV  (run probes/handoff/build-postmmu.sh first)"; exit 1; }
 # shellcheck disable=SC1090

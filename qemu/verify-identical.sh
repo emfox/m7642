@@ -13,13 +13,13 @@
 set -eu
 CD=$(cd "$(dirname "$0")" && pwd)
 cd "$CD"
-TC=${TC:-/home/emfox/Debian/m7642-build/toolchain/gcc13/bin}
+TC=${TC:-/home/emfox/coding/m7642-build/toolchain/gcc13/bin}
 CC=$TC/aarch64-buildroot-linux-gnu-gcc
 OC=$TC/aarch64-buildroot-linux-gnu-objcopy
 # inside the repo the original is ../probes/handoff, in a scratch copy fall
 # back to the repo path so this script works from either place
 if [ -z "${REPO:-}" ]; then
-    if [ -d ../probes/handoff ]; then REPO=..; else REPO=/home/emfox/Debian/m7642; fi
+    if [ -d ../probes/handoff ]; then REPO=..; else REPO=/home/emfox/coding/m7642; fi
 fi
 # v1: the source the bench's parameterised copy was derived from (22:02).  The
 # repo file has since been rewritten (v2), so the pinned copy is what we compare
@@ -31,7 +31,7 @@ STUB=src/abort-stub-v3.S
 V4SRC=src/tramp-v4.S
 V5SRC=src/tramp-v5.S
 STUBBIN=$REPO/probes/handoff/abort-postmmu.bin
-SYSMAP=${SYSMAP:-/home/emfox/Debian/m7642-build/kernel/linux-main/System.map}
+SYSMAP=${SYSMAP:-/home/emfox/coding/m7642-build/kernel/linux-main/System.map}
 KADDR=${KADDR:-0x20280000}
 WORK=gen/ident
 mkdir -p "$WORK"

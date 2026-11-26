@@ -46,13 +46,13 @@ def bl_targets(d, base, span=0x228):
 
 def main():
     outs = sys.argv[1:] or sorted(glob.glob(os.path.expanduser(
-        "~/Debian/m7642-build/out/m7642-rec-73-*.img")))
+        "~/coding/m7642-build/out/m7642-rec-73-*.img")))
     ref = {}
     for name, path in (("v1..v4 pinned", "gen/ident/bench-default.bin"),
                        ("v4", "gen/ident/v4-copy.bin"),
                        ("v5", "gen/ident/v5-copy.bin"),
                        ("repo tramp-postmmu.bin",
-                        "/home/emfox/Debian/m7642/probes/handoff/tramp-postmmu.bin")):
+                        "/home/emfox/coding/m7642/probes/handoff/tramp-postmmu.bin")):
         if os.path.exists(path):
             ref[name] = hashlib.md5(open(path, "rb").read()).hexdigest()
     bad = 0

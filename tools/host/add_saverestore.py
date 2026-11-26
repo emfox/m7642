@@ -1,7 +1,7 @@
 import os
-p = os.path.expanduser("~/Debian/m7642-build/kernel/linux-git/probes_placeholder")
+p = os.path.expanduser("~/coding/m7642-build/kernel/linux-git/probes_placeholder")
 # 实际文件在仓库里
-p = os.path.expanduser("~/Debian/m7642/probes/handoff/tramp-postmmu.S")
+p = os.path.expanduser("~/coding/m7642/probes/handoff/tramp-postmmu.S")
 s = open(p).read()
 
 if "_start_save" in s:

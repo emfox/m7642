@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642-build/kernel/linux-git/arch/arm64/kernel/Makefile")
+p=os.path.expanduser("~/coding/m7642-build/kernel/linux-git/arch/arm64/kernel/Makefile")
 s=open(p).read()
 old = """# m7642-dtb.S .incbin's the compiled board DTB, so it has to exist first.  Without
 # this the build only succeeded when a stale .dtb was left over from an earlier

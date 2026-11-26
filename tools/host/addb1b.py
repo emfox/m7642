@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/tools/host/ckpt.py")
+p = os.path.expanduser("~/coding/m7642/tools/host/ckpt.py")
 s = open(p).read()
 if '"b1b"' not in s:
     s = s.replace('    "b1":           ("setup_arch", 0x368, "smp_init_cpus"),',

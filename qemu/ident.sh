@@ -6,7 +6,7 @@
 # values instead.
 set -eu
 CD=$(cd "$(dirname "$0")" && pwd); cd "$CD"
-TC=${TC:-/home/emfox/Debian/m7642-build/toolchain/gcc13/bin}
+TC=${TC:-/home/emfox/coding/m7642-build/toolchain/gcc13/bin}
 QEMU=${QEMU:-qemu-system-aarch64}
 CC=$TC/aarch64-buildroot-linux-gnu-gcc
 LD=$TC/aarch64-buildroot-linux-gnu-ld

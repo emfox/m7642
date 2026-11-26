@@ -8,7 +8,7 @@
 
 | 项 | 值 |
 |---|---|
-| 镜像 | `~/Debian/m7642-build/out/m7642-klog.img`，大小 33 554 432 B，**md5 `1a26bcfeb43321a4812b0d7f192db2a9`** |
+| 镜像 | `~/coding/m7642-build/out/m7642-klog.img`，大小 33 554 432 B，**md5 `1a26bcfeb43321a4812b0d7f192db2a9`** |
 | 同一镜像的副本 | `m7642-fbdbg.img`（md5 相同，2026-11-25 05:25） |
 | 内核 | `Linux 7.3.5+` **`#16 SMP PREEMPT Wed Nov 25 05:23:10 CST 2026`**，`linux-735-ir` 构建树 |
 | 容器 | `ANDROID!`，kernel_addr `0x20280000`，ramdisk_size 0（initramfs 内建在内核里） |
@@ -132,5 +132,14 @@ tools/host/run-image.sh <tag>                    # 刷写 + 启动 + 读回 dmes
 | `linux-git` | 源码（分支 `m7642-7.3.5`） | — |
 
 > 目录已从 `~/Debian/` 移到 `~/coding/`；为兼容 370 处硬编码路径与
-> `$O/Makefile` 里记录的绝对路径，保留 `~/Debian/m7642*` → `~/coding/m7642*` 的符号链接。
+> `$O/Makefile` 里记录的绝对路径，保留 `~/coding/m7642*` → `~/coding/m7642*` 的符号链接。
 > 新脚本请用 `$HOME/coding/...`。
+
+## 八、目录约定（2026-11-26 11:5x 定稿）
+
+- 项目与构建树**全部在 `~/coding/`**：`~/coding/m7642`（仓库）、`~/coding/m7642-build`（构建树/镜像/工具链）、`~/coding/m7642-attic`。
+- **`~/Debian/m7642*` 已彻底删除**（曾经为了 370 处硬编码路径与 `$O/Makefile` 里的绝对路径建过临时软链接，已全部改到 `~/coding` 并移除）。
+- 唯一还在 `~/Debian` 下的是 **adb**：`~/Debian/tv/adb/platform-tools/adb`（没有搬，脚本里保持原样）。
+- 仓库里 223 个文件的 `Debian/m7642` 路径已批量改为 `coding/m7642`；各 out-of-tree 构建树的
+  `$O/Makefile`、`include/config/auto.conf.cmd` 也已同步改掉，所以 `make O=...` 不再依赖旧路径。
+- 新写脚本一律用 `$HOME/coding/...`。

@@ -1,4 +1,4 @@
-p="/home/emfox/Debian/m7642/Documentation/mstar/m7642/NEXT-SESSION.md"
+p="/home/emfox/coding/m7642/Documentation/mstar/m7642/NEXT-SESSION.md"
 s=open(p).read()
 old="## B. 若 A 成立：把 7.3 的卡点继续往下压"
 if "post-MMU 仪器成立" in s:
@@ -17,7 +17,7 @@ add = """## 0.5 2026-11-22 10:05 更新：post-MMU 仪器成立，卡点在 `__p
   设备当前挂死（prsw 那一发），**先物理拔插**，再跑：
 
   ```bash
-  cd ~/Debian/m7642/probes/handoff
+  cd ~/coding/m7642/probes/handoff
   ./run-postmmu.sh ~/kbuild/m7642-out/m7642-rec-73-mk1.img 371627c1fd729baa16723a3912bcbe1a mk1
   # mk2 50a5f07f / mk3 3b7dac45 / mk4 83cb6f29 / mk5 5d567f3a / mk6 893a2274
   ```

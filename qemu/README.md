@@ -11,7 +11,7 @@ qemu-system-aarch64 -M xlnx-zcu102 -cpu cortex-a72 -m 1G ← 实际采用的板�
 ## 1. 最快上手
 
 ```bash
-cd ~/Debian/m7642/qemu
+cd ~/coding/m7642/qemu
 ./run.sh -l          # 列出全部场景及其期望结果
 ./run.sh             # 跑全部场景，逐条打印 PASS/FAIL + 失败指令定位
 ./run.sh P1-v2 P2-v2 # 只跑指定场景
@@ -22,7 +22,7 @@ cd ~/Debian/m7642/qemu
 每个场景的完整串口输出留在 `logs/<场景名>.log`。
 
 依赖：`qemu-system-aarch64`（本机 11.1.3）、
-`~/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-{gcc,ld,objcopy,objdump,nm}`、
+`~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-{gcc,ld,objcopy,objdump,nm}`、
 `python3`。工具链路径可用 `TC=... ./run.sh` 覆盖。
 
 ## 2. 测试台是什么
@@ -255,12 +255,12 @@ v4 的 `_start_kva` 先用 `AT S1E1R` 探一个"在 init idmap 里"的物理地�
 
 ## 4.26 镜像级静态检查（`check-images.py` / `check-entries.sh`）
 
-不需要启动就能判死：`check-images.py` 直接读 `~/Debian/m7642-build/out/*.img`，
+不需要启动就能判死：`check-images.py` 直接读 `~/coding/m7642-build/out/*.img`，
 找到内嵌的 tramp blob（按 `_start` 的指令签名），算出 `_start_kva` 的真实偏移，
 再找出镜像构建写进去的那条 `bl` 落在 blob 的哪个偏移上。两者不一致就是必挂。
 
 ```
-$ ./check-images.py ~/Debian/m7642-build/out/m7642-rec-73-{p1,p2,q1,q2}.img
+$ ./check-images.py ~/coding/m7642-build/out/m7642-rec-73-{p1,p2,q1,q2}.img
 m7642-rec-73-p1.img   blob@0x36c800 (v4) _start_kva@0x8  bl@0x464178 -> blob+0x4   POISONED
 m7642-rec-73-p2.img   blob@0x36c800 (v4) _start_kva@0x8  bl@0x4641c0 -> blob+0x4   POISONED
 m7642-rec-73-q1.img   blob@0x36c800 (v5) _start_kva@0x10 bl@0x464178 -> blob+0x10  OK

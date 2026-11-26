@@ -1,8 +1,8 @@
 # 构建基线（可复现）
 
 这些文件是 2026-11-25 之后的工作基线。内核源码在
-`~/Debian/m7642-build/kernel/linux-git`（分支 `m7642-7.3.5`），构建树
-`~/Debian/m7642-build/kernel/linux-735-clean`（干净 out-of-tree）。
+`~/coding/m7642-build/kernel/linux-git`（分支 `m7642-7.3.5`），构建树
+`~/coding/m7642-build/kernel/linux-735-clean`（干净 out-of-tree）。
 
 - `m7642-735-clean.config`：完整 `.config`（副本，用于重建构建树）
 - `m7642-735-clean.md5`：`.config` / `System.map` / 裸 `Image` 的 md5
@@ -10,10 +10,10 @@
 ## 重建步骤
 
 ```sh
-O=~/Debian/m7642-build/kernel/linux-735-clean
+O=~/coding/m7642-build/kernel/linux-735-clean
 rm -rf $O && mkdir -p $O
-cp ~/Debian/m7642/probes/configs/m7642-735-clean.config $O/.config
-make -C ~/Debian/m7642-build/kernel/linux-git O=$O ARCH=arm64 \
+cp ~/coding/m7642/probes/configs/m7642-735-clean.config $O/.config
+make -C ~/coding/m7642-build/kernel/linux-git O=$O ARCH=arm64 \
      CROSS_COMPILE=aarch64-buildroot-linux-gnu- olddefconfig dtbs Image
 ```
 

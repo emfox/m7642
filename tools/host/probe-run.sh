@@ -4,7 +4,7 @@
 # 失败：等 WAIT 秒后仍无 Android ⟹ 插座恢复 + 判 ❌。
 # usage: verify.sh <tag> [expected_x30]
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb; TV=192.168.10.60:5555
-OUT=$HOME/Debian/m7642-build/out
+OUT=$HOME/coding/m7642-build/out
 WAIT=${WAIT:-120}
 TAG=$1; X30=${2:--}
 SRC=$OUT/m7642-$TAG.img
@@ -16,7 +16,7 @@ conn(){ $ADB disconnect $TV >/dev/null 2>&1; $ADB connect $TV >/dev/null 2>&1; }
 root(){ conn; $ADB -s $TV exec-out su -c "$1" </dev/null 2>/dev/null | tr -d '\r'; }
 up(){ conn; [ "$($ADB -s $TV shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
 
-up || { echo "  设备不在 Android，恢复中…"; $HOME/Debian/m7642/tools/host/socket.sh recover >/dev/null 2>&1; up || { echo "  恢复失败"; exit 1; }; }
+up || { echo "  设备不在 Android，恢复中…"; $HOME/coding/m7642/tools/host/socket.sh recover >/dev/null 2>&1; up || { echo "  恢复失败"; exit 1; }; }
 conn
 $ADB -s $TV push "$SRC" /data/local/tmp/t.img >/dev/null 2>&1 </dev/null || { echo "  推送失败"; exit 1; }
 R=$($ADB -s $TV shell md5sum /data/local/tmp/t.img 2>/dev/null | tr -d '\r' | cut -d' ' -f1)
@@ -52,5 +52,5 @@ PY
 	fi
 done
 echo "  $TAG: ${WAIT}s 内没起来 ⟹ ❌（插座恢复）"
-$HOME/Debian/m7642/tools/host/socket.sh recover >/dev/null 2>&1
+$HOME/coding/m7642/tools/host/socket.sh recover >/dev/null 2>&1
 exit 2

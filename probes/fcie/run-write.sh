@@ -42,7 +42,7 @@ if [ -z "$LBA" ]; then
 	echo "=== dtb: start LBA $start, $size sectors; target LBA $LBA (+0x80000)"
 fi
 
-IMG=$HOME/Debian/m7642-build/out/m7642-rec-73-write.img
+IMG=$HOME/coding/m7642-build/out/m7642-rec-73-write.img
 LBA=$LBA "$D/build-write.sh" | tail -3 || { echo "SKIP: build failed"; exit 9; }
 IMD5=$(md5sum "$IMG" | cut -d' ' -f1)
 

@@ -13,7 +13,7 @@
 # M764/HALT record the stub left behind.
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
-B=$HOME/Debian/m7642-build
+B=$HOME/coding/m7642-build
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 CROSS=${CROSS:-$B/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-}

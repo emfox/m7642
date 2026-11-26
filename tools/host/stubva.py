@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/probes/handoff/abort-postmmu.S")
+p=os.path.expanduser("~/coding/m7642/probes/handoff/abort-postmmu.S")
 s=open(p).read()
 if "add\tx6, x6, x5" in s:
     print("already"); raise SystemExit

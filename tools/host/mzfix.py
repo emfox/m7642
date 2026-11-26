@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/probes/handoff/mk-zfix.sh")
+p=os.path.expanduser("~/coding/m7642/probes/handoff/mk-zfix.sh")
 open(p,"w").write('''#!/bin/bash
 # Checkpoints WITH the 2 MB-alignment correction forced to zero.
 #
@@ -16,8 +16,8 @@ open(p,"w").write('''#!/bin/bash
 #   mk-zfix.sh <image-offset> <tag> [pa|kva] [extra patcher args...]
 set -eu
 cd "$(dirname "$0")"
-IMAGE=${IMAGE:-$HOME/Debian/m7642-build/kernel/linux-main/arch/arm64/boot/Image}
-OUT=${OUT:-$HOME/Debian/m7642-build/out}
+IMAGE=${IMAGE:-$HOME/coding/m7642-build/kernel/linux-main/arch/arm64/boot/Image}
+OUT=${OUT:-$HOME/coding/m7642-build/out}
 OFF=$1; TAG=$2; ENTRY=${3:-kva}; shift 3 2>/dev/null || true
 case "$ENTRY" in
 kva) TGT=0x36c004 ;;   # tramp's kernel-VA entry

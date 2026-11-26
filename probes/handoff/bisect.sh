@@ -13,7 +13,7 @@ set -u
 D=$(cd "$(dirname "$0")" && pwd)
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
-OUT=$HOME/Debian/m7642-build/out
+OUT=$HOME/coding/m7642-build/out
 rc_all=0
 
 specs=()

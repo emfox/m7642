@@ -44,13 +44,13 @@ on)  setstate True ;;
 off) setstate False ;;
 # power on and press IR 3 s after the switch really closes
 wake)
-	setstate True && sleep 3 && { echo "== IR POWER"; $HOME/Debian/m7642/tools/host/tvpower.sh on --force 2>&1 | tail -1; } ;;
+	setstate True && sleep 3 && { echo "== IR POWER"; $HOME/coding/m7642/tools/host/tvpower.sh on --force 2>&1 | tail -1; } ;;
 recover)
 	echo "== 1) power OFF"; setstate False
 	echo "== 2) wait 10 s"; sleep 10
 	echo "== 3) power ON" ; setstate True
 	echo "== 4) wait 3 s then IR POWER"; sleep 3
-	$HOME/Debian/m7642/tools/host/tvpower.sh on --force 2>&1 | tail -1
+	$HOME/coding/m7642/tools/host/tvpower.sh on --force 2>&1 | tail -1
 	echo "== 5) wait for android"
 	for i in $(seq 1 60); do up && { echo "   android up (+$((i*2))s)"; exit 0; }; sleep 2; done
 	echo "   NOT up (sw=$(sw) power=$(pw))"; exit 1 ;;

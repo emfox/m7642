@@ -16,7 +16,7 @@ Exit status 0 = clean, 1 = problems found.
 import subprocess, sys, os, re, argparse
 
 OBJDUMP = os.path.expanduser(
-    "~/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump")
+    "~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump")
 SHIM_AT = 0x36c0c0          # code1 FDT shim lives here
 STASH_LO, STASH_HI = 0x23000000, 0x23200000
 

@@ -315,7 +315,7 @@ if( (u16_regval & BIT0) == BIT0 )		//if nc_en is set
 ### 结果
 
 ```
-$ ~/Debian/m7642/tools/build-mstar-kernel.sh
+$ ~/coding/m7642/tools/build-mstar-kernel.sh
 ...
   OBJCOPY arch/arm64/boot/Image
   GZIP    arch/arm64/boot/Image.gz

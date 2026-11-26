@@ -304,7 +304,7 @@ Android 的 init 会在启动时清 pstore，晚几分钟就只剩新启动的�
 **`insmod` 用 `/vendor/bin/busybox`。** toybox 的走 `finit_module(2)`，在这台机器上会自旋。
 
 **提权走 `/data/local/tmp/tvroot.cmd`**：写命令 → 等 12–15 秒 → 读 `tvroot.out`。
-调用封装是 `~/Debian/m7642-build/scripts/tvrun.sh <本地脚本>`。
+调用封装是 `~/coding/m7642-build/scripts/tvrun.sh <本地脚本>`。
 
 **`adb` 的 server 会随上一个 shell 结束而死**，`connect` 与动作要写在同一个调用里。
 
@@ -316,7 +316,7 @@ Android 的 init 会在启动时清 pstore，晚几分钟就只剩新启动的�
 
 ## 4 构建纪律
 
-**7.3 只走 `~/Debian/m7642/tools/build-mstar-kernel.sh`。**
+**7.3 只走 `~/coding/m7642/tools/build-mstar-kernel.sh`。**
 
 - 裸 `make -j8 Image` 不带 `ARCH` 会进**交互式** `syncconfig`，卡住。
 - `make olddefconfig` 会把 `.config` 改成 **x86**。
@@ -371,7 +371,7 @@ Android 的 init 会在启动时清 pstore，晚几分钟就只剩新启动的�
 - **要动系统、写工作区外、碰块设备 / 挂载 / U 盘，第一时间 `ssh emfox@localhost` 出沙箱。**
 - 沙箱 `/tmp` 是 10 MB tmpfs 且**每条命令开始时清空** ⟹ 不能当备份、放不下大文件。
 - 沙箱里多行命令会被压成单行 ⟹ 用 `;` 分隔，或先写成脚本再 `bash 脚本`。
-- 产物一律落 `~/Debian/<项目>/` 或 `~/Debian/m7642-build/`，不在外面新开目录。
+- 产物一律落 `~/Debian/<项目>/` 或 `~/coding/m7642-build/`，不在外面新开目录。
 - 沙箱里 `ls -l` 显示 `root:root` 是 userns 映射假象，`chown` 报 `Invalid argument`，别去"修"。
 - 网络：`github.com:443` 直连不通、`api.github.com` 通；推仓库走 SSH（`-F /dev/null` +
   `~/.ssh/id_ed25519_github`）或 `127.0.0.1:7890` 代理。**PAT 不写进 remote URL。**

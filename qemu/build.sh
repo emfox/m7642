@@ -11,7 +11,7 @@ CD=$(cd "$(dirname "$0")" && pwd)
 cd "$CD"
 PROFILE=${1:?profile}; SCEN=${2:?scenario}; VAR=${3:-vanilla}; TVER=${4:-v1}
 MODE=${5:-normal}			# normal | chain
-TC=${TC:-/home/emfox/Debian/m7642-build/toolchain/gcc13/bin}
+TC=${TC:-/home/emfox/coding/m7642-build/toolchain/gcc13/bin}
 CC=$TC/aarch64-buildroot-linux-gnu-gcc
 LD=$TC/aarch64-buildroot-linux-gnu-ld
 OC=$TC/aarch64-buildroot-linux-gnu-objcopy

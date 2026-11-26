@@ -11,10 +11,10 @@
 #   mkimage.sh [<out-tree>]
 set -eu
 cd "$(dirname "$0")"
-K=${KERNEL:-$HOME/Debian/m7642-build/kernel}
+K=${KERNEL:-$HOME/coding/m7642-build/kernel}
 O=${1:-$K/linux-735-ir}
 SRC=$K/linux-git
-export PATH=$HOME/Debian/m7642-build/toolchain/gcc13/bin:$PATH
+export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH
 make -C "$SRC" O="$O" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- -j"$(nproc)" dtbs Image
 python3 - "$O" <<'PY'
 import sys, os

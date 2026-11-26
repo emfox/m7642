@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/probes/handoff/tramp-postmmu.S")
+p = os.path.expanduser("~/coding/m7642/probes/handoff/tramp-postmmu.S")
 s = open(p).read()
 s = s.replace("\t.org\t0x200\n\t.globl\t_start_save", "\t.org\t0x400\n\t.globl\t_start_save")
 s = s.replace("\t.org\t0x240\n\t.globl\t_start_restore", "\t.org\t0x500\n\t.globl\t_start_restore")

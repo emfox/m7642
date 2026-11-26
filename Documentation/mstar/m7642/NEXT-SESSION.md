@@ -23,7 +23,7 @@ if (!header_length) { persistent_ram_free_old(prz); persistent_ram_zap(prz); }
 
 ### 下次要跑的那一发（已构建好：`m7642-fin.img`）
 
-现成镜像 `~/Debian/m7642-build/out/m7642-fin.img`（md5 `8f0a046b…`），它同时具备：
+现成镜像 `~/coding/m7642-build/out/m7642-fin.img`（md5 `8f0a046b…`），它同时具备：
 - DTS `ramoops@41940000 { reg=0x41940000/0x40000; record-size=<0x40000>; no-map; }`
 - cmdline 有 `panic=10`
 - **plain 镜像**（不含 tramp，`panic()` 函数体完整执行）
@@ -64,11 +64,11 @@ adb shell "su -c '/vendor/bin/busybox head -20 /sys/fs/pstore/dmesg-ramoops-0'"
 - **恢复槽管理**：每轮实验结束刷回 `m7642-base15.img`，否则一进 recovery 就挂、恢复要两轮
 - **探针要轻**：不要每秒 `msync` 到 `/dev/mem`
 - **排除实验一次只改一个变量**（这条我违反过两次，都白白多花了好几轮）
-- **构建**：`export PATH=$HOME/Debian/m7642-build/toolchain/gcc13/bin:$PATH` —— 忘了导 PATH 会让
+- **构建**：`export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH` —— 忘了导 PATH 会让
   `make olddefconfig` 失败但错误被 `2>&1` 掩盖，看起来像"符号不生效"
 - **驱动接线**：`obj-y += <dir>/` 在这棵树里对新目录不生效，要直接按路径列文件
   （见 `drivers/net/Makefile`）；`CONFIG_MII` 是隐藏符号，要给它加 prompt 才能开
-- **镜像位置**：`~/Debian/m7642-build/out/m7642-<tag>.img`
+- **镜像位置**：`~/coding/m7642-build/out/m7642-<tag>.img`
 
 ---
 
@@ -103,7 +103,7 @@ adb shell "su -c '/vendor/bin/busybox head -20 /sys/fs/pstore/dmesg-ramoops-0'"
 - **排除实验**：每次都回到基线、只改一个变量（我曾叠加改配置导致结论全废）
 - **配置基线**：`probes/configs/m7642-735-clean.config`（HS 档：CMD6 生效、52MHz/8-bit）；
   注意曾经"恢复基线"把 eMMC 的 bring-up 选项全弄丢过
-- **镜像位置**：`~/Debian/m7642-build/out/m7642-<tag>.img`
+- **镜像位置**：`~/coding/m7642-build/out/m7642-<tag>.img`
 - **工具超时**：用短轮询，不要长阻塞
 
 ---
@@ -116,9 +116,9 @@ adb shell "su -c '/vendor/bin/busybox head -20 /sys/fs/pstore/dmesg-ramoops-0'"
 ## 怎么构建、怎么上机
 
 ```sh
-cd ~/Debian/m7642/probes/handoff
-./mkimage.sh ~/Debian/m7642-build/kernel/linux-735-clean    # make dtbs Image（断言裸 Image）
-KERNEL=~/Debian/m7642-build/kernel/linux-735-clean TRAMP_AT=0x36e000 WORLD_VA=0 \
+cd ~/coding/m7642/probes/handoff
+./mkimage.sh ~/coding/m7642-build/kernel/linux-735-clean    # make dtbs Image（断言裸 Image）
+KERNEL=~/coding/m7642-build/kernel/linux-735-clean TRAMP_AT=0x36e000 WORLD_VA=0 \
     ./mk-multi.sh <tag> d0=save 0x2a22c=restore              # 打补丁 + 容器 + .meta
 tools/host/probe-run.sh <tag> 0xffffffc08002a230             # 上机，stash 校验判"到达"
 ```
@@ -369,7 +369,7 @@ tools/host/probe-run.sh <tag> 0xffffffc08002a230             # 上机，stash �
 拔插后按这个顺序做，**每一发都当成有预算的**：
 
 ```sh
-cd ~/Debian/m7642/probes/handoff
+cd ~/coding/m7642/probes/handoff
 
 # 0) 复工仪式：确认上次结论、看树里已有什么
 ../..//tools/host/session-start.sh 2>/dev/null || true
@@ -378,7 +378,7 @@ cd ~/Debian/m7642/probes/handoff
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 $ADB connect 192.168.10.60:5555
 $ADB -s 192.168.10.60:5555 exec-out su -c "dd if=/data/local/tmp/mark.bin of=/dev/block/by-name/misc bs=512 seek=16376 count=8; sync"
-WAITSECS=90 ./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-su3.img 16e574ed1de95ea49cdb4485f0114f03 su3
+WAITSECS=90 ./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-su3.img 16e574ed1de95ea49cdb4485f0114f03 su3
 
 # 2) 判读
 #   su3 回来  ⟹ 卡点在 early_init_dt_scan 之后 → 依次打 su4(727bb105) / su5(43038060)
@@ -470,12 +470,12 @@ NEXT-SESSION 上一版 A 的三张镜像**按原样不可能回来**：桩在 `I
   ⟹ 卡点是 **`br x8` 跳内核 VA / `__primary_switched` 第一条**。
   判别镜像 `kva`(`3b220ef4e31cc357c65f08a547021732`) 在 `0x4555b0` 记录 `x8` 并用内核 VA
   读 `_text`/目标页/tramp 页。**设备当前挂死，先拔插**，然后：
-  `./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-kva.img 3b220ef4e31cc357c65f08a547021732 kva`
+  `./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-kva.img 3b220ef4e31cc357c65f08a547021732 kva`
 
 
   ```bash
-  cd ~/Debian/m7642/probes/handoff
-  ./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-mk1.img 371627c1fd729baa16723a3912bcbe1a mk1
+  cd ~/coding/m7642/probes/handoff
+  ./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-mk1.img 371627c1fd729baa16723a3912bcbe1a mk1
   # mk2 50a5f07f / mk3 3b7dac45 / mk4 83cb6f29 / mk5 5d567f3a / mk6 893a2274
   ```
 
@@ -493,8 +493,8 @@ $ADB -s 192.168.10.60:5555 exec-out su -c "dd if=/dev/block/by-name/misc bs=32 c
 ## 2. 第一发：验证仪器本身（**一定到达**的点）
 
 ```bash
-cd ~/Debian/m7642/probes/handoff
-./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-mmuon.img 7f309a473a77abafe894a0636c91b1c2 mmuon
+cd ~/coding/m7642/probes/handoff
+./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-mmuon.img 7f309a473a77abafe894a0636c91b1c2 mmuon
 ```
 
 - 检查点 = `__enable_mmu+0x38`（`0x455548`，`msr sctlr_el1` 之后）：MMU 刚开、PC 仍是 PA，
@@ -528,12 +528,12 @@ cd ~/Debian/m7642/probes/handoff
 `dc civac` 在 MMU 关时是另一件事）：
 
 ```bash
-cd ~/Debian/m7642
-python3 tools/host/mk-mainline-abort.py --image ~/Debian/m7642-build/kernel/linux-main/arch/arm64/boot/Image \
+cd ~/coding/m7642
+python3 tools/host/mk-mainline-abort.py --image ~/coding/m7642-build/kernel/linux-main/arch/arm64/boot/Image \
   --at 0x465e80 --stub probes/handoff/abort-rung.bin --nop 0x46804c \
-  --out ~/Debian/m7642-build/out/m7642-rec-73-rung-0x465e80.img
+  --out ~/coding/m7642-build/out/m7642-rec-73-rung-0x465e80.img
 # 取输出里的 md5，然后：
-probes/handoff/run-rung.sh ~/Debian/m7642-build/out/m7642-rec-73-rung-0x465e80.img <md5> 0x465e80
+probes/handoff/run-rung.sh ~/coding/m7642-build/out/m7642-rec-73-rung-0x465e80.img <md5> 0x465e80
 ```
 
 先重跑 `0x465E80`（**带 nop**，与已验证档一致），再往 `map_range` 入口 `0x465CC8` 推。
@@ -545,13 +545,13 @@ probes/handoff/run-rung.sh ~/Debian/m7642-build/out/m7642-rec-73-rung-0x465e80.i
 
   ```bash
   # 1) 只读模块复核 34+2 个寄存器（零风险），check-dump 期望 diff 0
-  adb push ~/Debian/m7642-build/build/fcie-build/fcie.ko /data/local/tmp/
+  adb push ~/coding/m7642-build/build/fcie-build/fcie.ko /data/local/tmp/
   adb shell su -c "/vendor/bin/busybox rmmod fcie 2>/dev/null; /vendor/bin/busybox insmod /data/local/tmp/fcie.ko; rmmod fcie"
   adb exec-out su -c "cat /data/local/tmp/fcie.out" > /tmp/fcie.out
-  ~/Debian/m7642/probes/fcie/check-dump.sh /tmp/fcie.out
+  ~/coding/m7642/probes/fcie/check-dump.sh /tmp/fcie.out
   # 2) CMD17：code1 处读 LBA 0，与内核 dd 的同一扇区逐字节对比
-  cd ~/Debian/m7642/probes/fcie
-  ./run-cmd17.sh ~/Debian/m7642-build/out/m7642-rec-73-emmc.img a4479e336f3b4b4ac7fa5ca1aad46887
+  cd ~/coding/m7642/probes/fcie
+  ./run-cmd17.sh ~/coding/m7642-build/out/m7642-rec-73-emmc.img a4479e336f3b4b4ac7fa5ca1aad46887
   ```
 
   判据：心跳 `rc=0` + `R1` 的 CURRENT_STATE=4/READY_FOR_DATA=1 + 512 B 与 `dd` 一致。

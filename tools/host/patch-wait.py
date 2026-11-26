@@ -1,4 +1,4 @@
-p="/home/emfox/Debian/m7642/probes/fcie/run-cmd17.sh"
+p="/home/emfox/coding/m7642/probes/fcie/run-cmd17.sh"
 s=open(p).read()
 if "WAITSECS" in s:
     print("already"); raise SystemExit(0)

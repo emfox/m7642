@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 p=os.path.join(D,"confirmed-facts.md")
 s=open(p).read()
@@ -26,8 +26,8 @@ add="""
 > **`kva6` = `70d57d95221a0786dc5ec2233456e4a0`**（只 `mrs`，安全），恢复设备后先跑它：
 >
 > ```sh
-> cd ~/Debian/m7642/probes/handoff
-> ./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-kva6.img 70d57d95221a0786dc5ec2233456e4a0 kva6
+> cd ~/coding/m7642/probes/handoff
+> ./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-kva6.img 70d57d95221a0786dc5ec2233456e4a0 kva6
 > ```
 >
 > 记录 `0x23090000` = [x8, SCTLR, TTBR1, TCR]、`0x23090020` = [VBAR, ESR, FAR]。

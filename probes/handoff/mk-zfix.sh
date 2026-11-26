@@ -10,8 +10,8 @@
 # hand-edited offsets anywhere.
 set -eu
 cd "$(dirname "$0")"
-KERNEL=${KERNEL:-$HOME/Debian/m7642-build/kernel/linux-735-out}
-OUT=${OUT:-$HOME/Debian/m7642-build/out}
+KERNEL=${KERNEL:-$HOME/coding/m7642-build/kernel/linux-735-out}
+OUT=${OUT:-$HOME/coding/m7642-build/out}
 SYSMAP=$KERNEL/System.map
 IMAGE=$KERNEL/arch/arm64/boot/Image
 WORLD=${WORLD_VA:-0}

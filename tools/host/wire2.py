@@ -1,5 +1,5 @@
 import os
-R=os.path.expanduser("~/Debian/m7642")
+R=os.path.expanduser("~/coding/m7642")
 
 p=os.path.join(R,"probes/fcie/run-cmd17.sh"); s=open(p).read()
 old='''ok=""

@@ -2,7 +2,7 @@
 set -u
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
-T=/home/emfox/Debian/m7642/tools/host/envtool.py
+T=/home/emfox/coding/m7642/tools/host/envtool.py
 dev() { $ADB -s $TV shell "$@"; }
 root() { $ADB -s $TV exec-out su -c "$1"; }
 $ADB connect $TV >/dev/null 2>&1

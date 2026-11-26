@@ -12,7 +12,7 @@ TAG=${1:?用法: run-tag.sh <tag> [reader.sh]}
 READER=${2:-}
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
-SRC=$HOME/Debian/m7642-build/out/m7642-$TAG.img
+SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 REMOTE=/data/local/tmp/$TAG.img
 
 have() { [ "$(timeout 5 $ADB -s $TV shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; }

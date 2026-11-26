@@ -1,6 +1,6 @@
 import os, re
 
-R = os.path.expanduser("~/Debian/m7642")
+R = os.path.expanduser("~/coding/m7642")
 
 # 1) 仓库里删 bundle
 p = os.path.join(R, "patches/kernel-m7642-7.3.5.bundle")
@@ -31,14 +31,14 @@ git 分支"，惯例是推一个公开的树（如 `torvalds/linux` 的 fork，G
 open(p, "w").write(s); print("patches/README.md 已改为惯例说明")
 
 # 3) README-git.md：删掉 bundle 对比表，留下"分支才是真相"
-p = os.path.expanduser("~/Debian/m7642-build/kernel/README-git.md")
+p = os.path.expanduser("~/coding/m7642-build/kernel/README-git.md")
 s = open(p).read()
 s = re.sub(r"\n## patches 与 bundle 的分工.*$", "\n", s, flags=re.S)
 s = s.rstrip("\n") + """
 
 ## 归档形态（按内核惯例）
 
-- **补丁系列** `~/Debian/m7642/patches/series/`（`git format-patch` 产物，9 个）：进仓库、可 review、
+- **补丁系列** `~/coding/m7642/patches/series/`（`git format-patch` 产物，9 个）：进仓库、可 review、
   可 `git am` 重放（实测恢复后树对象与分支一致）。
 - **git 分支**：本地 `linux-git` 的 `m7642-7.3.5` 是真相；需要远端就推公开树
   （`torvalds/linux` 的 fork，共享对象、零存储成本），不要在仓库里塞 bundle。

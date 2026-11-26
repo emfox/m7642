@@ -197,7 +197,7 @@ MStar 版 `__create_page_tables` 先 `__inval_dcache_area(0x217CD000, 0x217D2000
 
 ## F 内核构建
 
-**7.3**（`~/Debian/m7642-build/kernel/linux-main`，仓库 `~/Debian/m7642`）
+**7.3**（`~/coding/m7642-build/kernel/linux-main`，仓库 `~/coding/m7642`）
 
 - 只走 `tools/build-mstar-kernel.sh`；梯级独立汇编 ⟹ 改梯级零内核重编。
 - 卡点：`0x455038` 之后、`__primary_switch` 之前，绿 → 暗紫蓝 `0x4210`
@@ -651,7 +651,7 @@ stagecmd    = mmc read.p 0x30000000 boot 0x2000000
   与「DDR 内、必然可写」的推断冲突，需要重新审视 `sp` 的来源（`primary_entry` 的
   `mov sp, x1 = 0x206ED000`）
 
-**镜像已备**：`~/Debian/m7642-build/out/m7642-rec-73-fixU-0x465ec8.img`
+**镜像已备**：`~/coding/m7642-build/out/m7642-rec-73-fixU-0x465ec8.img`
 （`md5 830f37c49668d3a3541ac24d203913cd`，跑法见 `tools/host/run-u2.sh`）。
 
 ### 19. 交接时刻的真实 CPU 状态（2026-11-21 19:08，实测三次一致）
@@ -1235,10 +1235,10 @@ System RAM 都 ≥ `0x20200000`；而 `0x01639680 + 0x20000000 = 0x21639680` 正
 **构建/运行**：
 
 ```sh
-cd ~/Debian/m7642/probes/fcie
+cd ~/coding/m7642/probes/fcie
 ./build.sh bare     # 交叉编译两个 freestanding 目标文件，打印 size
-./build.sh ko       # 走 ~/Debian/m7642-build/scripts/build-probe.sh（厂商树不能正常 make modules）
-adb push ~/Debian/m7642-build/build/fcie-build/fcie.ko /data/local/tmp/
+./build.sh ko       # 走 ~/coding/m7642-build/scripts/build-probe.sh（厂商树不能正常 make modules）
+adb push ~/coding/m7642-build/build/fcie-build/fcie.ko /data/local/tmp/
 adb shell su -c '/vendor/bin/busybox insmod /data/local/tmp/fcie.ko; rmmod fcie; cat /data/local/tmp/fcie.out'
 ```
 
@@ -1387,7 +1387,7 @@ emmc `8d5dd03356029548c6aba05f62514d64`。先跑 emmc；若仍挂，再用 setup
 修法：`emmc_read.S` 入口先把 `x0..x5` 存到 `0x230aff00`，交接前恢复 `x0/x1/x2/x5`，
 `x3/x4` 仍清 0（ramdisk），`sp` 回 0。
 
-实测（`~/Debian/m7642-build/out/m7642-rec-73-emmc.img`，md5 `9f071ae8ff512a1843396e8849633531`）：
+实测（`~/coding/m7642-build/out/m7642-rec-73-emmc.img`，md5 `9f071ae8ff512a1843396e8849633531`）：
 
 | 项 | 读数 |
 |---|---|
@@ -1483,7 +1483,7 @@ emmc `8d5dd03356029548c6aba05f62514d64`。先跑 emmc；若仍挂，再用 setup
 
 ### 34.1 构建环境迁移与镜像可重建性（2026-11-22 11:0x）
 
-`~/kbuild/`（16 GB）清理后迁到 `~/Debian/m7642-build/`（6.6 GB），布局见该目录的 `README.md`
+`~/kbuild/`（16 GB）清理后迁到 `~/coding/m7642-build/`（6.6 GB），布局见该目录的 `README.md`
 与 `paths.md` §1。**4.19 退役**：`tcl-419/`（2.8 GB）与 `tcl-src/` 已删除——post-MMU 检查点
 仪器与 eMMC 读通道打通后，那条绕行路线不再需要。
 
@@ -1695,9 +1695,9 @@ arm64 的启动协议要求 **Image 放在 2 MB 对齐的物理地址**上。mbo
 #### 复现方式
 
 ```sh
-cd ~/Debian/m7642/probes/handoff
+cd ~/coding/m7642/probes/handoff
 ./mk-zfix.sh 0x46091c skmainz kva     # start_kernel 检查点，带对齐修正
-./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-skmainz.img <md5> skmainz
+./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-skmainz.img <md5> skmainz
 ```
 
 `mk-zfix.sh <image-offset> <tag> [pa|kva]` 把 `0x465a1c` 的修正清零并打检查点；
@@ -2179,8 +2179,8 @@ QEMU bench 是**按符号**跳到 `_start_kva` 的（日志里写 `entering tram
 **归档位置**：
 
 - 文本：`Documentation/mstar/m7642/reference/m7642-factory.dts`（26 KB，machine 输出，未改动）
-- 原始 fs dump：`~/Debian/m7642-build/diag/factory-devtree-fs.tar.gz`
-- 二进制 DTB：`~/Debian/m7642-build/diag/live.dtb`（64 KB，反编译结果与上面同树）
+- 原始 fs dump：`~/coding/m7642-build/diag/factory-devtree-fs.tar.gz`
+- 二进制 DTB：`~/coding/m7642-build/diag/live.dtb`（64 KB，反编译结果与上面同树）
 
 **为什么记**：厂 cmdline 之前没有任何文档记录，而它含 `LX_MEM=0x03000000` 与
 `console=ttyS0,38400`——后者说明厂内核**打开了串口控制台**（我们这个板子上是否有可用焊点另说，
@@ -2234,7 +2234,7 @@ QEMU bench 是**按符号**跳到 `_start_kva` 的（日志里写 `entering tram
 
 #### 明天从这里继续
 
-镜像已建好（`~/Debian/m7642-build/out/m7642-wb6-*.img`）：
+镜像已建好（`~/coding/m7642-build/out/m7642-wb6-*.img`）：
 
 | 档 | 位置 | md5 |
 |---|---|---|
@@ -2395,7 +2395,7 @@ pr_info("SLUB: HWalign=%d, ..., CPUs=%u, Nodes=%u\n", ...);               // 0x4
 
 前提：我们的镜像开着 `CONFIG_MSTAR_M7642_BUILTIN_DTB=y`，`setup_arch` 会**无视 QEMU 的树**、
 强制用自己的 m7642 DTB ⟹ console 指向不存在的 `ttyS0`、`/memory` 指向电视地址 ⟹ **QEMU 里一个字都不打印**。
-为此专门建了 `BUILTIN_DTB=n` 的变体（`~/Debian/m7642-build/kernel/qemu-735`）。
+为此专门建了 `BUILTIN_DTB=n` 的变体（`~/coding/m7642-build/kernel/qemu-735`）。
 
 | 配置 | `SLUB: HWalign` 是否打印 | 结论 |
 |---|---|---|
@@ -3063,10 +3063,10 @@ panic 探针交接 → Android 起来后用 probeRW 读回。首份日志存为
 
 ### 配方（可复现）
 
-**源码**：`~/Debian/m7642-build/kernel/linux-git`，分支 `m7642-7.3.5`，HEAD `89315dc65`
+**源码**：`~/coding/m7642-build/kernel/linux-git`，分支 `m7642-7.3.5`，HEAD `89315dc65`
 （两个修复：内建 DTB 移出 `.init`、`free_initmem` 不再毒化），工作区干净。
 
-**构建树**：`~/Debian/m7642-build/kernel/linux-735-clean`（干净 out-of-tree）；
+**构建树**：`~/coding/m7642-build/kernel/linux-735-clean`（干净 out-of-tree）；
 `.config` 以 `linux-735-out/.config`（基线）为基础，加：
 
 ```
@@ -3083,8 +3083,8 @@ CONFIG_PANIC_TIMEOUT=5
 **命令**（全部在 `probes/handoff/` 下）：
 
 ```sh
-./mkimage.sh ~/Debian/m7642-build/kernel/linux-735-clean     # make dtbs Image + 断言裸 Image(MZ)
-KERNEL=~/Debian/m7642-build/kernel/linux-735-clean TRAMP_AT=0x36e000 WORLD_VA=0 \
+./mkimage.sh ~/coding/m7642-build/kernel/linux-735-clean     # make dtbs Image + 断言裸 Image(MZ)
+KERNEL=~/coding/m7642-build/kernel/linux-735-clean TRAMP_AT=0x36e000 WORLD_VA=0 \
     ./mk-multi.sh <tag> d0=save 0x2a22c=restore               # 打补丁 + 生成容器 + 写 .meta
 tools/host/probe-run.sh <tag> 0xffffffc08002a230              # 上机 + stash 校验
 ```
@@ -3293,7 +3293,7 @@ CMD52/5/55/8 (探 SD/SDIO) → CMD0 → CMD1(SEND_OP_COND, MMC) → CMD2(ALL_SEN
 
 ### 驱动是厂商代码，不是手写、也不是主线
 
-出处：厂内核 **4.9.118 源码树**（`~/Debian/m7642-build/kernel/mstar-4.9/`，其 vermagic 与设备
+出处：厂内核 **4.9.118 源码树**（`~/coding/m7642-build/kernel/mstar-4.9/`，其 vermagic 与设备
 上的 `4.9.118+` 逐字相同），原路径 `drivers/mstar2/hal/m7322/mmc/` 与
 `drivers/mstar2/drv/mmc/`。整体搬到 `drivers/mmc/host/mstar-mci/`：
 **9 个 .c + 6 个 .h，14,571 行**（提交 `b6d2c777c`）。
@@ -5047,7 +5047,7 @@ DRAM 里的探针数据在插座断电后就没了；但我们已经有 eMMC 读
   `drivers/mstar2/drv/noe/eth/`（NOE 卸载引擎）、`drivers/mstar2/hal/m7322/emac/`（HAL）
 - **没有 MStar WiFi 驱动**在 `drivers/mstar2` 下 ⟹ WiFi 走的是通用 mediatek/mt76 那套（未确认型号）
 
-### 厂 DTB（`~/Debian/m7642-build/diag/live.dtb`）里的以太网节点
+### 厂 DTB（`~/coding/m7642-build/diag/live.dtb`）里的以太网节点
 
 ```
 emac          { compatible = "mstar-emac"; }                  ← 驱动匹配串
@@ -6887,7 +6887,7 @@ Makefile: obj-$(CONFIG_MT7663U) += mt7663u.o
 | `/vendor/firmware/mt7663_patch_e2_hdr.bin` | 278,558 | `mediatek/mt7663pr2h_rebb.bin` |
 | `/vendor/firmware/EEPROM_MT7663.bin` | 1,536 | （备用，mainline 通常从芯片读 EEPROM） |
 
-已保存到 `~/Debian/m7642-build/fw-mt7663/`（按 mainline 命名放好 `mediatek/` 子目录）。
+已保存到 `~/coding/m7642-build/fw-mt7663/`（按 mainline 命名放好 `mediatek/` 子目录）。
 **没有放进 git 仓库**（固件是厂商资产，不入库；文档里记了获取方法）。
 
 ### 下一轮的施工清单
@@ -7059,7 +7059,7 @@ sleep 5
 ### 顺带确认的工具与配置
 
 - 配置存为 `probes/configs/m7642-735-wifi.config`
-- 固件在 `~/Debian/m7642-build/fw-mt7663/`（不入库）
+- 固件在 `~/coding/m7642-build/fw-mt7663/`（不入库）
 - **`CONFIG_NETDEVICES=y` 是整个 `drivers/net/` 子树的总开关** —— 这是本轮之前一直踩不到的坑
 - `probe-cycle.sh` 的推送 md5 校验再次抓住了一次静默的推送失败（否则会误判 WiFi 没起来）
 

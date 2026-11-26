@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/tools/host/mk-mainline-abort.py"); s=open(p).read()
+p=os.path.expanduser("~/coding/m7642/tools/host/mk-mainline-abort.py"); s=open(p).read()
 if "--word" not in s:
     s=s.replace('''    ap.add_argument("--patch", action="append", default=[],''','''    ap.add_argument("--word", action="append", default=[],
                     help="OFF=VALUE: write a raw 32-bit instruction")

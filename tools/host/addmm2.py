@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/tools/host/ckpt.py")
+p = os.path.expanduser("~/coding/m7642/tools/host/ckpt.py")
 s = open(p).read()
 if '"mm8"' not in s:
     s = s.replace('    "mm6":          ("mm_core_init", 0xdc, "at bl mm_cache_init"),',

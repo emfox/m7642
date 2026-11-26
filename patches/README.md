@@ -4,7 +4,7 @@
 取法：`git fetch --depth 1 stable refs/tags/v7.3.5`（stable 树在 `gregkh/linux` 或
 `git.kernel.org/.../stable/linux.git`，**不在** torvalds/linux 里；直连要走本机代理 7890）。
 取上游源码：`cdn.kernel.org` 的 `linux-7.3.tar.xz`，或 `git fetch --depth 1 ... refs/tags/v7.3`（见
-`~/Debian/m7642-build/kernel/README-git.md`，注意 git 直连要走本机代理 7890）。
+`~/coding/m7642-build/kernel/README-git.md`，注意 git 直连要走本机代理 7890）。
 
 **内容**：`series/` 下 9 个补丁，38 个文件，`+15688/-1`。这是"本地改动"的唯一权威表述。
 
@@ -60,8 +60,8 @@ DTS 后续修改，且 0004 已无法干净应用。现由内核 git 树（分�
 `kernel-series/` 是**机械导出**的完整系列，任何时候都和内核分支一致：
 
 ```sh
-cd ~/Debian/m7642-build/kernel/linux-git      # 分支 m7642-7.3.5
-git format-patch v7.3.5-import..HEAD -o ~/Debian/m7642/patches/kernel-series --no-signature
+cd ~/coding/m7642-build/kernel/linux-git      # 分支 m7642-7.3.5
+git format-patch v7.3.5-import..HEAD -o ~/coding/m7642/patches/kernel-series --no-signature
 ```
 
 - 基线：tag `v7.3.5-import`（上游 Linux 7.3.5）
@@ -69,6 +69,6 @@ git format-patch v7.3.5-import..HEAD -o ~/Debian/m7642/patches/kernel-series --n
 - 内容：ehci 分体寄存器、mstar USB2 PHY、mstar 平台 + TCL 65S535D DTS、
   内建 DTB、**mstar-mci eMMC 驱动（含 m7642 bring-up 的全部 `CONFIG_M7642_*` 选项）**、
   `kernel/panic.c` 的 panic 取证标记等
-- 恢复方式：在内核树上 `git am ~/Debian/m7642/patches/kernel-series/*.patch`
+- 恢复方式：在内核树上 `git am ~/coding/m7642/patches/kernel-series/*.patch`
 
 ⚠️ 两份补丁集内容重叠：`series/` 便于人读，`kernel-series/` 保证准确。以 `kernel-series/` 为准。

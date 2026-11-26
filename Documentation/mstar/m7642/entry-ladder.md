@@ -25,7 +25,7 @@
 
 ## 镜像
 
-`~/Debian/m7642-build/out/m7642-ladder.img`（24,111,104 字节，md5 `635ff73ef8a0b2883a28ec17a8ec2e12`）
+`~/coding/m7642-build/out/m7642-ladder.img`（24,111,104 字节，md5 `635ff73ef8a0b2883a28ec17a8ec2e12`）
 
 三级梯子，每级颜色不同，任何一级跑过都会在面板上留下痕迹：
 
@@ -73,7 +73,7 @@
 
 ```
 ADB=~/Debian/tv/adb/platform-tools/adb TV=192.168.10.60:5555 \
-  ~/Debian/m7642/tools/host/read-ladder.sh      # 先看没刷之前是空的
+  ~/coding/m7642/tools/host/read-ladder.sh      # 先看没刷之前是空的
 ```
 
 已知：`sysrq c` panic 后设备自行恢复，`/sys/fs/pstore/console-ramoops` 拿到 576 行完整日志
@@ -86,8 +86,8 @@ ADB=~/Debian/tv/adb/platform-tools/adb TV=192.168.10.60:5555 \
 ### 1. 装镜像（只写 recovery 槽，不碰 boot）
 
 ```
-IMG=~/Debian/m7642-build/out/m7642-ladder.img ~/Debian/m7642/tools/host/boottest.sh arm
-~/Debian/m7642/tools/host/boottest.sh reboot
+IMG=~/coding/m7642-build/out/m7642-ladder.img ~/coding/m7642/tools/host/boottest.sh arm
+~/coding/m7642/tools/host/boottest.sh reboot
 ```
 
 `boottest.sh` 写 `recovery` 槽 + 设 `BCB=boot-recovery`，**boot 分区不动**，
@@ -124,7 +124,7 @@ IMG=~/Debian/m7642-build/out/m7642-ladder.img ~/Debian/m7642/tools/host/boottest
 ### 3. 收尾
 
 ```
-~/Debian/m7642/tools/host/boottest.sh disarm
+~/coding/m7642/tools/host/boottest.sh disarm
 ```
 
 （设备挂住时先断电，再上电；Android 起来后才能执行 disarm。）
@@ -134,7 +134,7 @@ IMG=~/Debian/m7642-build/out/m7642-ladder.img ~/Debian/m7642/tools/host/boottest
 Android 正常起来后：
 
 ```
-~/Debian/m7642/tools/host/read-ladder.sh
+~/coding/m7642/tools/host/read-ladder.sh
 ```
 
 `word0 = 0x4d373634`（"M764"）说明梯子跑过；`word1` = 1 表示经 `code1`、= 2 表示经 `+0xFA0000`；
@@ -160,12 +160,12 @@ Android 正常起来后：
 ## 构建
 
 ```
-cd ~/Debian/m7642/probes/ladder
-CC=~/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-gcc
-OC=~/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objcopy
+cd ~/coding/m7642/probes/ladder
+CC=~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-gcc
+OC=~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objcopy
 $CC -c -DCOLOUR=0x001f -DSTEP=1 -o blue.o ladder.S   && $OC -O binary -j .text blue.o blue.bin
 $CC -c -DCOLOUR=0xffe0 -DSTEP=2 -o yellow.o ladder.S && $OC -O binary -j .text yellow.o yellow.bin
-cd ~/Debian/m7642 && python3 tools/host/mk-ladder.py
+cd ~/coding/m7642 && python3 tools/host/mk-ladder.py
 ```
 
 两个 blob 都应是 **168 字节**，`0x4c/0x50` 两字应是 `528003ef 72a003ef`（蓝）/

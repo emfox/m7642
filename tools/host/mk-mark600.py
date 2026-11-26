@@ -15,10 +15,10 @@ import os
 import struct
 import subprocess
 
-OUT = os.path.expanduser("~/Debian/m7642-build/out")
-IMAGE = os.path.expanduser("~/Debian/m7642-build/kernel/linux-main/arch/arm64/boot/Image")
-SRC = os.path.expanduser("~/Debian/m7642-build/backups/partitions/rec/recovery_full.bin")
-PROBE = os.path.expanduser("~/Debian/m7642/probes/mark600/probe.bin")
+OUT = os.path.expanduser("~/coding/m7642-build/out")
+IMAGE = os.path.expanduser("~/coding/m7642-build/kernel/linux-main/arch/arm64/boot/Image")
+SRC = os.path.expanduser("~/coding/m7642-build/backups/partitions/rec/recovery_full.bin")
+PROBE = os.path.expanduser("~/coding/m7642/probes/mark600/probe.bin")
 TAG = os.environ.get("TAG", "probe-mark600.img")
 PROBE_AT = 0x600000
 CODE0 = 0x91005a4d          # "MZ" + add x13,x18,#0x16, harmless; same as dual2

@@ -1,5 +1,5 @@
 import os, re
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 p=os.path.join(D,"confirmed-facts.md"); s=open(p).read()
 
 # ---------- 1. 删掉所有「本节已被…取代」这类标注 ----------

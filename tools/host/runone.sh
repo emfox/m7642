@@ -9,7 +9,7 @@ ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 M=$HOME/.local/bin/mihome-ctl
 D=2188570626
-SRC=$HOME/Debian/m7642-build/out/m7642-$TAG.img
+SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 [ -f "$SRC" ] || { echo "== 镜像不存在: $SRC"; exit 1; }
 IMG=$(md5sum "$SRC" | cut -d' ' -f1)
 SZ=$(stat -c %s "$SRC")

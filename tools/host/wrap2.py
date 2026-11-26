@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 p=os.path.join(D,"NEXT-SESSION.md"); s=open(p).read()
 if "停下点（2026-11-22 15:1x）" not in s:
     i=s.index("\n## ")
@@ -10,7 +10,7 @@ if "停下点（2026-11-22 15:1x）" not in s:
 拔插后按这个顺序做，**每一发都当成有预算的**：
 
 ```sh
-cd ~/Debian/m7642/probes/handoff
+cd ~/coding/m7642/probes/handoff
 
 # 0) 复工仪式：确认上次结论、看树里已有什么
 ../..//tools/host/session-start.sh 2>/dev/null || true
@@ -19,7 +19,7 @@ cd ~/Debian/m7642/probes/handoff
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 $ADB connect 192.168.10.60:5555
 $ADB -s 192.168.10.60:5555 exec-out su -c "dd if=/data/local/tmp/mark.bin of=/dev/block/by-name/misc bs=512 seek=16376 count=8; sync"
-WAITSECS=90 ./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-su3.img 16e574ed1de95ea49cdb4485f0114f03 su3
+WAITSECS=90 ./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-su3.img 16e574ed1de95ea49cdb4485f0114f03 su3
 
 # 2) 判读
 #   su3 回来  ⟹ 卡点在 early_init_dt_scan 之后 → 依次打 su4(727bb105) / su5(43038060)

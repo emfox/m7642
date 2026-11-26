@@ -6,8 +6,8 @@
 # after every kernel rebuild.
 set -eu
 cd "$(dirname "$0")"
-TC=${TC:-/home/emfox/Debian/m7642-build/toolchain/gcc13/bin}
-KERNEL=${KERNEL:-/home/emfox/Debian/m7642-build/kernel/linux-main}
+TC=${TC:-/home/emfox/coding/m7642-build/toolchain/gcc13/bin}
+KERNEL=${KERNEL:-/home/emfox/coding/m7642-build/kernel/linux-main}
 SYSMAP=${SYSMAP:-$KERNEL/System.map}
 KADDR=${KADDR:-0x20280000}
 export PATH="$TC:$PATH"

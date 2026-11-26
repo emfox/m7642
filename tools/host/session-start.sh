@@ -10,7 +10,7 @@
 #   session-start.sh            status + last session's user messages
 #   session-start.sh <pattern>  also grep ALL transcripts for <pattern>
 set -u
-REPO=$HOME/Debian/m7642
+REPO=$HOME/coding/m7642
 DOC=$REPO/Documentation/mstar/m7642
 SESS=$HOME/.dsh/sessions/--home-emfox-Documents-deepseek-harness-default-workspace--
 PAT=${1:-}

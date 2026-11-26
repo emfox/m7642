@@ -2,7 +2,7 @@
 """Repository tidy-up: docs edits for the asset-only repo."""
 import io, os, re, sys
 
-D = os.path.expanduser("~/Debian/m7642")
+D = os.path.expanduser("~/coding/m7642")
 DOC = os.path.join(D, "Documentation/mstar/m7642")
 
 def edit(path, fn):
@@ -41,9 +41,9 @@ def f_paths(s):
     s = s.replace(
         "| [boot-test.md](boot-test.md) | 启动路径、boot image 参数、分区、可观察性（最大的一份） |\n", "")
     s = s.replace(
-        "| `~/Debian/m7642/` | **本项目主仓库**（git，分支 `master`，**无远端**，本地历史） | 文档 / 补丁 / 探针 / 主机侧工具 / 刷机包工具 |",
-        "| `~/Debian/m7642/` | **本项目主仓库**（git，分支 `master`，远端 `git@github.com:emfox/m7642.git`） | 文档 / 补丁 / 探针源码 / 脚本 / 刷机包工具 |\n"
-        "| `~/Debian/m7642-attic/` | **仓库外留存区**：原始导出、构建产物、一次性实验、作废读数日志 | 不进 git；清单见其 `ATTIC.md` |")
+        "| `~/coding/m7642/` | **本项目主仓库**（git，分支 `master`，**无远端**，本地历史） | 文档 / 补丁 / 探针 / 主机侧工具 / 刷机包工具 |",
+        "| `~/coding/m7642/` | **本项目主仓库**（git，分支 `master`，远端 `git@github.com:emfox/m7642.git`） | 文档 / 补丁 / 探针源码 / 脚本 / 刷机包工具 |\n"
+        "| `~/coding/m7642-attic/` | **仓库外留存区**：原始导出、构建产物、一次性实验、作废读数日志 | 不进 git；清单见其 `ATTIC.md` |")
     section = """## 0 仓库收什么（2026-11-22 定）
 
 **入库**：文档（结论 + 方法论）、可复用源码（`.c/.h/.S/.dts/.dtsi`）、脚本（`.sh/.py`）、
@@ -53,8 +53,8 @@ def f_paths(s):
 **不入库**：设备分区原始导出（`*-part-full-*.bin`、`*.img`）、构建与运行产物
 （`.bin/.elf/.ko/.o/.out/.tar/.dump`）、一次性实验代码、作废的读数日志。
 
-这些文件没有删除，统一平移到 `~/Debian/m7642-attic/<原相对路径>`，
-清单是 `~/Debian/m7642-attic/ATTIC.md`。文档里对它们的引用（例如
+这些文件没有删除，统一平移到 `~/coding/m7642-attic/<原相对路径>`，
+清单是 `~/coding/m7642-attic/ATTIC.md`。文档里对它们的引用（例如
 `artifacts/probe-out/…`、`probes/ladder/blue.bin`）都按原相对路径去那里找。
 
 目标：仓库只留"能重跑出结论的东西"，体积从 56 MB 降到个位数，
@@ -103,8 +103,8 @@ fw/                            固件（.bin）分析脚本
 - **收**：结论与方法论、可复用源码、脚本、补丁、DTS，以及少量必需的参照数据。
 - **不收**：设备分区导出的 `.bin`/`.img`、构建产物（`.elf`/`.ko`/`.o`/`.out`）、
   一次性实验代码、作废的读数日志。
-- 不收的东西**没有删**，平移到仓库外的 `~/Debian/m7642-attic/<原路径>`，
-  清单在 `~/Debian/m7642-attic/ATTIC.md`。文档里的这类引用按原相对路径去那里找。
+- 不收的东西**没有删**，平移到仓库外的 `~/coding/m7642-attic/<原路径>`，
+  清单在 `~/coding/m7642-attic/ATTIC.md`。文档里的这类引用按原相对路径去那里找。
 
 理由：仓库要能公开推送到 `github.com/emfox/m7642`，既不该带厂商二进制和本机 dump，
 也该保持"能重跑出结论"的最小集合。规则细节见

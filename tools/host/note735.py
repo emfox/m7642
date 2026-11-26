@@ -1,5 +1,5 @@
 import os
-D = os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D = os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 p = os.path.join(D, "confirmed-facts.md"); s = open(p).read()
 if "34.23" not in s:
@@ -53,7 +53,7 @@ if "34.23" not in s:
 
 #### 明天从这里继续
 
-镜像已建好（`~/Debian/m7642-build/out/m7642-wb6-*.img`）：
+镜像已建好（`~/coding/m7642-build/out/m7642-wb6-*.img`）：
 
 | 档 | 位置 | md5 |
 |---|---|---|

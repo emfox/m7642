@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/tools/host/ckpt.py")
+p = os.path.expanduser("~/coding/m7642/tools/host/ckpt.py")
 s = open(p).read()
 if '"mm2"' not in s:
     s = s.replace('    "pre_sched":    ("start_kernel", 0x3c0, "at bl sched_init"),',

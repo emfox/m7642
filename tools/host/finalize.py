@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 OLD3="""3. **最可能的真正根因**：dtb 的 `enable-method`（`psci` / `spin-table`）与
    `cpu-release-addr` 与 7.3 的期望不一致。**这一项宿主侧就能查，先查它。**"""

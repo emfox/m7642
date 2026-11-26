@@ -5,11 +5,11 @@
 # safe-delete wrapper turns every filechk() into a failure.  Run this over ssh
 # to localhost so the build sees a normal shell.
 #
-#   ssh ... emfox@localhost '~/Debian/m7642/tools/build-mstar-mci.sh'
+#   ssh ... emfox@localhost '~/coding/m7642/tools/build-mstar-mci.sh'
 set -e
 
-KERNEL=${KERNEL:-$HOME/Debian/m7642-build/kernel/linux-main}
-TOOLCHAIN=${TOOLCHAIN:-$HOME/Debian/m7642-build/toolchain/gcc13}
+KERNEL=${KERNEL:-$HOME/coding/m7642-build/kernel/linux-main}
+TOOLCHAIN=${TOOLCHAIN:-$HOME/coding/m7642-build/toolchain/gcc13}
 
 cd "$KERNEL"
 export PATH="$TOOLCHAIN/bin:/usr/local/bin:/usr/bin:/bin"

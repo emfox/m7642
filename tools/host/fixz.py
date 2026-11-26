@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/probes/handoff")
+D=os.path.expanduser("~/coding/m7642/probes/handoff")
 p=os.path.join(D,"mk-zfix.sh"); s=open(p).read()
 # 必须先 build 再 source（因为 env 由 build 生成），并把 source 放到 case 之前
 s=s.replace("""case "$ENTRY" in

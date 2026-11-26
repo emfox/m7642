@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 p=os.path.join(D,"confirmed-facts.md"); s=open(p).read()
 
 old = """- ★ **但 `reboot recovery` 也会回待机，取决于 recovery 镜像的行为**【现场观察 2026-11-21】：

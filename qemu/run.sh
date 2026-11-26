@@ -10,7 +10,7 @@
 set -u
 CD=$(cd "$(dirname "$0")" && pwd)
 cd "$CD"
-TC=${TC:-/home/emfox/Debian/m7642-build/toolchain/gcc13/bin}
+TC=${TC:-/home/emfox/coding/m7642-build/toolchain/gcc13/bin}
 QEMU=${QEMU:-qemu-system-aarch64}
 TIMEOUT=${TIMEOUT:-20}
 LOG=logs

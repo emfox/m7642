@@ -1,5 +1,5 @@
 import os
-P=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642/wdt-beacon.md")
+P=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642/wdt-beacon.md")
 NEW = """# pstore / pmsg 通道与 boot 槽读数通道
 
 > 这篇原名「WDT 信标」。那个思路假设 `wdt_enable n` 能让设备自己在 n 秒后复位，

@@ -1,5 +1,5 @@
 import os, re
-D=os.path.expanduser("~/Debian/m7642/probes/handoff")
+D=os.path.expanduser("~/coding/m7642/probes/handoff")
 
 # 1) 恢复 .org 0x10
 p=os.path.join(D,"tramp-postmmu.S"); s=open(p).read()

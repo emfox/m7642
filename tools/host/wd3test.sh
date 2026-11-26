@@ -7,7 +7,7 @@ root() { $ADB -s $TV exec-out su -c "$1"; }
 $ADB connect $TV >/dev/null 2>&1
 boot=$(dev getprop sys.boot_completed 2>/dev/null | tr -d '\r'); [ "$boot" = 1 ] || { echo "not in Android"; exit 1; }
 u0=$(dev cut -d. -f1 /proc/uptime | tr -d '\r'); echo "uptime before $u0 s"
-$ADB -s $TV push "$HOME/Debian/m7642/probes/wdtarm/wdtarm3.ko" /data/local/tmp/wdtarm3.ko >/dev/null
+$ADB -s $TV push "$HOME/coding/m7642/probes/wdtarm/wdtarm3.ko" /data/local/tmp/wdtarm3.ko >/dev/null
 root 'echo M7642WDT3 > /dev/pmsg0' >/dev/null
 for ch in 0 3; do
   echo "=== ch=$ch arm at $(date +%H:%M:%S)"

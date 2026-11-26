@@ -1,5 +1,5 @@
 import os
-D = os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D = os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 p = os.path.join(D, "confirmed-facts.md"); s = open(p).read()
 if "34.27" not in s:
     s = s.rstrip("\n") + """
@@ -35,7 +35,7 @@ if "34.27" not in s:
     open(p, "w").write(s); print("§34.27 已写入")
 
 # socket.sh 顶部加警示
-p = os.path.expanduser("~/Debian/m7642/tools/host/socket.sh"); s = open(p).read()
+p = os.path.expanduser("~/coding/m7642/tools/host/socket.sh"); s = open(p).read()
 if "蓝牙 Mesh" not in s:
     s = s.replace("#   socket.sh status",
 """# !! CURRENTLY UNUSABLE: this socket is a Bluetooth Mesh 2.0 device.  mihome-ctl

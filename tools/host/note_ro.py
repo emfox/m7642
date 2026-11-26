@@ -1,5 +1,5 @@
 import os
-D = os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D = os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 # 1) discipline：把"静态优先 / 少断电"写成硬规则
 p = os.path.join(D, "discipline.md"); s = open(p).read()
@@ -81,7 +81,7 @@ p = os.path.join(D, "NEXT-SESSION.md"); s = open(p).read()
 block = """**2026-11-24 第一发：零风险"读数发"（会正常返回，不用断电报废）**
 
 ```
-镜像 ~/Debian/m7642-build/out/m7642-ro2.img   md5 e5eb8c14f8582eebfb079c6baff0387e
+镜像 ~/coding/m7642-build/out/m7642-ro2.img   md5 e5eb8c14f8582eebfb079c6baff0387e
 d0=save + mm4(0x473448)=readout   → 记录 +0xB0..0xEF 给出 memblock 六项
 ```
 

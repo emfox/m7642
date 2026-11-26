@@ -22,10 +22,10 @@ ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 M=$HOME/.local/bin/mihome-ctl
 DID=2188570626
-SRC=$HOME/Debian/m7642-build/out/m7642-$TAG.img
+SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 R=/data/local/tmp/$TAG.img
-KO=$HOME/Debian/m7642/probes/probeRW/probeRW.ko
-OUT=${OUT:-$HOME/Debian/m7642-build/out/$TAG-readback}
+KO=$HOME/coding/m7642/probes/probeRW/probeRW.ko
+OUT=${OUT:-$HOME/coding/m7642-build/out/$TAG-readback}
 WAIT_S=${WAIT_S:-360}
 
 ts(){ date +%T; }

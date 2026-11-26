@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Repoint every ~/kbuild reference at the relocated ~/Debian/m7642-build tree."""
+"""Repoint every ~/kbuild reference at the relocated ~/coding/m7642-build tree."""
 import os, re, subprocess
 
-REPO = os.path.expanduser("~/Debian/m7642")
+REPO = os.path.expanduser("~/coding/m7642")
 NEW = "Debian/m7642-build"
 
 # (old suffix after kbuild/, new suffix after Debian/m7642-build/)

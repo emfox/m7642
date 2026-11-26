@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/probes/handoff/tramp-postmmu.S")
+p = os.path.expanduser("~/coding/m7642/probes/handoff/tramp-postmmu.S")
 lines = open(p).read().split("\n")
 # 找 restore 块起点（.org 0x500）与 shim（.org 0xc0）
 i500 = next(i for i,l in enumerate(lines) if l.strip() == ".org\t0x500")

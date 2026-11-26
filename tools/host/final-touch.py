@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Final doc touch-ups after the attic move."""
 import os
-D = os.path.expanduser("~/Debian/m7642")
+D = os.path.expanduser("~/coding/m7642")
 
 NOTE = ("> ⚠️ **原始数据不在仓库里**：本文引用的 `artifacts/probe-out/` 下 dump "
-        "已移到仓库外 `~/Debian/m7642-attic/`（原因见 "
+        "已移到仓库外 `~/coding/m7642-attic/`（原因见 "
         "[paths.md](paths.md) §0，清单见该目录的 `ATTIC.md`）。\n\n")
 
 # --- gop-registers.md: the main data-citing doc
@@ -32,7 +32,7 @@ if "早期一次性探针" not in s and "`probeD/`" not in s:
         "## 用法",
         "早期一次性探针（`probeD/`、`probe1..8.c`、颜色期与入口期的 `paint*/`、\n"
         "`entry2/`、`entry-race/`、`factory-hook/` 等）已移到仓库外\n"
-        "`~/Debian/m7642-attic/probes/`；本目录只留仍在使用的源码。\n\n"
+        "`~/coding/m7642-attic/probes/`；本目录只留仍在使用的源码。\n\n"
         "构建产物（`.bin`/`.elf`/`.ko`/`.o`）一律不入库，用各目录的 `build*.sh` 现生成。\n\n"
         "## 用法")
 open(p, "w").write(s)

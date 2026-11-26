@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/probes/handoff/abort-postmmu.S")
+p=os.path.expanduser("~/coding/m7642/probes/handoff/abort-postmmu.S")
 s=open(p).read()
 
 # 1) 在关 MMU 之前把内核原本的 SCTLR_EL1 留下来（x27 槽位复用）

@@ -34,10 +34,10 @@ EMMC_PLL      = mstar_pm_base + 0x247E00  → PA 0x1F247E00 / VA 0xffffff800a247
 ## 构建
 
 ```sh
-cd ~/Debian/m7642/probes/fcie
-./build.sh bare    # → ~/Debian/m7642-build/build/fcie-build/fcie_read.o (896 B) + fcie_probe.o (88 B)
-./build.sh ko      # → ~/Debian/m7642-build/build/fcie-build/fcie.ko（走 ~/Debian/m7642-build/scripts/build-probe.sh）
-./build-boot.sh    # → ~/Debian/m7642-build/out/m7642-rec-73-emmc.img + fcie_boot.bin
+cd ~/coding/m7642/probes/fcie
+./build.sh bare    # → ~/coding/m7642-build/build/fcie-build/fcie_read.o (896 B) + fcie_probe.o (88 B)
+./build.sh ko      # → ~/coding/m7642-build/build/fcie-build/fcie.ko（走 ~/coding/m7642-build/scripts/build-probe.sh）
+./build-boot.sh    # → ~/coding/m7642-build/out/m7642-rec-73-emmc.img + fcie_boot.bin
 ```
 
 `bare` 用的编译参数是 `-O2 -march=armv8-a -mgeneral-regs-only -ffreestanding
@@ -48,7 +48,7 @@ cd ~/Debian/m7642/probes/fcie
 ## 跑模块（安全，纯读）
 
 ```sh
-adb push ~/Debian/m7642-build/build/fcie-build/fcie.ko /data/local/tmp/
+adb push ~/coding/m7642-build/build/fcie-build/fcie.ko /data/local/tmp/
 adb shell su -c 'busybox rmmod fcie 2>/dev/null; /vendor/bin/busybox insmod /data/local/tmp/fcie.ko; rmmod fcie; cat /data/local/tmp/fcie.out'
 ```
 
@@ -78,10 +78,10 @@ adb exec-out su -c "cat /data/local/tmp/fcie.out" > /tmp/fcie.out
 ```
 
 ```sh
-cd ~/Debian/m7642/probes/fcie
+cd ~/coding/m7642/probes/fcie
 ./build-boot.sh
-md5sum ~/Debian/m7642-build/out/m7642-rec-73-emmc.img      # a4479e336f3b4b4ac7fa5ca1aad46887
-./run-cmd17.sh ~/Debian/m7642-build/out/m7642-rec-73-emmc.img a4479e336f3b4b4ac7fa5ca1aad46887
+md5sum ~/coding/m7642-build/out/m7642-rec-73-emmc.img      # a4479e336f3b4b4ac7fa5ca1aad46887
+./run-cmd17.sh ~/coding/m7642-build/out/m7642-rec-73-emmc.img a4479e336f3b4b4ac7fa5ca1aad46887
 ```
 
 `run-cmd17.sh` 起 Android 后读三处，并和内核自己
@@ -115,9 +115,9 @@ md5sum ~/Debian/m7642-build/out/m7642-rec-73-emmc.img      # a4479e336f3b4b4ac7f
 512 B 与内核 `dd if=/dev/block/mmcblk0 bs=512 count=1` 完全一致（md5 `ce6a9730…`）。
 
 ```sh
-cd ~/Debian/m7642/probes/fcie
+cd ~/coding/m7642/probes/fcie
 ./build-boot.sh
-./run-cmd17.sh ~/Debian/m7642-build/out/m7642-rec-73-emmc.img 9f071ae8ff512a1843396e8849633531
+./run-cmd17.sh ~/coding/m7642-build/out/m7642-rec-73-emmc.img 9f071ae8ff512a1843396e8849633531
 ```
 
 写路径（CMD24/CMD25）仍未做，继续冻结。

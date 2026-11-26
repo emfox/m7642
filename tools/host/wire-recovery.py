@@ -1,5 +1,5 @@
 import os, re, glob
-R=os.path.expanduser("~/Debian/m7642")
+R=os.path.expanduser("~/coding/m7642")
 
 # 1) run-postmmu.sh: 用 tv-wait 取代裸等待，并把"挂过"当成信息
 p=os.path.join(R,"probes/handoff/run-postmmu.sh"); s=open(p).read()

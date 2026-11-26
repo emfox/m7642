@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/probes/handoff")
+D=os.path.expanduser("~/coding/m7642/probes/handoff")
 
 # ---- 1. 把 _start_kva 钉在固定偏移 0x10，杜绝"入口漂移" ----
 p=os.path.join(D,"tramp-postmmu.S"); s=open(p).read()

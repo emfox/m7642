@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 p=os.path.join(D,"confirmed-facts.md"); s=open(p).read()
 if "34.8" not in s:
     s=s.rstrip("\n")+"""
@@ -42,9 +42,9 @@ arm64 的启动协议要求 **Image 放在 2 MB 对齐的物理地址**上。mbo
 #### 复现方式
 
 ```sh
-cd ~/Debian/m7642/probes/handoff
+cd ~/coding/m7642/probes/handoff
 ./mk-zfix.sh 0x46091c skmainz kva     # start_kernel 检查点，带对齐修正
-./run-postmmu.sh ~/Debian/m7642-build/out/m7642-rec-73-skmainz.img <md5> skmainz
+./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-skmainz.img <md5> skmainz
 ```
 
 `mk-zfix.sh <image-offset> <tag> [pa|kva]` 把 `0x465a1c` 的修正清零并打检查点；

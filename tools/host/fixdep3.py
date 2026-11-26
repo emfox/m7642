@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642-build/kernel/linux-git/arch/arm64/kernel/Makefile")
+p=os.path.expanduser("~/coding/m7642-build/kernel/linux-git/arch/arm64/kernel/Makefile")
 s=open(p).read()
 i=s.index("obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)")
 j=s.index("\n# for cleaning", i)

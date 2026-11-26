@@ -1,5 +1,5 @@
 import os, re
-H = os.path.expanduser("~/Debian/m7642/probes/handoff")
+H = os.path.expanduser("~/coding/m7642/probes/handoff")
 
 # --- 1) build-postmmu.sh: 传 SAVE_PA 与 SYM*_VA ---
 p = os.path.join(H, "build-postmmu.sh"); s = open(p).read()

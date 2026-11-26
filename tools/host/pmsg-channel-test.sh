@@ -40,7 +40,7 @@ fi
 
 ADB=${ADB:-/home/emfox/Debian/tv/adb/platform-tools/adb}
 TV=${TV:-192.168.10.60:5555}
-KO=${KO:-/home/emfox/Debian/m7642/probes/probeRW/probeRW.ko}
+KO=${KO:-/home/emfox/coding/m7642/probes/probeRW/probeRW.ko}
 W=/data/local/tmp
 MARK=M7642PMSGCHAN
 

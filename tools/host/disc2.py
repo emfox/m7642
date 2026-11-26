@@ -1,5 +1,5 @@
 import io
-p="/home/emfox/Debian/m7642/Documentation/mstar/m7642/discipline.md"
+p="/home/emfox/coding/m7642/Documentation/mstar/m7642/discipline.md"
 s=open(p).read()
 if "「进了 recovery」只能用 misc 标记证明" in s:
     print("already present"); raise SystemExit(0)

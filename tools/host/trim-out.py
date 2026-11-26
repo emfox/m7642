@@ -1,6 +1,6 @@
 import os, glob, subprocess
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
-OUT=os.path.expanduser("~/Debian/m7642-build/out")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
+OUT=os.path.expanduser("~/coding/m7642-build/out")
 
 p=os.path.join(D,"confirmed-facts.md")
 s=open(p).read()

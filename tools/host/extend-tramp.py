@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/probes/handoff")
+D=os.path.expanduser("~/coding/m7642/probes/handoff")
 
 # 1) tramp: 在已证明能用的路径上多抓两个值
 p=os.path.join(D,"tramp-postmmu.S")

@@ -16,7 +16,7 @@ TAG=${1:?用法: probe-cycle.sh <tag> [reader.sh]}
 READER=${2:-}
 ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
-SRC=$HOME/Debian/m7642-build/out/m7642-$TAG.img
+SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 LIMIT=24576                      # 24 MB（512B 块数 = 49152）
 
 have() { [ "$(timeout 5 $ADB -s $TV shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; }

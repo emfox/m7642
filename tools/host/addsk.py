@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/tools/host/ckpt.py")
+p = os.path.expanduser("~/coding/m7642/tools/host/ckpt.py")
 s = open(p).read()
 if '"pre_mmcore"' not in s:
     s = s.replace('    "sort_extable": ("sort_main_extable", 0x0, "sort_main_extable entry"),',

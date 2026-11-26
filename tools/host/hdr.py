@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/probes/fcie/fcie_regs.h")
+p=os.path.expanduser("~/coding/m7642/probes/fcie/fcie_regs.h")
 s=open(p).read()
 s=s.replace('#define R_SD_CTRL        0x0C   /* bit1 RSP_EN, bit2 CMD_EN, bit3 DAT_EN, bit6 START */',
  '#define R_SD_CTRL        0x0C   /* bit1 RSP_EN bit2 CMD_EN bit3 DAT_EN bit4 DAT_DIR_W(!) bit5 ADMA_EN bit6 START bit9 ERR_DET_ON */')

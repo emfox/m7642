@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 # emmc.md §11.3 更新：写路径已离线实现
 p=os.path.join(D,"emmc.md"); s=open(p).read()

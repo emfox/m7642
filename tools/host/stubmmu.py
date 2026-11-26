@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/probes/handoff/abort-postmmu.S")
+p=os.path.expanduser("~/coding/m7642/probes/handoff/abort-postmmu.S")
 s=open(p).read()
 if "cbz\tx5, 9f" in s: print("already"); raise SystemExit
 old="""handover_phys:

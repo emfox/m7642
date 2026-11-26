@@ -1,5 +1,5 @@
 import os
-D = os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D = os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 p = os.path.join(D, "confirmed-facts.md"); s = open(p).read()
 if "34.26" not in s:
@@ -50,7 +50,7 @@ pr_info("SLUB: HWalign=%d, ..., CPUs=%u, Nodes=%u\\n", ...);               // 0x
 
 前提：我们的镜像开着 `CONFIG_MSTAR_M7642_BUILTIN_DTB=y`，`setup_arch` 会**无视 QEMU 的树**、
 强制用自己的 m7642 DTB ⟹ console 指向不存在的 `ttyS0`、`/memory` 指向电视地址 ⟹ **QEMU 里一个字都不打印**。
-为此专门建了 `BUILTIN_DTB=n` 的变体（`~/Debian/m7642-build/kernel/qemu-735`）。
+为此专门建了 `BUILTIN_DTB=n` 的变体（`~/coding/m7642-build/kernel/qemu-735`）。
 
 | 配置 | `SLUB: HWalign` 是否打印 | 结论 |
 |---|---|---|

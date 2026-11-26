@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Fix the leftovers after the ~/kbuild -> ~/Debian/m7642-build relocation."""
+"""Fix the leftovers after the ~/kbuild -> ~/coding/m7642-build relocation."""
 import os, subprocess
 
-REPO = os.path.expanduser("~/Debian/m7642")
+REPO = os.path.expanduser("~/coding/m7642")
 NEW = "Debian/m7642-build"
 
 def edit(rel, pairs):
@@ -21,42 +21,42 @@ def edit(rel, pairs):
 
 # ---- probes/fcie/build.sh: ko lands in the new module dir
 edit("probes/fcie/build.sh", [
-    ('\tHOME=$HOME "$HOME/Debian/m7642-build/scripts/build-probe.sh" fcie >/dev/null\n'
+    ('\tHOME=$HOME "$HOME/coding/m7642-build/scripts/build-probe.sh" fcie >/dev/null\n'
      '\tcp "$HOME/kbuild/fcie/fcie.ko" "$W/fcie.ko"',
-     '\t"$HOME/Debian/m7642-build/scripts/build-probe.sh" fcie >/dev/null\n'
-     '\tcp "$HOME/Debian/m7642-build/build/modules/fcie/fcie.ko" "$W/fcie.ko"'),
+     '\t"$HOME/coding/m7642-build/scripts/build-probe.sh" fcie >/dev/null\n'
+     '\tcp "$HOME/coding/m7642-build/build/modules/fcie/fcie.ko" "$W/fcie.ko"'),
 ])
 
 # ---- handoff: the default Image used to be the 4.19 tree
 edit("probes/handoff/mk-mainline-abort.py", [
     ('default="/home/emfox/kbuild/tcl-419/arch/arm64/boot/Image"',
-     'default="/home/emfox/Debian/m7642-build/kernel/linux-main/arch/arm64/boot/Image"'),
+     'default="/home/emfox/coding/m7642-build/kernel/linux-main/arch/arm64/boot/Image"'),
 ])
 edit("tools/host/mk-mainline-abort.py", [
     ('default="/home/emfox/kbuild/tcl-419/arch/arm64/boot/Image"',
-     'default="/home/emfox/Debian/m7642-build/kernel/linux-main/arch/arm64/boot/Image"'),
+     'default="/home/emfox/coding/m7642-build/kernel/linux-main/arch/arm64/boot/Image"'),
 ])
 
 # ---- assorted script paths
-edit("tools/host/prep-env-rec.sh", [("K=/home/emfox/kbuild", "K=/home/emfox/Debian/m7642-build")])
+edit("tools/host/prep-env-rec.sh", [("K=/home/emfox/kbuild", "K=/home/emfox/coding/m7642-build")])
 edit("tools/host/run-abort0.sh", [
     ("/home/emfox/kbuild/env-before-abort.bin",
-     "/home/emfox/Debian/m7642-build/diag/env-before-abort.bin")])
+     "/home/emfox/coding/m7642-build/diag/env-before-abort.bin")])
 edit("tools/host/bootarm.sh", [
-    ('find "$HOME/kbuild" -maxdepth 2 -name', 'find "$HOME/Debian/m7642-build" -maxdepth 4 -name')])
+    ('find "$HOME/kbuild" -maxdepth 2 -name', 'find "$HOME/coding/m7642-build" -maxdepth 4 -name')])
 edit("tools/host/disasm_probe5.py", [
     ('OBJDUMP = "/home/emfox/kbuild/aarch64--glibc--stable-2018.11-1/bin/aarch64-linux-objdump"',
-     'OBJDUMP = "/home/emfox/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump"')])
+     'OBJDUMP = "/home/emfox/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump"')])
 edit("probes/fcie/dumps/README.md", [
     ("~ /kbuild/toolchain-gcc13/bin/aarch64-buildroot-linux-gnu-objdump",
-     "~/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump")])
+     "~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump")])
 
 # ---- docs: env snapshot / mioreg / score dir
 edit("Documentation/mstar/m7642/HANDOFF.md", [
     ("| `~/kbuild/env-after-rescue.bin` |",
-     "| `~/Debian/m7642-build/diag/env-after-rescue.bin` |"),
+     "| `~/coding/m7642-build/diag/env-after-rescue.bin` |"),
     ("~/kbuild/... envtool.py list/get/set/verify <block>",
-     "envtool.py list/get/set/verify <block>（env 快照在 ~/Debian/m7642-build/diag/）"),
+     "envtool.py list/get/set/verify <block>（env 快照在 ~/coding/m7642-build/diag/）"),
 ])
 edit("Documentation/mstar/m7642/emmc.md", [
     ("`mioreg` 在 `~/kbuild/tools/mioreg`（aarch64 静态链接，649 KB）。",
@@ -68,9 +68,9 @@ edit("Documentation/mstar/m7642/emmc.md", [
 ])
 edit("Documentation/mstar/m7642/portability.md", [
     ("# 日志落在 ~/kbuild/score/<driver>.log，统计：",
-     "# 日志落在 ~/Debian/m7642-build/diag/score/<driver>.log，统计："),
+     "# 日志落在 ~/coding/m7642-build/diag/score/<driver>.log，统计："),
     ('grep "error:" ~/kbuild/score/mmc.log',
-     'grep "error:" ~/Debian/m7642-build/diag/score/mmc.log'),
+     'grep "error:" ~/coding/m7642-build/diag/score/mmc.log'),
 ])
 
 # ---- 4.19 退役标注
@@ -84,10 +84,10 @@ edit("Documentation/mstar/m7642/discipline.md", [
     ("**4.19 树（`~/kbuild/tcl-419/`）专属**",
      "**4.19 树（原 `~/kbuild/tcl-419/`，2026-11-22 已删除）专属**"),
     ("- 产物一律落 `~/Debian/<项目>/` 或 `~/kbuild/`，不在外面新开目录。",
-     "- 产物一律落 `~/Debian/<项目>/` 或 `~/Debian/m7642-build/`，不在外面新开目录。"),
+     "- 产物一律落 `~/Debian/<项目>/` 或 `~/coding/m7642-build/`，不在外面新开目录。"),
 ])
 edit("Documentation/mstar/m7642/display.md", [
     ("CROSS=$HOME/kbuild/aarch64--glibc--stable-2018.11-1/bin/aarch64-linux-",
-     "CROSS=$HOME/Debian/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-"),
+     "CROSS=$HOME/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-"),
 ])
 print("done")

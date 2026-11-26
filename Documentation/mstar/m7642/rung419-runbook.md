@@ -8,7 +8,7 @@
 
 | 项 | 值 |
 |---|---|
-| 镜像 | `~/Debian/m7642-build/out/m7642-419-rung0.img` |
+| 镜像 | `~/coding/m7642-build/out/m7642-419-rung0.img` |
 | 大小 | 21,618,688 B（`2048 + kernel 13,893,632 + ramdisk 7,723,008`） |
 | md5 | `c8bca13a1935bbcbd9a45833bda67885` |
 | 目标槽 | `recovery`（`mmcblk0p7`），32 MB，用掉 21.6 MB |
@@ -42,7 +42,7 @@ ramdisk_size / ramdisk_addr / tags_addr / page_size / os_version` 全部一致�
 
 ```bash
 adb connect <电视IP>:5555
-~/Debian/m7642-build/scripts/tvrun.sh ~/Debian/m7642-build/scripts/precheck.sh
+~/coding/m7642-build/scripts/tvrun.sh ~/coding/m7642-build/scripts/precheck.sh
 ```
 
 必须确认三件事，任何一条不对就**停**：
@@ -56,7 +56,7 @@ adb connect <电视IP>:5555
 ## 3 刷入（风险从这里开始）
 
 ```bash
-IMG=~/Debian/m7642-build/out/m7642-419-rung0.img ~/Debian/m7642/tools/host/boottest.sh arm
+IMG=~/coding/m7642-build/out/m7642-419-rung0.img ~/coding/m7642/tools/host/boottest.sh arm
 ```
 
 它会：push → **设备上重算 md5 比对** → 备份槽头 21,618,688 B 到 `/data/local/tmp/rec.head.bin`
@@ -72,7 +72,7 @@ IMG=~/Debian/m7642-build/out/m7642-419-rung0.img ~/Debian/m7642/tools/host/boott
 ## 4 起
 
 ```bash
-~/Debian/m7642/tools/host/boottest.sh reboot
+~/coding/m7642/tools/host/boottest.sh reboot
 ```
 
 即 `adb reboot recovery`。mboot 认 `misc` 里的 `boot-recovery` 后**直接起，不需要人按电源键**。
@@ -105,7 +105,7 @@ IMG=~/Debian/m7642-build/out/m7642-419-rung0.img ~/Debian/m7642/tools/host/boott
 Android 还活着（adb 通）时：
 
 ```bash
-~/Debian/m7642/tools/host/boottest.sh disarm
+~/coding/m7642/tools/host/boottest.sh disarm
 ```
 
 已锁在 recovery 循环时（`boot-recovery` 是**非消费式**，写过就一直进 recovery）：

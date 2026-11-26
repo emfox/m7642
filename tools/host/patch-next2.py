@@ -1,4 +1,4 @@
-p="/home/emfox/Debian/m7642/Documentation/mstar/m7642/NEXT-SESSION.md"
+p="/home/emfox/coding/m7642/Documentation/mstar/m7642/NEXT-SESSION.md"
 s=open(p).read()
 if "mk 阶梯" in s or "ps1" in s:
     print("already"); raise SystemExit(0)

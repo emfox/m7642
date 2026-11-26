@@ -14,7 +14,7 @@ ADB=$HOME/Debian/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 M=$HOME/.local/bin/mihome-ctl
 D=2188570626
-SRC=$HOME/Debian/m7642-build/out/m7642-$TAG.img
+SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 [ -f "$SRC" ] || { echo "== 镜像不存在: $SRC"; exit 1; }
 IMG=$(md5sum "$SRC" | cut -d' ' -f1)
 SZ=$(stat -c %s "$SRC")
@@ -105,7 +105,7 @@ echo "== 烧写可信，重启 $(date +%T)"
 timeout 10 "$ADB" -s "$TV" reboot recovery >/dev/null 2>&1
 if wait_boot; then
 	echo "== VERDICT $TAG: RETURNED ⟹ 探针条件成立、reboot 链正常"
-	git -C "$HOME/Debian/m7642" log --oneline -1 >/dev/null 2>&1
+	git -C "$HOME/coding/m7642" log --oneline -1 >/dev/null 2>&1
 	exit 0
 fi
 echo "== VERDICT $TAG: HUNG ⟹ 条件不成立，或内核更早挂住  功率=$(pw)"

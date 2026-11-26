@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/probes/fcie")
+D=os.path.expanduser("~/coding/m7642/probes/fcie")
 p=os.path.join(D,"fcie_regs.h"); s=open(p).read()
 if "fcie_write_probe" not in s:
     s=s.replace("#endif /* FCIE_REGS_H */","""/* ---- entry points ----------------------------------------------------- */

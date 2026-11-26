@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/Debian/m7642/probes/handoff/tramp-postmmu.S")
+p = os.path.expanduser("~/coding/m7642/probes/handoff/tramp-postmmu.S")
 s = open(p).read()
 if "_start_count" in s:
     print("already"); raise SystemExit

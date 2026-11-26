@@ -2,10 +2,10 @@
 """Fold the successful CMD17 result into README / NEXT-SESSION / discipline."""
 import os
 
-D = "/home/emfox/Debian/m7642/Documentation/mstar/m7642"
+D = "/home/emfox/coding/m7642/Documentation/mstar/m7642"
 
 # ---- README: replace the "first attempt / ladder" section with the outcome
-p = "/home/emfox/Debian/m7642/probes/fcie/README.md"
+p = "/home/emfox/coding/m7642/probes/fcie/README.md"
 s = open(p).read()
 start = s.index("### 2026-11-22 07:43 第一次上机：NO_RETURN")
 end = s.index("## 不要做的事")
@@ -32,7 +32,7 @@ new_section = """### 2026-11-22 10:00 结果：CMD17 读通道成立
 512 B 与内核 `dd if=/dev/block/mmcblk0 bs=512 count=1` 完全一致（md5 `ce6a9730…`）。
 
 ```sh
-cd ~/Debian/m7642/probes/fcie
+cd ~/coding/m7642/probes/fcie
 ./build-boot.sh
 ./run-cmd17.sh ~/kbuild/m7642-out/m7642-rec-73-emmc.img 9f071ae8ff512a1843396e8849633531
 ```

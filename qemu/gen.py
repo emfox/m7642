@@ -50,7 +50,7 @@ def read_entries_env():
     cands = [os.environ.get("TRAMP_ENTRIES"),
              "probes/handoff/tramp-entries.env",
              os.path.join("..", "probes", "handoff", "tramp-entries.env"),
-             "/home/emfox/Debian/m7642/probes/handoff/tramp-entries.env"]
+             "/home/emfox/coding/m7642/probes/handoff/tramp-entries.env"]
     for c in cands:
         if c and os.path.exists(c):
             env = {}

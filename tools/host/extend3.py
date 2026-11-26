@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642/probes/handoff")
+D=os.path.expanduser("~/coding/m7642/probes/handoff")
 
 p=os.path.join(D,"tramp-postmmu.S"); s=open(p).read()
 anchor="1:\n\tmovz\tx16, #(BOOT_ARGS_PA & 0xffff)"

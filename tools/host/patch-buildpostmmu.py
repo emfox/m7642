@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """build-postmmu.sh: also emit abort-rung.bin (the ctl/paint stub)."""
 import os
-p = os.path.expanduser("~/Debian/m7642/probes/handoff/build-postmmu.sh")
+p = os.path.expanduser("~/coding/m7642/probes/handoff/build-postmmu.sh")
 s = open(p).read()
 if "abort-rung" in s:
     print("already")

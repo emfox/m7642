@@ -1,5 +1,5 @@
 import os, re
-D=os.path.expanduser("~/Debian/m7642/Documentation/mstar/m7642")
+D=os.path.expanduser("~/coding/m7642/Documentation/mstar/m7642")
 
 # ---------- 1. wdt-beacon.md 顶部加更正块 ----------
 p=os.path.join(D,"wdt-beacon.md"); s=open(p).read()
@@ -116,7 +116,7 @@ for rel,old,new in [
   "# bite (§34.13), so a hang here needs a human unplug.  Kept as a probe of the\n"
   "# recovery behaviour, not as a self-heal test."),
 ]:
-    p=os.path.expanduser("~/Debian/m7642/"+rel)
+    p=os.path.expanduser("~/coding/m7642/"+rel)
     if os.path.exists(p):
         s=open(p).read()
         if old in s:

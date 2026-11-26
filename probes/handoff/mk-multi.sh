@@ -10,8 +10,8 @@
 #            restore _start_restore Image+0x36c500 (world B, restores TTBR0/TCR)
 set -eu
 cd "$(dirname "$0")"
-KERNEL=${KERNEL:-$HOME/Debian/m7642-build/kernel/linux-735-out}
-OUT=${OUT:-$HOME/Debian/m7642-build/out}
+KERNEL=${KERNEL:-$HOME/coding/m7642-build/kernel/linux-735-out}
+OUT=${OUT:-$HOME/coding/m7642-build/out}
 SYSMAP=$KERNEL/System.map
 IMAGE=$KERNEL/arch/arm64/boot/Image
 TAG=$1; shift

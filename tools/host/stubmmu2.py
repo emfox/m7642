@@ -1,5 +1,5 @@
 import os
-p=os.path.expanduser("~/Debian/m7642/probes/handoff/abort-postmmu.S")
+p=os.path.expanduser("~/coding/m7642/probes/handoff/abort-postmmu.S")
 s=open(p).read()
 old="""	cbz	x5, 9f
 	mrs	x16, sctlr_el1"""

@@ -1,5 +1,5 @@
 import os
-D=os.path.expanduser("~/Debian/m7642")
+D=os.path.expanduser("~/coding/m7642")
 p=os.path.join(D,"Documentation/mstar/m7642/confirmed-facts.md"); s=open(p).read()
 if "34.21" not in s:
     s=s.rstrip("\n")+"""

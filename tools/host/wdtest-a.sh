@@ -7,7 +7,7 @@ root() { $ADB -s $TV exec-out su -c "$1"; }
 $ADB connect $TV >/dev/null 2>&1
 [ "$(dev getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "not in Android"; exit 1; }
 echo "uptime before: $(dev cut -d. -f1 /proc/uptime | tr -d '\r')s"
-$ADB -s $TV push "$HOME/Debian/m7642/probes/wdtarm/wdtarm.ko" /data/local/tmp/wdtarm.ko >/dev/null
+$ADB -s $TV push "$HOME/coding/m7642/probes/wdtarm/wdtarm.ko" /data/local/tmp/wdtarm.ko >/dev/null
 root 'echo M7642WDT1 > /dev/pmsg0; echo "pmsg rc=$?"' | tr -d '\r'
 echo "--- zone before reset"
 root '/vendor/bin/busybox rmmod probeRW 2>/dev/null; /vendor/bin/busybox insmod /data/local/tmp/probeRW.ko addr=0x419c0000 len=32 op=r; rmmod probeRW; cat /data/local/tmp/probeRW.out' | tr -d '\r' | tail -2
