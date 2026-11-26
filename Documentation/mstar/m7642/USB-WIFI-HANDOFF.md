@@ -199,47 +199,62 @@ USB 侧换到上游形态（[USB-UPSTREAM.md](USB-UPSTREAM.md)）后，重新做
    30 s 看门狗，超时 `panic()` ⟹ tramp 交接 ⟹ `run-image.sh` 就能读到死前最后的 dmesg。
    有了它再二分 `mt7663u` 的 probe 步骤（`mt76_usb_init` → `mt76x02` 类初始化 → 固件请求）。
 
-### 八·补、第二轮：把"看不到"这件事本身当问题查（23:1x–00:0x）
+### 八·补、第二轮：把"看不到"当成问题本身（23:1x–00:4x）
 
-wu1/wu2/wu3 的结论还不足以动手修，因为**挂死时没有任何可观测数据**。于是又做了六发，
+wu1/wu2/wu3 的结论不足以动手修，因为**挂死时没有任何可观测数据**。又做了十发，
 全部同一份 up1 代码、只改配置或镜像形式（每发一次真机上机）：
 
 | 镜像 | 变量 | 结果 |
 |---|---|---|
-| `wu4` | `MT7663U=y` + 30 s 看门狗（`late_initcall` + workqueue） | ❌ NO RETURN |
-| `wu5` | wu4 + 关掉 `usb_hcd_setup_local_mem`（local-mem 池） | ❌ NO RETURN |
-| `wu6` | `MT7663U` → `MT76x0U`（`0e8d:7663` 只被 `mt7615/usb.c` 认领 ⟹ **根本不会 probe**） | ❌ NO RETURN |
-| `wu7` | wu6 + 看门狗 5 s、`postcore_initcall` | ❌ NO RETURN |
-| `wu6p` | wu6 的 **PLAIN 镜像**（完全没有 trampoline，指望 `panic=10` 重启） | ❌ NO RETURN |
-| `odd1` | **up1 + 只开 `NET_DEVMEM`/`PAGE_POOL`/`IO_URING_ZCRX`**（wu6 相对 wu2 唯一的非 mt76 配置差） | ✅ 跑通 + 枚举 |
-| `wdg1`…`wdg4` | up1 + `m7642_wdg=5`（看门狗**工具自检**） | ✅ 正常 RAN，但**看门狗 5 s 没有触发** |
+| `wu4` | `MT7663U=y` + 30 s 看门狗（`late_initcall`） | ❌ 不回 |
+| `wu5` | wu4 + 关掉 `usb_hcd_setup_local_mem` | ❌ 不回 |
+| `wu6` | `MT7663U` → `MT76x0U`（`0e8d:7663` 只被 `mt7615/usb.c` 认，**不会 probe**） | ❌ 不回 |
+| `wu6p` | wu6 的 PLAIN 镜像（无 trampoline，指望 `panic=10` 重启） | ❌ 不回（不可用作判据，见下） |
+| `wu7` | wu6 + 看门狗 5 s（postcore） | ❌ 不回 |
+| `wu8` | wu6 但把 `module_usb_driver(mt76x0_driver)` 注释掉（**代码在核里、不注册驱动**） | ❌ 不回 |
+| `wu9` | 完整 WiFi 栈但**关掉本移植的 EHCI/PHY 驱动** | ❌ 不回 |
+| `bloat1` | up1 + 3.5 MB 惰性数据（Image 10.44 MB，与 wu6 同量级） | ✅ 跑通 + 枚举 |
+| `wdg5` | up1 + `m7642_wdg=5 m7642_wdg_nopanic`（看门狗只打印） | ✅ 跑通，日志里 **5.455 s 出现 watchdog 行** |
+| `s1b`/`s5b`/`s3b` | mt76 配置 + `/init` 日志窗口 1 s / 500 ms / 3 s | ❌ 全部不回 |
 
-**可以排除的**：
-1. **不是设备 probe**：wu6 用的驱动不认 `0e8d:7663`（全树只有 `mt7615/usb.c` 认），照样挂。
-2. **不是 local-mem 池 / 大块 URB**：wu5。
-3. **不是内核体积**：wu2 的 Image = 10,848,768 B（更大）却跑通，wu6 = 10,326,528 B 挂。
-4. **不是 olddefconfig 顺手打开的三个符号**：odd1 跑通并枚举。
-5. **不是"固件怎么提供"**：wu1（`EXTRA_FIRMWARE`）与 wu3（无固件）都挂。
+**已经排除的（都是真机证据）**：
+1. **不是设备 probe**：wu6/wu8 用的驱动不会认领 `0e8d:7663`，照样挂。
+2. **不是本移植的 USB 驱动**：wu9 把 EHCI/PHY 关掉，照样挂。
+3. **不是 local-mem 池**：wu5。
+4. **不是内核体积**：`bloat1` 与 wu6 体积相当（10.44 vs 10.33 MB），却能跑通并枚举。
+5. **不是固件提供方式**：wu1（`EXTRA_FIRMWARE`）与 wu3（无固件）都挂。
+6. **不是"从内核上下文 panic"**：wdg5 证明看门狗真的在 5.455 s 跑了；同样的看门狗打开
+   panic（wdg4）盒子就不回来 ⟹ **只有 `/init` 从用户态 panic 才能换到交接**，
+   内核线程/工作队列里 panic 换不来。所以 "NO RETURN" **不能**当作"挂死早于 5 s"的证据。
 
-**踩到的两个坑（对下一轮很关键）**：
-1. **`CONFIG_MODULES=n`**：`module_param` 完全不解析（内核会报 "Unknown kernel command line
-   parameters"），必须用 `__setup()`/`early_param()`。wdg1/wdg2 因此白跑两发。
-2. **看门狗工具目前不成立**：`early_param` 修好之后，日志里能看到 `m7642: watchdog armed for 5 s`，
-   但 5 s 时**没有触发**（up1 照常 RAN、+25 s 回来、dmesg 里没有 watchdog 行）。所以
-   **"NO RETURN" 现在不能当作"挂死早于 5 s"的证据** —— 这也意味着 wu7 的结论是空的。
-   可能原因（待查）：`maxcpus=1` 下 postcore 时段的 timer/wq 行为、或 `system_wq` 在这个
-   阶段的可运行性。修好之前，别再靠它做时间二分。
+**时间二分（用新工具做的）**：`/init` 的日志窗口现在可以用 `m7642_init_sleep_ms=N`
+（内核命令行，默认 10000）控制。健康内核 0.69 s 进用户态，所以：
+- 窗口 3000 ms ⟹ 落盘在 ~3.7 s：不回
+- 窗口 1000 ms ⟹ ~1.7 s：不回
+- 窗口 500 ms ⟹ ~1.2 s：不回
 
-**另外**：`wu6p`（PLAIN，无 trampoline）也不能当判据 —— 本机 `panic=10` 的重启路径会挂
-（RULES 里 `reboot()` 那条坑），所以"PLAIN 不回"不代表"内核更早停住"。
+⟹ **mt76 配置的内核在 ~1.2 s 之前就死了**（也就是说：用户态刚起来、USB 还没枚举完）。
 
-⟹ 现在能确定的只有一句：**只要 mt76 的代码编进内核，机器就在用户态之前停住**；
-把挂死点再往前切，需要一条不依赖 panic/交接的通道。
+**上一轮的一处错误（已修正）**：`odd1`（up1 + `NET_DEVMEM`/`PAGE_POOL`/`IO_URING_ZCRX`）
+其实是空转 —— `up1` 没有 `CONFIG_NET`，这三个符号被 olddefconfig 直接丢弃，所以它什么也没测。
+而且它们本来也**不能独立开关**：`mt76/Kconfig` 里 `select PAGE_POOL`，`NET_DEVMEM` 是
+`def_bool y`（依赖 PAGE_POOL + DMA_SHARED_BUFFER）。⟹ 它们是 mt76 的**后果**，不是变量。
 
-**下一轮建议（按性价比）**：
-1. **串口**：UART0 的 pad 已在 DTS 配好、`console=ttyS0,115200n8` + earlycon 一直在 cmdline 里。
-   一个 USB-TTL 接上去，mt76 挂死时最后几行直接可见 —— 这是唯一能穿过"早段挂死"的通道。
-2. **先把看门狗修对**（单独一发：`schedule_delayed_work` 在 postcore 为何不跑？先试着在
-   `late_initcall` + 2 s 上验证，能触发再谈时间二分）。
-3. **区分"代码在核里"和"代码被执行"**：把 mt76 的 `module_usb_driver()` 临时去掉（代码仍
-   链接进内核但不注册驱动），若仍挂，说明与 mt76 的执行无关，而是链接/布局副作用。
+**踩到并已修好的两个坑**：
+1. `CONFIG_MODULES=n` 时 `module_param` 根本不解析（内核会报 "Unknown kernel command line
+   parameters"），参数必须用 `__setup()`/`early_param()`。wdg1/wdg2 因此白跑。
+2. 看门狗一开始"没触发"其实是我自己的参数名写错；修好后 wdg5 证明它 5.455 s 正常跑。
+
+⟹ 现在的事实是：**只要 mt76 的代码在核里（哪怕不注册驱动、哪怕本移植的 USB 驱动关掉、
+哪怕体积和它一样大），内核就在 ~1.2 s 之前停住**。这条已经是"内容相关、非体积、非执行路径"
+的怪现象，必须拿到早段日志才能继续。
+
+**下一轮的第一件事（需要硬件或人眼，二选一）**：
+1. **串口**：UART0 pad 已在 DTS 配好、cmdline 一直有 `console=ttyS0,115200n8` + earlycon。
+   USB-TTL 接上去，1.2 s 之前的所有 printk 都能看到。
+2. **人眼**：fbcon 一直在 `console=tty0` 上画。让盒子停在那次挂死上（不要断电），
+   拍一张屏幕照片就是同样的信息 —— 这条不需要任何硬件。
+
+拿到那几行之后：把 `mt76/Kconfig` 的 `select PAGE_POOL` 与 mt76 的代码存在性分开
+（例如只把 `mt76_connac_lib` 之类"一定不会被调用"的目标编进去），基本就能定位到
+是哪个对象/哪段代码把内核带走的。
