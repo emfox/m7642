@@ -118,7 +118,38 @@ caps+0x38 = 递增      FRINDEX
 现在 DTS 保留了 `PA 0x23400000 + 4 MiB`（`no-map`，因为 `memremap(WC)` 拒绝映射 System RAM），
 驱动把这块交给 USB core 做 URB 数据 bounce。
 
-### 仍然卡住的一步
+### ★ 用非缓存视角读回：问题被压缩成一句话
+
+`dcache_inval_poc()`（丢弃脏行、不写回）之后读同一块内存 = **硬件看到的内容**。结果：
+
+```
+head@20c00000 dram: 20c00082 00008000 00000000 00000000 00000001 20c01000
+head@20c00000 cpu : 20c00082 00008000 00000000 00000000 00000001 00000040
+epqh@20c00080 dram: 20c00002 40406000 40000000 00000000 20c01200 00000001
+qtd @20c01200 dram: 20c01100 00000001 00080e80 23400000 ...
+```
+
+指针域两边一致 ⟹ 描述符**是**相干的，qTD 在 DRAM 里也确实是 `Active`（`0x00080e80`），
+硬件确实没执行它；`USBSTS` 全程没有错误位（无 `USBERRINT`/HSE）。
+
+而且：**手搓一套完整 SETUP**（保留页里 head QH → qTD → DMA 池里的 GET_DESCRIPTOR(8) 包，
+全部 clean 到 DRAM，`ASYNCLISTADDR` 指过去，等 20 ms）——qTD 的 token 依旧是
+`0x00080e80 act=1`，但紧接着打异步门铃 **`IAA` 1 µs 就回**。
+
+⟹ **QH 遍历是好的，qTD 执行从来没开始过。** 问题范围就这么大。
+
+#### 下一轮（围绕"qTD 为什么不被执行"）
+
+1. 从 **DRAM** 读回 QH 覆盖区（`hw_current`/`hw_qtd_next`/`hw_token`）确认 overlay 的
+   `Active` 位（bit 7）是 1 —— mainline 的 `qh_refresh()` 会置它；若硬件要求它才去取 qTD，
+   这一位就是关键。
+2. 找 UHC 自己的"包引擎使能"位：把 USBC/UTMI/BC 里所有还没归因的位列一遍（`usbc 0x40=0xb007`、
+   `0x44=1`、`hcmisc` 等），逐个用 `op=wt` 在厂内核里做可写性 + 影响面探测。
+3. 检查 `FRINDEX`/`ITC`/microframe 时序：qTD 的 `S-bits`（start split）与 CH 位在 HS 下应为 0，
+   但如果 QH 的 `hw_info2`（我们读到 `0x40000000`，即 MULT=1）被芯片当成 split 参数，也可能导致
+   永不开始 —— 试把手搓 QH 的 `info2` 显式清 0 再看。
+
+### 仍然卡住的一步（旧记录，保留）
 
 - 端口 high speed ✓、描述符已 clean ✓、qTD 的 buf 已指向可达的池子 ✓
 - **但第一个 SETUP 还是不完成**，而且 `USBSTS` 里**没有任何错误位**（无 `USBERRINT`、无 HSE）
