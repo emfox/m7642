@@ -86,6 +86,27 @@ caps+0x38 = 递增      FRINDEX
 
 ## 五、当前的障碍：没有中断 + 首个控制传输超时
 
+### ★★ 当前最可能的原因：SoC MIU 的"每个主设备一张表"，我们完全没配
+
+厂方 ABI 里（`drivers/mstar2/hal/m7322/miu/mhal_miu.c`）有一张 **MIU client 表**，
+把每个总线主设备（R2_I/R2_D/BDMA/EVD/EMAC/**USB_UHC0..3_RW**/FCIE/SDIO…）登记进
+`MIU_CLIENT_GPx` 的 16 个槽位。**本端口的 UHC2 是 GP2 的第 14 槽**。
+
+厂内核会加载 MIU 驱动（`/sys/bus/platform/drivers/Mstar-miu`），我们内核里**没有**这个驱动。
+MIU 的 client 项管的是这个主设备的内存访问（保护范围 + 仲裁）。若某项没被正确配置，
+该主设备的事务会被**静默丢弃**：没有完成、没有 HSE，CPU 侧读同一块内存却完全正常 ——
+与观察到的现象逐条吻合（qTD 永远 Active、门铃不 IAA、寄存器/端口却都正常）。
+
+> 注意：MIU **不是**"给主设备开窗"那么简单，`mhal_miu` 里还有 protect（`0x201A00` 一带）
+> 和 arb（`0x61500` 一带）两套寄存器，且这些是 m7322 的 RIU 索引，m7642 需实测确认。
+
+#### 下一步（按顺序）
+
+1. 在**厂内核**里读 MIU protect/arb 相关寄存器（先用 `Mhal_MIU_*` 的符号反汇编拿到 m7642 的真实
+   偏移，再用 `probeRW op=r32` 读活体），并在**我们内核**里读同一批地址对比。
+2. 若差异在"UHC2 的 client 项"，就把最小配置写进我们的 DTS/驱动（不需要整个 MIU 驱动）。
+3. 判据：手搓 async head 的门铃测试（见下）应出现 `IAA SEEN`，然后 qTD 的 `Active` 会清掉。
+
 ### ★ 新事实（2026-11-26 19:1x）：两个调度引擎都不干活
 
 | 试验 | 结果 |
@@ -105,7 +126,26 @@ caps+0x38 = 递增      FRINDEX
 - 打开 park mode + PSE（`USBCMD` 做成和厂方一样的 `0x00010b31`）
 - 清掉 "MIU lower bound address subtraction"（`USBC+0x0f*2-1` bit0）
 - 把 DMA mask 压到 1 GB（想逼 SWIOTLB 反弹到低内存；分配位置没动，SWIOTLB 也没启用）
-- 移植厂方 `Chip_Flush_Memory()` / `Chip_Read_Memory()`（`_USB_T3_WBTIMEOUT_PATCH` 段）
+- 移植厂方 `Chip_Flush_Memory()` / `Chip_Read_Memory()`（`_USB_T3_WBTIMEOUT_PATCH` 段）——
+  现在已按**厂方二进制反汇编**忠实实现（见下），仍无效
+- **手搓 async head**：在保留页 `PA 0x23083000` 手写一个合法 QH，把 `ASYNCLISTADDR`
+  指过去再打门铃 ⟹ `IAA` 仍然不出现 ⟹ **不是地址范围问题，控制器任何地址都不取描述符**
+- 把 UTMI 省电关掉（厂方连着设备时 `UTMI+0x00=0x0001`，我们是 `0x4cc3`）⟹ 无效，
+  但这条差异本身是真的，已改
+
+### `Chip_Flush_Memory()` 的真身（厂方二进制反汇编，`artifacts/disasm/`）
+
+```
+ldr x1, [mstar_pm_base]
+add x1, x1, #0x202, lsl #12      ; pm + 0x202000
+ldrh w1, [x1, #1256]             ; pm + 0x2024E8  ← 一次非缓存 16 位读
+str  w1, [uncached_buf]
+dmb  ish
+```
+
+即"**把 CPU 写缓冲排空**"，不是 m7322 的 MIU pipe 握手（`_chip_flush_miu_pipe` 在厂方
+二进制里干脆就是 `ret`）。我们之前轮询的 `pm+0x203140` 在本 SoC 上读 `0xffff`，
+所以旧实现是"瞬间报成功"的空操作。现在已按上面的原样实现。
 
 ### ★ MIU pipe flush：厂方 m7322 的寄存器在本 SoC 上是空的
 
