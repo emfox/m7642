@@ -1,0 +1,70 @@
+#!/bin/bash
+# build-image.sh <out-tree> <tag>
+#
+# Build a kernel in an out-of-tree build dir and wrap it into a bootable
+# m7642-<tag>.img with the hand-over trampoline, so that
+#   /init -> dmesg to PA 0x23082000 -> SysRq crash -> panic entry intercepted
+#   -> hand over to the factory kernel -> Android boots -> run-image.sh reads it
+#
+# Baseline verified 2026-11-26 11:47: tree linux-735-base, Image aae3128a,
+# image base0 c5ecaa0f, 11971 bytes of dmesg read back, verdict RAN.
+#
+# The panic entry is resolved from System.map on every build (it moves with the
+# code); the word at that offset must be a function prologue.  Cost of getting
+# this wrong: the patch either does nothing or corrupts code, and every run then
+# looks like "the kernel hangs" - i.e. a false negative.
+set -eu
+TREE=${1:?usage: build-image.sh <out-tree> <tag>   (e.g. linux-735-base base0)}
+TAG=${2:?usage: build-image.sh <out-tree> <tag>}
+ROOT=$HOME/coding/m7642
+KROOT=$HOME/coding/m7642-build/kernel
+K=$KROOT/$TREE
+SRC=$KROOT/linux-git
+OUT=$HOME/coding/m7642-build/out
+export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH
+KI_VADDR=0xffffffc080000000
+
+[ -f "$K/.config" ] || { echo "no .config in $K"; exit 1; }
+
+# Baseline-critical symbols.  These were silently OFF in linux-735-ir/.config on
+# 2026-11-26 and would have produced a kernel whose /init cannot write the report
+# page at all -> another round of "it hangs".
+for s in CONFIG_DEVMEM=y CONFIG_MAGIC_SYSRQ=y CONFIG_DEVTMPFS=y; do
+	grep -qx "$s" "$K/.config" || { echo "ABORT: $s missing from $K/.config"; exit 1; }
+done
+grep -qx "# CONFIG_STRICT_DEVMEM is not set" "$K/.config" || { echo "ABORT: STRICT_DEVMEM is on"; exit 1; }
+grep -q '^CONFIG_INITRAMFS_SOURCE="' "$K/.config" || { echo "ABORT: no built-in initramfs"; exit 1; }
+
+echo "== [1/3] dtbs   (must be a separate make: the built-in DTB is .incbin'ed"
+echo "          via arch/arm64/kernel/m7642-dtb.o, and a combined make races)"
+make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
+	-j"$(nproc)" dtbs 2>&1 | tail -2
+
+echo "== [2/3] vmlinux Image"
+make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
+	-j"$(nproc)" vmlinux Image 2>&1 | tail -3
+
+IMG=$K/arch/arm64/boot/Image
+python3 - "$IMG" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read(4)
+assert d[:2]==b'MZ', "Image is not a bare arm64 Image (container-in-container?)"
+print("   Image %d bytes, bare arm64 ok" % __import__('os').path.getsize(sys.argv[1]))
+PY
+
+echo "== [3/3] hand-over container"
+PANIC=$(awk '$3=="panic"{print $1}' "$K/System.map" | head -1)
+[ -n "$PANIC" ] || { echo "ABORT: no panic symbol"; exit 1; }
+POFF=$(python3 -c "print(hex(int('$PANIC',16) - $KI_VADDR))")
+WORD=$(python3 -c "import struct;print(hex(struct.unpack_from('<I',open('$IMG','rb').read(),$POFF)[0]))")
+echo "   panic=$PANIC off=$POFF word=$WORD"
+case "$WORD" in
+	0x??bf???|0xa9*) ;;	# stp x29,x30,[sp,#-N]!  / stp ... prologue
+	*) echo "   NOTE: word is not a classic stp prologue - check it before trusting a HUNG verdict" ;;
+esac
+
+cd "$ROOT/probes/handoff"
+KERNEL=$K PANIC_DUMP_VA=0 ./mk-multi.sh "$TAG" d0=save "$POFF=restore" 2>&1 | tail -8
+echo "== done: $OUT/m7642-$TAG.img"
+md5sum "$OUT/m7642-$TAG.img"
+echo "== next: tools/host/run-image.sh $TAG"

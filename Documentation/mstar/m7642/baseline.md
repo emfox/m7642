@@ -101,3 +101,36 @@ rmmod probeRW ; cat /data/local/tmp/probeRW.out
    判据窗口/并发 adb/读回失败叠加出来的假阴性。要重测。
 3. `ramoops` 通道（`0x42300000` vs Android 的 `0x41900000`）未打通；但**现在有 dmesg 通道了**，
    优先级下降。
+
+## 七、怎么从源码重建一个同样能跑的内核（2026-11-26 11:48 验证）
+
+```bash
+tools/host/build-image.sh linux-735-base <tag>   # 编内核 + 打交接 tramp + 出镜像
+tools/host/run-image.sh <tag>                    # 刷写 + 启动 + 读回 dmesg
+```
+
+实测：`linux-735-base`（基于 `linux-735-ir` 的 config）→ `Image` `aae3128a` →
+`m7642-base0.img` `c5ecaa0f` → 刷写后 **RETURNED +20 s、magic M764、dmesg 11971 字节、
+判定 RAN**（内核 `#1 Thu Nov 26 11:47:24`）。klog 基线是 3/3，新构建 1/1。
+
+### 两个必须踩住的点（都会造成"看起来挂了"的假阴性）
+
+1. **`CONFIG_DEVMEM` / `CONFIG_MAGIC_SYSRQ` 会在配置漂移里被关掉。**
+   2026-11-26 的 `linux-735-ir/.config` 里 `# CONFIG_DEVMEM is not set` —— 用它重编，
+   `/init` 连 `/dev/mem` 都打不开，报告页永远是空的，而现象和"内核挂住"一模一样。
+   `build-image.sh` 现在会硬检查这三项，缺一即拒绝构建。
+2. **panic 入口偏移每次构建都会变**（这次 `panic` = `0x2a324`，fix3 那次是 `0x2a22c`）。
+   必须从当次 `System.map` 现算，并核对该偏移上是函数序言（`stp x29,x30,[sp,#-N]!`）。
+   脚本已自动做这件事并打印该字，方便人工复核。
+
+### 当前构建树
+
+| 树 | 用途 | config md5 |
+|---|---|---|
+| `linux-735-ir` | 05:2x 基线的原始树（**config 已漂移**，DEVMEM 被关） | e5e8d222 |
+| `linux-735-base` | **新的开发基线**：ir config + 强制 DEVMEM/MAGIC_SYSRQ/DEVTMPFS + 内建 initramfs（`~/coding/m7642-build/initramfs`，`/init` 源码 `init.c`，静态） | db926dff |
+| `linux-git` | 源码（分支 `m7642-7.3.5`） | — |
+
+> 目录已从 `~/Debian/` 移到 `~/coding/`；为兼容 370 处硬编码路径与
+> `$O/Makefile` 里记录的绝对路径，保留 `~/Debian/m7642*` → `~/coding/m7642*` 的符号链接。
+> 新脚本请用 `$HOME/coding/...`。
