@@ -76,6 +76,24 @@ usb_dma_window: usb-dma-window {
   ⟹ 内核**在 `/init` 之前挂死也能读**
 - `/init` 仍按老通道写（`ver=3`；信标写 `ver=4`），`run-image.sh` 不用改
 
+## 三·补、其它已解释清楚的事实（写下来防止重复劳动）
+
+1. **描述符 cache 一致性**：在 `dma-ranges` 之前，控制器读到的 qTD 永远是旧内容
+   （手搓 async head 实验：清 cache 后门铃 1 µs 返回 `IAA`，不清则毫无反应）。
+   当时在 `ehci-q.c` 里加了手工 clean/inval —— **`dma-ranges` 之后不再需要**
+   （DMA API 自己管一致性），现在这些调用被 `#if 0` 掉，上游化时直接删除。
+2. **厂方 `Chip_Flush_Memory()` 的真身**：反汇编厂方二进制可见它不是 m7322 的 MIU-pipe 握手
+   （那个函数在厂方二进制里就是 `ret`），而是**一次非缓存 RIU 读（`pm+0x2024E8`）+ `dmb ish`**
+   ——排空 CPU 写缓冲。我们按这个实现了 `m7642_miu_pipe_flush()`（在 `qh_refresh`/`ehci_work` 调用）。
+   注意 m7322 的 `pm+0x203140` 在本 SoC 上读 `0xffff`，别照抄。
+3. **URB 数据必须走低地址池**：`usb_hcd_setup_local_mem(hcd, PA 0x23400000, bus 0x03400000, 4 MiB)`。
+   高位 DRAM 的 URB 缓冲区会被 SWIOTLB 反弹，而**反弹区不跟随 `dma-ranges`**，
+   收到的描述符读回全 0（症状：`device descriptor read, error -71`）。
+   第三个参数是**总线地址**（传物理地址会得到 `0x03400000` 这种不存在的地址）。
+4. **中断**：`ehci_irq` 从不被调用（GIC 侧 `hwirq 68 en=1 pend=0`，厂内核同一条线有 5969 次中断）。
+   现在用 2 ms hrtimer 轮询 `ehci_irq()` 代偿（`m7642_start_irq_poll`）。
+   上游化时这条必须删掉或换成真正的修复。
+
 ## 四、关键地址（定稿）
 
 | 用途 | 地址 |
