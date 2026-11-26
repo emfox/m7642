@@ -198,3 +198,35 @@ USB 侧换到上游形态（[USB-UPSTREAM.md](USB-UPSTREAM.md)）后，重新做
    就没有 tramp 交接，读不回来）。做法：加一个**工作队列**（不是 timer，见 RULES）实现的
    30 s 看门狗，超时 `panic()` ⟹ tramp 交接 ⟹ `run-image.sh` 就能读到死前最后的 dmesg。
    有了它再二分 `mt7663u` 的 probe 步骤（`mt76_usb_init` → `mt76x02` 类初始化 → 固件请求）。
+
+### 八·补、第二轮：把"看不到"这件事本身当问题查（23:1x–23:5x）
+
+wu1/wu2/wu3 的结论还不足以动手修，因为**挂死时没有任何可观测数据**。于是先做了五发，
+全部是同一个 up1 代码、只改配置或镜像形式（每发都是一次真机上机）：
+
+| 镜像 | 变量 | 结果 | 说明了什么 |
+|---|---|---|---|
+| `wu4` | `MT7663U=y` + 30 s 看门狗（`late_initcall` + workqueue） | ❌ NO RETURN | 看门狗**没触发交接** |
+| `wu5` | wu4 + 关掉 `usb_hcd_setup_local_mem`（local-mem 池） | ❌ NO RETURN | 挂死**不是** local-mem 池 / 大块 URB 引起 |
+| `wu6` | 把 `MT7663U` 换成 `MT76x0U`（`mt7615/usb.c` 是唯一认 `0e8d:7663` 的驱动 ⟹ **根本不会 probe**） | ❌ NO RETURN | 挂死**不在设备 probe 路径**里：只要有 mt76 代码在就挂 |
+| `wu7` | wu6 + 看门狗提前到 `postcore_initcall` + 5 s | ❌ NO RETURN | 5 s 时看门狗也没换来交接 |
+| `wu6p` | wu6 的**PLAIN 镜像**（完全没有 trampoline，靠 `panic=10` 重启） | ❌ NO RETURN | 连"自己 panic 自己重启"这条路也不回来 |
+| 对照 | wu2（同配置、无 mt76） | ✅ 跑通 + 枚举 | —— |
+
+**体积假设已排除**：wu2 的 Image = 10,848,768 B（能跑），wu6 = 10,326,528 B（挂），
+更大的那个反而没事。**配置差**只有一个方向：`MT76_CORE/USB/x02_LIB/x02_USB/x0_COMMON/x0U`
+（外加 olddefconfig 顺手打开的 `NET_DEVMEM/PAGE_POOL/IO_URING_ZCRX` 三个无关项）。
+
+⟹ 现在的事实是：**"mt76 编进内核" 就会在用户态之前挂死，且挂死点早于任何 panic 交接能起作用的位置**。
+`panic()` 在这台机器上不能靠 `panic=10` 自行重启（`reboot()` 那条路会挂，见 RULES），
+所以"没有 trampoline"的镜像挂死时必然不回。
+
+**下一轮该换的观测手段**（按性价比）：
+1. **串口**：UART0 的 pad 已在 DTS 里配好（`console=ttyS0` + earlycon）。一个 USB-TTL
+   接上去，mt76 挂死时最后几行直接可见 —— 这是唯一能一次性终结"早段挂死"的办法，
+   其余手段都在赌 panic/交接还记得住现场。
+2. 若坚持无串口：把 mt76 做成 **模块**，`/init` 先 `syslog` 落盘 dmesg 再 `insmod`，
+   这样至少能拿到"insmod 之前"的完整现场；再用 `m7642_wdg_s=5` 配合 PLAIN 镜像，
+   看是"根本回不来"还是"回到了但没有 dmesg"。
+3. 反证：在 up1（能跑）里只把 `CONFIG_NET_DEVMEM`、`CONFIG_PAGE_POOL`、`CONFIG_IO_URING_ZCRX`
+   三个"顺带打开的"符号打开，若也能跑通，就把它们从嫌疑名单里划掉。
