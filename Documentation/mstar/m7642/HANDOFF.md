@@ -3,6 +3,10 @@
 > **基线在这里：[baseline.md](baseline.md)** —— 2026-11-26 11:23 实测确认能跑的镜像（`klog.img` `1a26bcfe…`）、
 > 路线（`adb reboot recovery`，**不是** BCB）、以及读回 dmesg 的完整配方。不要再用 11-26 白天的"挂住"结论。
 
+> **USB / WiFi 移植单独有交接文件：[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** ——
+> 2026-11-26 当天 14 轮实测的全部结论、已排除项、工具与唯一的卡点。若要做 WiFi，先读它。
+
+
 # 交接：当前状态与下一步（2026-11-26 23:4x 重写）
 
 > 本文件**取代**此前所有交接版本。旧的 `HANDOFF.md`/`NEXT-SESSION.md`
