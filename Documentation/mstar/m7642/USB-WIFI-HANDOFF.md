@@ -138,6 +138,12 @@ qtd @20c01200 dram: 20c01100 00000001 00080e80 23400000 ...
 
 ⟹ **QH 遍历是好的，qTD 执行从来没开始过。** 问题范围就这么大。
 
+#### 本轮最后两个复测（都无效）
+
+- `USBCMD` 提前打开 park + PSE（做成厂方的 `0x00010b31`）⟹ 无效
+- `hcmisc` bit2（厂方连着设备时 `0xc5`、空闲 `0xc1`）⟹ 无效
+  （这两条之前测过，但那时 qTD 还是"陈旧 cache"状态；现在描述符已证明正确，重测仍无效）
+
 #### 下一轮（围绕"qTD 为什么不被执行"）
 
 1. 从 **DRAM** 读回 QH 覆盖区（`hw_current`/`hw_qtd_next`/`hw_token`）确认 overlay 的
@@ -145,7 +151,10 @@ qtd @20c01200 dram: 20c01100 00000001 00080e80 23400000 ...
    这一位就是关键。
 2. 找 UHC 自己的"包引擎使能"位：把 USBC/UTMI/BC 里所有还没归因的位列一遍（`usbc 0x40=0xb007`、
    `0x44=1`、`hcmisc` 等），逐个用 `op=wt` 在厂内核里做可写性 + 影响面探测。
-3. 检查 `FRINDEX`/`ITC`/microframe 时序：qTD 的 `S-bits`（start split）与 CH 位在 HS 下应为 0，
+3. **反汇编厂方的提交路径**（我们只反汇编过 probe）：`ehci_urb_enqueue` / `qh_refresh` /
+   `qtd_fill` 的机器码，看它是否在提交后写了我们没写的寄存器（工具：`probeG sym=... len=4096`）。
+   这是目前唯一还没用过的、能直接照抄的"厂方事实"。
+4. 检查 `FRINDEX`/`ITC`/microframe 时序：qTD 的 `S-bits`（start split）与 CH 位在 HS 下应为 0，
    但如果 QH 的 `hw_info2`（我们读到 `0x40000000`，即 MULT=1）被芯片当成 split 参数，也可能导致
    永不开始 —— 试把手搓 QH 的 `info2` 显式清 0 再看。
 
