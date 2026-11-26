@@ -1,1 +1,1 @@
-obj-m := pmbase2.o
+obj-m := pmbase.o
