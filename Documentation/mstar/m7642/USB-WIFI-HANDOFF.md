@@ -91,11 +91,24 @@ usb_dma_window: usb-dma-window {
 1. **中断**：`ehci_irq` 计数恒 0，GIC 侧 hwirq 68 `en=1 pend=0`（厂内核同一条线有 5969 次中断）。
    目前用 2 ms hrtimer 轮询 `ehci_irq()` 代偿，功能上够用；根治要查这颗 UHC 为什么不拉线
    （已排除：`hcmisc` bit2、park/PSE、PHY 省电、MIU lower-bound、BOOT 差异）。
-2. **WiFi 驱动**：本树 `mt7615` 支持 MT7663（`mt7615/usb.c` 里有 `MT7663_FIRMWARE_N9` /
-   `MT7663_ROM_PATCH`），固件在 `~/coding/m7642-build/fw-mt7663/mediatek/`
-   （`mt7663_n9_rebb.bin`、`mt7663pr2h_rebb.bin`）。需要：
-   `CONFIG_MT7615E`/USB、`CONFIG_MT76_CONN_USB`、`CONFIG_MAC80211`、`CONFIG_CFG80211`，
-   固件进 initramfs（或 `CONFIG_EXTRA_FIRMWARE`）。
+2. **WiFi 驱动（已配好，但内核会挂住 —— 下一步要二分）**：
+   - 本树有专门的 `CONFIG_MT7663U`（`drivers/net/wireless/mediatek/mt76/mt7615/usb.c`，
+     USB ID `0e8d:7663`），固件名正是 `mediatek/mt7663pr2h_rebb.bin`（ROM patch）和
+     `mediatek/mt7663_n9_rebb.bin`（N9 固件）—— 都已在
+     `~/coding/m7642-build/initramfs/lib/firmware/mediatek/` 里
+   - 需要的配置（注意依赖链是**层层门控**的）：
+     `NET` → `NETDEVICES` → `WLAN` → `WLAN_VENDOR_MEDIATEK` → `MT76_CORE`/`MT76_USB`
+     → `MT7615_COMMON` → `MT7663U`，再加 `CFG80211`、`MAC80211`
+     （当前内核原本 `CONFIG_NET is not set`，整棵 wireless 树都没被解析）
+   - 配置已存：`probes/configs/m7642-735-wifi-usb.config`（镜像 `out/m7642-usm64.img`）
+   - **结果：内核跑不回来**。`usm64`/`usm65` 都是 `NO RETURN`（430 s / 437 s），
+     连新加的"30 s 没到 /init 就 panic"看门狗都没触发 ⟹ 挂死时**中断被关**（timer 不跑），
+     或者挂得比 timer 更早。这是下一轮第一件事。
+   - 已知可用镜像：`out/m7642-usm63.img`（**枚举成功、无 WiFi 栈**）
+
+   **二分顺序（每级两跑）**：`NET+NETDEVICES` → `+WLAN` → `+CFG80211` → `+MAC80211`
+   → `+MT76_CORE/MT76_USB`（不装 mt7663u）→ `+MT7663U`。每级都跑 `run-image.sh`，
+   哪一级开始 `NO RETURN`，问题就在那一层。
 3. 之后的 wpa_supplicant 需要真正的用户态（initramfs 里加 busybox/wpa_supplicant），
    或改用「内核侧自动连接」的临时代码验证链路。
 
