@@ -33,9 +33,16 @@ log(){ echo "[$(ts)] $*"; }
 sw(){ timeout 8 $M prop-get --did "$DID" --siid 2 --piid 1 2>/dev/null | tail -1 | sed 's/.*= //'; }
 tog(){ timeout 10 $M action --did "$DID" --siid 2 --aiid 1 >/dev/null 2>&1; }
 # One adb owner at a time (RULES 3): concurrent adb is what crashes the server.
-LOCK=${TMPDIR:-/tmp}/m7642-adb.lock
-exec 9>"$LOCK"
-flock -w 900 9 || { log "ABORT: another adb owner holds $LOCK"; exit 1; }
+# Owner pidfile rather than flock: an flock fd is inherited by the adb daemon that
+# start-server forks, so the lock never gets released and the next run aborts with
+# "another adb owner holds" (measured 2026-11-26 16:03).
+PIDFILE=${TMPDIR:-/tmp}/m7642-adb.pid
+if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+	log "ABORT: adb is owned by pid $(cat "$PIDFILE") ($PIDFILE)"
+	exit 1
+fi
+echo $$ > "$PIDFILE"
+trap 'rm -f "$PIDFILE"' EXIT
 
 # Only restart the server when the connection is genuinely dead - kill-server in a
 # hot loop was tearing the server down under itself.
