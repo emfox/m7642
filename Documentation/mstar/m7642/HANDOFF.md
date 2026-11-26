@@ -11,15 +11,25 @@
 - **任务②（WiFi 出 `wlanX`）❌ 卡住并已标记 blocked**：这颗 UHC 在这套 EHCI 驱动下，
   **bulk 通路只要有真实流量就整机硬挂**（无 printk、无 panic），而**所有观测通道都不可用**。
   详见 [USB-WIFI-HANDOFF.md §8·补·八](USB-WIFI-HANDOFF.md) 的"收口"一节。
+- **任务③（对外信息通道）🚧 2026-11-27 打通一半**：见 **[CHANNEL.md](CHANNEL.md)**。
+  已实测：用户态写 RIU 两个寄存器**能真的复位**（2/2，约 20 s 回 Android）、
+  **DRAM 跨复位保留**、**`0x23090000` 等 5 个页跨复位存活**。
+  缺的只有"硬挂时谁来按复位键"：`maxcpus=2` 的两条已知协议都试过、都不灵
+  （`smp.md` §八，厂内核另有第三种机制未查明）；WDT 也没挖出来。
+  ⟹ 现在"写里程碑 + 复位 + 读回"这条链**只在非挂死场景闭环**；
+  下一个最划算的动作是查 **XIUt 超时**（让卡住的总线访问以 abort 结束，CPU 就能继续跑）。
 
-## 一、先读这四份
+## 一、先读这几份
 
-1. **[BASELINES.md](BASELINES.md)** —— 当前基线 `up7` + 13 行实验镜像索引（含 md5）、
+1. **[CHANNEL.md](CHANNEL.md)** —— 观测通道：哪条复位路径真的复位、哪些页跨复位存活、
+   还缺什么（2026-11-27 新增，接"硬挂拿不到现场"这条线就先读它）。
+2. **[BASELINES.md](BASELINES.md)** —— 当前基线 `up7` + 实验镜像索引（含 md5）、
    怎么跑 / 怎么读 dmesg / **`/init` 的全部命令行开关** / 怎么回退。
-2. **[RULES.md](RULES.md)** —— 用失败换来的硬约束（含 2026-11-27 新增的四条）。
-3. **[USB-UPSTREAM.md](USB-UPSTREAM.md)** —— 上游化结果：5 个提交、实测事实表、
+3. **[RULES.md](RULES.md)** —— 用失败换来的硬约束（含 2026-11-27 新增的八条）。
+4. **[USB-UPSTREAM.md](USB-UPSTREAM.md)** —— 上游化结果：5 个提交、实测事实表、
    验收判据、这一轮做掉的 A/B、还剩什么。
-4. **[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— WiFi 全过程（§8 按轮次记到收口）。
+5. **[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— WiFi 全过程（§8 按轮次记到收口）。
+6. **[smp.md](smp.md)** —— 多核：两条已知协议都试过、都不灵（§八）。
 
 ## 二、任务①的产物（可直接拿去评审/提交）
 

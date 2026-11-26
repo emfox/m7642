@@ -5,10 +5,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <sys/mount.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -30,6 +33,25 @@ static void *map_pa(unsigned long pa, size_t len)
 	void *p = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, pa);
 	close(fd);
 	return p == MAP_FAILED ? NULL : p;
+}
+
+/* Append one line to the kernel log, so a later dmesg read-back shows it. */
+static void kmsg(const char *fmt, ...)
+{
+	char m[160];
+	va_list ap;
+	int l, k;
+
+	va_start(ap, fmt);
+	l = vsnprintf(m, sizeof(m), fmt, ap);
+	va_end(ap);
+	if (l <= 0)
+		return;
+	k = open("/dev/kmsg", O_WRONLY);
+	if (k >= 0) {
+		if (write(k, m, l) < 0) { }
+		close(k);
+	}
 }
 
 /* Load one module with init_module(2); log the result to the kernel log. */
@@ -74,6 +96,177 @@ static void load_mod_args(const char *path, const char *args)
 			if (write(k, m, l) < 0) { }
 			close(k);
 		}
+	}
+}
+
+
+/* ---- m7642_reset_probe: which pages survive a warm SoC reset? -------------
+ *
+ * Channel question, 2026-11-27.  The dmesg read-back works because a *panic*
+ * hands over to the factory kernel without resetting the SoC, so the two pages
+ * at 0x23081000/0x23082000 are still there when Android comes up.  A hard hang
+ * cannot panic, so the only way to get the box back is a reset -- and then the
+ * pages have to survive (a) the reset and (b) mboot's own DRAM use, e.g. the
+ * device tree load around 0x23000000.
+ *
+ * This plants one identifiable record into every candidate page and then makes
+ * the SoC reset itself through AEON_SW_RESET, written straight from userspace
+ * (the two kernel paths both hang, see sw_reset() below).  After Android is
+ * back, tools/host/read-cands.sh reads the same pages with probeRW: whatever is
+ * still intact is usable as a reset-surviving channel.
+ *
+ * If the reset does not take, the caller falls through to the ordinary
+ * dmesg+panic path, so the round still answers "what happened" instead of
+ * leaving another 80 W brick.
+ */
+static int reset_probe_done;
+
+static const unsigned long reset_cand[] = {
+	0x23081000UL,	/* current report page */
+	0x23082000UL,	/* current log page */
+	0x23090000UL,	/* suspect: mboot dtb area 0x23000000..0x230fffff */
+	0x24000000UL,	/* plain System RAM, above the dtb window */
+	0x28000000UL,
+	0x3f000000UL,
+	0x41700000UL,	/* last page of the first System RAM bank */
+	0x54400000UL,	/* first page of the second bank */
+	0x60000000UL,
+	0x9d000000UL,	/* last page of the second bank */
+	0x180000000UL,	/* third bank */
+	0x1b0000000UL,
+};
+
+
+/*
+ * Reset the SoC from userspace.
+ *
+ * Both kernel paths are known broken on this box (confirmed-facts.md sections
+ * 34.98 / 35.01): reboot() hangs in device_shutdown -> FLUSH_CACHE, and
+ * sysrq-b -> machine_restart() -> our restart handler leaves the box at 80 W
+ * without resetting (re-tested 2026-11-27: same 80 W hang).  What was verified
+ * (34.99, "rst1") is this register sequence written straight from userspace:
+ * stop the AEON CPU, then pulse AEON_SW_RESET.
+ *
+ * Returns only if the reset did not take, so the caller can still dump and
+ * panic -- a round that produces no data is worse than one that says "the
+ * reset did not fire".
+ */
+static void sw_reset(void)
+{
+	volatile uint16_t *riu = map_pa(0x1f200000UL, 0x10000);
+
+	kmsg("m7642: sw_reset: riu=%p", (void *)riu);
+	if (!riu) {
+		kmsg("m7642: sw_reset: cannot map the RIU window");
+		return;
+	}
+	riu[0x1fcc / 2] = 1;				/* MHEG5_CPU_STOP */
+	usleep(1000);
+	riu[0x210c / 2] = riu[0x210c / 2] & ~1;	/* SW_RESET_CPU_AEON */
+	riu[0x210c / 2] = 1;
+	kmsg("m7642: sw_reset: registers written, waiting 1 s");
+	sleep(1);
+	kmsg("m7642: sw_reset: still alive -- the reset did not take");
+}
+
+static void reset_probe(void)
+{
+	unsigned int i;
+	int k = open("/dev/kmsg", O_WRONLY);
+
+	for (i = 0; i < sizeof(reset_cand) / sizeof(reset_cand[0]); i++) {
+		void *p = map_pa(reset_cand[i], 0x1000);
+		uint32_t *w;
+		char m[96];
+		int l;
+
+		if (!p) {
+			if (k >= 0) {
+				l = snprintf(m, sizeof(m), "m7642: reset-probe %u map FAILED", i);
+				if (write(k, m, l) < 0) { }
+			}
+			continue;
+		}
+		w = p;
+		w[0] = 0x4d373634;			/* "M764" */
+		w[1] = 0x5250524f;			/* marks a reset-probe record */
+		w[2] = i;				/* candidate index */
+		w[3] = (uint32_t)reset_cand[i];
+		w[4] = (uint32_t)(reset_cand[i] >> 32);
+		w[5] = 0xa5a5a5a5u + i * 0x01010101u;
+		w[6] = 0xc0dec0de;			/* sentinel */
+		w[7] = 0;
+		msync(p, 0x1000, MS_SYNC);
+		if (k >= 0) {
+			l = snprintf(m, sizeof(m), "m7642: reset-probe %u planted at 0x%lx",
+				     i, reset_cand[i]);
+			if (write(k, m, l) < 0) { }
+		}
+	}
+	if (k >= 0)
+		close(k);
+
+	/* Reset the SoC from *userspace*; see the comment in main(). */
+	sw_reset();
+}
+
+/* ---- eMMC write liveness (m7642_reset_probe) ------------------------------
+ *
+ * The only storage on this board is the eMMC, so it is the only candidate for
+ * a channel that survives a *power cut* (which is how a hard hang is recovered
+ * today -- DRAM does not survive that, see wdt-beacon.md section 2).  An older
+ * round reported "pwrite+sync lands nowhere"; this re-tests it against the
+ * current kernel, which has the vendor mstar_mci port compiled in.
+ *
+ * Writes a 4 KiB pattern at 31 MiB into the recovery partition (we own that
+ * slot: it holds our own image), reads it back in the same boot, and stores the
+ * result words in the page at 0x2308f000 so that the read-back after the reset
+ * shows both "did the driver accept it" and "did it reach the medium".
+ */
+#define EMMC_RESULT_PA 0x2308f000UL
+#define EMMC_PROBE_OFF (31UL * 1024 * 1024)
+#define EMMC_MAGIC     0x4d373634U
+
+static void emmc_probe(void)
+{
+	uint32_t *res = map_pa(EMMC_RESULT_PA, 0x1000);
+	static uint8_t wbuf[4096], rbuf[4096];
+	ssize_t nw = -1, nr = -1;
+	int fd, err = 0, i, diff = -1;
+
+	for (i = 0; i < (int)sizeof(wbuf); i++)
+		wbuf[i] = (uint8_t)(0x40 + (i & 0x3f));
+
+	fd = open("/dev/mmcblk0p7", O_RDWR);
+	if (fd < 0) {
+		err = errno;
+		fd = open("/dev/mmcblk0", O_RDWR);
+		if (fd < 0)
+			err = errno;
+	}
+	if (fd >= 0) {
+		nw = pwrite(fd, wbuf, sizeof(wbuf), EMMC_PROBE_OFF);
+		fsync(fd);
+		sync();
+		nr = pread(fd, rbuf, sizeof(rbuf), EMMC_PROBE_OFF);
+		if (nr == (ssize_t)sizeof(rbuf)) {
+			diff = 0;
+			for (i = 0; i < (int)sizeof(rbuf); i++)
+				if (rbuf[i] != wbuf[i]) { diff = i + 1; break; }
+		}
+		close(fd);
+	}
+
+	if (res) {
+		res[0] = EMMC_MAGIC;
+		res[1] = 0x454d4d43;	/* "CMME" */
+		res[2] = (uint32_t)nw;
+		res[3] = (uint32_t)nr;
+		res[4] = (uint32_t)err;
+		res[5] = (uint32_t)(diff + 1);	/* 0 = identical, 1 = first byte differs */
+		res[6] = (uint32_t)EMMC_PROBE_OFF;
+		res[7] = 0;
+		msync(res, 0x1000, MS_SYNC);
 	}
 }
 
@@ -178,6 +371,26 @@ int main(void)
 					usleep(4000 * 1000);
 				}
 			}
+			if (cn > 0 && strstr(cb, "m7642_reset_probe")) {
+				/* eMMC first, in a child: if the write hangs (the
+				 * documented FLUSH_CACHE symptom) the parent still
+				 * gets to reset the box, so one round answers both
+				 * "does eMMC accept writes" and "which DRAM pages
+				 * survive a reset". */
+				if (strstr(cb, "m7642_emmc_probe") && fork() == 0) {
+					emmc_probe();
+					for (;;) pause();
+				}
+				if (strstr(cb, "m7642_emmc_probe"))
+					/* Keep this early: the eMMC probe path oopses at
+				 * ~1.8 s on this kernel, and a panic there would
+				 * pre-empt the reset (rp4 lost its answer that way). */
+				if (strstr(cb, "m7642_emmc_probe"))
+					sleep(12);
+				reset_probe();
+				reset_probe_done = 1;
+				sleep_ms = 100;
+			}
 			if (cn > 0 && strstr(cb, "m7642_paint")) {
 				void *fb = map_pa(0x2d100000UL, 0x7e9000UL);
 
@@ -196,7 +409,7 @@ int main(void)
 
 	memset(&r, 0, sizeof(r));
 	r.magic = 0x4d373634;	/* "M764" */
-	r.ver = 3;
+	r.ver = reset_probe_done ? 5 : 3;
 
 	n = syscall(SYS_syslog, 3 /* READ_ALL */, buf, sizeof(buf) - 1);
 	if (n < 0) n = 0;

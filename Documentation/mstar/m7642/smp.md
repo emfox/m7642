@@ -111,3 +111,34 @@ arch_send_wakeup_ipi_mask(cpumask_of(cpu));
 - [ ] 扩大 dump 到 4 KB，确认 `0xbabe` 是否出现在 `prepare_cpu` / `boot_cpu` 里
 - [ ] 若确认，直接照 `mstarv7.c` 改写 arm64 版 ops（工作量从"反推"降到"抄"）
 - [ ] 从 mboot 侧确认从核在 `pm+0x200A20` 上到底怎么轮询（mboot 二进制在 `tv/fw/mboot/`）
+
+## 八、2026-11-27 实测：两条已知协议都唤不醒副核（★ 结论更新）
+
+动作：`maxcpus=2`，两种实现各跑一发（真机，`FAST=1` 整套烧写校验）。
+
+| 镜像 | 做法 | 结果 |
+|---|---|---|
+| `smp2` | `mstar-spin-table`（本仓 `arch/arm64/kernel/smp_mstar_spin_table.c`，照 §三/§六 的协议：`riu + (release<<1)` 三个 32 位写 = {pen 低 16 位, pen>>16, `0xbabe`}，`sev`，等 ack） | 邮箱写入成功、**从核不回 ack**；`CPU1: failed to boot: -38`，`SMP: Total of 1 processors activated` |
+| `smp4` | 同上，但把 pen 地址换成一段**无栈、只用常量**的汇编桩，桩一旦运行就把 `"M764"`/mpidr/EL/自增计数写到 `0x23090000` | 主核在 1 s 超时后读该页：**计数不变** ⟹ 从核**从未跑到我们给的地址** |
+| `smp5` | 改回主线 `spin-table`（直接往 PA `0x100510` 写 64 位 pen 地址） | `CPU1: failed to come online`、`failed in unknown state : 0x0` |
+
+补充观测（用 `probeRW` 读厂方内核运行时的寄存器）：
+
+| 观测 | 结果 | 含义 |
+|---|---|---|
+| `0x1F200A20`（= `riu + 2*0x100510`）在 Android 起来后 | `0x2454 0x7800 0xf4d0 0xf228` | `0x2454` 正是 4.9 树里的 `CONFIG_DVFS_DYNAMIC_POWER_ADJUST_INIT`（DVFS CPU 供电设置），**不是 pen 地址** |
+| Android 上热插拔 CPU1、CPU2（`0,2-3`→`0-3` 都成功）后同一处 | **完全没变** | 厂内核起核/热插拔**不写这个邮箱** |
+| SRAM `0x100510` 附近 | 全是 `0xdeadbeef` | 厂内核也不用"SRAM 自旋表"这条路 |
+
+**结论**：
+1. `smp.md` §三 对厂方反汇编的解读**不足以解释 m7642 的起核**；m7322 的
+   `platsmp.c` 公式在这颗 SoC 上写的是 DVFS 寄存器。
+2. 厂内核确实能起 4 核（`/sys/devices/system/cpu/online = 0-3`）且能热插拔，
+   ⟹ **存在第三种机制**（ATF/OP-TEE 的 SMC？`mbx` 邮箱块？），尚未查明。
+3. **"用第二颗核当观察者"这条路暂时封了**，除非把第三种机制挖出来。
+   相关代码仍留在树里（commit `21138ff79`），DT 保持主线 `spin-table`，
+   这样 `maxcpus=2` 的行为与 `up7` 基线一致。
+
+下一步（如果要继续）：反汇编厂方 `smp_boot_secondary`/`secondary_start_kernel`
+调用链（kallsyms 已有符号，`probeRW` 能 dump 内核代码，见 `tools/host/dumppa.sh`），
+或直接查 ATF 的 `PSCI_CPU_ON` 是否可用（SMC 试一发即可判）。

@@ -237,3 +237,20 @@ make -C ~/coding/m7642-build/kernel/linux-git O=~/coding/m7642-build/kernel/linu
 > 注：`olddefconfig` 会把手写 config 归一化（`# CONFIG_X is not set` 的位置/写法会变），
 > 所以**归一的 md5 才是构建时的 md5**（bl2 归一后 `1aaf0f59…`）。比对时用 `include/config/auto.conf`
 > 更可靠：它只有真实生效的 `=y/=m` 行。
+
+## 一·补二、2026-11-27 的实验镜像（通道/多核，都跑过真机）
+
+| 镜像 | 变化 | 结果 | 一句话结论 |
+|---|---|---|---|
+| `smp2` | `mstar-spin-table` cpu_ops + `maxcpus=2` | ✅ RAN | 邮箱写了、**从核不回 ack**，1 CPU |
+| `smp4` | 同上 + 无栈汇编桩当 pen 入口，桩写 `0x23090000` | ✅ RAN | **桩计数不变** ⟹ 从核根本没到我们的地址 |
+| `smp5` | 主线 `spin-table` + `maxcpus=2`（PA `0x100510`） | ✅ RAN | `CPU1: failed to come online` |
+| `rp1` | 种 12 页 + eMMC 写探测 + 复位 | ❌ 81 W 硬挂 | eMMC 写把整机搞死；教训见 RULES 六·补三 |
+| `rp2` | 种 12 页 + `sysrq b` | ❌ 80 W 硬挂 | 内核 restart handler **不复位** |
+| `rp3` | 种 12 页 + 用户态 RIU 写 + 自旋 | ❌ 80 W 硬挂 | 同 rp2（当时还没 fail-open） |
+| **`rp6`/`rp6b`** | 关 `MMC_MSTAR_MCI` + 种 12 页 + 用户态软件复位 | ✅ **2/2 复位成功** | **DRAM 跨复位保留**；5 个页存活（`0x23090000` 首选）。见 `CHANNEL.md` |
+
+- 新增配置：`probes/configs/m7642-735-nommc.config`（up1 减 `CONFIG_MMC_MSTAR_MCI`）。
+- 新增 `/init` 开关：`m7642_reset_probe`、`m7642_emmc_probe`（危险）。
+- 内核侧：commit `21138ff79`（两种从核协议 + 诊断），DT 已恢复 `spin-table` / `maxcpus=1`，
+  所以当前工作树 + `up1` 配置 = `up7` 基线行为（`maxcpus=2` 只会多打印两条错误）。

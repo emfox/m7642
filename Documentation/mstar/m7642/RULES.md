@@ -83,3 +83,22 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
 5. 模块化实验的 `.ko` **不要放回 `initramfs/`**（会让基线镜像悄悄变大）：放在
    `~/coding/m7642-build/modules-staging/`，用 `/init` 的 `m7642_load_mods` 从
    `/lib/modules/` 加载；装载顺序见那里的 README。
+
+## 六·补三、2026-11-27 新增（都是这一天白跑/踩坑换来的）
+
+1. **"80 W 不动 + 没有 adb"= 硬挂**，别再等：直接拔电恢复（`run-image.sh` 的
+   `recover()` 会自动做）。`sysrq b` 走内核 restart handler **就是**这个下场（2/2 次）。
+2. **复位只有一条路管用**：用户态写 `0x1F201FCC=1` + `0x1F20210C` 清/置 bit0
+   （`init.c:sw_reset()`）。`reboot()` 挂在 `device_shutdown`，`sysrq b` 不复位。
+3. **跨复位能活的页**：`0x23090000`（首选）、`0x28000000`、`0x41700000`、`0x54400000`、
+   `0x180000000`（各 2/2 次验证）。`0x23081000/0x23082000` **不保**（信标每秒重写）。见 `CHANNEL.md`。
+4. **写 eMMC 会把整机搞死**：`/init` 往 recovery 分区 31 MiB 处 `pwrite` → 81 W 硬挂，
+   且数据**没落到介质**（事后读回全零）。别在别的实验里顺手带上它。
+5. **eMMC 探测路径在 ~1.8 s 会 oops**（`mmc_blk_probe` → `bioset_init` 里
+   paging request），而 oops 会被 tramp 截走 ⟹ 会**抢走**复位轮的结论。
+   做复位/复位后读回的实验，用 `probes/configs/m7642-735-nommc.config`（关 `MMC_MSTAR_MCI`）。
+6. **一发只测一个变量**：`rp1` 把"eMMC 写"和"种页+复位"放一起，硬挂后两边都没数据。
+7. **报告页 `ver` 值就是"谁写的"**：`3` = `/init` 正常路径，`4` = 内核信标（每秒），
+   `5` = 复位探测轮。看到 `ver=4` 说明 `/init` 没走到 dump。
+8. `tvsh.sh`（自动重连）、`dumppa.sh`（dump 任意物理页）、`read-cands.sh`（跨复位存活判读）
+   已进仓，不要再手写 adb 重试。
