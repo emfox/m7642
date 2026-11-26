@@ -4,13 +4,20 @@
 > 然后重复踩坑、浪费设备时间。**每次要碰设备（adb / 烧写 / 断电）之前，先读这一页。**
 > 不要把它合并进别的文档，不要摘要它，保持短。
 
-## 一、跑我们的镜像：只有一条路
+## 一、跑我们的镜像：路线（2026-11-26 11:2x **实测更正**）
 
-**只用 `tools/host/run-bcb.sh <tag>`。** 它写 `boot-recovery` 进 misc 然后插座断电。
+**用 `adb reboot recovery`。** 实测（11:23，镜像 `m7642-klog.img` `1a26bcfe…`）：
+刷写全 md5 校验通过 → `adb reboot recovery` → **约 40 秒后 Android 正常回来** →
+报告页 `0x23081000` = `magic "M764"`、`ver=3`、`len=0x1ae0`，日志页 `0x23082000` 是
+**我们内核的 dmesg**（`#16 SMP PREEMPT Wed Nov 25 05:23:10`，含 `Run /init as init process`）
+⟹ 我们的内核确实跑到用户态并把 dmesg 交接给厂内核，厂内核继续正常启动。**这就是基线。**
 
-**`adb reboot recovery` 是坏的**：Android 在关机/下次启动时用 `/system/etc/recovery.img`
-覆盖 recovery 分区，mboot 加载到的仍是厂内镜像 —— 表现为"我们的镜像什么都没做"。
-*这条我 2026-11-26 上午又犯了一次，浪费约 4 小时。*
+**BCB 路线（`tools/host/run-bcb.sh`）现在不要用。** 同日同机：`pctl` / `cbase`（干净配置）
+/ `green` 三次走 BCB 全部"不回来"（6 分钟无 adb、功率恒定 76 W）。原因未查清，
+**在它自己被复验通过之前，它不能当判据**。
+
+旧规则"`adb reboot recovery` 是坏的"来自 §36.26，已被 §36.27 和今天这次实测推翻：
+Android 还原 recovery 槽发生在**我们内核跑完之后**，不影响本次启动。
 
 ## 二、电源与恢复时序（最短）
 
@@ -33,6 +40,9 @@ Android 恢复约 **49–97 秒**；adb 要 **~100 秒**后才应答。
 - **不要用 `/dev/mem` 读寄存器窗口**（如 `0x1f202600`）——会挂总线。
   `/dev/mem` 只能用于已知是内存的地址。
 - **结论等脚本判定**，不要中途看功率/看一次 adb 就下"挂了"的结论。
+- **读回报告页/日志页**（`0x23081000` / `0x23082000`，经 `probeRW.ko`）：模块的工作全在
+  `module_exit`，而 **`busybox rmmod` 在这台机器上是坏的**（`chdir(/lib/modules)`），
+  失败就静默不写文件 ⟹ **必须用 `/system/bin/rmmod`（toybox）**。配方见 [baseline.md](baseline.md)。
 
 ## 五、构建
 
