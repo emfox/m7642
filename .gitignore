@@ -33,3 +33,4 @@ ref/mstar-mboot/
 artifacts/probe-out/
 !probes/device-config.gz
 tools/tv/
+probes/handoff/tramp-entries.env
