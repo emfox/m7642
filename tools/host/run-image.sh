@@ -26,7 +26,13 @@ SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 R=/data/local/tmp/$TAG.img
 KO=$HOME/coding/m7642/probes/probeRW/probeRW.ko
 OUT=${OUT:-$HOME/coding/m7642-build/out/$TAG-readback}
-WAIT_S=${WAIT_S:-360}
+# Iteration defaults.  Our images come back in ~20 s when healthy; a hang then
+# costs WAIT_S instead of the old 360-430 s.  Override for slow-but-healthy cases.
+WAIT_S=${WAIT_S:-150}
+# FAST=1 verifies only the first 4 MiB of the slot instead of the whole 32 MiB
+# (the 32 MiB read-back over adb is ~25 s of every run).  Iteration only: before
+# recording a conclusion, run once without FAST so the whole slot is verified.
+FAST=${FAST:-0}
 
 ts(){ date +%T; }
 log(){ echo "[$(ts)] $*"; }
@@ -93,9 +99,17 @@ DDOUT=$(sh_ "/vendor/bin/busybox dd if=$R of=/dev/block/by-name/recovery bs=4096
 case "$DDOUT" in *bytes*|[0-9]*) ;; *) log "ABORT: dd unconfirmed [$DDOUT]"; exit 3 ;; esac
 log "  dd: $DDOUT"
 sh_ "/vendor/bin/busybox sync" >/dev/null
+if [ "$FAST" = 1 ]; then
+	G=$(sh_ "/vendor/bin/busybox dd if=/dev/block/by-name/recovery bs=4096 count=1024 2>/dev/null | /vendor/bin/busybox md5sum" | awk '{print $1}' | tail -1)
+	L=$(sh_ "md5sum $R" | awk '{print $1}' | tail -1)
+	head_md5=$(head -c 4194304 "$SRC" | md5sum | awk '{print $1}')
+	[ "$G" = "$head_md5" ] || { log "ABORT: slot head md5 [$G] != [$head_md5]"; exit 3; }
+	log "  slot head verified (4 MiB, FAST=1)"
+else
 G=$(sh_ "/vendor/bin/busybox dd if=/dev/block/by-name/recovery bs=4096 2>/dev/null | /vendor/bin/busybox md5sum" | awk '{print $1}' | tail -1)
 [ "$G" = "$IMG" ] || { log "ABORT: slot md5 [$G] != [$IMG]"; exit 3; }
 log "  slot verified"
+fi
 
 [ "$NORB" = "--no-readback" ] || timeout 60 $ADB -s $TV push "$KO" /data/local/tmp/probeRW.ko >/dev/null 2>&1
 

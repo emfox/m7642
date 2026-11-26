@@ -7,6 +7,10 @@
 - **只用 `adb reboot recovery`**（2026-11-26 实测 4/4 成功）。BCB 路线（`run-bcb.sh`）当天三次全挂，
   未复验前**不得当判据**。
 - 一条命令：`tools/host/run-image.sh <tag>`（刷写→全槽校验→启动→读回→VERDICT）。
+- 迭代时用 `FAST=1 WAIT_S=150 tools/host/run-image.sh <tag>`：只校验槽前 4 MiB（省 ~25 s），
+  且挂死只等 150 s 而不是 430 s。**结论性的一跑要关掉 FAST**（整槽校验）。
+- 健康一轮 ≈ 55 s（FAST）/ 90 s（全校验）；挂死一轮 = WAIT_S + 下一次开头的断电恢复（~40 s）。
+- 当前基线：`bl1`（裸内核）/ `bl2`（MT7663 枚举），见 `BASELINES.md`。
 
 ## 二、电源与恢复
 
