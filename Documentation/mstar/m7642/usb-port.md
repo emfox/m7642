@@ -113,3 +113,39 @@ usb_add_hcd()             到这里 EHCI 核心才第一次读寄存器
 反汇编要重做：厂方源码有 **port1..port5 五个分支**，子代理只对 4 个名字做了映射，很可能**整体错位一格**。
 用硬件已验证的锚点（`ehci-1`→`0x1f204800`、`ehci-4`→`0x1f6e2800`）先定住分支与名字的对应关系，
 再取"其 UHC 不属于 {0x204800, 0x201a00, 0x6e2800}"的那个分支——那就是 WiFi 的控制器。
+
+---
+
+# 第四轮（2026-11-26 15:2x）：找到 flakiness，重启判读规则
+
+## 铁一样的事实
+
+- **`Mstar-ehci-3` 就是 WiFi 那颗**：解绑它 → `0e8d:7663` 从 `/sys/bus/usb/devices` 消失；
+  重新绑定 → 回来（`/sys/devices/Mstar-ehci-3/usb3/3-1`）。
+- 反汇编三重锚定：`ehci-3` = uhc `0x1f222600` / utmi `0x1f222900` / usbc `0x1f222400` /
+  bc `0x1f222000` / IRQ 68。
+- 厂方上电序列在我们的内核里**能跑完**（里程碑 ms=1..6 都在 +20 s 返回；真实挂住是 +121..132 s，
+  两者可区分，所以 panic→交接这条 1-bit 通道可信）。
+
+## ★ 新发现：这条路径是 flaky 的
+
+**同一份镜像**（`usce` `54fb24fb`）：第一次 **挂**（+132 s），第二次 **RAN**（-110 干净失败）。
+`usc8` 也是 RAN。⟹ 判读规则必须改：**每个结论至少重复两次**，单次"挂住"不再算证据。
+
+最可能的机制：`clk_disable_unused()`（late_initcall）恰好落在我方 PHY 探测之后、`ehci-platform`
+探测之前——
+
+```
+[1.069] phy ... phy init (序列跑完)
+[1.078] clk: Disabling unused clocks     ← USB 块没有 clk consumer，可能就在这一刻被关掉
+[1.091] ehci-platform 1f222600.usb: EHCI Host Controller
+[1.5xx] ehci-platform ...: can't setup: -110
+```
+
+之前那次 `clk_ignore_unused=true` 的诊断只跑了一次（挂了就作废了）——按新规则它**必须重测 2 次**，
+这是下一轮的第一件事。
+
+## 当前可复现的基线（供下一轮对照）
+
+`linux-735-base` + 我们的 phy 驱动（序列on、BC off、MIU on、诊断读回 4 个窗口）→ 大多数时候能启动，
+`phy ... caps=0 hcs=0 usbcmd=0x02000001 portsc=0`，`ehci-platform` -110。
