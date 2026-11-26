@@ -12,7 +12,7 @@
 # The file is 0400 root:log, hence su.
 set -u
 
-ADB=${ADB:-/home/emfox/Debian/tv/adb/platform-tools/adb}
+ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
 TV=${TV:-192.168.10.60:5555}
 NAME=${NAME:-pmsg-ramoops-0}
 

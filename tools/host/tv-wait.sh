@@ -11,7 +11,7 @@
 #
 # Exit 0 = up (the "returned" or "(after IR)" suffix says which), 1 = down.
 HERE=$(cd "$(dirname "$0")" && pwd)
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 
 TIMEOUT=60; IR=1

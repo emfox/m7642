@@ -72,7 +72,7 @@
 后面那条「内存标记」通道依赖它，面板那条不依赖。所以这一步只是为了知道标记可不可信：
 
 ```
-ADB=~/Debian/tv/adb/platform-tools/adb TV=192.168.10.60:5555 \
+ADB=~/coding/m7642/tools/tv/adb/platform-tools/adb TV=192.168.10.60:5555 \
   ~/coding/m7642/tools/host/read-ladder.sh      # 先看没刷之前是空的
 ```
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 export PATH=$HOME/.local/bin:$PATH
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMD5=a2a2fc39fd363fd68a8ce7ac5614a452
 root(){ $ADB -s $TV exec-out su -c "$1"; }

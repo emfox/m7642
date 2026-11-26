@@ -6,7 +6,7 @@
 # the device never came back (our kernel is still running).
 TAG=$1
 [ -n "$TAG" ] || { echo "用法: runfast.sh <tag>"; exit 1; }
-ADB=$HOME/Debian/tv/adb/platform-tools/adb
+ADB=$HOME/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 M=$HOME/.local/bin/mihome-ctl
 D=2188570626

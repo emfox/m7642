@@ -8,7 +8,7 @@
 # Waits 300 s for Android (discipline: a slow /data repair once produced a
 # false "not reached") and verifies the slot md5 before rebooting.
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 D=$(cd "$(dirname "$0")" && pwd)
 IMG=$1; IMD5=$2; TAG=$3

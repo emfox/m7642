@@ -13,7 +13,7 @@
 # code); the word at that offset must be a function prologue.  Cost of getting
 # this wrong: the patch either does nothing or corrupts code, and every run then
 # looks like "the kernel hangs" - i.e. a false negative.
-set -eu
+set -euo pipefail
 TREE=${1:?usage: build-image.sh <out-tree> <tag>   (e.g. linux-735-base base0)}
 TAG=${2:?usage: build-image.sh <out-tree> <tag>}
 ROOT=$HOME/coding/m7642
@@ -37,8 +37,14 @@ grep -q '^CONFIG_INITRAMFS_SOURCE="' "$K/.config" || { echo "ABORT: no built-in 
 
 echo "== [1/3] dtbs   (must be a separate make: the built-in DTB is .incbin'ed"
 echo "          via arch/arm64/kernel/m7642-dtb.o, and a combined make races)"
+# The .incbin'ed DTB only picks up a new .dtb when this object is rebuilt, and
+# make does not notice the dependency - so delete it unconditionally.  Cost of
+# forgetting: a DTS change silently does nothing and the run "proves" the old
+# device tree (i.e. another false negative).
+rm -f "$K/arch/arm64/kernel/m7642-dtb.o"
+rm -f "$K"/arch/arm64/boot/dts/mstar/*.dtb
 make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
-	-j"$(nproc)" dtbs 2>&1 | tail -2
+	-j"$(nproc)" dtbs 2>&1 | tail -5 || { echo "ABORT: dtbs failed (a stale .dtb would be embedded silently)"; exit 1; }
 
 echo "== [2/3] vmlinux Image"
 make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \

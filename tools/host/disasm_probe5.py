@@ -5,10 +5,10 @@ import re
 import subprocess
 import sys
 
-OUT = "/home/emfox/Debian/tv/kernel-lab/disasm"
+OUT = "/home/emfox/coding/m7642/tools/tv/kernel-lab/disasm"
 OBJDUMP = "/home/emfox/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump"
 
-src = sys.argv[1] if len(sys.argv) > 1 else "/home/emfox/Debian/tv/kernel-lab/probe5.out"
+src = sys.argv[1] if len(sys.argv) > 1 else "/home/emfox/coding/m7642/tools/tv/kernel-lab/probe5.out"
 os.makedirs(OUT, exist_ok=True)
 
 # parse: FUNC <name> <addr> <len> then hex lines until next marker

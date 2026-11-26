@@ -139,7 +139,7 @@ tools/host/run-image.sh <tag>                    # 刷写 + 启动 + 读回 dmes
 
 - 项目与构建树**全部在 `~/coding/`**：`~/coding/m7642`（仓库）、`~/coding/m7642-build`（构建树/镜像/工具链）、`~/coding/m7642-attic`。
 - **`~/Debian/m7642*` 已彻底删除**（曾经为了 370 处硬编码路径与 `$O/Makefile` 里的绝对路径建过临时软链接，已全部改到 `~/coding` 并移除）。
-- 唯一还在 `~/Debian` 下的是 **adb**：`~/Debian/tv/adb/platform-tools/adb`（没有搬，脚本里保持原样）。
+- 唯一还在 `~/Debian` 下的是 **adb**：`~/coding/m7642/tools/tv/adb/platform-tools/adb`（没有搬，脚本里保持原样）。
 - 仓库里 223 个文件的 `Debian/m7642` 路径已批量改为 `coding/m7642`；各 out-of-tree 构建树的
   `$O/Makefile`、`include/config/auto.conf.cmd` 也已同步改掉，所以 `make O=...` 不再依赖旧路径。
 - 新写脚本一律用 `$HOME/coding/...`。

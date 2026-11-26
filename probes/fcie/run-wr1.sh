@@ -2,7 +2,7 @@
 # Run the single-write test (emmc_wr1.S) and decode it.
 # Usage: run-wr1.sh <img> <md5>
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMG=$1; IMD5=$2
 root(){ $ADB -s $TV exec-out su -c "$1"; }

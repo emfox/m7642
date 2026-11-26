@@ -3,7 +3,7 @@
 # 到达判据：stash magic "M764" 且 x30 == site+4（不看"设备回来了"）。
 # 失败：等 WAIT 秒后仍无 Android ⟹ 插座恢复 + 判 ❌。
 # usage: verify.sh <tag> [expected_x30]
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb; TV=192.168.10.60:5555
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb; TV=192.168.10.60:5555
 OUT=$HOME/coding/m7642-build/out
 WAIT=${WAIT:-120}
 TAG=$1; X30=${2:--}

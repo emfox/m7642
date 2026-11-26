@@ -5,7 +5,7 @@
 # Readouts: 0x23090000 + idx*4 (FCIE0), 0x23090400 (PLL 0x1a/0x45),
 #           0x23090800 ("M764"/"REG ", 34).
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMG=$1; IMD5=$2
 root(){ $ADB -s $TV exec-out su -c "$1"; }

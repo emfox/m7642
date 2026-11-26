@@ -4,7 +4,7 @@ import re
 import sys
 
 FUNC = 0xffffff8008896550  # MDrv_SYS_RegOP
-ASM = "/home/emfox/Debian/tv/kernel-lab/disasm/MDrv_SYS_RegOP.s"
+ASM = "/home/emfox/coding/m7642/tools/tv/kernel-lab/disasm/MDrv_SYS_RegOP.s"
 
 
 def sign_extend(v, bits):

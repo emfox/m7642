@@ -1,7 +1,7 @@
 #!/bin/bash
 # Decisive test: ldrb at 0x465e7c replaced by `mov w2, wzr`; checkpoint 0x465e80.
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMD5=0b20c03f1f23b5cb5e946597c8d303cc
 WANT=206e5e84

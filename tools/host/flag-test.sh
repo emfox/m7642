@@ -2,7 +2,7 @@
 # Same image, same wdt_enable 10 -- only MstarUpgrade_complete differs (0 -> 1).
 # If the self-return comes back, that flag is the state variable, not chance.
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 T=/home/emfox/coding/m7642/tools/host/envtool.py
 IMG=/home/emfox/coding/m7642-build/out/m7642-rec-handoff1-hang.img

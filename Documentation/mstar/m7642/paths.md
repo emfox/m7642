@@ -26,7 +26,7 @@
 | `~/coding/m7642/` | **本项目主仓库**（git，分支 `master`，远端 `git@github.com:emfox/m7642.git`） | 文档 / 补丁 / 探针源码 / 脚本 / 刷机包工具 |
 | `~/coding/m7642-attic/` | **仓库外留存区**：原始导出、构建产物、一次性实验、作废读数日志 | 不进 git；清单见其 `ATTIC.md` |
 | `~/coding/m7642-build/` | **构建与备份根目录**（原 `~/kbuild/`，2026-11-22 迁移） | 布局见下 |
-| `~/Debian/tv/adb/platform-tools/adb` | 专用 adb（**不要用系统的**） | 各脚本里的 `ADB=` 默认值 |
+| `~/coding/m7642/tools/tv/adb/platform-tools/adb` | 专用 adb（**不要用系统的**） | 各脚本里的 `ADB=` 默认值 |
 
 ### `~/coding/m7642-build/` 布局（2026-11-22 定）
 

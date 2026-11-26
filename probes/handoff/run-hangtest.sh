@@ -14,7 +14,7 @@
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 B=$HOME/coding/m7642-build
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 CROSS=${CROSS:-$B/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-}
 IMG=$B/out/m7642-rec-73-halt.img

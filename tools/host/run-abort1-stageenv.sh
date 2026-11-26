@@ -1,7 +1,7 @@
 #!/bin/bash
 # Isolate: staging read present in recoverycmd, stub = plain abort1 (no reads).
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMG=/home/emfox/coding/m7642-build/out/m7642-rec-abort1.img
 IMD5=7aaef778634ddd654da4e802071a6b70

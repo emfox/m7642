@@ -9,7 +9,7 @@
 #   0x23080FE0  heartbeat: magic 0x4643494531, rc, R1, SD_STATUS
 #   0x23090000  record: "M764"/"EMMC" + return code
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMG=$1; IMD5=$2
 root(){ $ADB -s $TV exec-out su -c "$1"; }

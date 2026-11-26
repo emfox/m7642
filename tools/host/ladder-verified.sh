@@ -2,7 +2,7 @@
 # Stash-verified ladder: A -> B -> fixcacheK -> N1 -> Q2 -> U1 -> T1.
 # A "reached" only counts when stash magic is M764 and x30 == base+off+4.
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 B=$HOME/coding/m7642-build/out
 root(){ $ADB -s $TV exec-out su -c "$1"; }

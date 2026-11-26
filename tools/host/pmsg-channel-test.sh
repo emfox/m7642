@@ -38,7 +38,7 @@ if [ "${I_KNOW_THE_RISK:-}" != 1 ]; then
     exit 1
 fi
 
-ADB=${ADB:-/home/emfox/Debian/tv/adb/platform-tools/adb}
+ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
 TV=${TV:-192.168.10.60:5555}
 KO=${KO:-/home/emfox/coding/m7642/probes/probeRW/probeRW.ko}
 W=/data/local/tmp

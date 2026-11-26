@@ -17,7 +17,7 @@
 # is no loop), and boots OUR image with Android never running.
 set -u
 TAG=${1:?用法: run-bcb.sh <tag>}
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 M=$HOME/.local/bin/mihome-ctl
 DID=2188570626

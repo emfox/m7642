@@ -14,7 +14,7 @@
 set -u
 TAG=${1:?用法: probe-cycle.sh <tag> [reader.sh]}
 READER=${2:-}
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 LIMIT=24576                      # 24 MB（512B 块数 = 49152）

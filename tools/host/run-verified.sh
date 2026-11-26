@@ -2,7 +2,7 @@
 # Verified rung runner: a "RETURNED" verdict only counts when the stash proves
 # the stub actually ran (magic M764 + STEP + x30 == base+off+4).
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 root(){ $ADB -s $TV exec-out su -c "$1"; }
 ready(){ $ADB connect $TV >/dev/null 2>&1; [ "$(root 'getprop sys.boot_completed' 2>/dev/null | tr -d '\r')" = 1 ]; }

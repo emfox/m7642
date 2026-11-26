@@ -12,7 +12,7 @@ set -eu
 BACKUP=${1:?usage: $0 <backup-dir> [out.bin]}
 OUT=${2:-$PWD/m7642-rescue.bin}
 HERE=$(cd "$(dirname "$0")" && pwd)
-TOOL=${MSTAR_BIN_TOOL:-/home/emfox/Debian/tv/fw/mstar-bin-tool-master}
+TOOL=${MSTAR_BIN_TOOL:-/home/emfox/coding/m7642/tools/tv/fw/mstar-bin-tool-master}
 
 for f in boot.img recovery.img dtb.img misc.img; do
 	[ -f "$BACKUP/$f" ] || { echo "missing $BACKUP/$f" >&2; exit 1; }

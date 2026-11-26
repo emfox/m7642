@@ -18,7 +18,7 @@
 set -u
 TAG=${1:?usage: run-image.sh <tag> [--no-readback]}
 NORB=${2:-}
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 M=$HOME/.local/bin/mihome-ctl
 DID=2188570626

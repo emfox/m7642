@@ -1,7 +1,7 @@
 #!/bin/bash
 # Control: the handover device alone (abort1), 3 runs, 300 s window.
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMD5=7aaef778634ddd654da4e802071a6b70
 root(){ $ADB -s $TV exec-out su -c "$1"; }

@@ -16,7 +16,7 @@ cd ~/coding/m7642/probes/handoff
 ../..//tools/host/session-start.sh 2>/dev/null || true
 
 # 1) 先打 setup_arch 里最可疑的那个：early_init_dt_scan 之后
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 $ADB connect 192.168.10.60:5555
 $ADB -s 192.168.10.60:5555 exec-out su -c "dd if=/data/local/tmp/mark.bin of=/dev/block/by-name/misc bs=512 seek=16376 count=8; sync"
 WAITSECS=90 ./run-postmmu.sh ~/coding/m7642-build/out/m7642-rec-73-su3.img 16e574ed1de95ea49cdb4485f0114f03 su3

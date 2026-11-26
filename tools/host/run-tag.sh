@@ -10,7 +10,7 @@
 set -u
 TAG=${1:?用法: run-tag.sh <tag> [reader.sh]}
 READER=${2:-}
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img
 REMOTE=/data/local/tmp/$TAG.img

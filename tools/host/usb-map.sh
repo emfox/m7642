@@ -5,7 +5,7 @@
 # (see usb-inventory.md), not from the m7322 HAL header -- m7642 differs.
 set -u
 
-ADB=${ADB:-/home/emfox/Debian/tv/adb/platform-tools/adb}
+ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
 TV_HOST=${TV_HOST:-192.168.10.60:5555}
 HERE=$(cd "$(dirname "$0")" && pwd)
 LABEL=${1:-$(date +%Y%m%d-%H%M%S)}

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMD5=b1b554dee2020e1be1f0aff26e8498a5
 root(){ $ADB -s $TV exec-out su -c "$1"; }

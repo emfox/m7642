@@ -26,7 +26,7 @@
 # that the host verifies before trusting anything.
 set -u
 
-ADB=${ADB:-/home/emfox/Debian/tv/adb/platform-tools/adb}
+ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
 TV=${TV:-192.168.10.60:5555}
 IMG=${IMG:-/home/emfox/coding/m7642-build/out/m7642-boot.img}
 # Full rescue (misc + dtb + recovery + boot), and a 20 KB package that only

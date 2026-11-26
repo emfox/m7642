@@ -4,7 +4,7 @@
 # and the module only does its work in module_exit (rmmod).
 set -u
 A=${1:?addr}; L=${2:?len}; OUT=${3:-/dev/stdout}
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 timeout 8 $ADB kill-server >/dev/null 2>&1
 timeout 10 $ADB start-server >/dev/null 2>&1

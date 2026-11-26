@@ -4,7 +4,7 @@
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 B=$HOME/coding/m7642-build/out
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 mark(){
 	$ADB connect 192.168.10.60:5555 >/dev/null 2>&1; sleep 1
 	$ADB -s 192.168.10.60:5555 exec-out su -c \

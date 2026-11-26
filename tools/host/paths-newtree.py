@@ -10,10 +10,10 @@ old_head = """| `~/coding/m7642-build/kernel/linux-main/` | **7.3 编译树**（
 | `~/kbuild/tcl-419/` | **4.19 工作副本**（官方 fork） | 编译入口见 §3 |
 | `~/kbuild/tcl-src/` | 4.19 **原树**（未改动，对照用） | 被 `mstarKernelRelease.sh` 剥掉了 `mstar2/` |
 | `~/coding/m7642-build/toolchain/gcc13/bin/` | 交叉工具链 `aarch64-buildroot-linux-gnu-*` | `objdump` / `gcc` / `ld` |
-| `~/Debian/tv/adb/platform-tools/adb` | 专用 adb（**不要用系统的**） | 各脚本里的 `ADB=` 默认值 |"""
+| `~/coding/m7642/tools/tv/adb/platform-tools/adb` | 专用 adb（**不要用系统的**） | 各脚本里的 `ADB=` 默认值 |"""
 
 new_head = """| `~/coding/m7642-build/` | **构建与备份根目录**（原 `~/kbuild/`，2026-11-22 迁移） | 布局见下 |
-| `~/Debian/tv/adb/platform-tools/adb` | 专用 adb（**不要用系统的**） | 各脚本里的 `ADB=` 默认值 |
+| `~/coding/m7642/tools/tv/adb/platform-tools/adb` | 专用 adb（**不要用系统的**） | 各脚本里的 `ADB=` 默认值 |
 
 ### `~/coding/m7642-build/` 布局（2026-11-22 定）
 

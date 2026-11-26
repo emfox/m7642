@@ -1,5 +1,5 @@
 #!/bin/bash
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 mkdir -p hal/dump
 for sym in machine_restart MDrv_SYS_ResetAeon mstar_pm_power_off mstar_pm_enter mstar_pm_regw; do

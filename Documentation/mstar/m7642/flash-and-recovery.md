@@ -381,8 +381,8 @@ U 盘那条路每刷一次都要断电、按键、等启动，而且（除非用
 服务立刻恢复，**不需要重启电视**：
 
 ```
-cd ~/Debian/tv-quiz && ADB=~/Debian/tv/adb/platform-tools/adb tools/install.sh
-ADB=~/Debian/tv/adb/platform-tools/adb tools/tvroot.sh 'id'
+cd ~/coding/m7642/tools/tv-quiz && ADB=~/coding/m7642/tools/tv/adb/platform-tools/adb tools/install.sh
+ADB=~/coding/m7642/tools/tv/adb/platform-tools/adb tools/tvroot.sh 'id'
 ```
 ```
 uid=0(root) gid=0(root) groups=0(root),1000(system) context=u:r:shell:s0

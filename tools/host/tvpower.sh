@@ -10,7 +10,7 @@
 #   tvpower.sh on --force    press regardless (deliberate standby)
 #   tvpower.sh off           same as `on --force`
 set -u
-ADB=${ADB:-/home/emfox/Debian/tv/adb/platform-tools/adb}
+ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
 TV=${TV:-192.168.10.60:5555}
 MIHOME=${MIHOME:-/home/emfox/.local/bin/mihome-ctl}
 REMOTE=${REMOTE:-电视}

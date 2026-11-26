@@ -2,7 +2,7 @@
 # Run one 7.3 rung: flash the recovery slot, reboot into it, and report whether
 # the abort stub ran (Android came back + stash shows x30 = rung address).
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 R=${1:?usage: rung73.sh A|B|C|D|E}
 case $R in

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run fix+checkpoint images in order; stop at the first one that does not return.
 set -u
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 root(){ $ADB -s $TV exec-out su -c "$1"; }
 run(){

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 export PATH=$HOME/.local/bin:$PATH
-ADB=/home/emfox/Debian/tv/adb/platform-tools/adb
+ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 IMG=$HOME/coding/m7642-build/out/m7642-boot-gopstash.img
 IMD5=79fa577682e9637e8f98353aa17378f5
