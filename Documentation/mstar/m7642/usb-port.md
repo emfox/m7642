@@ -149,3 +149,18 @@ usb_add_hcd()             到这里 EHCI 核心才第一次读寄存器
 
 `linux-735-base` + 我们的 phy 驱动（序列on、BC off、MIU on、诊断读回 4 个窗口）→ 大多数时候能启动，
 `phy ... caps=0 hcs=0 usbcmd=0x02000001 portsc=0`，`ehci-platform` -110。
+
+## 第五轮（2026-11-26 15:3x–15:4x）：时钟假设被否，flakiness 再次确认
+
+- `clk_ignore_unused` 生效（dmesg 有 `clk: Not disabling unused clocks`）时，`caps` **仍然是 0**
+  ⟹ **不是未用时钟被关掉**。
+- 同一镜像 `usch` `15fb50eb`：第 1 次 RAN，第 2 次挂（+134 s）⟹ flakiness ≈ 50%，与代码无关。
+- 因此"caps=0"是一个**稳定**现象（两次都读到 0），而"挂死"是随机的。
+
+## 下一轮的对照实验（关键）
+
+`skip_seq=true`（完全跳过厂方序列和 MIU 编程）跑两次：
+- 若 RAN 且 `caps=0x01000010` ⟹ **是我们的序列把控制器弄坏了**（顺序/缺步骤），方向彻底改变；
+- 若仍是 0 或挂 ⟹ 序列无关，问题在访问路径本身。
+
+（早期 `usbt` 做过类似的，但那次镜像里还带着未门控的扫描块，结论无效。）
