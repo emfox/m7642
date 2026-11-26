@@ -104,7 +104,11 @@ usb_dma_window: usb-dma-window {
    - **结果：内核跑不回来**。`usm64`/`usm65` 都是 `NO RETURN`（430 s / 437 s），
      连新加的"30 s 没到 /init 就 panic"看门狗都没触发 ⟹ 挂死时**中断被关**（timer 不跑），
      或者挂得比 timer 更早。这是下一轮第一件事。
-   - 已知可用镜像：`out/m7642-usm63.img`（**枚举成功、无 WiFi 栈**）
+   - 已知可用镜像：**基线 bl2**（`out/m7642-bl2.img`，md5 `5c6bf281…`，2 跑枚举成功，
+  见 [BASELINES.md](BASELINES.md)）。历史上第一张枚举成功的镜像是 `out/m7642-usm63.img`
+  （`489f6522…`）。
+- ⚠ **固件不要塞进 initramfs**：把两个 mt7663 固件放进 `initramfs/lib/firmware/` 会让内核在
+  `/init` 之前挂死（同 config 同代码，移出去立刻恢复）。改用 `CONFIG_EXTRA_FIRMWARE`。
 
    **二分顺序（每级两跑）**：`NET+NETDEVICES` → `+WLAN` → `+CFG80211` → `+MAC80211`
    → `+MT76_CORE/MT76_USB`（不装 mt7663u）→ `+MT7663U`。每级都跑 `run-image.sh`，

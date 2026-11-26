@@ -1,0 +1,163 @@
+# 基线清单与回退手册（BASELINES）
+
+> 目的：**任何时候都有一个"已知能跑"的台阶可以退回去**。新实验出问题就退到最近基线，
+> 再出问题再退上一个。每个基线都记清楚：镜像是什么（md5）、内核代码是什么（git 提交）、
+> 配置是什么（config 文件 + md5）、以及**怎么用它**（怎么跑、怎么读 dmesg、怎么换 `/init`）。
+>
+> 相关文件：`RULES.md`（怎么做/不许做什么）、`USB-WIFI-HANDOFF.md`（USB/WiFi 当前状态）、
+> `baseline.md`（最早的跑镜像路线）、`usb-port.md`（逐轮历史）。
+
+## 〇、三条铁律
+
+1. **基线必须是可复现的产物**：镜像 md5 + config 文件 + git 提交三件齐，缺一不算基线。
+2. **改任何东西之前先记下当前台阶**；每级台阶的判定至少**跑两遍**（同一镜像会时通时挂）。
+3. **`out/` 里的历史镜像不要删**——它们是"当时确实能跑"的物证，配置丢了也能拿镜像回归。
+
+## 一、基线总表
+
+| # | 名称 | 镜像（`out/`） | md5 | 内核提交 | config | 状态 |
+|---|---|---|---|---|---|---|
+| 1 | **bl1**（裸 7.3.5 + dmesg 通道） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `254c5bbd8` | `probes/configs/m7642-bl1.config`（md5 `b35b3268…`） | ✅ 2 跑通过 |
+| 2 | **bl2**（+ 厂方 EHCI 栈，**MT7663 枚举**） | `m7642-bl2.img` | `5c6bf281357e1500c53da400ea83ba3d` | `254c5bbd8` | `probes/configs/m7642-bl2.config`（md5 `b114af6f…`，归一化后 `1aaf0f59…`） | ✅ 2 跑通过 |
+| — | klog（历史，一号基线的前身） | `m7642-klog.img` | `1a26bcfeb433…`（见 HANDOFF） | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
+
+- 内核仓库：`~/coding/m7642-build/kernel/linux-git`，分支 **`m7642-usb-mstar`**
+- 基线 `254c5bbd8` = `9f5e35f94`（USB 枚举成功）+ revert 掉"卡死 panic 看门狗"
+- 构建树（out-of-tree）：`~/coding/m7642-build/kernel/linux-735-base`
+
+### 两级台阶的差别（就这些）
+
+| 项 | bl1 | bl2 |
+|---|---|---|
+| `CONFIG_USB_SUPPORT` / `CONFIG_USB` | 关 | **y** |
+| `CONFIG_USB_EHCI_HCD` / `_ROOT_HUB_TT` | 关 | **y / y** |
+| `CONFIG_MP_USB_MSTAR`（厂方 EHCI glue） | 关 | **y** |
+| `CONFIG_USB_ANNOUNCE_NEW_DEVICES` | 关 | **y**（枚举日志更清楚） |
+| 其余（DEVMEM/SYSRQ/DEVTMPFS/内建 initramfs/无 NET） | 一致 | 一致 |
+
+### 判定标记（读 dmesg 时看这几行）
+
+| 基线 | 应看到 | 不应看到 |
+|---|---|---|
+| bl1 | `Run /init as init process`、`Linux version 7.3.5+` | 任何 `usb 1-1:` / `0e8d:7663` |
+| bl2 | `hub 1-0:1.0: 1 port detected`、**`usb 1-1: New USB device found, idVendor=0e8d, idProduct=7663`** | `device descriptor read/…, error -71/-110` |
+
+## 二、怎么跑（读 dmesg 的标准路径）
+
+```sh
+cd ~/coding/m7642
+tools/host/run-image.sh bl2            # 刷写→整槽校验→启动→读回→判定
+WAIT_S=200 tools/host/run-image.sh bl2 # 缩短等待（正常 20 s 就回来；挂死别等满 430 s）
+```
+
+它做的四件事（**每一步失败都中止，不给结论**）：
+
+1. `adb push` 镜像（先验大小再验 md5，`adb push` 会静默失败）
+2. `/vendor/bin/busybox dd` 写 recovery 槽 + **整槽 md5 复核**
+3. `adb reboot recovery` → 我们的内核启动 → `/init` 落 dmesg 到固定页 → SysRq crash →
+   panic 被 **tramp** 截住 → 交接给厂内核 → Android 起来
+4. 用 `probes/probeRW` 读回两页并给判据
+
+**读回的两页**（跨启动唯一可靠的通道）：
+
+| 物理地址 | 内容 |
+|---|---|
+| `0x23081000` | 报告页：`magic="M764"(0x4d373634)` + `ver` + **`+0x20` = dmesg 长度** |
+| `0x23082000` | 日志页：dmesg 正文（最长 64 KiB） |
+
+两页在 DTS 里是 `reserved-memory`（mapped，非 no-map），所以内核自己的信标也能安全写。
+`ver=3` 是 `/init` 写的，`ver=4` 是**内核侧信标**写的（见第四节）。
+
+### 手工读回（`run-image.sh` 失败时用）
+
+```sh
+ADB=~/coding/m7642/tools/tv/adb/platform-tools/adb
+sh_(){ $ADB -s 192.168.10.60:5555 shell "su -c '$1'" </dev/null 2>&1 | tr -d '\r'; }
+sh_ "insmod /data/local/tmp/probeRW.ko addr=0x23081000 len=0x40 op=r"
+sleep 1; sh_ "rmmod probeRW"; sleep 1; sh_ "cat /data/local/tmp/probeRW.out"
+# +0x20 那 4 字节（小端）就是长度 L；再用 addr=0x23082000 len=L 读一次
+```
+
+坑（都踩过）：`rmmod` 必须用 **toybox**（busybox 的 rmmod 在这台机器上坏）；
+`su -c` 内层要单引号；读回空**不等于**失败，重试 3 次；`addr` 用 `op=r`/`op=r32`，别用字节读。
+
+## 三、`/init` 是怎么产生 dmesg 的（以及怎么替换它）
+
+源码：`~/coding/m7642-build/initramfs/init.c`（编译产物同目录的 `init`，静态链接）。
+内建进内核的方式：`CONFIG_INITRAMFS_SOURCE="/home/emfox/coding/m7642-build/initramfs"`。
+
+流程：
+
+```c
+mount devtmpfs/proc/sysfs
+sleep(10);                       // 等 USB 枚举 / 驱动 probe 把日志都打出来
+n = syslog(SYSLOG_ACTION_READ_ALL, buf, 64K);
+memcpy(PA 0x23082000, buf, n);   // 日志页
+r = { magic=0x4d373634, ver=3, len=n }; memcpy(PA 0x23081000, &r, sizeof r);
+open("/proc/sysrq-trigger"); write("c");   // 触发 panic → tramp 交接
+for (;;) pause();
+```
+
+**改 `sleep()` 就能改"日志窗口"**：默认 10 s（够看到枚举 + 一次失败重试）。
+代价：每加 1 s，每次上机多 1 s。
+
+**换 /init 的做法（标准三步）**：
+
+```sh
+cd ~/coding/m7642-build/initramfs
+vim init.c
+aarch64-buildroot-linux-gnu-gcc -static -O2 -o init.new init.c && mv init.new init
+# 然后重新 build-image.sh（initramfs 目录被 kbuild 打进内核，不必手工做 cpio）
+```
+
+⚠ 两个坑：**改完必须手工重编 `init`**（只改 `init.c` 不生效）；**注释别写坏**
+（一次 `sed` 吃掉注释结尾的 `*/`，`sleep()` 被吞进注释里，白跑一轮）。
+
+### 内核侧信标（`/init` 跑不到时用）
+
+`arch/arm64/kernel/m7642-logdump.c`：`postcore_initcall` 起 1 Hz timer，每秒把 dmesg 写进
+同样两页（`ver=4`）。好处：**内核在 `/init` 之前挂死也能读到死前最后几行**。
+它依赖 DTS 里那两页的 `reserved-memory` 保留；别删。
+
+## 四、这一轮学到的两条硬约束（已变成基线纪律）
+
+1. **initramfs 必须保持小**。把 MT7663 的两个固件（720 KiB）放进
+   `initramfs/lib/firmware/mediatek/` 后，内核在 `/init` 之前就挂死
+   （`NO RETURN`，连 30 s 看门狗都不触发）；同一 config、同一代码，**只把固件移出去
+   就立刻恢复正常并枚举成功**。⟹ 固件要走 `CONFIG_EXTRA_FIRMWARE`（编进内核）或运行时加载，
+   **不要塞进 initramfs**。固件原件留在 `~/coding/m7642-build/fw-mt7663/mediatek/`。
+2. **不要在 timer/软中断上下文里 `panic()`**。tramp 交接要整块切世界（TTBR/TCR），只能在进程上下文做；
+   从 timer 里 panic 会把盒子挂死（看门狗那次实验因此整个提交被 revert）。
+   如果以后还要"卡死自动交接"，务必用 workqueue。
+
+## 五、回退阶梯
+
+```
+bl2 (USB 枚举)  ←── 现在所在这级
+ │  出问题：tools/host/run-image.sh bl2 回到这级；两跑都过再继续
+ ▼
+bl1 (裸内核 + dmesg 通道)
+ │  出问题：run-image.sh bl1；若连它都不行，说明问题在"跑镜像这条路线"，不在内核
+ ▼
+厂固件（Android 自带 recovery）
+     用 `tools/host/restore-boot.sh` / 重新 `adb reboot recovery` 由厂镜像接管
+```
+
+判据：**退回哪一级就必须在那级看到它表格里的"应看到"标记**，否则不是"回退成功"而是"又变了"。
+
+## 六、复现（从零重建某一级）
+
+```sh
+cd ~/coding/m7642-build/kernel/linux-git
+git checkout m7642-usb-mstar            # 基线提交见上表
+cp ~/coding/m7642/probes/configs/m7642-bl2.config \
+   ~/coding/m7642-build/kernel/linux-735-base/.config
+make O=~/coding/m7642-build/kernel/linux-735-base ARCH=arm64 \
+     CROSS_COMPILE=aarch64-buildroot-linux-gnu- olddefconfig
+cd ~/coding/m7642 && tools/host/build-image.sh linux-735-base bl2
+# 产物 md5 应等于上表的 md5（若不等：先 diff .config，再看 kernel 版本行）
+```
+
+> 注：`olddefconfig` 会把手写 config 归一化（`# CONFIG_X is not set` 的位置/写法会变），
+> 所以**归一的 md5 才是构建时的 md5**（bl2 归一后 `1aaf0f59…`）。比对时用 `include/config/auto.conf`
+> 更可靠：它只有真实生效的 `=y/=m` 行。
