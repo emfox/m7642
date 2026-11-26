@@ -1,3 +1,14 @@
+# USB 移植逐轮日志（历史）
+
+> ⚠ **本文件是逐轮历史，结论以 [USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md) 为准。**
+> 下列中间结论**已被实测否定，不要采用**：
+> - "布局是扁平 32 位、`split-registers` 是错的" ⟹ 已被下一轮数据否证：**分裂式正确**；
+> - "probeRW 字节读不可信导致结论无效" ⟹ 已用 `op=r32` 复测，两种读法结果一致，问题在地址/状态；
+> - "时钟被 `clk_disable_unused` 关掉" ⟹ `clk_ignore_unused` 打开后 `caps` 仍为 0，且 `clkgen` 两内核逐字节相同；
+> - "厂内核里读不到 = 地址错" ⟹ 后期证明 `0x1f222600` 就是正确的 port 3 窗口。
+> 已修正的关键事实（以 HANDOFF 为准）：`Mstar-ehci-3` 拥有 7663；`mstar_pm_base = 0xffffff800a000000`；
+> port 3 = `0x1f222600`；`ehci_reset()` 与主线相同；`MP_USB_MSTAR` 未启用曾使厂方代码整段被编译掉。
+
 # USB / EHCI / PHY 移植：实测阶梯（2026-11-26 11:53–12:10）
 
 > 全部在新基线上做：`linux-735-base` + `tools/host/build-image.sh` / `run-image.sh`。

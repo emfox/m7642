@@ -3,8 +3,9 @@
 > **基线在这里：[baseline.md](baseline.md)** —— 2026-11-26 11:23 实测确认能跑的镜像（`klog.img` `1a26bcfe…`）、
 > 路线（`adb reboot recovery`，**不是** BCB）、以及读回 dmesg 的完整配方。不要再用 11-26 白天的"挂住"结论。
 
-> **USB / WiFi 移植单独有交接文件：[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** ——
-> 2026-11-26 当天 14 轮实测的全部结论、已排除项、工具与唯一的卡点。若要做 WiFi，先读它。
+> **USB / WiFi 移植单独有交接文件：[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— 当前状态、
+> 移植做法、已确证事实、已排除项与工具。路线已定为**整体移植厂方 EHCI 栈**（分支 `m7642-usb-mstar`），
+> 现在能编译链接并已刷机，首次上机未回来（待双跑）。`usb-port.md` 只是逐轮历史，结论以它为准。
 
 
 # 交接：当前状态与下一步（2026-11-26 23:4x 重写）
