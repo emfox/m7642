@@ -86,6 +86,34 @@ caps+0x38 = 递增      FRINDEX
 
 ## 五、当前的障碍：没有中断 + 首个控制传输超时
 
+### ★ 新事实（2026-11-26 19:1x）：两个调度引擎都不干活
+
+| 试验 | 结果 |
+|---|---|
+| 用 hrtimer 每 2 ms 手动调 `ehci_irq()`（绕过不工作的中断） | 处理器真的跑起来了（~200 次/秒），**传输照样超时** |
+| 看**端点 QH 的 qTD** | `token=0x00080e80`：`Active=1`、pid=SETUP、len=8、buf 有效 ⟹ **控制器从没碰过它** |
+| **async-advance 门铃**（写 `CMD_IAAD`，等 `STS_IAA`） | **IAA 从不出现**，`usbcmd` 里 IAAD 位一直是 1 ⟹ 异步列表从未被走 |
+| 打开 periodic（PSE）后看 `STS_FLR` | 也没有 ⟹ **连帧列表都没被走** |
+
+同时 **端口引擎是好的**：设备能训成 high speed（`bmcs=0x508`）、`PORTSC` 有 connect+PE、
+寄存器组与厂方逐字节一致（caps/ops/USBC/UTMI 全对）。
+
+⟹ 结论：**问题不在 EHCI 编程，也不在中断，而在"控制器读不到我们的描述符内存"**（或写不回去）。
+寄存器/序列/端口都对齐厂方了，剩下的差异只可能在 SoC 侧的内存通路。
+
+本轮已经试过、都**没用**：
+- 打开 park mode + PSE（`USBCMD` 做成和厂方一样的 `0x00010b31`）
+- 清掉 "MIU lower bound address subtraction"（`USBC+0x0f*2-1` bit0）
+- 把 DMA mask 压到 1 GB（想逼 SWIOTLB 反弹到低内存；分配位置没动，SWIOTLB 也没启用）
+- 移植厂方 `Chip_Flush_Memory()` / `Chip_Read_Memory()`（`_USB_T3_WBTIMEOUT_PATCH` 段）
+
+### ★ MIU pipe flush：厂方 m7322 的寄存器在本 SoC 上是空的
+
+`_chip_flush_miu_pipe()`（m7322 HAL）用 `pm+0x203114` bit0 触发、`pm+0x203140` bit12 等完成。
+**厂内核里 `0x1f203140` 读出来就是 `0xffff`**（我们读同一地址也是 `0xffff`）⟹
+这对寄存器在 m7642 上无效，我们的 flush 是"立刻报成功"的假动作。要找到 m7642 真正的
+write-back flush（或者证明这台机器不需要它）。
+
 ### 已排除（本轮最后几轮）
 
 | 试验 | 结果 |
