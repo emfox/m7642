@@ -1,5 +1,18 @@
 # USB WiFi（MT7663）移植状态
 
+> **2026-11-26 22:5x 更新（重要）**：USB 栈已经重写成上游形态并在真机上跑通，
+> 见 **[USB-UPSTREAM.md](USB-UPSTREAM.md)**。要点：
+> - 新分支 `m7642-usb-upstream`（base `m7642-7.3.5`），6 个提交、~1200 行，替换掉本文件描述的
+>   2.2 万行整体移植（旧分支保留在 tag `vstack-20261126`）；
+> - **中断通了**：根因是 MStar legacy INTC（`0x1f203200`）的源屏蔽位默认全 1，GIC 的 unmask
+>   到不了它；SPI 36 = `0x1f2032d8` bit4。**2 ms 轮询已删除**，枚举全程中断驱动；
+> - **`dma-ranges` 必须挂在父节点**（`usb-dma-window` simple-bus），挂在设备节点上会被
+>   `__of_get_dma_parent()` 静默跳过 —— 这是"描述符永远 Active"的第二个真因；
+> - 端口 3 的窗口是 `0x1f0_22600/22900/22400/22000`（`0x1f222xxx` 不是 EHCI）。
+>
+> 下面第一~七节保留为**历史记录**（那一轮是怎么一步步找到地址/布局/PHY 的），仍有参考价值；
+> 但"当前状态"与"剩下的事"以 USB-UPSTREAM.md 为准。
+
 > 目标：mainline Linux 7.3.5 上让 USB 口的 MT7663（`0e8d:7663`）工作（枚举 → mt76 → wpa_supplicant）。
 > 工作分支：`~/coding/m7642-build/kernel/linux-git` 的 **`m7642-usb-mstar`**（基线 `m7642-7.3.5` 保持干净）。
 > 路线：**整体移植厂方 EHCI 栈**（用户选定）。
@@ -163,3 +176,25 @@ usb_dma_window: usb-dma-window {
 5. 改了 initramfs 的 `init.c` 必须手工重编 `init`。
 6. **厂内核不能拿来做 `unbind/bind` 实验**：adb 就走这颗 WiFi。
 7. 最省时间的一步永远是「先反汇编厂方二进制 / 先读回厂内核活体寄存器」，而不是猜代码。
+
+## 八、2026-11-26 23:0x：在 up1（上游形态）基线上的 WiFi 二分
+
+USB 侧换到上游形态（[USB-UPSTREAM.md](USB-UPSTREAM.md)）后，重新做 WiFi 配置二分。
+三个镜像，其余完全相同（都是 up1 的代码 + `PHY_MSTAR_M7642_USB2` + `USB_EHCI_MSTAR`）：
+
+| 镜像 | 配置差异 | 结果 |
+|---|---|---|
+| `wu1` | 完整栈：`NET`+`NETDEVICES`+`WLAN`+`CFG80211`+`MAC80211`+`MT76_CORE/USB`+`MT7615_COMMON`+`MT7663U`，固件走 `CONFIG_EXTRA_FIRMWARE`（720 KiB 编进内核，initramfs 不变） | ❌ **`/init` 之前挂死**（NO RETURN 180 s） |
+| `wu2` | 同上但 **`# CONFIG_MT7663U is not set`**（连带 mt76 全部不编） | ✅ 跑通并枚举 |
+| `wu3` | `CONFIG_MT7663U=y` 但 **`CONFIG_EXTRA_FIRMWARE=""`**（固件缺席） | ❌ **同样挂死** |
+
+结论（本轮确定的）：
+1. 挂死**与网络栈无关**：`NET/NETDEVICES/WLAN/CFG80211/MAC80211` 全开也能跑通（wu2）。
+2. 挂死**与"固件编进内核 vs 放进 initramfs"无关**：wu1（编进内核）与 wu3（根本没有固件）
+   都挂。历史结论"把 720 KiB 固件放进 initramfs 才挂"因此只能解释那条特定路径，
+   **不能**解释现在这条 ⟹ 更可能是 `mt7663u` 的 probe 路径（`mt76_usb_init`/RX 提交）在
+   这颗 UHC 上停住了。
+3. 下一步需要**可观测量**：`/init` 之前的挂死目前拿不到 dmesg（信标写了 DRAM，但没有 panic
+   就没有 tramp 交接，读不回来）。做法：加一个**工作队列**（不是 timer，见 RULES）实现的
+   30 s 看门狗，超时 `panic()` ⟹ tramp 交接 ⟹ `run-image.sh` 就能读到死前最后的 dmesg。
+   有了它再二分 `mt7663u` 的 probe 步骤（`mt76_usb_init` → `mt76x02` 类初始化 → 固件请求）。

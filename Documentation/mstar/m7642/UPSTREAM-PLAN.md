@@ -1,5 +1,15 @@
 # 上游化计划（UPSTREAM-PLAN）
 
+> **2026-11-26 23:0x 状态**：本计划已执行完毕（除末节列出的三项收尾），结果见
+> **[USB-UPSTREAM.md](USB-UPSTREAM.md)**。要点：
+> - 分支 `m7642-usb-upstream`（base `m7642-7.3.5`），6 个提交 ~1200 行；
+> - `CONFIG_MP_USB_MSTAR` 消失，`drivers/usb/core/` 零改动，`ehci-q.c` 零改动；
+> - `drivers/usb/host/ehci-mstar.c` 是 ~230 行的小 glue（对照 `ehci-brcm.c`）；
+> - PHY 时序进 `phy-mstar-m7642-usb2.c`（`phy_ops`），DT 走 binding；
+> - **bl2 判据成立且是中断驱动**（2 ms 轮询已删除），3/3 复现。
+>
+> 下面保留原计划文本，作为"当初怎么想的"的记录；第 3、4 条（验收判据/commit 模板）已按其执行。
+
 > 目的：把 `m7642-usb-mstar` 分支上的移植成果，**重写成上游能接受的最小形态**。
 > 原则：上游只收「运行时能判定 + 最小代码 + binding 文档」，**不收 per-board 编译开关**
 > （所以 `CONFIG_MP_USB_MSTAR` 必须消失）。

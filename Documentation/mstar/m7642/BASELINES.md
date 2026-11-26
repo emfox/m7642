@@ -19,6 +19,9 @@
 |---|---|---|---|---|---|---|
 | 1 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8` | `probes/configs/m7642-bl1.config`（`b35b32680cc08e202b8cb457ae9678a0`） | ✅ 2 跑通过 |
 | 2 | **bl2**：+ 厂方 EHCI 栈，**MT7663 枚举** | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8` | `probes/configs/m7642-bl2.config`（`1aaf0f59a39e85b9acd5aaa78de725fa`） | ✅ 3 跑通过 |
+| 3 | **up1**：上游形态 EHCI glue（`ehci-mstar.c` + phy 驱动 + DTS），**MT7663 枚举** | `m7642-up1.img` | `cdec8c59881b7a5227d4a61ac8a60189` | `m7642-up1` → 分支 `m7642-usb-upstream` | `probes/configs/m7642-735-up1.config` | ✅ 3 跑通过（含 1 次整槽校验） |
+| 4 | **wu1**：up1 + 完整 WiFi 栈（NET/WLAN/CFG80211/MAC80211/MT76/MT7663U）+ 固件走 `EXTRA_FIRMWARE` | `m7642-wu1.img` | `f466e12e519610adc280a0e4be692e74` | 同上 | `probes/configs/m7642-735-wifi-up.config` | ❌ `/init` 之前挂死（NO RETURN，数据未取得） |
+| 5 | **wu2**：up1 + `NET/WLAN/CFG80211/MAC80211`（**无 mt76**） | `m7642-wu2.img` | `15d7eeb25cba60b9b3f080e6539b5272` | `m7642-up1` | `probes/configs/m7642-735-wifi-up-nodrv.config` | ✅ 跑通并枚举 |
 | — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…`（见 HANDOFF） | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`，分支 **`m7642-usb-mstar`**
