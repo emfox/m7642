@@ -3,7 +3,7 @@
 > ⚠ **本文件内容已过时**（其中关于 ramoops 通道、镜像体积阈值的下一步均已不适用）。
 > 现状请看 [HANDOFF.md](HANDOFF.md) 与 [baseline.md](baseline.md)；USB/WiFi 移植请看 [USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)。
 
-> **动手前先读 [RULES.md](RULES.md)** —— 用失败换来的硬约束（跑镜像只有 BCB 路线、电源时序、adb 会撒谎、判据不能用 reboot()、DTB 编译陷阱）。
+> **动手前先读 [RULES.md](RULES.md)** —— 硬约束（路线、电源时序、adb 纪律、判据、构建陷阱）。
 
 # 下次从这里开始
 
