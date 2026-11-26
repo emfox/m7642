@@ -240,6 +240,10 @@ wu1/wu2/wu3 的结论不足以动手修，因为**挂死时没有任何可观测
 而且它们本来也**不能独立开关**：`mt76/Kconfig` 里 `select PAGE_POOL`，`NET_DEVMEM` 是
 `def_bool y`（依赖 PAGE_POOL + DMA_SHARED_BUFFER）。⟹ 它们是 mt76 的**后果**，不是变量。
 
+**还想分离 PAGE_POOL 但做不到**：`wu10` 试着把 `mt76/Kconfig` 里的 `select PAGE_POOL` 去掉，
+结果 **编不过**（mt76 的 rx 路径直接用 page_pool API）⟹ 这条路无法把"mt76 代码"和
+"PAGE_POOL 连带项"分开。
+
 **踩到并已修好的两个坑**：
 1. `CONFIG_MODULES=n` 时 `module_param` 根本不解析（内核会报 "Unknown kernel command line
    parameters"），参数必须用 `__setup()`/`early_param()`。wdg1/wdg2 因此白跑。
