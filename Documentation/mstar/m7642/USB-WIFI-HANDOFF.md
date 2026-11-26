@@ -293,3 +293,36 @@ wu1/wu2/wu3 的结论不足以动手修，因为**挂死时没有任何可观测
 **下一发（不需要串口）**：把 mt76 全部做成**模块**（`CONFIG_MODULES=y`），内核镜像里
 完全不含 mt76 代码，由 `/init` 在 dmesg 通道就绪之后 `insmod`。若内核能起、mt7615 能探到，
 WiFi 就通了；若 insmod 时挂死，至少能确认"是 mt76 代码被执行"而不是"在核里"。
+
+### 八·补·四、第五轮 ★ 突破：mt76 做成模块后内核能启动，挂死点定位到"第一条 bulk IN 的提交"
+
+**屏幕/串口两条路都封了**（fbcon 活但面板只显示 bootloader logo；用户那台新电视无串口、不拆机）。
+于是把观测做成"可控加载"：**`CONFIG_MODULES=y`，mt76 全部编成模块**，由 `/init` 用
+`init_module(2)` 逐个加载，并且支持"只加载前 N 个"和"最后一个放在 fork 的子进程里加载"
+（父进程 4 s 后照常落盘 dmesg + panic → 换交接）。
+
+新增镜像与判据（配置 `probes/configs/m7642-735-wifi-mod.config`）：
+
+| 镜像 | 变化 | 结果 | 说明 |
+|---|---|---|---|
+| `mod1` | 模块化，加载 libarc4/cfg80211/mac80211/mt76… | ✅ RAN | **第一个能启动的 WiFi 内核**；mac80211 缺 arc4 符号（补 libarc4 即可） |
+| `mod2` | 补 libarc4（顺序对） | ❌ 挂 | 加载 mt7663u 时整机硬挂 |
+| `mod9` | 全 9 个模块，最后一个在 fork 子进程里 | ❌ 挂 | **父进程也没能 dump+panic** ⟹ 是整机硬挂，不是单线程卡住 |
+| `mod14` | probe 停在 power-on 之后 | ✅ RAN | `rev=76630010`（芯片 ID 读到了）、power-on/MCU 路径 OK |
+| `mod16` | probe 停在 `mt76u_alloc_mcu_queue()` | ❌ 挂 | 128 个 RX URB **能分配**但提交时挂 |
+| `mod17` | 停在 `mt76u_submit_rx_buffers()` 之前 | ✅ RAN | 128 个 URB 分配完毕，**一提交就挂** |
+| `mod18` | 同 mod9 但**关掉 local-mem 池** | ❌ 挂 | local-mem 池不是原因 |
+
+⟹ **挂死点 = `mt76u_submit_rx_buffers()` → 第一条 bulk IN 的 `usb_submit_urb()` → 我们 EHCI 的 enqueue 路径 → 整机硬挂（IRQ 已死）。**
+控制传输（枚举、读芯片 ID、MCU 命令）都正常，所以问题只在 **bulk IN 的提交**这一段。
+
+**下一轮的三条线索（按性价比）**：
+1. 厂方 `ehci-q.c` 在 `qh_link_async()` 之后调 `m7642_miu_pipe_flush()`，`ehci-hcd.c` 还有
+   `_USB_XIU_TIMEOUT_PATCH`（把 `ehci_readl/writel` 包在自旋锁里）——这两处的症状描述
+   正是"bulk 提交时 XIU 卡住"。**先把 MIU 冲刷以 glue 的 `.urb_enqueue` 包装形式加回来**试一发。
+2. 128 字节对齐在这条路径上重做 A/B（`ehci-mem.c` 一行）。
+3. 若仍是硬挂：在 `ehci_urb_enqueue` 里加"里程碑写报告页"，并把硬挂变成可 panic
+   （给可疑的 `ehci_handshake` 加超时 panic），就能拿到栈。
+
+**工具（都在 `~/coding/m7642-build/initramfs/init.c`，内核命令行开关）**：
+`m7642_load_mods`、`m7642_mods=N`、`m7642_fork_last`、`m7642_init_sleep_ms=N`、`m7642_paint`。
