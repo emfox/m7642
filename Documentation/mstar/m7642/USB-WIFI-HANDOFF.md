@@ -86,7 +86,50 @@ caps+0x38 = 递增      FRINDEX
 
 ## 五、当前的障碍：没有中断 + 首个控制传输超时
 
-### ★★ 当前最可能的原因：SoC MIU 的"每个主设备一张表"，我们完全没配
+### ★★★ 已确定的核心机制（2026-11-26 19:2x–19:4x）：描述符留在 CPU cache 里
+
+这是"控制器从不取 qTD"的真正原因，用三个可控实验钉死的（都在保留页 `PA 0x23083000`
+上手搓 async head + 门铃）：
+
+| 实验 | 结果 |
+|---|---|
+| head → 自己，**清 cache** | `STS_IAA` 1 µs 内出现 ⟹ 控制器确实读了这块内存 |
+| head → 自己，**不清 cache** | 完全没有 IAA |
+| head → **厂/驱动自己的端点 QH**（dma_pool 的 `0x20c00080`），清 cache | `STS_IAA` 1 µs 出现 ⟹ **dma_pool 内存可达** |
+
+⟹ UHC 是直接读 DRAM 的；我们的描述符写入根本没离开 CPU cache，硬件看到的是旧内容。
+（这同时解释了上一次"链到端点 QH 失败"：它在旧 QH 上就走不下去了。）
+
+**已修**（`ehci-q.c`，`m7642_clean_cache_range_pa()`）：
+- `qtd_fill()` 填完 qTD 就 clean
+- `qh_link_async()` 里 clean QH，以及被改写 `hw_next` 的**列表头**
+- unlink 路径上 clean 上一个 QH / qTD
+
+修好之后行为确实变了：控制器开始走驱动的列表，**卡点前移到 URB 数据缓冲区**
+（qTD 的 `buf` 指向 `0x99a00000`，DRAM 顶端那一带）。
+
+### 下一个障碍：URB 数据缓冲区地址
+
+- 试过 `usb_hcd_setup_local_mem(hcd, 0x23400000, 0x23400000, 4M)`（厂方 flags 里本来就有
+  `HCD_LOCAL_MEM`）想让 URB 数据走一块**低地址 DMA 池**，结果 `memremap(WC)` 对 System RAM
+  返回 `-ENXIO`；加 `no-map` 后池子建起来，但驱动拿到的 DMA 地址是 **`0x03400000`**
+  （PA `0x23400000` 减了 `0x20000000`）——那不是 DRAM，也不是控制器能读的地方。
+  ⟹ 这条路上有一个 **`±0x20000000` 的平移**，和厂方 `BUS2PA/PA2BUS`（`BUS_PA_PATCH`）是同一件事，
+  必须先把"这颗 MAC 的 bus 地址空间到底是什么"定清楚。
+- 手搓实验里 0x23083000（PA）控制器能读，所以平移不是全局的；更可能是
+  **local-mem pool 那条路径**额外做了一次 `dma_to_phys()`。
+
+#### 下一轮（按顺序，都很便宜）
+
+1. 读 `hcd_alloc_coherent()`（`drivers/usb/core/hcd.c`）看它对 localmem pool 的地址做了几次换算，
+   决定 `usb_hcd_setup_local_mem(hcd, phys, dma, size)` 的第三个参数到底该填什么
+   （若它期望 bus 地址，就填 `phys + 0x20000000` 或 `phys - 0x20000000`，一次实验就能定）。
+2. 或者不用 pool：把 URB 数据缓冲区**强制留在低 256MB**（例如把 `dma_mask` 设成
+   `DMA_BIT_MASK(28)` 并让 SWIOTLB 反弹；注意本机 SWIOTLB 落在 `0x99a00000`，也在高位，
+   所以要先确认它到底在哪）。
+3. 判据：`usb 1-1: New USB device found, idVendor=0e8d, idProduct=7663`。
+
+### ★★ 次选假设（已基本排除）：SoC MIU 的"每个主设备一张表"，我们没配
 
 厂方 ABI 里（`drivers/mstar2/hal/m7322/miu/mhal_miu.c`）有一张 **MIU client 表**，
 把每个总线主设备（R2_I/R2_D/BDMA/EVD/EMAC/**USB_UHC0..3_RW**/FCIE/SDIO…）登记进
