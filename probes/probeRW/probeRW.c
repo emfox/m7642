@@ -109,6 +109,15 @@ static void __exit proberw_exit(void)
 				emit(" %02x", p[i + j]);
 			emit("\n");
 		}
+	} else if (!strcmp(op, "r32")) {
+		for (i = 0; i + 4 <= len; i += 16) {
+			unsigned int j;
+
+			emit("%016lx:", addr + i);
+			for (j = 0; j < 16 && i + j + 4 <= len; j += 4)
+				emit(" %08x", readl((void __iomem *)(p + i + j)));
+			emit("\n");
+		}
 	} else if (!strcmp(op, "w")) {
 		unsigned int s = stride ? stride : 4;
 
