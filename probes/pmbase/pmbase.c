@@ -42,20 +42,21 @@ static int __init pmbase_init(void) { return 0; }
  * confirmed against /proc/vmallocinfo: 0xffffff800a000000 == ioremap(0x1f000000, 0xa00000). */
 #define MSTAR_PM_BASE 0xffffff800a000000UL
 
+#define MSTAR_PM_BASE 0xffffff800a000000UL
+
+/* Split vs flat: for offset 0 both conventions return readl(base)&0xffff, so the first
+ * register cannot distinguish them.  CAPLENGTH/HCIVERSION (split: bytes 0/4, flat: 4 bytes
+ * at 0) and HCSPARAMS (split: bytes 8/0xc, flat: byte 4) do. */
 static void __exit pmbase_exit(void)
 {
 	void __iomem *b = (void __iomem *)MSTAR_PM_BASE;
+	int i;
 
-	/* Control: the hardware-verified EHCI at PA 0x1f204800. */
-	pr_info("pmbase: control pm+0x204800 caps=%08x (expect 01000010 split)\n",
-		readl(b + 0x204800));
-	/* Port 3, exactly as ehci_mstar_probe computes it: pm + 0x22600. */
-	pr_info("pmbase: port3 pm+0x22600 caps=%08x hcs=%08x usbcmd=%08x portsc=%08x\n",
-		readl(b + 0x22600), readl(b + 0x22608),
-		readl(b + 0x22620), readl(b + 0x22688));
-	/* Its sibling windows, same path. */
-	pr_info("pmbase: pm+0x22400=%08x pm+0x22900=%08x pm+0x22000=%08x\n",
-		readl(b + 0x22400), readl(b + 0x22900), readl(b + 0x22000));
+	for (i = 0; i < 8; i++)
+		pr_info("pmbase: +0x226%02x = %08x\n", i * 4, readl(b + 0x22600 + i * 4));
+	pr_info("pmbase: +0x204800=%08x +0x204804=%08x +0x204808=%08x +0x20480c=%08x\n",
+		readl(b + 0x204800), readl(b + 0x204804),
+		readl(b + 0x204808), readl(b + 0x20480c));
 }
 
 module_init(pmbase_init);
