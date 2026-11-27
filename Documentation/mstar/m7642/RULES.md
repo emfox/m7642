@@ -154,3 +154,19 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
    没有任何 dump、看门狗也没咬）。这两个改动先隔离，等阶梯重建后再一个个加。
 4. 判据：一次"没返回 + 没有任何 dump + 功率恒定"= 早于用户态死（不是 USB/驱动问题），
    **先怀疑最近一次内核改动**，别去猜外设。
+
+## 六·补七、2026-11-27（第五轮）：sysrq 又被我提议了一次 —— 明确禁止
+
+为了"绕开 Android 关机路径里可能发生的 recovery 分区还原"，我加了一条 `RB=sysrq`
+（自己写 BCB + `echo b > /proc/sysrq-trigger`）。这条**违反 `discipline.md:93` 的血账**，
+已经 revert（commit `c4bda10` 被撤销，`tools/host/bcb-reboot.sh` 删除）：
+
+> **不许用 sysrq 制造软复位。** 它不 umount、不等写缓存落盘，2026-11-20 两次、2026-11-21 一次，
+> 每次都把设备送进「logo → 3 秒 → 回待机」的 `/data` 损坏循环。
+
+正确做法仍然是：**`adb reboot recovery`**（4/4 实测可用）。如果怀疑 recovery 分区被还原，
+只能**读证据**（刷前/刷后/延时再读 md5、dump mboot env），**不能拿 /data 去赌**。
+
+另记一条今天确认的硬约束（`discipline.md:87`）：**mboot 对 `boot-recovery` 是非消费式的** ——
+一旦 BCB 写进去，**每次开机都进 recovery**，直到 misc 被清（只有 U 盘救援包能清）。
+所以"我们镜像挂死 = 永久锁死"，任何实验镜像都必须先证明不会挂。
