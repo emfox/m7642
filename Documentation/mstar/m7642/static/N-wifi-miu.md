@@ -301,3 +301,46 @@ mt7663u 1-1:1.2: override_addr = 0x00118000, option = 3
    现在 `ehci_mstar_drain_writes()` 只是"非 posted 读"的替代品，显然不够。
 3. 已有的 `hcd->has_tt = 1`、两处 drain 点、`m7642_xiu`、`ehci-mstar` 独立驱动都就位，
    下一发只需要动上面两点之一。
+
+---
+
+## 10. ★★ 2026-11-28 07:4x：方向/尺寸阶梯 —— **只有"单包 bulk OUT"能完成**
+
+`wf21`（OUT 512）与 `wf22`（阶梯，每档等 2 s 再 reap）：
+
+```
+OUT 512   -> reap rc=0  status=0    actual=512     ← 完成，数据被设备收下
+OUT 4096  -> reap rc=-1 errno=11 (EAGAIN)          ← 永不完成
+OUT 16384 -> reap rc=-1 errno=11                   ← 永不完成
+IN  64    -> reap rc=-1 errno=11                   ← 永不完成
+IN  512   -> reap rc=-1 errno=11                   ← 永不完成
+```
+
+**这一组数据把假设表改写了一半：**
+
+1. **描述符是可见的** —— 单包 OUT 能完成，说明 HC 读到了正确的 QH/qTD、
+   完成了传输、并且把 qTD 的 token 写回（否则 URB 不会完成）。
+   ⟹ §1 的 H1（"缺 MIU 写管道冲刷 ⟹ HC 读到旧描述符"）**不能单独解释**；
+   它可能仍然影响"数据写回后对 CPU 是否可见"，但不是"URB 不完成"的原因。
+2. **凡是需要比"一个 max-packet（512 B）"更多的内存操作，就卡住**：
+   - OUT 4096 = 8 个包（同一个 qTD，一次 buffer）；
+   - IN 64 = 一个包，但方向相反（HC **写** DRAM）。
+3. 所以至少有两个独立的毛病，或者一个共同点：
+   - 候选 A：`hw_info1` 里的 **endpoint max-packet / mult 字段**没填对（`qh_update` 里取
+     `usb_endpoint_maxp()`），HC 因此算不出"何时传完"，永远不结束 job；
+   - 候选 B：**IN 方向的数据写回**（HC → DRAM）走不通，与 MIU 写路径有关
+     （这一半才和 H1 相关）；
+   - 候选 C：多包传输要推进 qTD 内部指针，如果 HC 在第二包就去读 `hw_bufp[1]`（我们只填了
+     `hw_bufp[0]`，页内 4096 B 只有一段）就会走进无效描述符而不报错。
+     —— 校验办法：把 4096 B 的 buffer 故意跨页（`mode 4` 的 straddle），看它是否行为不同。
+
+### 下一发的三行 instrument（不用再猜）
+
+在 `qtd_fill()` 里把 `hw_token`、`hw_info1`（`qh->hw->hw_info1`）和 `hw_bufp[0..1]`
+打印一次（每个新 qTD 一行，或只在第一次），跑 `mode 9`，就能直接看出：
+- `hw_info1` 的 maxpacket/mult 是否正确（候选 A）；
+- 4096 的 qTD 是否只填了 1 个 buffer（候选 C）。
+
+这三个值是**静态就能算出来对照的**：`qtd_fill()` 里 `token` 的高位是 `~length`，
+`qh_update()` 里 `hw_info1` 由 `usb_endpoint_maxp()` 组成 —— 先读代码对一遍，
+再决定上不上机。
