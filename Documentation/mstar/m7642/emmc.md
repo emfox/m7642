@@ -485,3 +485,56 @@ eMMC 这件事有两**条完全不同的路线**，经常被混着说，这里�
 
 **还没做的**：真上机。`run-write.sh` 已加分区 size 边界检查（不再只信"+0x80000 是死区"），
 且**每次必须换一个 LBA**（一次 `E_VERIFY` 会把那块写成 0xA5 图案）。
+
+---
+
+# P4（写）**已完成**：2026-11-27 23:0x，实测写进介质并由厂内核验证
+
+## 结论
+
+**我们的内核能写 eMMC，数据真的落到介质上。**
+
+```
+m7642: wtest: opened 179:7, writing block 63488      # recovery 槽偏移 31 MiB
+m7642: wtest: kernel_write -> 4096
+m7642: wtest: fsync -> 0                             # 不挂，约 1.0 s
+m7642: wtest: kernel_read -> 4096
+m7642: wtest: RESULT nw=4096 nr=4096 diff=1          # diff=1 ⟹ 0 字节不同
+```
+
+**介质侧验证**（切回 Android / 厂内核读同一个扇区，排除页缓存假象）：
+
+```
+# dd if=/dev/block/by-name/recovery bs=512 skip=63488 count=1 | hexdump -C
+00000000  40 41 42 43 44 45 46 47  48 49 4a 4b 4c 4d 4e 4f  |@ABCDEFGHIJKLMNO|
+```
+
+正是写进去的 `0x40 + (i & 0x3f)` 模式。
+
+## 之前"写不落盘 / 写就硬挂"为什么会是假象（四条，都已修）
+
+1. **没有分区节点**：这块盘既无 MBR 也无 GPT（LBA0 尾 `d428`、LBA1 是 `40 58 00 00`），
+   表在 **LBA1** 起、512 B/项。主线只编了 MSDOS+EFI ⟹ 以前永远没有 `/dev/mmcblk0pN`。
+   ⟹ 新增只读解析器 `block/partitions/mstar.c`（`CONFIG_MSTAR_M7642_PARTITION`），
+   实测 `mstar: 26 partitions` + `mmcblk0: p1 … p26`。
+2. **探针跑得比赛道快**：`late_initcall` 在 **0.88 s** 执行，而卡到 **2.02 s** 才探测完 ⟹ 那时
+   `mmcblk0p7` 还不存在，`open` 当然 `-ENXIO`。现在改成"最多等 15 s"。
+3. **initramfs 里没有 udev**，`/dev` 是空的，用户态的 `open("/dev/mmcblk0p7")` 永远 ENOENT。
+   ⟹ 写测试改到**内核里**用 `bdev_file_open_by_dev()`，绕开 /dev、/proc、sysfs。
+4. **构建配置被 `make` 打乱**：在 O= 目录里直接 `make` 会让 kbuild 取默认值，静默关掉
+   `CONFIG_ARCH_MSTAR` 并把 `ARM64_VA_BITS` 从 39 改成 52，编出通用 arm64 内核 ⟹ "静默挂住"。
+   ⟹ 新增 `tools/host/mk-config.sh`（从归档配置生成 + 校验关键符号）。
+
+## 工具
+
+| 工具 | 用途 |
+|---|---|
+| `m7642_emmc_wtest`（cmdline 开关） | `arch/arm64/kernel/m7642-emmc-wtest.c`：内核侧写 4 KiB → fsync → 读回比对，结果进 dmesg 与 `0x23090000` |
+| `m7642_emmc_wtest=NNN` | 指定块号（默认 63488 = recovery 槽 31 MiB 处，属我们自己的镜像区） |
+| `tools/host/mk-config.sh` | 生成/校验构建配置（含 `CONFIG_MSTAR_M7642_PARTITION`） |
+
+## 若要继续做的事（P5，可选）
+
+* 把写测试扩到 **多块 / 跨页 / 非对齐**（现在只验了 1 块 4096 B，对齐）；
+* 写 **userdata 尾部**再验一次（现在落在 recovery 槽里，虽然是我们自己的区，但那是"会被覆盖"的地方）；
+* 我们内核的 `fsync` 路径耗时 ~1.0 s/4 KiB（`FLUSH_CACHE` 忙等），要看大规模写是否可接受。

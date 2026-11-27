@@ -23,8 +23,8 @@
 
 | 分区 | 期望（厂值） | 基线为什么依赖它 |
 |---|---|---|
-| `boot`（p8，LBA 186368） | 归档 `6272b10dcaf5e9efa40491d87f2c1289`（33,554,432 B）；**判据用 `boot[0:16 MiB]` 的 md5**（救援包只写前 19,745,280 B，整片 md5 会天然不一致）⟹ 首次实测后回填 | env `stagecmd` 把它预读到 `0x30000000`；我们镜像的交接桩把它拷到 `0x20280000`、跳 `0x21220000`。**内容不对 ⟹ 所有镜像静默死在 logo** |
-| `dtb`（p12） | 归档 `b3e1886db49b2299e363bf1f611e7d97`（1,048,576 B）；**判据用 `dtb[0:32 KiB]` 的 md5**（救援包只写前 23,283 B）⟹ 首次实测后回填 | mboot 总是读到 `0x23000000`；我们的内核吃自带 DTB（`CONFIG_MSTAR_M7642_BUILTIN_DTB=y`），但分区必须存在可读 |
+| `boot`（p8，LBA 186368） | 归档 `6272b10dcaf5e9efa40491d87f2c1289`（33,554,432 B）；**判据用 `boot[0:16 MiB]` 的 md5**（救援包只写前 19,745,280 B，整片 md5 会天然不一致）⟹ 从 `e64.bin` 算出的**候选** `6734c79f52cb6c82f3c5d490729dc6da`（11-19 快照，**非实测**，首次上机请 `tvstate.sh --record` 覆盖） | env `stagecmd` 把它预读到 `0x30000000`；我们镜像的交接桩把它拷到 `0x20280000`、跳 `0x21220000`。**内容不对 ⟹ 所有镜像静默死在 logo** |
+| `dtb`（p12） | 归档 `b3e1886db49b2299e363bf1f611e7d97`（1,048,576 B）；**判据用 `dtb[0:32 KiB]` 的 md5**（救援包只写前 23,283 B）⟹ 候选 `d47f1ef1315b9215d0b6f6972b9d9a27`（同上，**非实测**） | mboot 总是读到 `0x23000000`；我们的内核吃自带 DTB（`CONFIG_MSTAR_M7642_BUILTIN_DTB=y`），但分区必须存在可读 |
 | `recovery`（p7，LBA 120832） | 静止时 = 厂值 **`7c2f467bbda49053951c0ce547d11a00`**（32 MiB 全片）；实验时 = 本轮刷进去的镜像 | 我们的镜像从这里启动 |
 | `misc`（p6） | 前 32 B **全 0**（无 `boot-recovery`） | BCB **非消费式**：带着旧标志刷 = 每次开机都回 recovery |
 | `MPOOL`（p2，LBA 14336，size 6144） | env 在 **`+0x2E0000` / `+0x2F0000`**（`dd seek=736/752`） | 整盘 `/dev/block/mmcblk0` 的写**静默无效**；只有分区设备能落盘 |
@@ -135,6 +135,15 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 > **基线的可复现性靠"跑"来验证，不靠哈希**。
 > 一键复现/校验：`tools/host/build-baseline.sh bl1|bl2 [--check]`（会校验 tag、config md5，
 > 再用它构建，最后提示去 `run-image.sh` 验证行为）。
+
+> 🔴 **2026-11-27 16:0x 离线审计：本表之外还有一批镜像必须当成"废的"**（明细见
+> [static/A-container-audit.md](static/A-container-audit.md)、结论见
+> [static/D-conclusion.md](static/D-conclusion.md)）。全库 668 张扫过，入口有致命缺陷的只有 6 张：
+> `ep2`、`hov1`、`hov2`、`hov3`、`fac1`、`rst1` —— 症状是 `code0 = udf #0` 和/或
+> 桩错位一个 `page_size`，**它们从来没被执行过，所以任何"NO RETURN"都不构成证据**。
+> `ep1`/`ep3` 是同类里结构正确的（`ep3` 为本次重出）。
+> 另有 **`wb-*` 22 张不是阶梯**（"记录+交接"，tramp 压在 `_raw_spin_trylock*` /
+> `queued_spin_lock_slowpath` 正文上，无 `.meta`，`TRAMP_AT` 陈旧）⟹ **不许当台阶、不许当回退**。
 
 ### 基线之间差什么（就这些）
 
@@ -412,6 +421,39 @@ tools/host/ladder-down.sh      # bl1 → up7，逐级核对文档里的"应看�
    - **能回 Android** ⟹ mboot 进入了我们的容器且 staging 正常 ⟹ 故障在内核早期引导；
    - **回不去** ⟹ staging 或 `bootm` 这一步有问题。
    （当天最后一次 `hov2` 用的就是这个布局，结果仍是 NO RETURN，但还没在正确位置复核桩字节，下次先核对。）3. 已知回归台阶：`bl1`（`618c4cda…`）、`up7`（`45525a45…`），`tools/host/ladder-down.sh` 一条命令跑。
+
+## 一·补七、★ 2026-11-27 20:4x：**故障已定位并修复，三级基线全部复活**
+
+**根因（实测，两发证明）**：`recoverycmd` 里的
+`mmc read.p 0x23000000 dtb 0x00100000` 把**厂方 DTB 搬到 0x23000000**，而内核的
+`early_map_kernel()` 会**先**解析 x0 的 FDT、之后 `setup_arch()` 才换成内建树
+（`probes/handoff/tramp-postmmu.S` 的 `_start_fdt` 注释早写明）。于是内核拿到
+**厂方 bootargs**（没有任何 `m7642_*` 开关）⟹ `/init` 不 dump、不复位、不交接 ⟹ **静默挂住**，
+和"镜像坏了"完全同形。所以 14:0x 起"所有镜像都起不来"**不是镜像问题，是 env 问题**，
+也解释了"同样 md5 昨天能起今天不能"。
+
+**修法**（已写进 `tools/host/set-env-rec.sh`）：
+
+```
+recoverycmd = mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; run stagecmd; bootm 0x45000000
+```
+（去掉 dtb 读；装载地址 `0x45000000`，因为 `0x25000000` 会踩 `MI_BOOTLOGO_BUF`/`MI_DISP_AUTO_DOWNLOAD`
+⟹ 面板"logo + 下半屏花屏"）。
+
+**同时修掉的仪器 bug**：`run-image.sh` 原来把 `adb reboot recovery` 的失败吞掉
+（现场抓到 `exit=1`、uptime 一直在涨、盒子根本没重启），当天早些时候的 NO RETURN 因此无证据价值。
+现在它做三重验证，并且**每发都把当时的 `recoverycmd` 打进日志**——这条变量曾经没被记录，
+是当天所有"数据互相矛盾"的根源。
+
+**复活验证（同一晚，全部带读回）**：
+
+| 镜像 | 结果 | 判据 |
+|---|---|---|
+| `rp6` | ✅ RETURNED +20 s | magic `34 36 37 4d`、dmesg 10,445 B、`Run /init as init process` |
+| `bl1` | ✅ RETURNED +27 s | magic `34 36 37 4d`、dmesg 26,973 B、`Run /init as init process` |
+| **`up7`** | ✅ **RETURNED +27 s** | dmesg 28,369 B + `ehci-mstar … USB 2.0 started` + **`idVendor=0e8d, idProduct=7663`** + `Product: Wireless_Device` |
+
+⟹ **`up7` 重新成为可用基线**（BASELINES §一 表第 1 行仍然有效）。
 
 ## 一·补六、2026-11-27 14:5x 现状（收工时盒子不在正常状态）
 

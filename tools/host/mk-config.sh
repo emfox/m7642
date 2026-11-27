@@ -1,0 +1,55 @@
+#!/bin/bash
+# mk-config.sh -- (re)generate the kernel .config for the m7642 build tree.
+#
+# Why this exists: running `make` *inside* the O= directory (e.g.
+#   cd linux-735-base && make arch/arm64/kernel/foo.o
+# ) makes kbuild read Kconfig with defaults instead of the O= setup, which
+# silently rewrites .config: CONFIG_ARM_MSTAR/ARCH_MSTAR disappears and
+# CONFIG_ARM64_VA_BITS flips 39 -> 52.  The resulting kernel is a generic arm64
+# kernel that boots to a black screen and "hangs", which on 2026-11-27 cost four
+# rounds of chasing a non-existent image bug.  Every make invocation must be
+#     make -C <src> O=<out> ARCH=arm64 CROSS_COMPILE=... <target>
+#
+# This script builds the config the only way that is reproducible: start from an
+# archived (normalised) config, settle it with olddefconfig through the correct
+# invocation, then apply the options this port needs.
+#
+#   mk-config.sh                 # from probes/configs/m7642-735-up1.config
+#   mk-config.sh <config-file>   # from an arbitrary archived config
+#   mk-config.sh --check         # only verify the current .config
+set -eu
+ROOT=$HOME/coding/m7642
+SRC=$HOME/coding/m7642-build/kernel/linux-git
+OUT=${K:-$HOME/coding/m7642-build/kernel/linux-735-base}
+CFG=${1:-$ROOT/probes/configs/m7642-735-up1.config}
+export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH
+MK="make -C $SRC O=$OUT ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu-"
+
+verify() {
+	local bad=0
+	for kv in CONFIG_ARCH_MSTAR=y CONFIG_MMC_MSTAR_MCI=y \
+		  CONFIG_MSTAR_M7642_BUILTIN_DTB=y CONFIG_ARM64_VA_BITS=39 \
+		  CONFIG_DEVMEM=y CONFIG_DEVTMPFS=y CONFIG_MAGIC_SYSRQ=y; do
+		grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv" >&2; bad=1; }
+	done
+	grep -qx "# CONFIG_STRICT_DEVMEM is not set" "$OUT/.config" || { echo "  MISSING '# CONFIG_STRICT_DEVMEM is not set'" >&2; bad=1; }
+	grep -q '^CONFIG_INITRAMFS_SOURCE="' "$OUT/.config" || { echo "  MISSING CONFIG_INITRAMFS_SOURCE" >&2; bad=1; }
+	return $bad
+}
+
+if [ "${1:-}" = "--check" ]; then
+	echo "== verifying $OUT/.config"
+	verify && echo "   OK ($(md5sum "$OUT/.config" | cut -d' ' -f1))"
+	exit $?
+fi
+
+echo "== from $CFG"
+cp "$CFG" "$OUT/.config"
+$MK olddefconfig >/dev/null 2>&1
+$SRC/scripts/config --file "$OUT/.config" --enable MSTAR_M7642_PARTITION
+$MK olddefconfig >/dev/null 2>&1
+
+echo "== verifying"
+verify || { echo "ABORT: the generated config is not usable" >&2; exit 1; }
+echo "   OK  md5=$(md5sum "$OUT/.config" | cut -d' ' -f1)"
+echo "   note: this is the config to archive next to the image (.meta records it)"
