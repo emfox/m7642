@@ -29,6 +29,10 @@
 | `misc`（p6） | 前 32 B **全 0**（无 `boot-recovery`） | BCB **非消费式**：带着旧标志刷 = 每次开机都回 recovery |
 | `MPOOL`（p2，LBA 14336，size 6144） | env 在 **`+0x2E0000` / `+0x2F0000`**（`dd seek=736/752`） | 整盘 `/dev/block/mmcblk0` 的写**静默无效**；只有分区设备能落盘 |
 
+> **重建基线时的配置**：`tools/host/mk-config.sh probes/configs/m7642-735-emmc.config`
+> 必须得回 `9c5325f8…`（解析器 + `MMC_BLOCK_MINORS=32` 是基线的一部分）；
+> 加 `--with-ext4` 才是带 ext4 的**实验**配置（ext4 目前 `mount()` 会挂，不属于基线）。
+
 ### 2. mboot env（`MBOOL+0x2E0000`，主备两份，CRC = crc32[4:0x10000]）
 
 | 键 | 期望 | 缺了会怎样 |
@@ -405,7 +409,10 @@ tools/host/ladder-down.sh      # bl1 → up7，逐级核对文档里的"应看�
 - **Android 正常**、BCB 已清（`clear-bcb.sh`）、recovery 槽里是**原厂 recovery**（Android 的
   `install-recovery.sh` 每次启动都会把槽刷回厂值，这是文档记过的行为，不是异常）；
 - **env 已按 `mboot-env.md` §4/§7 写好**（两份 md5 一致）：
-  `recoverycmd = mmc erase.p misc; mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; run stagecmd; bootm 0x25000000`、
+  ~~`recoverycmd = mmc erase.p misc; mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; run stagecmd; bootm 0x25000000`~~
+  🔴 **这一条已在 2026-11-27 20:4x 被推翻**：里面的 `dtb` 读会把厂方 DTB 搬进 0x23000000（内核先吃它 ⟹
+  拿到厂方 bootargs ⟹ `/init` 不 dump、不复位 ⟹ 静默挂住），`0x25000000` 又踩 mboot 的 logo/LDM 缓冲。
+  **正确值见 §一·补七**（无 dtb 读、装载 `0x45000000`）。下面这段文字只作历史保留、
   `stagecmd = mmc read.p 0x30000000 boot 0x2000000`、`verify=n`、`upgrade_mode=null`；
   ⟹ **实验失败不再锁死**：断电重开自动回 Android（当天验证 4 次）。
 - **U 盘**：根目录 `V8-T652T03-LF1V147.bin`（`rescue-fast.bin`，md5 `7e8ef7a7…`）已由用户改回正确名字，

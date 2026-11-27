@@ -16,6 +16,7 @@
 #
 #   mk-config.sh                 # from probes/configs/m7642-735-up1.config
 #   mk-config.sh <config-file>   # from an arbitrary archived config
+#   mk-config.sh --with-ext4     # ... plus CONFIG_EXT4_FS (experimental)
 #   mk-config.sh --check         # only verify the current .config
 set -eu
 ROOT=$HOME/coding/m7642
@@ -29,7 +30,7 @@ verify() {
 	local bad=0
 	for kv in CONFIG_ARCH_MSTAR=y CONFIG_MMC_MSTAR_MCI=y \
 		  CONFIG_MSTAR_M7642_BUILTIN_DTB=y CONFIG_ARM64_VA_BITS=39 \
-		  CONFIG_MMC_BLOCK_MINORS=32 CONFIG_EXT4_FS=y \
+		  CONFIG_MMC_BLOCK_MINORS=32 \
 		  CONFIG_DEVMEM=y CONFIG_DEVTMPFS=y CONFIG_MAGIC_SYSRQ=y; do
 		grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv" >&2; bad=1; }
 	done
@@ -37,6 +38,9 @@ verify() {
 	grep -q '^CONFIG_INITRAMFS_SOURCE="' "$OUT/.config" || { echo "  MISSING CONFIG_INITRAMFS_SOURCE" >&2; bad=1; }
 	return $bad
 }
+
+for a in "$@"; do [ "$a" = "--with-ext4" ] && WITH_EXT4=1; done
+[ "${1:-}" = "--with-ext4" ] && CFG=$ROOT/probes/configs/m7642-735-up1.config
 
 if [ "${1:-}" = "--check" ]; then
 	echo "== verifying $OUT/.config"
@@ -53,10 +57,13 @@ $SRC/scripts/config --file "$OUT/.config" --enable MSTAR_M7642_PARTITION
 # above (system, userdata, dtb, ...) is unreachable -- which is exactly what
 # made p12 report ENXIO after the parser started listing 26 partitions.
 $SRC/scripts/config --file "$OUT/.config" --set-val MMC_BLOCK_MINORS 32
-# A filesystem for file-level work (the black box writes records to a *file*,
-# which is safer than poking raw sectors).  ext4 is what the vendor partitions
-# actually carry.
-$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
+# ext4 is EXPERIMENTAL on this port (mount() hangs -- see emmc.md), so it is NOT
+# part of the emmc1 baseline: with it enabled the config md5 changes and the
+# baseline is no longer reproducible from its archived config.  Pass
+# --with-ext4 for file-level experiments.
+if [ "${WITH_EXT4:-0}" = 1 ]; then
+	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
+fi
 $MK olddefconfig >/dev/null 2>&1
 
 echo "== verifying"

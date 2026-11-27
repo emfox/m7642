@@ -1,3 +1,6 @@
+# ⚠ **2026-11-27 20:4x 更正**：`recoverycmd` 里**不要**有 `mmc read.p 0x23000000 dtb …`（它把厂方 DTB 搬进
+# 0x23000000，内核先吃它 ⟹ 拿到厂方 bootargs ⟹ `/init` 不动 ⟹ 静默挂死），装载地址也**不能**用
+# `0x25000000`（盖住 mboot 的 logo/LDM 缓冲）。标准值见 `tools/host/set-env-rec.sh`。
 # mboot 环境变量(ENV):位置、格式、启动路径
 
 > 2026-11-19 19:4x 实测。数据来自 eMMC 前 64 MB 转储(`~/coding/m7642-build/ref/emmcboot/e64.bin`),
@@ -126,7 +129,7 @@ envtool.py verify env-primary.bin
 ⟹ 在 `recoverycmd` **开头**插一条擦 misc：
 
 ```
-mmc erase.p misc; mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; bootm 0x25000000
+mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; run stagecmd; bootm 0x45000000
 ```
 
 执行顺序：
@@ -156,7 +159,7 @@ mmc erase.p misc; mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 re
 ```sh
 cp env-primary.bin env-test.bin
 envtool.py set env-test.bin \
-  'recoverycmd=mmc erase.p misc; mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; bootm 0x25000000'
+  'recoverycmd=mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; run stagecmd; bootm 0x45000000'
 envtool.py verify env-test.bin      # OK stamp 9bae6e7f
 envtool.py list  env-test.bin       # 128 entries，与原件逐行 diff 只有 recoverycmd 与 crc 两行不同
 ```

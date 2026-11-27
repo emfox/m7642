@@ -182,8 +182,9 @@ P0 是真机动作，用户不在家做不了；P1 是本机动作，**已经做
 1. **P0 阶段绝对只读。** `eMMC_pads_switch` 会写 `PAD_CHIPTOP + 0x6E/0x6F/0x50` 和
    `EMMC_PLL + 0x1A/0x45` —— 这些是**全芯片级**配置，改了会影响正在跑 Android 的
    eMMC 访问。dump 只用读，不要碰这些地址的写。
-2. **P4 之前不碰 boot / misc / MBOOT 分区。** 写坏了没有任何纯软件退路
-   （`mboot-bootmode.md` 的结论）。要写先写 userdata 尾部。
+2. **不碰 boot / misc / MBOOT 分区。** 写坏了没有任何纯软件退路（`mboot-bootmode.md` 的结论）。
+   已验证的安全落点：**`dtb` 分区 +64 KiB**（真 DTB 只有 23 KiB，那片是空白，可从 `backups/dtb.img` 还原）；
+   写之后 `dtb[0:32 KiB]` 的 md5 仍是基线指纹 `d47f1ef1…`（实测）。userdata 尾部也可用，但会影响用户数据。
 3. **`probe` 里的 `eMMC_debug` 是自造的**，`0` 级别会无条件打印。加载时日志量很大，
    第一次上机前应该把 `eMMC_DEBUG_LEVEL` 降下来，否则 dmesg ring buffer 会盖掉
    前面的启动日志 —— 而前面的日志正是判断「卡在哪一步」唯一的线索。

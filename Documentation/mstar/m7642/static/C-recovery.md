@@ -1,3 +1,7 @@
+> ⚠ **本文件是 2026-11-27 16:0x 的快照**。其中 §… 的 `recoverycmd` 是**修复前**的值
+> （含 `mmc read.p 0x23000000 dtb …` 与装载地址 `0x25000000`），**两者后来都被证明有害**；
+> 现行值见 `tools/host/set-env-rec.sh` 与 `BASELINES.md` §一·补七。
+
 # C-recovery：纯离线考古 —— 归档里的 env、misc/BCB、"81 W 无 ping" 的死因清单与最小成本恢复决策树
 
 > **本文的边界（必读）**：全篇只读文件、只算哈希、只读源码。**没有 adb、没有 mihome、没有 ping、

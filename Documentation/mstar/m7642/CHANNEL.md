@@ -105,7 +105,7 @@ Android 起来后用 `probeRW` 逐页读回（`tools/host/read-cands.sh`）。
 
 | 试的 | 结果 |
 |---|---|
-| **eMMC 写**（`/init` 往 recovery 分区 31 MiB 处 `pwrite` 4 KiB + `fsync`+`sync`） | ❌ **整机硬挂（81 W）**，复位都没发生；事后从 Android 读该处 = **全零**，即根本没落到介质。⟹ "eMMC 写不落盘"其实是"写就把总线/控制器搞死"，persistent 通道这条**暂时封死** |
+| **eMMC 写**（`/init` 往 recovery 分区 31 MiB 处 `pwrite` 4 KiB + `fsync`+`sync`） | 🔴 **2026-11-27 23:0x 推翻**：那次"硬挂"是因为**探针从来没打开过设备**（`/dev/mmcblk0pN` 根本不存在：这块盘无 MBR 无 GPT，MStar 表在 LBA1，主线没解析器；且 `late_initcall` 比赛道快）。加了 `block/partitions/mstar.c` + `CONFIG_MMC_BLOCK_MINORS=32` 之后，**4 KiB 写 + `fsync` + 读回全部成功，并由厂内核在介质上验证**（`emmc.md` 末节、基线 `emmc1`）。⟹ **persistent 通道不是封死的，是通的** |
 | **ramoops/pstore 当载体** | 只能跨"厂内核 panic → 狗咬 warm reset"用；我们自己没有能咬的狗，所以等价于第一条的缺口 |
 
 ## 五、工具（都进仓了）

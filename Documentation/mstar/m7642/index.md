@@ -50,7 +50,7 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 | [remote-testing.md](remote-testing.md) | 不插 U 盘、不按键的远程验证路径 |
 | [ir-and-recovery.md](ir-and-recovery.md) | 红外救不了砖（解码在内核里）、mboot 的启动模式与远程恢复边界 |
 | [mboot-bootmode.md](mboot-bootmode.md) | mboot 镜像结构、内置 env、`update_mode` 命令，以及为什么没有纯软件救砖路径 |
-| [emmc.md](emmc.md) | eMMC 移植：FCIE 寄存器全表、五个依赖的解法、`while(1)` 版本门槛、P1 已编译通过 |
+| [emmc.md](emmc.md) | eMMC 移植：FCIE 寄存器全表、`while(1)` 版本门槛；**末节：P4 写已完成并介质验证、文件系统层为什么挂** |
 | [ramoops.md](ramoops.md) | 跨崩溃日志通道：地址落在内存洞反而不用改 DTB、`CON_PRINTBUFFER` 回灌、覆盖范围与盲区 |
 | [recovery-stick.md](recovery-stick.md) | 自建 U 盘升级 BIN：格式实测、`mmc write.p`、救援盘与测试盘的脚本路线 |
 | [flash-and-recovery.md](flash-and-recovery.md) | 怎么刷、怎么退：官方 32 字节容器版式、五张盘的分工、框架缓冲信标 |
@@ -60,6 +60,11 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 | [wdt-beacon.md](wdt-beacon.md) | ⚠️ **WDT 自动复位已否证（2026-11-21 实测，见 §34.13）**；本文保留作为 pstore/pmsg 通道与 boot 槽读数通道的记录 |
 | [factory49-entry.md](factory49-entry.md) | 原厂 4.9 入口 `+0xFA0000` 判读卡、段界表、厂值 cmdline |
 | [misc-bcb-readout.md](misc-bcb-readout.md) | BCB 布局与实测（`boot-recovery` 非消费式） |
+| [emmc.md](emmc.md) | eMMC：分区表结构（无 MBR/GPT，MStar 表在 LBA1）、**P4 写已完成并介质验证**、文件系统层为什么挂 |
+| [static/F-run-2026-11-27.md](static/F-run-2026-11-27.md) | 11-27 全天逐发实测记录（env/命令/读数），"数据自相矛盾"时的第一手资料 |
+| [static/I-emmc-4.9-vs-7.3.md](static/I-emmc-4.9-vs-7.3.md) | 4.9 与 7.3 的 mmc 块设备注册对照 + "注册其实是好的"实测结论 |
+| [static/J-next-feature.md](static/J-next-feature.md) | 下一步选型（**emac 已排除**：板上无可用网口）|
+| `static/A…H` | 11-27 晚的专项分析：容器审计 / 阶梯设计 / 恢复路径 / 实现规格 / mboot 反汇编 / 基线回退清单 |
 
 > **早期原始记录不在仓库里**：`boot-test.md`（5600 行的启动路径研究日志）、
 > `ladder6`–`ladder9-readout.md`（已作废的颜色判据读out）已移出，见
