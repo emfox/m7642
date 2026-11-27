@@ -1,6 +1,31 @@
 # RULES.md — 动手前的硬约束
 
-> 极短、只写"怎么做/不许做什么"。历史与原因见 `baseline.md`、`USB-WIFI-HANDOFF.md`。
+> 极短、只写"怎么做/不许做什么"。
+> **权威血账在 [discipline.md](discipline.md)（684 行，"本文件是必读"）**，本文件 §0 把它
+> 会付代价的条目抽成一页；两份冲突时以 `discipline.md` 为准。
+> 事实与结论在 [confirmed-facts.md](confirmed-facts.md)，台阶在 [BASELINES.md](BASELINES.md)。
+
+## 〇、必读十二条（从 discipline.md 抽出，括号内是原行号）
+
+1. **`boot` / `recovery` 都是单向车道**：刷坏了按电源键只是重播，adb 永远不回来，唯一出路 U 盘救砖
+   （mboot 没有失败回退）。—— `discipline.md:84`
+2. **BCB 是"非消费式"的**：`boot-recovery` 一旦写进 `misc`，**每次开机都进 recovery**，
+   直到 misc 被清。⟹ 我们的镜像挂死 = **永久锁死**。—— `discipline.md:87`
+3. **「挂了就 `adb reboot`」是自相矛盾的**，跑非厂值内核挂了就没有 adb，不许再这么写。—— `:90`
+4. **不要反复"按一下看看"**：「回待机」= PM51 切电 = 硬断电，会毁 `/data`，越救越难救。—— `:91`
+5. **不许用 `sysrq` 制造软复位**：不 umount、不等写缓存，2026-11-20 两次、11-21 一次都把设备
+   送进「logo → 3 秒 → 回待机」。要软复位只有 WDT 或接受 `adb reboot`。—— `:93`
+6. **一次试验 = 一次赌注**；刷机前先算成本，能静态分析的先静态分析。—— §0.3 / §2 / §4
+7. **U 盘根目录只能有一个 `.bin`，名字必须是 `V8-T652T03-LF1V147.bin`**（TCL 前缀 `V8-`，
+   只放 `MstarUpgrade.bin` mboot 根本不读）。—— `:277`
+8. **按 md5 认包，不按文件名**：同尺寸 47,263,776 B 有两个，`rescue-norecovery.bin`
+   （`326132c7…`）不含 recovery 段，放错了白救一次。—— `:266`
+9. **强制升级要从关机状态开始**：拔电 → 按住机身实体电源键 → 插电 → 按住 10–15 s 到进度条。—— `:280`
+10. **救援包不设 `MstarUpgrade_complete`** ⟹ 救完要手工置 1，否则下次插 U 盘又被强制升级。—— `:282`
+11. **判读只认明确标记**（整屏纯色 / `Run /init as init process` / `0e8d:7663` 等），
+    结论必须分"实测 / 有对照的推论 / 推测"三档。—— §0.2 / §1
+12. **任何原厂救援或整机刷写之后，第一条命令是读 mboot env**（`tools/host/mboot-env.sh`），
+    确认 `recoverycmd` 是完整 32 MiB 版，再动镜像。—— 本文件六·补八
 
 ## 一、跑我们的镜像
 

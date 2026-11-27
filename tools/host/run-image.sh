@@ -69,6 +69,12 @@ recover(){	# user's timings: off 10s -> on -> 3s -> IR POWER
 	local i; for i in $(seq 1 60); do sleep 3; adb_reset; have && return 0; done; return 1
 }
 
+# Machine-check the invariants before touching the slot (RULES.md section 0).
+# SKIP_PREFLIGHT=1 for the rare case where the check itself is what is being tested.
+if [ "${SKIP_PREFLIGHT:-0}" != "1" ] && [ -x "$HOME/coding/m7642/tools/host/preflight.sh" ]; then
+	"$HOME/coding/m7642/tools/host/preflight.sh" || { log "ABORT: preflight failed"; exit 6; }
+fi
+
 [ -f "$SRC" ] || { log "no image $SRC"; exit 1; }
 IMG=$(md5sum "$SRC" | cut -d' ' -f1); SZ=$(stat -c %s "$SRC")
 log "== $TAG md5=$IMG size=$SZ"
