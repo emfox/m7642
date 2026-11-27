@@ -33,8 +33,18 @@ FULL=0; [ "${1:-}" = "--full" ] && FULL=1
 # 19,745,280 B, dtb: 23,283 B), so a whole-partition md5 legitimately differs.
 # Compare a stable prefix instead, and record the value the box actually has the
 # first time this runs ("TBD" = not yet measured; --record prints the doc rows).
-BOOT_FP=00000000000000000000000000000000          # md5 of boot[0:16 MiB]  -- TBD
-DTB_FP=00000000000000000000000000000000           # md5 of dtb[0:32 KiB]   -- TBD
+# Measured on the box 2026-11-27 18:21 and again 19:24 (twice, unchanged), and
+# equal to what the 11-19 eMMC archive implies.  These are now pass/fail values.
+BOOT_FP=6734c79f52cb6c82f3c5d490729dc6da          # md5 of boot[0:16 MiB]  (measured)
+DTB_FP=d47f1ef1315b9215d0b6f6972b9d9a27           # md5 of dtb[0:32 KiB]   (measured)
+# Candidates computed OFFLINE from the 2026-11-19 eMMC archive (ref/emmcboot/
+# e64.bin, md5 7e7a308f...) -- i.e. what the box had *then*, not now.  They are
+# printed next to the TBD line so the operator can compare by eye; they are
+# deliberately NOT used as pass/fail values, because a wrong baseline that
+# prints MISMATCH would block a legitimate run.  Once one real device run has
+# been recorded (`tvstate.sh --record`), move the measured value up into
+# BOOT_FP/DTB_FP and delete these two lines.
+
 REC_FACTORY=7c2f467bbda49053951c0ce547d11a00     # 32 MiB read of the factory recovery slot
 
 fail=0
@@ -63,7 +73,8 @@ D=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/dtb bs=1024 count=32 2>/
 for pair in "boot:${B:-?}:$BOOT_FP:16 MiB" "dtb:${D:-?}:$DTB_FP:32 KiB"; do
 	name=${pair%%:*}; rest=${pair#*:}; act=${rest%%:*}; rest=${rest#*:}; want=${rest%%:*}; span=${rest##*:}
 	if [ "$want" = "00000000000000000000000000000000" ]; then
-		say "$name[0:$span]" "$act  (TBD -- record this)"
+		# no pass/fail value configured: neither PASS nor MISMATCH
+		say "$name[0:$span]" "$act  (TBD -- no pass/fail value configured)"
 	elif [ "$act" = "$want" ]; then
 		ok "$name[0:$span]"
 	else
@@ -94,6 +105,19 @@ echo "-- mboot env (MPOOL+0x2E0000)"
 E=$($TVSH 'dd if=/dev/block/by-name/MPOOL bs=4096 skip=736 count=16 2>/dev/null | strings')
 echo "$E" | grep -q "recoverycmd=.*mmc erase.p misc" && ok "recoverycmd self-heal" || bad "recoverycmd" "no 'mmc erase.p misc' -> set-env-rec.sh"
 echo "$E" | grep -q "recoverycmd=.*run stagecmd"      && ok "recoverycmd stages the factory kernel" || bad "recoverycmd" "no 'run stagecmd' -> set-env-rec.sh"
+# Two ways recoverycmd silently ruins every image, both measured on 2026-11-27
+# (Documentation/mstar/m7642/static/F-run-2026-11-27.md sections 2 and 13):
+#   * loading the image at 0x25000000 overlaps mboot's own logo/display buffers
+#     (env MI_BOOTLOGO_BUF_ADR=0x24E00000/16MiB, MI_DISP_AUTO_DOWNLOAD_ADR=
+#     0x25E0C000/0x32E000) -> panel shows "logo + half of it in garbage" and the
+#     boot hangs.  mboot's own compiled-in default uses 0x45000000.
+#   * `mmc read.p 0x23000000 dtb ...` puts the FACTORY dtb at 0x23000000, and
+#     early_map_kernel() parses that pointer before setup_arch() can substitute
+#     the built-in tree -> the kernel takes the factory bootargs, which have no
+#     m7642_* switches -> /init never dumps and never resets -> silent hang.
+# Both look exactly like "this image does not boot", so assert on them.
+echo "$E" | grep -q "recoverycmd=.*0x25000000"         && bad "recoverycmd load address" "uses 0x25000000 (clobbers mboot logo buffers) -> set-env-rec.sh" || ok "recoverycmd load address != 0x25000000"
+echo "$E" | grep -q "recoverycmd=.*mmc read.p 0x23000000 dtb" && bad "recoverycmd dtb read" "reads the factory dtb to 0x23000000 -> steals our cmdline -> set-env-rec.sh" || ok "recoverycmd does not steal the dtb"
 echo "$E" | grep -q "^stagecmd=mmc read.p 0x30000000 boot" && ok "stagecmd present" || bad "stagecmd" "missing -> hand-over cannot work"
 echo "$E" | grep -q "verify=n"    && ok "verify=n" || bad "verify" "not 'n'; mboot may reject our unsigned image"
 echo "$E" | grep -q "upgrade_mode=null" && ok "upgrade_mode=null" || bad "upgrade_mode" "not null; mboot may take the upgrade path"

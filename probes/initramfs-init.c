@@ -15,6 +15,7 @@
 #include <sys/mount.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 
@@ -309,96 +310,120 @@ static int emmc_stage(void)
 #define EMMC_PROBE_OFF (31UL * 1024 * 1024)
 #define EMMC_MAGIC     0x4d373634U
 
+static int r_probe_parts(uint32_t *res);
+
 static void emmc_probe(void)
 {
 	uint32_t *res = map_pa(EMMC_RESULT_PA, 0x1000);
 	static uint8_t wbuf[4096], rbuf[4096];
 	ssize_t nw = -1, nr = -1;
-	int fd, err = 0, i, diff = -1;
+	int fd = -1, i, diff = -1, e_open = 0, e_wr = 0, e_fs = 0;
 	int stage = emmc_stage();
+	unsigned e_dt = 0, e_pr = 0, e_sy = 0, maj = 0, min = 7;
 
 	for (i = 0; i < (int)sizeof(wbuf); i++)
 		wbuf[i] = (uint8_t)(0x40 + (i & 0x3f));
 
-	/* The initramfs carries a minimal static /dev and there is no udev, so
-	 * the block nodes simply do not exist: the very first version of this
-	 * probe got ENOENT here and never touched the card at all (the result
-	 * page read err=2).  Create them from /proc/partitions' numbering:
-	 * mmcblk0 is 179:0, its partitions 179:1..N. */
-	/* The major number is DYNAMIC: mmc_blk allocates one at register time, so
-	 * the vendor kernel's 179 (what /proc/partitions shows on Android) is wrong
-	 * for us -- mknod(179,0) then open() gives ENXIO, which is exactly what two
-	 * rounds measured.  Ask the kernel instead. */
-	if (res) {
-		/* Is the disk registered at all?  mknod happily creates a node for a
-		 * major:minor that no driver owns, and open() then says ENXIO -- which
-		 * is exactly what five rounds measured.  So record what sysfs says. */
-		int sf0 = open("/sys/class/block/mmcblk0/dev", O_RDONLY);
-		char nb0[32];
-		int r0 = 0;
+	/*
+	 * Every reading so far (six rounds) said /dev, /proc and /sys are all
+	 * empty by the time this runs, so record each mount's errno instead of
+	 * guessing: 0 = mounted, EBUSY(16) = already mounted (fine), anything
+	 * else = the mount really failed.
+	 */
+	e_dt = mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) ? errno : 0;
+	e_pr = mount("proc", "/proc", "proc", 0, NULL) ? errno : 0;
+	e_sy = mount("sysfs", "/sys", "sysfs", 0, NULL) ? errno : 0;
 
-		res[9] = (uint32_t)(sf0 < 0 ? -errno : 0);
-		if (sf0 >= 0) {
-			r0 = read(sf0, nb0, sizeof(nb0) - 1);
-			close(sf0);
-		}
-		res[10] = (uint32_t)(r0 > 0 ? r0 : 0);
-		if (r0 > 0) {
-			unsigned ma = 0, mi = 0;
-			nb0[r0] = 0;
-			sscanf(nb0, "%u:%u", &ma, &mi);
-			res[11] = (ma << 16) | mi;
-		}
-		/* Dump /proc/partitions verbatim: it names every registered disk
-		 * with the major:minor the kernel actually assigned, which ends the
-		 * guessing about what /dev/mmcblk0 points at. */
-		{
-			int pf = open("/proc/partitions", O_RDONLY);
-			int pr = 0;
-			if (pf >= 0) {
-				pr = read(pf, (void *)&res[16], 192);
-				close(pf);
-			}
-			res[15] = (uint32_t)(pr > 0 ? pr : 0);
-		}
-		/* and what does a plain open of the devtmpfs node say? */
-		{
-			int tf = open("/dev/mmcblk0", O_RDWR);
-			res[12] = (uint32_t)(tf < 0 ? errno : 0);
-			if (tf >= 0) close(tf);
-		}
-		msync(res, 0x1000, MS_SYNC);
-	}
-	{
+	/* Where is mmcblk0, according to sysfs? */
+	if (res) {
 		int sf = open("/sys/class/block/mmcblk0/dev", O_RDONLY);
-		unsigned ma = 179, mi = 0;
 		char nb[32];
 		int r = 0;
 
-		if (sf >= 0) { r = read(sf, nb, sizeof(nb) - 1); close(sf); }
-		if (r > 0) { nb[r] = 0; sscanf(nb, "%u:%u", &ma, &mi); }
-		mknod("/dev/mmcblk0", S_IFBLK | 0600, makedev(ma, mi));
+		res[9] = (e_dt & 0xff) | ((e_pr & 0xff) << 8) | ((e_sy & 0xff) << 16);
+		if (sf >= 0) {
+			r = read(sf, nb, sizeof(nb) - 1);
+			close(sf);
+		}
+		res[10] = (uint32_t)(r > 0 ? r : 0);
+		if (r > 0) {
+			nb[r] = 0;
+			sscanf(nb, "%u:%u", &maj, &min);
+			res[11] = (maj << 16) | min;
+		}
+		if (!maj)
+			maj = 179;	/* MMC_BLOCK_MAJOR */
+		/* Which block devices does sysfs actually have?  mmcblk0boot0/1
+		 * and mmcblk0rpmb showed up in dmesg too, so comparing their
+		 * presence against mmcblk0 tells "the gendisk was deleted" apart
+		 * from "sysfs is not really mounted". */
+		{
+			static const char *const paths[] = {
+				"/sys/class/block/mmcblk0/dev",
+				"/sys/class/block/mmcblk0p7/dev",
+				"/sys/class/block/mmcblk0boot0/dev",
+				"/sys/class/block/mmcblk0rpmb/dev",
+				"/proc/partitions",
+				"/proc/devices",
+			};
+			int k;
+			/* A plain proc file as a control: if /proc/version reads
+			 * fine but /proc/partitions does not, procfs works and the
+			 * block layer really has nothing to show. */
+			{
+				int v = open("/proc/version", O_RDONLY);
+				int vr = 0;
+				if (v >= 0) { vr = read(v, (void *)&res[32], 96); close(v); }
+				res[23] = (uint32_t)(vr > 0 ? vr : (v < 0 ? -errno : 0));
+			}
+			for (k = 0; k < 6; k++) {
+				int t = open(paths[k], O_RDONLY);
+				res[17 + k] = (uint32_t)(t < 0 ? errno : 0);
+				if (t >= 0)
+					close(t);
+			}
+		}
 	}
-	mknod("/dev/mmcblk0p7", S_IFBLK | 0600, makedev(179, 7));
+
+	/* Create the nodes ourselves: there is no udev here, and whether
+	 * devtmpfs came up is exactly one of the things we are measuring. */
+	mkdir("/dev", 0755);
+	mknod("/dev/mmcblk0", S_IFBLK | 0600, makedev(maj, 0));
+	mknod("/dev/mmcblk0p7", S_IFBLK | 0600, makedev(maj, 7));
+
 	fd = open("/dev/mmcblk0p7", O_RDWR);
 	if (fd < 0) {
-		err = errno;
+		e_open = errno;
 		fd = open("/dev/mmcblk0", O_RDWR);
 		if (fd < 0)
-			err = errno;
+			e_open = errno;
 	}
-	if (res) { res[8] = 1; msync(res, 0x1000, MS_SYNC); }	/* opened */
+	if (res) {
+		res[10] = (uint32_t)(r_probe_parts(res));	/* /proc/partitions */
+		res[12] = (uint32_t)fd;
+		res[4] = (uint32_t)e_open;
+		res[8] = 1;
+		msync(res, 0x1000, MS_SYNC);
+	}
+
 	if (fd >= 0) {
-		if (stage <= 1) goto out;
+		if (stage <= 1)
+			goto out;
 		nw = pwrite(fd, wbuf, sizeof(wbuf), EMMC_PROBE_OFF);
-		if (res) { res[2] = (uint32_t)nw; res[8] = 2; msync(res, 0x1000, MS_SYNC); }
-		if (stage <= 2) goto out;
-		fsync(fd);
-		if (res) { res[8] = 3; msync(res, 0x1000, MS_SYNC); }
-		if (stage <= 3) goto out;
+		if (nw < 0)
+			e_wr = errno;
+		if (res) { res[2] = (uint32_t)nw; res[13] = (uint32_t)e_wr; res[8] = 2; msync(res, 0x1000, MS_SYNC); }
+		if (stage <= 2)
+			goto out;
+		if (fsync(fd) < 0)
+			e_fs = errno;
+		if (res) { res[14] = (uint32_t)e_fs; res[8] = 3; msync(res, 0x1000, MS_SYNC); }
+		if (stage <= 3)
+			goto out;
 		sync();
 		if (res) { res[8] = 4; msync(res, 0x1000, MS_SYNC); }
-		if (stage <= 4) goto out;
+		if (stage <= 4)
+			goto out;
 		nr = pread(fd, rbuf, sizeof(rbuf), EMMC_PROBE_OFF);
 		if (res) { res[3] = (uint32_t)nr; res[8] = 5; msync(res, 0x1000, MS_SYNC); }
 		if (nr == (ssize_t)sizeof(rbuf)) {
@@ -406,22 +431,50 @@ static void emmc_probe(void)
 			for (i = 0; i < (int)sizeof(rbuf); i++)
 				if (rbuf[i] != wbuf[i]) { diff = i + 1; break; }
 		}
-out:
-		close(fd);
 	}
-
+out:
+	if (fd >= 0)
+		close(fd);
 	if (res) {
 		res[0] = EMMC_MAGIC;
-		res[1] = 0x454d4d43;	/* "CMME" */
-		res[2] = (uint32_t)nw;
-		res[3] = (uint32_t)nr;
-		res[4] = (uint32_t)err;
-		res[5] = (uint32_t)(diff + 1);	/* 0 = identical, 1 = first byte differs */
+		res[1] = 0x454d4d43;
+		res[5] = (uint32_t)(diff + 1);
 		res[6] = (uint32_t)EMMC_PROBE_OFF;
 		res[7] = 0;
 		res[8] = 6;
 		msync(res, 0x1000, MS_SYNC);
 	}
+}
+
+/* Dump /proc/partitions -> res[16..] and /proc/devices -> res[112..].
+ * Returns (len_parts) and stores errnos so a failed read cannot be mistaken
+ * for an empty file. */
+static int r_probe_parts(uint32_t *res)
+{
+	int pf, r = -1, e = 0, n = 0;
+
+	pf = open("/proc/partitions", O_RDONLY);
+	if (pf < 0) {
+		res[64] = (uint32_t)(-errno);
+	} else {
+		r = read(pf, (void *)&res[16], 320);
+		if (r < 0)
+			e = errno;
+		close(pf);
+		res[64] = (uint32_t)(r < 0 ? -e : r);
+		n = r > 0 ? r : 0;
+	}
+	pf = open("/proc/devices", O_RDONLY);
+	if (pf < 0) {
+		res[65] = (uint32_t)(-errno);
+	} else {
+		r = read(pf, (void *)&res[112], 320);
+		if (r < 0)
+			e = errno;
+		close(pf);
+		res[65] = (uint32_t)(r < 0 ? -e : r);
+	}
+	return n;
 }
 
 int main(void)

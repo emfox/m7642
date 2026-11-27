@@ -139,9 +139,16 @@ _start_fdt:
 
 	movz	x0, #0x2300
 	lsl	x0, x0, #16		/* 0x23000000: factory DTB */
-	movz	x6, #(PRIMARY_ENTRY_PA & 0xffff)
-	movk	x6, #((PRIMARY_ENTRY_PA >> 16) & 0xffff), lsl #16
-	br	x6
+	/* The 0xc0 window is exactly 80 bytes (20 instructions) and is now full,
+	 * so the jump to primary_entry lives in the tail; see _start_fdt_tail.
+	 *
+	 * A LOCAL numeric label, not the global name: `objcopy -O binary` does not
+	 * apply relocations, so a branch to a global symbol defined later in .text
+	 * keeps imm26 = 0 and becomes `b .` -- the shim then spins forever and the
+	 * image "silently hangs", which is indistinguishable from mboot never
+	 * entering us.  build-postmmu.sh now refuses to build if any relocation
+	 * survives in the tramp. */
+	b	9f
 
 	.org	0x110
 1:
@@ -565,3 +572,44 @@ _start_save3:
 	dsb	sy
 	mov	x0, #0xc0
 	ret
+
+/* --------------------------------------------------------------------- *
+ * FDT-shim tail: reached by `b` from _start_fdt.
+ *
+ * Why it exists: the 0xc0 window is exactly 80 bytes and is full.  It also
+ * carries the optional hardware-watchdog arm, which answers the question that
+ * has burned every recent round: "did mboot enter our image at all?".
+ *
+ * A power cycle loses DRAM, so a hanging image leaves no record -- "NO RETURN"
+ * is then indistinguishable from "mboot never entered us".  With WDT_MS > 0 the
+ * shim arms the watchdog before the kernel gets control:
+ *
+ *   box comes back by itself   -> the shim ran (nothing else could arm the dog)
+ *   box needs a power cycle    -> the shim did not run
+ *
+ * and it does not depend on AEON_SW_RESET, which is only proven from userspace.
+ * /init disarms this before handing over (wdt_disarm), so a healthy boot never
+ * sees the bite.  Registers from utpa2k.ko (vendor-wdt-xiu.md):
+ *   +0x00 kick/load   +0x08 bit0 "last reset was the WDT"
+ *   +0x10/+0x14 timeout low/high, 12 MHz ticks ("enabled" == timeout != 0)
+ * --------------------------------------------------------------------- */
+	.org	0xa40
+	.globl	_start_fdt_tail
+_start_fdt_tail:
+9:
+#if WDT_MS > 0
+	movz	x8, #0x6000
+	movk	x8, #0x1f00, lsl #16		/* 0x1F006000 */
+	mov	w9, #1
+	strh	w9, [x8, #0x08]			/* clear "last reset was the WDT" */
+	movz	w9, #((WDT_MS * 12000) & 0xffff)
+	strh	w9, [x8, #0x10]			/* timeout low  */
+	movz	w9, #(((WDT_MS * 12000) >> 16) & 0xffff)
+	strh	w9, [x8, #0x14]			/* timeout high */
+	mov	w9, #1
+	strh	w9, [x8, #0x00]			/* load the counter; never kick again */
+	dsb	sy
+#endif
+	movz	x6, #(PRIMARY_ENTRY_PA & 0xffff)
+	movk	x6, #((PRIMARY_ENTRY_PA >> 16) & 0xffff), lsl #16
+	br	x6

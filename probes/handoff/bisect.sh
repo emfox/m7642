@@ -9,6 +9,20 @@
 # Each line: <image offset> <tag> <md5>.  Prints one row per checkpoint and
 # exits non-zero at the first one that does not come back (that is the new
 # upper bound of the bracket).
+#
+# !!! 2026-11-27 16:0x offline audit: THE wb-* IMAGES THIS SCRIPT DRIVES ARE NOT
+# !!! A LADDER AND ARE NOT STATICALLY TRUSTWORTHY.  Facts (see
+# !!! Documentation/mstar/m7642/static/B-ladder-design.md):
+# !!!   * each of them is "record + hand the factory kernel over", not a
+# !!!     checkpoint ladder -- and the record only says "this site ran";
+# !!!   * the trampoline blob sits on top of LIVE code
+# !!!     (_raw_spin_trylock_bh+0x38, _raw_spin_trylock+0x24,
+# !!!     queued_spin_lock_slowpath+0xb0..0x1b0);
+# !!!   * none of the 22 wb-* images has a .meta, and tramp-entries.env still
+# !!!     carries TRAMP_AT=0x380c00 while the current slot is 0x36dc00.
+# !!! So they cannot be used as a fallback ladder; treat a "hang" here as
+# !!! "no information".  Re-derive the sites with mk-multi.sh before trusting
+# !!! this script again.
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb

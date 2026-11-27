@@ -68,22 +68,41 @@ TRAMP_AT=${USER_TRAMP_AT:-$SLOT_OFF}
 # dies in head.S and every probe silently "hangs" -- learned the hard way twice
 # on 2026-11-25 (a hardcoded tramp_at that was padding in an old build but code
 # in this one).
-python3 - "$IMAGE" "$TRAMP_AT" <<'PY'
+#
+# The extent checked is the blob we are about to write, not a fixed 0x880: the
+# blob grew past that (0xa04 as of 2026-11-27) so the old constant was both too
+# short and stale, and it silently allowed a blob to be written over code it
+# never looked at.  TRAMP_NEED overrides it for experiments that add entries.
+# Sized from the blob that will actually be written; called once with whatever
+# blob is on disk now and again right after build-postmmu.sh refreshes it.
+check_free(){
+	python3 - "$IMAGE" "$TRAMP_AT" "$1" <<'PY'
 import sys
-img, at = sys.argv[1], int(sys.argv[2], 0)
-need = 0x880
+img, at, need = sys.argv[1], int(sys.argv[2], 0), int(sys.argv[3], 0)
+if need <= 0:
+    sys.exit("mk-multi: cannot size the tramp blob (pass TRAMP_NEED)")
 d = open(img, "rb").read()
 seg = d[at:at + need]
 if len(seg) < need:
-    sys.exit("mk-multi: tramp at %#x runs past the image" % at)
+    sys.exit("mk-multi: tramp (%d bytes at %#x) runs past the image" % (need, at))
 nz = sum(1 for b in seg if b)
 if nz:
     sys.exit("mk-multi: tramp region %#x..%#x is not free (%d non-zero bytes)"
              % (at, at + need, nz))
 PY
+}
+if [ -z "${TRAMP_NEED:-}" ]; then
+	TRAMP_NEED_FROM_BLOB=1
+	TRAMP_NEED=$(stat -c %s tramp-postmmu.bin 2>/dev/null || echo 0x880)
+fi
+check_free "$TRAMP_NEED"
 
-KADDR=${KADDR:-0x20280000} KERNEL="$KERNEL" TRAMP_AT="$TRAMP_AT" ./build-postmmu.sh >/dev/null
+KADDR=${KADDR:-0x20280000} KERNEL="$KERNEL" TRAMP_AT="$TRAMP_AT" WDT_MS="${WDT_MS:-0}" ./build-postmmu.sh >/dev/null
 . ./tramp-entries.env
+# Re-check against the blob that was just built: the pre-build check may have
+# used a stale one, and the old fixed 0x880 was already shorter than today's
+# 0xa04-byte blob (i.e. it never looked at the tail it was about to overwrite).
+[ -z "${TRAMP_NEED_FROM_BLOB:-}" ] || { TRAMP_NEED=$(stat -c %s tramp-postmmu.bin); check_free "$TRAMP_NEED"; }
 
 # The 2 MB-alignment fix is only needed because the image is loaded at
 # 0x20280000 (base + 0x80000).  NO_ALIGN=1 builds without it, for the

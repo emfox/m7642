@@ -18,12 +18,22 @@
 _start:
 	movz	x9, #0x0000
 	movk	x9, #0x2309, lsl #16		/* 0x23090000 */
-	movz	w10, #0x3736
-	movk	w10, #0x4d34			/* "M764" */
+	/* 0x4d373634 is the stash convention the readers use (read-cands.sh,
+	 * run-image.sh, HANDOFF section 2.2: bytes "34 36 37 4d").  The bytes
+	 * "M764" (4d 37 36 34) are the same string in the other order, so store
+	 * both: a reader that compares the word and one that compares bytes
+	 * (the tramp's _start_fdt uses yet another order) both see a hit.
+	 * Getting this wrong costs a whole run: the stub runs, resets, and the
+	 * record "is not there". */
+	movz	w10, #0x3634
+	movk	w10, #0x4d37			/* 0x4d373634 */
 	str	w10, [x9]
 	movz	w10, #0x4f42
 	movk	w10, #0x544f			/* "BOOT" */
 	str	w10, [x9, #4]
+	movz	w10, #0x374d
+	movk	w10, #0x3436			/* 0x3436374d = bytes "M764" */
+	str	w10, [x9, #0x20]
 	str	x0, [x9, #8]			/* FDT pointer mboot passed */
 	str	x30, [x9, #16]			/* return address (= entry+4) */
 	str	x1, [x9, #24]

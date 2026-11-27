@@ -117,11 +117,51 @@ G=$(sh_ "/vendor/bin/busybox dd if=/dev/block/by-name/recovery bs=4096 2>/dev/nu
 log "  slot verified"
 fi
 
+# Record the environment this run will actually boot under.  Forgetting it is
+# what made 2026-11-27 look self-contradictory: the same image (ep4) came back in
+# +20 s under a recoverycmd with <=2 big mmc reads and hung 3/3 under one with 3
+# (dtb 1 MiB + recovery 32 MiB + stagecmd 32 MiB).  Without this line in every
+# log the env is an untracked variable, and every "the image does not boot"
+# verdict taken across a change of env is worthless.
+RC_NOW=$(sh_ 'dd if=/dev/block/by-name/MPOOL bs=4096 skip=736 count=16 2>/dev/null | strings | grep -m1 "^recoverycmd="' | tr -d '\r')
+log "env: ${RC_NOW:-<cannot read>}"
+echo "$(ts) $TAG env: ${RC_NOW:-?}" >> "${OUT%/*}/runs.log" 2>/dev/null || true
+
 [ "$NORB" = "--no-readback" ] || timeout 60 $ADB -s $TV push "$KO" /data/local/tmp/probeRW.ko >/dev/null 2>&1
 
-# 3) boot
-log "== adb reboot recovery"
-timeout 15 $ADB -s $TV reboot recovery >/dev/null 2>&1
+# 3) boot -- and PROVE the box actually rebooted.
+#
+# 2026-11-27 18:4x: this step used to be `timeout 15 adb reboot recovery
+# >/dev/null 2>&1`, i.e. both the output and the exit status were thrown away.
+# The wireless adbd drops on this ROM, so the command can fail with
+# "error: device ... not found" while the box keeps running Android; the wait
+# loop below then reports "NO RETURN" and every image gets blamed for a command
+# that never ran.  Three rounds (bl1, ep3, ep4) were measured that way before
+# the failure was noticed -- `adb reboot recovery` had failed, uptime never went
+# backwards, and the box was up the whole time.  So: verify the command, then
+# verify the box actually went down, and only then start waiting for a return.
+down_or_up(){	# true when the box is unreachable by BOTH ping and adb
+	ping -c1 -W1 192.168.10.60 >/dev/null 2>&1 && return 1
+	have && return 1
+	return 0
+}
+UP0=$(sh_ 'cut -d. -f1 /proc/uptime' | tr -d ' \r')
+log "== adb reboot recovery (uptime ${UP0}s)"
+ok=0
+for k in 1 2 3; do
+	adb_reset
+	out=$(timeout 20 $ADB -s $TV reboot recovery 2>&1); rc=$?
+	if [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi error; then ok=1; break; fi
+	log "  reboot attempt $k failed (rc=$rc): $(printf '%s' "$out" | tail -1)"
+	sleep 3
+done
+[ $ok = 1 ] || { log "ABORT: adb reboot recovery never succeeded -- NO VERDICT"; exit 5; }
+down=0
+for i in $(seq 1 25); do
+	sleep 2
+	down_or_up && { down=1; log "  device went down +$(( i * 2 ))s"; break; }
+done
+[ $down = 1 ] || { log "ABORT: box never went down after reboot recovery (uptime still $(sh_ 'cut -d. -f1 /proc/uptime' | tr -d ' \r')s) -- NO VERDICT"; exit 5; }
 T0=$(date +%s)
 for i in $(seq 1 $((WAIT_S / 5))); do
 	sleep 5

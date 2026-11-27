@@ -31,7 +31,27 @@ TV=192.168.10.60:5555
 TMP=$HOME/coding/m7642-build/logs/envfix-$(date +%H%M)
 mkdir -p "$TMP"
 
-RC='mmc erase.p misc; mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; run stagecmd; bootm 0x25000000'
+# 2026-11-27 19:2x: the image is loaded to 0x45000000, not 0x25000000.  A 32 MiB
+# read at 0x25000000 spans 0x25000000..0x27000000, which is mboot's own logo and
+# display buffers (env: MI_BOOTLOGO_BUF_ADR=0x24E00000/16MiB,
+# MI_DISP_AUTO_DOWNLOAD_ADR=0x25E0C000/0x32E000).  Loading there corrupts the
+# panel (visible as "logo with the lower half in coloured garbage") and the box
+# then hangs.  mboot's own compiled-in default avoids it:
+#   mmc read.p 0x45000000 recovery 0x00800000; bootm 0x45000000
+# Evidence and the four-way control (same payload, four command lines) are in
+# Documentation/mstar/m7642/static/F-run-2026-11-27.md.
+# 2026-11-27 20:4x: the `mmc read.p 0x23000000 dtb 0x00100000` step is GONE on
+# purpose.  Our kernel is CONFIG_MSTAR_M7642_BUILTIN_DTB=y, but early_map_kernel()
+# parses the x0 FDT pointer *before* setup_arch() can substitute the built-in tree
+# (see probes/handoff/tramp-postmmu.S, _start_fdt).  With the factory dtb sitting
+# at 0x23000000 the kernel therefore takes the *factory* bootargs -- no
+# `m7642_dump_to_keep`, no `m7642_reset_after_dump`, no `m7642_init_sleep_ms` --
+# so /init never dumps and never resets, and every image just hangs.  That is the
+# whole "our images stopped booting" mystery of 2026-11-27 14:0x onward.
+# Verified the same evening: without this step
+#   rp6 -> RETURNED +20s, report magic 34 36 37 4d, dmesg 10445 B, RAN
+#   bl1 -> RETURNED +27s, report magic 34 36 37 4d, dmesg 26973 B, RAN
+RC='mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; run stagecmd; bootm 0x45000000'
 
 echo "== reading the current environment (MPOOL seek 736 = primary)"
 grab(){ timeout 60 $ADB -s $TV exec-out \

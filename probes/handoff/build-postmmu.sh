@@ -67,7 +67,17 @@ if [ -z "$PANIC_DUMP_VA" ]; then
 	exit 1
 fi
 echo "panic dump entry: $PANIC_DUMP_VA"
-aarch64-buildroot-linux-gnu-gcc $DEFS -DM7642_PANIC_DUMP_VA=0x${PANIC_DUMP_VA#0x} -DWORLD_VA=${WORLD_VA:-0} -c tramp-postmmu.S -o tramp-postmmu.o
+aarch64-buildroot-linux-gnu-gcc $DEFS -DM7642_PANIC_DUMP_VA=0x${PANIC_DUMP_VA#0x} -DWORLD_VA=${WORLD_VA:-0} -DWDT_MS=${WDT_MS:-0} -c tramp-postmmu.S -o tramp-postmmu.o
+# `objcopy -O binary` does NOT apply relocations: any R_AARCH64_* left in the
+# tramp keeps its addend-0 encoding, so e.g. a forward `b` becomes `b .` (a
+# one-instruction infinite loop) and the image hangs in a way that looks exactly
+# like "mboot never entered us".  Refuse to build such a blob.
+if readelf -rW tramp-postmmu.o 2>/dev/null | grep -q "R_AARCH64"; then
+	echo "build-postmmu: tramp-postmmu.o still has relocations -- objcopy would encode them as 0:" >&2
+	readelf -rW tramp-postmmu.o | sed -n "/R_AARCH64/p" | head >&2
+	echo "  use a local numeric label (1f/9f) or an absolute expression" >&2
+	exit 1
+fi
 aarch64-buildroot-linux-gnu-gcc -DSAVE_PA=${SAVE_PA:-0x20883000} -c abort-postmmu.S -o abort-postmmu.o
 # abort-rung.bin is the plain record+handover stub the fcie build scripts
 # patch in for the ctl/paint images; it needs no kernel constants.
