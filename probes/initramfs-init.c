@@ -306,7 +306,7 @@ static int emmc_stage(void)
  * be opened: ENXIO.  Write inside the dtb partition instead (LBA 264832, 1 MiB,
  * of which only the first 23 KiB is the real DTB), at +64 KiB -- blank, and
  * restorable from backups/dtb.img. */
-#define EMMC_PROBE_OFF (264832UL * 512 + 64 * 1024)
+#define EMMC_PROBE_OFF (31UL * 1024 * 1024)
 #define EMMC_MAGIC     0x4d373634U
 
 static void emmc_probe(void)
@@ -379,9 +379,14 @@ static void emmc_probe(void)
 		if (r > 0) { nb[r] = 0; sscanf(nb, "%u:%u", &ma, &mi); }
 		mknod("/dev/mmcblk0", S_IFBLK | 0600, makedev(ma, mi));
 	}
-	fd = open("/dev/mmcblk0", O_RDWR);
-	if (fd < 0)
+	mknod("/dev/mmcblk0p7", S_IFBLK | 0600, makedev(179, 7));
+	fd = open("/dev/mmcblk0p7", O_RDWR);
+	if (fd < 0) {
 		err = errno;
+		fd = open("/dev/mmcblk0", O_RDWR);
+		if (fd < 0)
+			err = errno;
+	}
 	if (res) { res[8] = 1; msync(res, 0x1000, MS_SYNC); }	/* opened */
 	if (fd >= 0) {
 		if (stage <= 1) goto out;
