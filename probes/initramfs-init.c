@@ -1295,6 +1295,16 @@ int main(void)
 	mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
 	mount("proc", "/proc", "proc", 0, NULL);
 	mount("sysfs", "/sys", "sysfs", 0, NULL);
+	/* Ratelimiting swallowed 13-16 of the bulk-test lines at exactly the
+	 * moment they mattered. */
+	{
+		int r = open("/proc/sys/kernel/printk_ratelimit", O_WRONLY);
+
+		if (r >= 0) { if (write(r, "0", 1) < 0) { } close(r); }
+		r = open("/proc/sys/kernel/printk_ratelimit_burst", O_WRONLY);
+		if (r >= 0) { if (write(r, "0", 1) < 0) { } close(r); }
+	}
+
 	/*
 	 * /dev/bus/usb/BBB/DDD for the bulk test.
 	 *
@@ -1534,8 +1544,31 @@ int main(void)
 				}
 				BB_DONE("bulk-test: parent survived mode %s (after %d s)",
 					mode, waited / 2);
-				/* The child logs through /dev/kmsg; without this the
-				 * reason it bailed out early is lost with DRAM. */
+				/* The child also writes /bulk.log; put it on the
+				 * medium line by line so nothing (ratelimiting,
+				 * a later hang) can drop it. */
+				{
+					int bf = open("/bulk.log", O_RDONLY);
+
+					if (bf >= 0) {
+						static char bl[2048];
+						ssize_t bn = read(bf, bl, sizeof(bl) - 1);
+						char *p2, *nl;
+
+						close(bf);
+						if (bn > 0) {
+							bl[bn] = 0;
+							p2 = bl;
+							while (*p2) {
+								nl = strchr(p2, '\n');
+								if (nl) *nl = 0;
+								BB_DONE("bulk| %s", p2);
+								if (!nl) break;
+								p2 = nl + 1;
+							}
+						}
+					}
+				}
 				bb_dump_dmesg();
 			}
 			if (cn > 0 && strstr(cb, "m7642_reset_probe")) {

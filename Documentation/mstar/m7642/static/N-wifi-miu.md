@@ -194,3 +194,64 @@ emmc 基线起 —— 基线 `CONFIG_NET` 是关的，从它出发无线符号�
    配合已就位的 `hcd->has_tt`、`ehci_mstar_drain_writes()` 两处、以及 `m7642_xiu`
    （命中 XIU 超时会打印地址并 panic → 交接 → 可读回）。**这条路不依赖 usbfs**，
    而且它就是"整机硬挂"的原始场景。
+
+---
+
+## 8. wf8→wf13（2026-11-28 06:4x）：**EHCI 和 PHY 根本不在 wifi 配置里**
+
+`wf9` 的 dmesg 才第一次出现 EHCI 控制器 —— 因为归档的 wifi 配置**没有**
+`CONFIG_USB_EHCI_MSTAR` 与 `CONFIG_PHY_MSTAR_M7642_USB2`（这两个是**我们自己加的驱动**，
+那份旧配置早于它们）。所以 `wf1..wf8` 里"枚举 OK 但 bulk 测试找不到设备"其实是**板上根本没有 USB 主机控制器**。
+`--with-wifi` 现在强制打开这两项（还有 `USB_EHCI_ROOT_HUB_TT`，`USB_EHCI_MSTAR` 依赖它），
+并在 `verify()` 里断言。
+
+`wf9` 起，dmesg 里终于有了完整链路：
+
+```
+ehci-mstar 1f022600.usb: EHCI Host Controller
+ehci-mstar 1f022600.usb: USB 2.0 started, EHCI 1.00
+hub 1-0:1.0: USB hub found
+usb 1-1: new high-speed USB device number 2 using ehci-mstar
+usb 1-1: reset high-speed USB device number 2 using ehci-mstar
+mt7663u 1-1:1.2: mediatek/mt7663pr2h.bin not found, switching to ..._rebb.bin
+mt7663u 1-1:1.2: failed to load mediatek/mt7663pr2h_rebb.bin
+```
+
+顺带把测试链上另外四个 bug 修了（都在 `wf10..wf13` 的介质记录里逐条可见）：
+
+| # | bug | 现象 |
+|---|---|---|
+| 1 | sysfs 的 `type` 是**字符串**（"Bulk"），不是数字 | `strtol("Bulk")=0` ⟹ 端点类型永远判成 0，选不出 bulk 端点 |
+| 2 | sysfs 的 `bEndpointAddress` 是**不带 0x 的十六进制**（"83"） | `strtol("83")=0x53`，端点地址错 |
+| 3 | 端点不在设备目录下，在**接口目录**下（`1-1:1.2/ep_85`） | 只扫设备目录时只看到 `ep_00` |
+| 4 | 接口号要从 `1-1:1.2` 里取 `.` 后面那一段 | `atoi("1.2")=1`，而 bulk 端点在**接口 2** |
+
+现在端点全部认得出来：`ep_04`(0x04 Bulk OUT)、`ep_85`(0x85 Bulk IN)…，接口号也对（2）。
+另外把子进程的日志改成**同时写 `/bulk.log`**、由 `/init` 逐行搬到介质 —— printk ratelimiting
+在每个关键时刻吞掉 13-16 行（`printk_ratelimit=0` 写了也不生效），这一改之后
+**一行都不丢**。
+
+### 现在唯一剩下的 blocker
+
+```
+bulk-test: open /dev/bus/usb/001/002 -> fd=-1 errno=19 (ENODEV)
+bulk-test: open /dev/bus/usb/001/001 -> fd=2   (root hub)
+bulk-test: claim interface 2 -> rc=-1 errno=2  (ENOENT, 在 root hub 上)
+```
+
+设备确实在 **bus 1 / dev 2**（sysfs 的 `busnum`/`devnum` 与 dmesg 一致），
+节点是我们自己 `mknod` 的 `c 189 130`（`bus*128+dev`），但 `usbdev_open()` 返回 `ENODEV`
+—— 说明 `usbdev_lookup_by_minor()` 没找到它。这一条还没定位。
+
+### 建议的下一步（两条路，都不再依赖 usbfs）
+
+1. **直接走 mt76**（原始"整机硬挂"的场景，也是登记在案的那条路）：
+   `m7642_load_mods` 加载 mt7663u 之后让真实流量触发；`hcd->has_tt`、
+   两处 `ehci_mstar_drain_writes()`、`m7642_xiu` 都已就位。
+   **注意**：这次 dmesg 已经暴露出一个**独立的新事实** ——
+   `mt7663pr2h.bin` 与 `mt7663pr2h_rebb.bin` **都不在 initramfs 里**
+   （`~/coding/m7642-build/fw-mt7663/` 有固件，但没打进 `initramfs-mt76`），
+   所以 mt7663u 现在连 probe 都过不去。要把固件放进 `/lib/firmware/mediatek/`。
+2. 若坚持用 usbfs：查 `usbdev_lookup_by_minor()` 为什么找不到（读 `drivers/usb/core/devio.c`），
+   或者干脆在 `/init` 里扫 `/sys/bus/usb/devices/*/devnum` 之后用
+   `mknod` 建**同一个**编号——注意 `busnum==0` 时主设备号不同（devio.c 有专门分支）。

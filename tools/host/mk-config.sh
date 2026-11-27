@@ -44,6 +44,9 @@ verify() {
 			grep -qE "^CONFIG_$sym=[ym]$" "$OUT/.config" || { echo "  MISSING CONFIG_$sym" >&2; bad=1; }
 		done
 		grep -qx "CONFIG_NET=y" "$OUT/.config" || { echo "  MISSING CONFIG_NET=y" >&2; bad=1; }
+		for kv in CONFIG_USB_EHCI_MSTAR=y CONFIG_PHY_MSTAR_M7642_USB2=y; do
+			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (no USB host controller, no dongle)" >&2; bad=1; }
+		done
 	fi
 	grep -q '^CONFIG_INITRAMFS_SOURCE="' "$OUT/.config" || { echo "  MISSING CONFIG_INITRAMFS_SOURCE" >&2; bad=1; }
 	return $bad
@@ -101,6 +104,18 @@ fi
 # Without CONFIG_TMPFS the control mount fails with EINVAL (shmem registers
 # "tmpfs" but rejects every option), i.e. the control proves nothing.
 if [ "${WITH_WIFI:-0}" = 1 ]; then
+	# The most important two: this board's EHCI controller and its UTMI PHY
+	# are *our* drivers (local additions).  The archived wifi base predates
+	# them, so without these lines there is no USB host controller at all --
+	# dmesg shows no "ehci-mstar ... EHCI Host Controller" and the dongle
+	# never enumerates, which is indistinguishable from "the bulk test is
+	# broken" (that is exactly how 2026-11-28's wf1..wf8 went).
+	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_MSTAR
+	$SRC/scripts/config --file "$OUT/.config" --enable PHY_MSTAR_M7642_USB2
+	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_HCD
+	# USB_EHCI_MSTAR depends on this one (root hub TT support); without it
+	# olddefconfig drops the controller silently.
+	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_ROOT_HUB_TT
 	# The archived wifi base still points the built-in initramfs at a host
 	# /tmp directory from an old experiment; the WiFi images use their own
 	# initramfs (it carries /bulk-test and the modules).
@@ -115,10 +130,13 @@ if [ "${WITH_WIFI:-0}" = 1 ]; then
 	done
 	# The wifi base builds these in (=y).  Only add what is missing; do not
 	# flip them to =m, which would change the module set the images expect.
+	# Keep them modular even when the base builds them in: a built-in
+	# mt7663u probes and claims the dongle's interfaces at boot, so the
+	# usbfs bulk test cannot claim them (EBUSY) -- and the whole point of
+	# that test is to drive the endpoint without mt76 in the way.
 	for opt in CFG80211 MAC80211 MT76_USB MT76_CONNAC_LIB MT7615_COMMON \
 		   MT7663_USB_SDIO_COMMON MT7663U; do
-		grep -qE "^CONFIG_$opt=[ym]$" "$OUT/.config" || \
-			$SRC/scripts/config --file "$OUT/.config" --module "$opt"
+		$SRC/scripts/config --file "$OUT/.config" --module "$opt"
 	done
 fi
 if [ "${WITH_FS:-0}" = 1 ]; then
