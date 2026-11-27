@@ -93,3 +93,35 @@ __swiotlb_map_page():                  /* :215 */
 | `has_tt` 是死代码、`high-speed` 是常量 | **有对照的推论**（`ehci.h:697-706` 的调用链） |
 | 缺冲刷 ⟹ HC 读旧描述符 ⟹ 野指针 DMA | **推测（较强）**：机理自洽且有厂方注释直接指向同一症状 |
 | 其余 H3（寄存器偏移）/H4（IAAD 双触发） | **推测**，判别器见 §3 |
+
+---
+
+## 5. 2026-11-28 02:1x：已落地的三行改动（**未上机**）
+
+1. **`hcd->has_tt = 1;`**（`ehci-mstar.c`，`usb_add_hcd()` 之前，照厂方 `:989`）。
+   ⟹ 从现在起 dmesg 里的 `new high-speed USB device` 才是**测量值**；
+   `m7642_has_tt` 那个开关（只设了一个没人读的 static bool）已经无用，留作历史。
+2. **两处 `ehci_mstar_drain_writes()`**（`ehci.h` 新 helper：读 `USBSTS` 做一次非 posted 访问 + `dma_wmb()`）：
+   一处紧跟 `submit_async()` 里的 `qh_link_async()`（厂方 `ehci-q.c:1198` 的位置），
+   一处在 `ehci_work()` 入口（厂方 `ehci-hcd.c:478` 的 `Chip_Read_Memory()` 位置）。
+   ⚠ 这是**厂方那套 MIU 冲刷的替代品，不是等价物**：真正的冲刷要靠
+   `pm+0x203114` bit0 触发、`pm+0x203140` bit12 完成，而**完成位在 m7642 上还没量过**
+   （厂方值 `0xffff` 会让 do/while 立刻返回 = 空操作）。所以先用"非 posted 读"挡住
+   最容易命中的那一半。
+3. **`m7642_xiu` 已加进 bootargs**（`m7642-tcl-65s535d.dts`）。它命中 XIU 总线超时时会
+   打印出错地址并 `panic()` → 走交接 → 能读回。**这是把"硬挂"变成"有现场"的现成工具。**
+
+### 还没做的一步（下一发的全部工作）
+
+WiFi 那批镜像用的是 `linux-735-wifi` 树 + `initramfs-mt76`，而**新仪器（介质黑匣子）只装在
+`initramfs/` 里**。要跑 bulk 实验，先把 `probes/initramfs-init.c` 编译到 `initramfs-mt76/init`
+（以及 `/bulk-test` 一起），然后：
+
+```sh
+# 用 wifi 配置构建（它带 CONFIG_MT7663U=m，且 initramfs 指向 initramfs-mt76）
+tools/host/build-image.sh linux-735-wifi wf1
+# bootargs 里保留 m7642_xiu；既跑 usbfs 直打的 bulk 测试，也跑 mt76 模块
+```
+
+判读：`m7642_xiu` 打印的**出错地址**是分水岭 —— 落在 `0x0340_0000` 段（我们那个 4 MiB
+USB DMA 池）就是**池内野指针**（H1：HC 读到旧描述符）；落在别处就是 HC 走到了野地址。

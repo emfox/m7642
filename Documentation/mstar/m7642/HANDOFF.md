@@ -43,7 +43,11 @@
    * `/init` 在 **0.72 s** 跑，而 eMMC **1.83 s** 才探测完 ⟹ 那批实验里所有 `mount()` 都对着**不存在的设备**失败。
    * 真正的候选：厂方生产配置是 **ADMA + 中断 + 异步 IO**，我们三个开关全关（`#else` 分支厂方**从未编译过**），
      且驱动里有**四行没有出口的 `while(1)`**（`eMMC_hal_v5.c:715/731/546/559`）。
-2. **WiFi bulk**：`0e8d:7663` 枚举 OK，**一有真实流量整机硬挂**（目标 4 的唯一路径；emac 已排除）。
+2. **WiFi bulk**（**唯一还没解决的一项**）：`0e8d:7663` 枚举 OK，**一有真实流量整机硬挂**。
+   已落地的三行（未上机）：`hcd->has_tt = 1`（厂方有，我们没有 ⟹ "high-speed" 一直是常量）、
+   两处 `ehci_mstar_drain_writes()`（非 posted 读 + `dma_wmb`，厂方 MIU 冲刷的替代）、
+   `m7642_xiu` 已进 bootargs。下一步：把新仪器装进 `initramfs-mt76` 再跑一发 bulk，
+   判据与命令见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §5。
    **静态审计结论**见 [static/N-wifi-miu.md](static/N-wifi-miu.md)：我们的 EHCI split-register 补丁是对的，
    缺的是厂方**每次 DMA map 都做的 "MIU 写管道冲刷"**（厂方 4 处 + EHCI bulk 3 处，我们**一处都没有**）。
    另：`has_tt` 是**死代码** ⟹ `high-speed` 是硬编码常量，`m7642_has_tt` 从来没生效过。
