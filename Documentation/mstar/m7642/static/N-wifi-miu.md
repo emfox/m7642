@@ -344,3 +344,25 @@ IN  512   -> reap rc=-1 errno=11                   ← 永不完成
 这三个值是**静态就能算出来对照的**：`qtd_fill()` 里 `token` 的高位是 `~length`，
 `qh_update()` 里 `hw_info1` 由 `usb_endpoint_maxp()` 组成 —— 先读代码对一遍，
 再决定上不上机。
+
+### 10.1 静态先排除掉的两条（2026-11-28 07:5x）
+
+| 候选 | 静态结论 |
+|---|---|
+| C：qTD 只填了 `hw_bufp[0]` | **排除**。`qtd_fill()`（`ehci-q.c:33-72`）的页/分段展开是上游原样；4096 B 页对齐时 `count=0x1000`、只用一个 buffer **本来就是正确的**（一个 qTD 上限 20 KB，多包由 HC 自己推进） |
+| A：`hw_info1` 的 maxpacket/mult 算错 | **未排除但减弱**。`qh_update()` 用 `usb_endpoint_maxp()`/`usb_endpoint_maxp_mult()`（`ehci-q.c:783-784`），与上游一致；`mstar_uhc` 的 128 B 对齐也确实生效（`ehci-mem.c:144`，`ehci-mstar.c:82` 设了 `mstar_uhc = 1`） |
+
+### 10.2 因此最可能的解释变成"控制器只搬得动一个包"
+
+- 单包 OUT（512 B）完成、多包 OUT（4096 B = 8 包）不完成、任何 IN 都不完成；
+- 描述符与数据地址都只经过**一次** `dma-ranges` 换算（池子走 `dma_map_resource`，
+  `ehci-mstar.c:200-212`），所以不是"地址被换算两次"；
+- 那么最像的是：**HC 自己的 DMA 只有在"一个 max-packet 就能装下"时才真正落地**，
+  需要连续搬运时（多包 OUT，或 IN 的第一次 DRAM 写）就无声停住 ——
+  与"MIU 写管道/读缓冲没有冲刷"这一类 SoC 特性吻合，也正是厂方在
+  `ehci-q.c:1198/:1346` 和 `ehci-hcd.c:478` 三处补 `Chip_Flush_Memory()`/`Chip_Read_Memory()` 的原因。
+
+**下一发只需在两处证明**：把 `pm+0x203114`/`pm+0x203140` 的触发与完成位量出来
+（`probeRW` 读、厂内核在跑 WiFi 时连读 20 次），然后照厂方写一个真正的
+`mstar_flush_miu_pipe()` 放回那三个位置 —— 现在的 `ehci_mstar_drain_writes()`
+（非 posted 读）显然不够。
