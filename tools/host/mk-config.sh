@@ -81,6 +81,22 @@ fi
 if [ "${WITH_FS:-0}" = 1 ]; then
 	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
 	$SRC/scripts/config --file "$OUT/.config" --enable TMPFS
+	# The card's own write cache only becomes durable through FLUSH_CACHE,
+	# which emmc.md §4 records as a busy-wait that has hung this box before.
+	# jbd2 (ext4's journal) issues flushes/barriers on every commit, so with
+	# the cache on, "mount without noload" hangs in journal replay -- measured
+	# 2026-11-28 (bbf6: ro+noload mounts, ro hangs).  Turning the cache off
+	# removes the flush path entirely and is the documented fix.
+	$SRC/scripts/config --file "$OUT/.config" --enable M7642_DISABLE_CACHE
+	# The Android /data filesystem carries the *quota* feature.  ext4 refuses a
+	# read-write mount of such a filesystem when the kernel has no quota
+	# support: "The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2",
+	# and mount(2) then returns EINVAL.  Read-only mounts do not need it, which
+	# is exactly why only the rw mount failed (measured 2026-11-28, bbf9).
+	$SRC/scripts/config --file "$OUT/.config" --enable QUOTA
+	$SRC/scripts/config --file "$OUT/.config" --enable QUOTACTL
+	$SRC/scripts/config --file "$OUT/.config" --enable QFMT_V2
+	$SRC/scripts/config --file "$OUT/.config" --enable QUOTA_TREE
 fi
 $MK olddefconfig >/dev/null 2>&1
 

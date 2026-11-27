@@ -24,7 +24,13 @@
 
 ### ❌ 未解决（按优先级，2026-11-28 00:5x 重写）
 
-1. **文件系统层 —— 2026-11-28 01:0x 实测：ext4 挂得上。**
+1. ~~文件系统层~~ ✅ **2026-11-28 01:5x 完成**（`bbf11`）：`mount userdata rw` → 目录列表 →
+   4 KiB 写 → `fsync` → 读回**逐字节一致**（`diff=0`）→ `unlink` → 卸载 → **重挂仍成功**。
+   路上的四个"假障碍"（差一错误 / 没编 `EXT4_FS` / `noload`+脏日志 / **没编 `CONFIG_QUOTA`**）
+   与 `MMCDBG` printk 把回放拖成"看起来挂了"，都记在 [static/L-ext4-path.md](static/L-ext4-path.md) §12。
+   **基线变更**：文件系统实验请用 `linux-735-fs` 树（`mk-config.sh --with-fs`），
+   `emmc1` 基线保持不含 ext4/tmpfs/quota。
+   下面这条是历史（已被推翻）：
    `bbf5`（基线 + `EXT4_FS` + `TMPFS`）的介质记录：I/O 阶梯 15 档**全过**（含 1024 B@1024 的超级块读，
    magic `53ef`）、`mount tmpfs` **rc=0**、**`mount p22(system) ext4 ro noload` rc=0**、`umount` rc=0。
    剩下的只是两个具体错误码：`open /mnt/build.prop` → `ENOENT`、`mount p26(userdata) ext4 rw` → `EINVAL`
@@ -41,7 +47,11 @@
    **静态审计结论**见 [static/N-wifi-miu.md](static/N-wifi-miu.md)：我们的 EHCI split-register 补丁是对的，
    缺的是厂方**每次 DMA map 都做的 "MIU 写管道冲刷"**（厂方 4 处 + EHCI bulk 3 处，我们**一处都没有**）。
    另：`has_tt` 是**死代码** ⟹ `high-speed` 是硬编码常量，`m7642_has_tt` 从来没生效过。
-3. **SMP**：机制**已查明**，见 [static/M-smp-psci.md](static/M-smp-psci.md)：
+3. ~~SMP~~ ✅ **2026-11-28 02:0x 完成**（`smp2`）：DTS 加 `psci` 节点 + `enable-method="psci"`
+   并**去掉 bootargs 里的 `maxcpus=1`**（它一直是个临时限制）⟹ `PSCIv1.0 detected`、
+   `CPU1/2/3: Booted secondary processor`、**`SMP: Total of 4 processors activated`**。
+   顺带 eMMC 探测从 1.83 s 提前到 0.69 s。详见 [static/M-smp-psci.md](static/M-smp-psci.md) §5。
+   机制说明：
    厂方在 `tee_mode=optee` 时**在运行时把 `enable-method` 覆盖成 PSCI（`smc` → ATF）**，
    而本机 cmdline 正好有 `tee_mode=optee` ⟹ 我们一直在一个**固件没启用的协议**上做实验（邮箱三连败由此解释）。
    ATF **确定存在**（armfw 分区 + mboot 的 `smc` 交接 + `Security=OPTEE`），不必再花一发去验证。

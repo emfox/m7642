@@ -242,3 +242,78 @@ fs2_1 : ... m7642_fs_probe=1 ...
   与 system 的唯一区别是 **没加 `noload`** ⟹ 只可能是 journal 相关
   （我们的机器都是硬断电，`s_state` 不干净）。下一发：`mount rw + noload` 与 `mount ro` 各一次，
   把"journal 回放"和"rw 本身"分开。
+
+---
+
+## 11. 2026-11-28 01:4x：`userdata` 挂不上，卡在 **journal 回放**，而且它不是"挂死"是"爬"
+
+`bbf6`（`userdata` 四种挂法各一次）与 `bbf7`（关掉 eMMC 写缓存后重试）：
+
+| 挂法 | 结果 |
+|---|---|
+| `ro, noload` | **rc=0**，`readdir` 返回 `local/ misc/ app-asec/ system_de/ mediadrm/ ota/ app-ephemeral/ cache/` |
+| `rw, noload` | `EINVAL` —— **ext4 的固定行为**：卷 `needs_recovery` 时 `noload` + rw 直接 `-EINVAL`（"recovery required but noload specified"） |
+| `ro`（无 noload） | **超时 → 机器复位**（`bbf7`/`bbf8` 都一样） |
+| `rw` | 同前 |
+
+⟹ 唯一的拦路虎是 **journal 回放**，与块层、ext4、缓存都无关。
+`CONFIG_M7642_DISABLE_CACHE=y`（`bbf7`）**没有**改变结果 ⟹ 不是 `FLUSH_CACHE`。
+
+### 它不是死锁，是**太慢**——被我们自己的 printk 拖慢的
+
+`bbf8` 让 `give_up()` 在超时后把 dmesg 也写到介质（新仪器），拿回来的 164 段 dmesg **全是**：
+
+```
+<6>[  58.011948] MMCDBG: request opcode=18 flags=0xb5 arg=0x1f8f600 datalen=4096
+<6>[  58.020029] MMCDBG: request opcode=18 flags=0xb5 arg=0x1f8f610 datalen=4096
+...
+```
+
+两个结论：
+
+1. **arg 单调前进**（`0x1f8eed0 → 0x1f8f680`，每次 +8 块）⟹ 回放**在推进**，不是死循环；
+2. **每 4 KiB 一次 printk（8 ms/次 ≈ 500 KB/s）** ⟹ 是**打印**把回放拖成了"看起来挂了"。
+   而且这些打印把 128 KiB 的 printk 环**全部占满**，真正解释问题的消息被挤掉了。
+
+**已修**：`mstar_mci_request()` 里的 `MMCDBG` 与 CMD6 的 `dump_stack()` 现在由
+`m7642_mmcdbg` 开关控制，**默认关**（`mstar_mci_v5.c`，理由写在代码注释里）；
+`/init` 给两种无 `noload` 的挂载 300 s 超时（原来 30 s，必然不够）。
+
+### 下一发（`bbf9`）要看的三件事
+
+1. 关掉打印后回放能不能在 300 s 内走完；
+2. 走完之后 `mount rw`（无 noload）能不能成功 —— **只要成功一次并且干净 `umount`，
+   卷就变 clean，以后所有挂载都是秒级**（每次上机前 Android 都会重启，但它是"硬重启"，
+   不会 unmount `/data`，所以卷一直是脏的 —— 这就是为什么每一发都要重放）；
+3. 若仍然超时：量 journal 有多大（`s_journal_inum` 指向的 inode 的 `i_size`），
+   并按 500 KB/s 估算需要多久。
+
+---
+
+## 12. ✅ 2026-11-28 01:5x：**文件级读写通了**（目标 5 完成）
+
+`bbf11`（`--with-fs`，含 `CONFIG_QUOTA`/`QFMT_V2`/`QUOTA_TREE`）的介质记录，逐步：
+
+| 步骤 | 结果 |
+|---|---|
+| `mount userdata(rw)` | **rc=0**；dmesg：`recovery complete` → `mounted filesystem c34bd1be... r/w with ordered data mode. Quota mode: journalled.` |
+| `readdir /mnt` | `local/ misc/ app-asec/ system_de/ mediadrm/ ota/ app-ephemeral/ cache/` |
+| `create+write` 4096 B | `n=4096` |
+| `fsync` | `0` |
+| `read back` + 逐字节比对 | **`RESULT diff=0`（4 KiB 完全一致）** |
+| `unlink` | `0` |
+| `umount` | `0` |
+| **再挂一次** | `rc=0` —— 卷仍然可用 ⟹ 我们是**干净地**离开的 |
+| `stat` 已删文件 | `ENOENT` ✓ |
+
+### 这一条路上的四个"假障碍"（每一个都有确切的错误码/消息）
+
+| 现象 | 真因 | 修法 |
+|---|---|---|
+| 五发 `NO RETURN`，"连 tmpfs 都挂" | `p[16]` 差一错误 ⟹ 实际跑全档；且配置里没有 tmpfs/ext4；`/init` 比 eMMC 早 1.1 s | 修下标、`--with-fs`、`wait_dev` + `sleep(3)` |
+| `mount ext4` → `ENODEV` | 配置里没有 `CONFIG_EXT4_FS` | `--with-fs` |
+| `mount rw` → `EINVAL`（`noload`） | ext4 对"需要 recovery + noload + rw"的固定拒绝 | 不用 `noload`（或先让卷变 clean） |
+| `mount rw` → `EINVAL`（无 noload） | **`The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2`** —— 卷带 quota 特性 | `--with-fs` 打开 `QUOTA`/`QFMT_V2`/`QUOTA_TREE` |
+| `mount ro`（要回放）"挂住" | 不是死锁：回放每 4 KiB 一次 `MMCDBG` printk，把吞吐压到 ~500 KB/s，而且把 printk 环占满 | `m7642_mmcdbg` 开关（默认关）+ 超时 30 s → 300 s；实测回放 **9.4 s** 完成 |
+
+⟹ **目标 5 完成**：块设备 → buffer_head → ext4 → 目录项 → 文件读写 → fsync → 卸载/重挂，全部实测通过。

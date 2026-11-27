@@ -44,9 +44,21 @@ if [ "$mode" != raw ]; then
 fi
 
 if [ "$mode" = clear ]; then
-	sh_ '/vendor/bin/busybox dd if=/dev/zero of=/dev/block/by-name/dtb bs=512 seek=504 count=1 conv=notrunc 2>&1 | tail -1'
+	# Zero only the ring cursor and keep the boot counter: resetting the
+	# counter made two different runs both report boot 1, and then their
+	# stale ring slots could not be told apart (measured 2026-11-28 --
+	# bbf9's dump was mixed with bbf8's).  Slots are re-used round-robin,
+	# so the counter is the only thing that dates a record.
+	for blk in 504 505; do
+		sh_ "/vendor/bin/busybox dd if=/dev/block/by-name/dtb bs=512 skip=$blk count=1 2>/dev/null | /vendor/bin/busybox dd of=/data/local/tmp/h.bin bs=512 count=1 2>/dev/null" >/dev/null
+		sh_ "/vendor/bin/busybox dd if=/dev/zero of=/data/local/tmp/z.bin bs=512 count=1 2>/dev/null" >/dev/null
+		# magic(4) ver(4) boot(4) next(4) -> keep the first 12 bytes
+		sh_ "/vendor/bin/busybox dd if=/data/local/tmp/h.bin of=/data/local/tmp/n.bin bs=1 count=12 2>/dev/null" >/dev/null
+		sh_ "/vendor/bin/busybox dd if=/dev/zero of=/data/local/tmp/n.bin bs=1 seek=12 count=4 conv=notrunc 2>/dev/null" >/dev/null
+		sh_ "/vendor/bin/busybox dd if=/data/local/tmp/n.bin of=/dev/block/by-name/dtb bs=512 seek=$blk count=1 conv=notrunc 2>/dev/null" >/dev/null
+	done
 	sh_ 'sync; echo 3 > /proc/sys/vm/drop_caches'
-	echo "bb-read: header cleared (ring cursor and boot counter reset)"
+	echo "bb-read: ring cursors reset, boot counters kept"
 	exit 0
 fi
 

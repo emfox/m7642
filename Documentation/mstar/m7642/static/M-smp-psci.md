@@ -144,3 +144,42 @@ prepare_cpu @ 0xffffff8008087168:
 | 邮箱地址 `0x1F200A20`、三字、`0xbabe` | **实测**（源码 + 反汇编 + 厂方寄存器读数） |
 | 本机固件**实现**了 PSCI | **推测（高）**——取决于 ATF 的构建配置，本地无镜像可查 |
 | 邮箱在厂商运行时没被 arm 过 | **有对照的推论**（Android 上的读数里没有 `0xbabe`） |
+
+---
+
+## 5. ✅ 2026-11-28 02:0x：**4 个核都起来了**
+
+按 §3.1 + §3.2 做（DTS 根下加 `psci` 节点 + 四个 CPU 的 `enable-method = "psci"`），
+并把 bootargs 里的 **`maxcpus=1` 去掉**（它是 11-27 起就在的临时限制，不是硬件限制），
+一次上机（tag `smp2`）拿到：
+
+```
+psci: probing for conduit method from DT.
+psci: PSCIv1.0 detected in firmware.
+psci: Using standard PSCI v0.2 function IDs
+psci: Trusted OS migration not required
+psci: SMC Calling Convention v65535.65535
+smp: Bringing up secondary CPUs ...
+CPU1: Booted secondary processor 0x0000000001 [0x411fd090]
+CPU2: Booted secondary processor 0x0000000002 [0x411fd090]
+CPU3: Booted secondary processor 0x0000000003 [0x411fd090]
+smp: Brought up 1 node, 4 CPUs
+SMP: Total of 4 processors activated.
+```
+
+顺手的变化：eMMC 探测从 **1.83 s** 提前到 **0.69 s**（多核后 `mmc_rescan` 不再和单核抢时间）。
+
+### 过程中的两个坑（都别再踩）
+
+1. **`maxcpus=1` 藏在 bootargs 里**：11-27 起它一直在。加完 `psci` 节点后第一发（`smp1`）
+   仍然是 `Total of 1 processors activated`，看着像"PSCI 认到了但起不来"——其实是自己限制的。
+   **判读 PSCI 之前先 `grep maxcpus` 那张镜像的 cmdline。**
+2. **归档镜像重名**：`out/smp2-readback.dmesg.txt` 是 **11-27 那个老 `smp2`** 的残留，
+   里面是邮箱路径的 `CPU1: no ack`，差点被当成"这次也没起来"。**读回之前先看 mtime，
+   或者干脆只信介质黑匣子的 boot 号。**
+
+### 结论
+
+`smp.md` §八 的三条实测（邮箱无 ack、stub 不被执行、SRAM 是 deadbeef）现在有了统一的解释：
+**固件走的是 PSCI，邮箱那套协议在这台机器上根本没被 arm 过。** 邮箱代码保留在树里，
+但它不是这台机器的路径。

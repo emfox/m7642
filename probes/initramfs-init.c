@@ -20,6 +20,8 @@
 #include <sys/types.h>
 #include <time.h>
 #include <sys/ioctl.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 #define REPORT_PA 0x23081000UL
 #define LOG_PA    0x23082000UL
@@ -673,6 +675,46 @@ static void bb_log(uint32_t tag, const char *fmt, ...)
 #define BB_STEP(...)	bb_log(BB_TAG_STEP, __VA_ARGS__)
 #define BB_DONE(...)	bb_log(BB_TAG_RESULT, __VA_ARGS__)
 
+/*
+ * Put the kernel log on the medium.
+ *
+ * Everything the kernel printed (PSCI probing, EHCI messages, mmc warnings,
+ * the driver's own dump_stack traces) otherwise only lives in DRAM, and Android
+ * zeroes those pages while booting.  Chunked into 480-byte records it survives
+ * a hang, a panic and a power cycle -- which is what the SMP and WiFi rounds
+ * need, since their interesting output happens long before /init.
+ *
+ * Cost: ~90 records for a 40 KiB log, each one pwrite+fsync (~30 ms here), so
+ * ~3 s.  Only call it at the end of a probe, never before a risky step.
+ */
+#define BB_TEXT_MAX	400	/* keeps "%d/%d " prefix inside text[480] */
+
+static void bb_dump_dmesg(void)
+{
+	static char buf[LOG_MAX];
+	long n, off;
+	int chunk = 0;
+
+	n = syscall(SYS_syslog, 3 /* READ_ALL */, buf, sizeof(buf) - 1);
+	if (n <= 0) {
+		BB_DONE("dmesg: nothing to dump (%ld)", n);
+		return;
+	}
+	BB_STEP("dmesg: dumping %ld bytes to the medium", n);
+	for (off = 0; off < n; off += BB_TEXT_MAX) {
+		char line[BB_TEXT_MAX + 24];
+		int l = (int)(n - off);
+
+		if (l > BB_TEXT_MAX)
+			l = BB_TEXT_MAX;
+		/* the chunk index makes a truncated tail obvious */
+		snprintf(line, sizeof(line), "dmesg %03d: %.*s", chunk++, l,
+			 buf + off);
+		bb_log(BB_TAG_TEXT, "%s", line);
+	}
+	BB_DONE("dmesg: %d chunks written", chunk);
+}
+
 static int cmdline_has(const char *key)
 {
 	char b[2048];
@@ -690,6 +732,7 @@ static int cmdline_has(const char *key)
 
 static void sw_reset(void);
 static void wdt_disarm(void);
+static void bb_dump_dmesg(void);
 
 /*
  * A step that may never return.
@@ -734,6 +777,12 @@ static void give_up(const char *name, int secs)
 		memcpy(repp, &r, sizeof(r));
 		msync(repp, 0x1000, MS_SYNC);
 	}
+	/* Now try the same log on the medium.  The parent is alive (it is the
+	 * child that is stuck), so this usually works -- and unlike DRAM it
+	 * survives the power cycle that follows.  If the stuck request also
+	 * blocks this write, the step records above are already safe. */
+	bb_dump_dmesg();
+
 	wdt_disarm();
 	sw_reset();
 	/* sw_reset() returns only if the SoC did not reset.  Then the hardware
@@ -1002,6 +1051,47 @@ static void s_mount_userdata(void)
 	}
 }
 
+static void s_mount_ud_ro_noload(void)
+{
+	sr->rc = mount("/dev/mmcblk0p26", FS_MNT, "ext4", MS_RDONLY, "noload");
+	sr->err = sr->rc ? errno : 0;
+}
+
+static void s_mount_ud_ro(void)
+{
+	sr->rc = mount("/dev/mmcblk0p26", FS_MNT, "ext4", MS_RDONLY, NULL);
+	sr->err = sr->rc ? errno : 0;
+}
+
+static void s_mount_ud_rw_noload(void)
+{
+	sr->rc = mount("/dev/mmcblk0p26", FS_MNT, "ext4", 0, "noload");
+	sr->err = sr->rc ? errno : 0;
+}
+
+/* What is actually at the mount point?  build.prop came back ENOENT even
+ * though it sits at the root of the system partition, so stop guessing and
+ * print a few names. */
+static void s_list_root(void)
+{
+	DIR *d = opendir(FS_MNT);
+	struct dirent *e;
+	int n = 0;
+
+	sr->rc = d ? 0 : -1;
+	sr->err = d ? 0 : errno;
+	if (!d)
+		return;
+	while ((e = readdir(d)) != NULL && n < 8) {
+		BB_DONE("fs: [%s]", e->d_name);
+		n++;
+	}
+	closedir(d);
+	sr->n = n;
+	if (!n)
+		BB_DONE("fs: mount point is EMPTY");
+}
+
 static void s_write_file(void)
 {
 	static uint8_t wbuf[4096];
@@ -1055,6 +1145,15 @@ static void s_read_back(void)
 	} else {
 		sr->rc = -2;
 	}
+}
+
+static void s_stat_file(void)
+{
+	struct stat st;
+
+	sr->rc = stat(FS_FILE, &st);
+	sr->err = sr->rc ? errno : 0;
+	sr->n = sr->rc ? -1 : (long)st.st_size;
 }
 
 static void s_unlink(void)
@@ -1117,31 +1216,73 @@ static void fs_probe(void)
 		return;
 
 	/* --- 2) read-write mount of userdata: create/write/fsync/read/unlink --- */
+	/*
+	 * --- 2) userdata: a real read-write filesystem, then one file through it
+	 *
+	 * History (2026-11-28, bbf6..bbf10): every failure here had a mundane
+	 * cause, and each one is now gone:
+	 *   - rw + noload -> EINVAL: ext4 refuses to mount read-write without
+	 *     replaying a journal that says "recovery required";
+	 *   - ro (replay) took 30 s+ and looked like a hang: it was the driver's
+	 *     per-request printk throttle (removed) plus a 30 s timeout (raised);
+	 *   - rw (replay) -> EINVAL: "The kernel was not built with CONFIG_QUOTA
+	 *     and CONFIG_QFMT_V2" -- the fs carries the quota feature (fixed by
+	 *     --with-fs enabling QUOTA/QFMT_V2/QUOTA_TREE).
+	 *
+	 * So: try the honest rw mount first, fall back to rw+noload, and do the
+	 * file test on whichever succeeds.
+	 */
 	BB_STEP("fs: mount userdata(rw)");
-	run_step("mount userdata rw", 30, s_mount_userdata);
-	if (sr->rc || stage <= 3)
-		return;
+	run_step("mount userdata rw", 300, s_mount_userdata);
+	if (sr->rc) {
+		BB_STEP("fs: mount userdata(rw, noload) instead");
+		run_step("mount userdata rw noload", 300, s_mount_ud_rw_noload);
+	}
+	if (sr->rc) {
+		BB_STEP("fs: mount userdata(ro, noload) -- read-only last resort");
+		run_step("mount userdata ro noload", 60, s_mount_ud_ro_noload);
+	}
+	if (sr->rc)
+		goto bb_out;
+
+	BB_STEP("fs: list the root");
+	run_step("list userdata", 20, s_list_root);
 
 	BB_STEP("fs: create+write %s", FS_FILE);
-	run_step("create+write", 30, s_write_file);
+	run_step("create+write", 60, s_write_file);
 	if (stage <= 4)
 		goto fs_out;
 
 	BB_STEP("fs: fsync");
-	run_step("fsync", 30, s_fsync_file);
+	run_step("fsync", 60, s_fsync_file);
 	if (stage <= 5)
 		goto fs_out;
 
 	BB_STEP("fs: read back + compare");
-	run_step("read back", 30, s_read_back);
+	run_step("read back", 60, s_read_back);
 	BB_DONE("fs: RESULT diff=%d (0 = identical, >0 = first bad byte, -2 = short read)",
 		sr->rc);
 
 	BB_STEP("fs: unlink");
-	run_step("unlink", 20, s_unlink);
+	run_step("unlink", 30, s_unlink);
 fs_out:
 	BB_STEP("fs: umount %s", FS_MNT);
-	run_step("umount", 20, s_umount);
+	run_step("umount", 60, s_umount);
+
+	/* And once more, from scratch: the file must be gone after unlink, and a
+	 * second mount must still work (i.e. we left the fs clean). */
+	BB_STEP("fs: re-mount to check the fs is still usable");
+	run_step("re-mount userdata rw", 300, s_mount_userdata);
+	if (sr->rc == 0) {
+		BB_STEP("fs: stat the file that was unlinked");
+		run_step("stat after unlink", 20, s_stat_file);
+		BB_STEP("fs: umount again");
+		run_step("umount again", 60, s_umount);
+	}
+bb_out:
+	/* Last thing we do: the kernel log on the medium, so a later hang (or
+	 * the next round's investigation) has the driver's own messages. */
+	bb_dump_dmesg();
 	BB_DONE("fs: done");
 }
 
