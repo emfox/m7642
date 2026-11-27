@@ -125,3 +125,33 @@ tools/host/build-image.sh linux-735-wifi wf1
 
 判读：`m7642_xiu` 打印的**出错地址**是分水岭 —— 落在 `0x0340_0000` 段（我们那个 4 MiB
 USB DMA 池）就是**池内野指针**（H1：HC 读到旧描述符）；落在别处就是 HC 走到了野地址。
+
+---
+
+## 6. wf1（2026-11-28 02:10）：WiFi 配置的树是**漂过的**，这一发没数据
+
+`wf1` = `linux-735-wifi` 树 + 新仪器 + `m7642_bulk_test=1`。结果：**报告页空、介质一条记录也没有**。
+
+原因（静态查出，不用再上机）：
+
+```
+linux-735-wifi/.config 里没有 CONFIG_MSTAR_M7642_PARTITION
+```
+
+没有分区解析器 ⟹ 这块既无 MBR 也无 GPT 的盘**一个分区节点都不会有** ⟹
+`/dev/mmcblk0p12` 不存在 ⟹ 介质黑匣子无从落笔（而 `/init` 里所有分区路径也全失败）。
+这正是 `emmc1` 基线当初踩过、并写进 `RULES.md §5` 的那个坑；
+`preflight.sh` 只校验 `linux-735-base` 的 `.config` 与基线一致、
+以及 `linux-735-wifi` 的"effective config"哈希，**不校验它是否还带分区解析器**。
+
+### 下一发的第一步（先修配置，再谈 bulk）
+
+```sh
+# 以基线为底，再打开 WiFi 需要的东西（不要再用 11-27 那份 wifi .config）
+K=~/coding/m7642-build/kernel/linux-735-wifi tools/host/mk-config.sh --with-wifi
+```
+
+`--with-wifi` 还没写进 `mk-config.sh`，要加的就是：`MT7663U=m`、`MT76x0U`/`MT76_CONNAC_LIB` 等
+模块、`CFG80211=m`、`MAC80211=m`，**并且在 `verify()` 里断言 `CONFIG_MSTAR_M7642_PARTITION=y`
+与 `CONFIG_MMC_BLOCK_MINORS=32`**（这两条是"有没有分区节点"的全部）。
+修好之后再跑 §5 的 `wf1`→`wf2` 流程，判据仍然是 `m7642_xiu` 打出的出错地址。
