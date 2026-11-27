@@ -67,7 +67,11 @@ eff(){ sort "$1" 2>/dev/null | grep -E '^CONFIG_[A-Z0-9_]+=(y|m)$' \
 # The exact-match check below is the stronger one: it catches drift that the
 # y/m-only hash cannot see.
 BASELINE_CFG=$ROOT/probes/configs/m7642-735-emmc.config
-for pair in "linux-735-base:a5b54874" "linux-735-wifi:26df3b9c"; do
+# 2026-11-28: linux-735-wifi moved to the --with-wifi profile (regenerated from
+# the archived wifi base, which had earlier lost CONFIG_MSTAR_M7642_PARTITION --
+# no partitions at all, and the media logger had nowhere to write).  The
+# recorded value is the effective hash of probes/configs/m7642-735-wifi2.config.
+for pair in "linux-735-base:a5b54874" "linux-735-wifi:c0500146"; do
 	tree=${pair%%:*}; want=${pair##*:}
 	if [ -d "$BUILD/kernel/$tree" ]; then
 		got=$(eff "$BUILD/kernel/$tree/.config")

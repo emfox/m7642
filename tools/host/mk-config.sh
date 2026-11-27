@@ -101,6 +101,11 @@ fi
 # Without CONFIG_TMPFS the control mount fails with EINVAL (shmem registers
 # "tmpfs" but rejects every option), i.e. the control proves nothing.
 if [ "${WITH_WIFI:-0}" = 1 ]; then
+	# The archived wifi base still points the built-in initramfs at a host
+	# /tmp directory from an old experiment; the WiFi images use their own
+	# initramfs (it carries /bulk-test and the modules).
+	$SRC/scripts/config --file "$OUT/.config" --set-str INITRAMFS_SOURCE \
+		"$HOME/coding/m7642-build/initramfs-mt76"
 	# The wireless stack is not reachable from the baseline at all: without
 	# CONFIG_NETDEVICES (and WLAN/WIRELESS above it) olddefconfig silently
 	# drops every one of these again, which is exactly how the 11-26 round

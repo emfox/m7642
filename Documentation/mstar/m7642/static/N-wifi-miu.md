@@ -163,3 +163,33 @@ emmc 基线起 —— 基线 `CONFIG_NET` 是关的，从它出发无线符号�
 模块、`CFG80211=m`、`MAC80211=m`，**并且在 `verify()` 里断言 `CONFIG_MSTAR_M7642_PARTITION=y`
 与 `CONFIG_MMC_BLOCK_MINORS=32`**（这两条是"有没有分区节点"的全部）。
 修好之后再跑 §5 的 `wf1`→`wf2` 流程，判据仍然是 `m7642_xiu` 打出的出错地址。
+
+---
+
+## 7. wf1→wf6（2026-11-28 06:0x）：**usbfs 这条测试路径从来没发出过一个 URB**
+
+六发，全部有介质记录（boot 6..11），逐步逼出三个**仪器自己的**问题：
+
+| # | 现象 | 真因 | 状态 |
+|---|---|---|---|
+| 1 | `wf1` 零记录 | `linux-735-wifi/.config` 丢了 `CONFIG_MSTAR_M7642_PARTITION` | 已修（`--with-wifi` 从归档 wifi 配置起 + `verify()` 断言） |
+| 2 | `wf2/3` `device/endpoint not found (fd=-1 ep=-1)` | `bulk-test.c` 用 `strtol(buf, NULL, 0)` 读 sysfs 的 `idVendor`（`"0e8d"`）—— base 0 把前导 `0` 当**八进制**，解析成 0，永远不等于 `0x0e8d` | 已修（新增 `read_sysfs_hex()`，base 16） |
+| 3 | `wf4/5` `open /dev/bus/usb/001/002 -> errno=2` | 没挂 usbfs 时这些节点**不存在**（devtmpfs 不建） | 已加 `mkdir` + `mount("usbfs", ...)` |
+| 4 | `wf6` `usbfs mount failed: errno=19` | 这份内核里 `mount(2)` 不认 `usbfs` 这个 fstype（`drivers/usb/core/devio.c:774` 确实注册了 `"usbfs"`，但本配置下拿不到） | **未解决** |
+
+### 这条结论必须写下来
+
+**11-27 那批 `bt1r`/`bt2r` 的"bulk 硬挂"结论不能归因于 usbfs 测试**：
+因为第 2 条那个 hex bug 从那时起就在，`find_device()` 只会返回 -1，
+`bulk-test` **一次 URB 都没提交过**，它每次都是自己退出的。
+真正的"整机硬挂"记录来自**加载 mt76 模块后跑真实流量**那一批（那批是另一条路径，结论不受影响）。
+
+### 下一步（两条，都便宜）
+
+1. **先确认 usbfs 到底能不能用**：在 Android 上 `su -c 'mount -t usbfs none /mnt'`（或 `cat /proc/filesystems | grep usb`）。
+   一个只读命令就能知道这份内核有没有注册 usbfs；若有，在 `/init` 里按
+   `mount("usbfs", "/dev/bus/usb", "usbfs", 0, NULL)` 的**返回值分别处理**（现在只是打一行日志）。
+2. **绕开 usbfs**：视频是 `m7642_load_mods` 那条路 —— 加载 mt7663u 之后让真实流量触发，
+   配合已就位的 `hcd->has_tt`、`ehci_mstar_drain_writes()` 两处、以及 `m7642_xiu`
+   （命中 XIU 超时会打印地址并 panic → 交接 → 可读回）。**这条路不依赖 usbfs**，
+   而且它就是"整机硬挂"的原始场景。

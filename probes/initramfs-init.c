@@ -1295,6 +1295,15 @@ int main(void)
 	mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
 	mount("proc", "/proc", "proc", 0, NULL);
 	mount("sysfs", "/sys", "sysfs", 0, NULL);
+	/* usbfs: the bulk test opens /dev/bus/usb/BBB/DDD, and with nothing
+	 * mounting usbfs the path simply does not exist (devtmpfs does not
+	 * create the USB device nodes here -- measured: open() returned ENOENT
+	 * even though the dongle had enumerated).  usbfs synthesises
+	 * /dev/bus/usb/<bus>/<dev> for every connected device. */
+	mkdir("/dev/bus", 0755);
+	mkdir("/dev/bus/usb", 0755);
+	if (mount("usbfs", "/dev/bus/usb", "usbfs", 0, NULL) != 0)
+		kmsg("m7642: usbfs mount failed: errno=%d", errno);
 
 	/* m7642_wdt_ms=N: arm the hardware watchdog for N ms and never kick it. */
 	{
@@ -1468,14 +1477,43 @@ int main(void)
 				while (*q && *q != ' ' && j < 7)
 					mode[j++] = *q++;
 				mode[j] = 0;
-				kmsg("m7642: bulk-test: running mode %s", mode);
-				usleep(3000 * 1000);	/* let USB enumerate */
-				if (fork() == 0) {
+				pid_t bp;
+				int waited = 0;
+
+				/* On the medium, not just in dmesg: a bulk URB that
+				 * wedges the controller takes the whole box with it,
+				 * and then only the medium is left. */
+				BB_STEP("bulk-test: mode %s, letting USB enumerate", mode);
+				usleep(3000 * 1000);
+				BB_STEP("bulk-test: mode %s, submitting now", mode);
+				bp = fork();
+				if (bp == 0) {
 					execl("/bulk-test", "bulk-test", mode, NULL);
 					_exit(127);
 				}
-				sleep(6);
-				kmsg("m7642: bulk-test: parent survived mode %s", mode);
+				/* Wait, but not forever: if the child never returns the
+				 * box is wedged, and the parent's only useful move is
+				 * to get the kernel log onto the medium and reset.
+				 * give_up() does exactly that (it is what made the
+				 * journal-replay diagnosis possible). */
+				while (waited < 60 && bp > 0) {
+					int st;
+
+					if (waitpid(bp, &st, WNOHANG) == bp)
+						break;
+					usleep(500 * 1000);
+					waited++;
+				}
+				if (bp > 0 && waited >= 60) {
+					BB_DONE("bulk-test: mode %s STILL RUNNING after 60 s",
+						mode);
+					give_up("bulk-test", 60);
+				}
+				BB_DONE("bulk-test: parent survived mode %s (after %d s)",
+					mode, waited / 2);
+				/* The child logs through /dev/kmsg; without this the
+				 * reason it bailed out early is lost with DRAM. */
+				bb_dump_dmesg();
 			}
 			if (cn > 0 && strstr(cb, "m7642_reset_probe")) {
 				/* eMMC first, in a child: if the write hangs (the
