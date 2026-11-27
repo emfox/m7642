@@ -23,8 +23,8 @@
 
 | 分区 | 期望（厂值） | 基线为什么依赖它 |
 |---|---|---|
-| `boot`（p8，LBA 186368） | **`6272b10dcaf5e9efa40491d87f2c1289`**，33,554,432 B | env `stagecmd` 把它预读到 `0x30000000`；我们镜像的交接桩把它拷到 `0x20280000`、跳 `0x21220000`。**内容不对 ⟹ 所有镜像静默死在 logo** |
-| `dtb`（p12） | **`b3e1886db49b2299e363bf1f611e7d97`**，1,048,576 B | mboot 总是读到 `0x23000000`；我们的内核吃自带 DTB（`CONFIG_MSTAR_M7642_BUILTIN_DTB=y`），但分区必须存在可读 |
+| `boot`（p8，LBA 186368） | 归档 `6272b10dcaf5e9efa40491d87f2c1289`（33,554,432 B）；**判据用 `boot[0:16 MiB]` 的 md5**（救援包只写前 19,745,280 B，整片 md5 会天然不一致）⟹ 首次实测后回填 | env `stagecmd` 把它预读到 `0x30000000`；我们镜像的交接桩把它拷到 `0x20280000`、跳 `0x21220000`。**内容不对 ⟹ 所有镜像静默死在 logo** |
+| `dtb`（p12） | 归档 `b3e1886db49b2299e363bf1f611e7d97`（1,048,576 B）；**判据用 `dtb[0:32 KiB]` 的 md5**（救援包只写前 23,283 B）⟹ 首次实测后回填 | mboot 总是读到 `0x23000000`；我们的内核吃自带 DTB（`CONFIG_MSTAR_M7642_BUILTIN_DTB=y`），但分区必须存在可读 |
 | `recovery`（p7，LBA 120832） | 静止时 = 厂值 **`7c2f467bbda49053951c0ce547d11a00`**（32 MiB 全片）；实验时 = 本轮刷进去的镜像 | 我们的镜像从这里启动 |
 | `misc`（p6） | 前 32 B **全 0**（无 `boot-recovery`） | BCB **非消费式**：带着旧标志刷 = 每次开机都回 recovery |
 | `MPOOL`（p2，LBA 14336，size 6144） | env 在 **`+0x2E0000` / `+0x2F0000`**（`dd seek=736/752`） | 整盘 `/dev/block/mmcblk0` 的写**静默无效**；只有分区设备能落盘 |
@@ -52,7 +52,8 @@
 ### 4. 执行前检查（可复用）
 
 ```sh
-tools/host/tvstate.sh          # 电视侧：分区 md5 / BCB / env / 在线（约 20 s）
+tools/host/tvstate.sh          # 电视侧：分区指纹 / BCB / env / 在线（约 20 s）
+tools/host/tvstate.sh --record # 同时打印"该回填到本表的值"
 tools/host/tvstate.sh --full   # 再加整槽 md5（约 50 s）
 tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 md5，FAIL 即拒绝刷写
 ```

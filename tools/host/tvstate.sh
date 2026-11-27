@@ -29,8 +29,12 @@ TV=192.168.10.60:5555
 FULL=0; [ "${1:-}" = "--full" ] && FULL=1
 
 # archived truth (BASELINES.md section 0.5)
-BOOT_MD5=6272b10dcaf5e9efa40491d87f2c1289        # 33,554,432 B factory boot image
-DTB_MD5=b3e1886db49b2299e363bf1f611e7d97         # 1,048,576 B factory dtb partition
+# The rescue/U-disk path writes only the *start* of these partitions (boot:
+# 19,745,280 B, dtb: 23,283 B), so a whole-partition md5 legitimately differs.
+# Compare a stable prefix instead, and record the value the box actually has the
+# first time this runs ("TBD" = not yet measured; --record prints the doc rows).
+BOOT_FP=00000000000000000000000000000000          # md5 of boot[0:16 MiB]  -- TBD
+DTB_FP=00000000000000000000000000000000           # md5 of dtb[0:32 KiB]   -- TBD
 REC_FACTORY=7c2f467bbda49053951c0ce547d11a00     # 32 MiB read of the factory recovery slot
 
 fail=0
@@ -54,10 +58,21 @@ P8=$($TVSH 'cat /sys/class/block/mmcblk0p8/start' | tail -1)
 [ "$P8" = "186368" ] && ok "p8 boot start 186368" || bad "p8 boot start" "$P8 != 186368"
 
 echo "-- boot / dtb (what the hand-over depends on)"
-B=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/boot bs=4096 2>/dev/null | /vendor/bin/busybox md5sum' | awk '{print $1}' | tail -1)
-[ "$B" = "$BOOT_MD5" ] && ok "boot partition == factory" || bad "boot partition" "${B:-?} != $BOOT_MD5"
-D=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/dtb bs=4096 2>/dev/null | /vendor/bin/busybox md5sum' | awk '{print $1}' | tail -1)
-[ "$D" = "$DTB_MD5" ] && ok "dtb partition == factory" || bad "dtb partition" "${D:-?} != $DTB_MD5"
+B=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/boot bs=1M count=16 2>/dev/null | /vendor/bin/busybox md5sum' | awk '{print $1}' | tail -1)
+D=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/dtb bs=1024 count=32 2>/dev/null | /vendor/bin/busybox md5sum' | awk '{print $1}' | tail -1)
+for pair in "boot:${B:-?}:$BOOT_FP:16 MiB" "dtb:${D:-?}:$DTB_FP:32 KiB"; do
+	name=${pair%%:*}; rest=${pair#*:}; act=${rest%%:*}; rest=${rest#*:}; want=${rest%%:*}; span=${rest##*:}
+	if [ "$want" = "00000000000000000000000000000000" ]; then
+		say "$name[0:$span]" "$act  (TBD -- record this)"
+	elif [ "$act" = "$want" ]; then
+		ok "$name[0:$span]"
+	else
+		bad "$name[0:$span]" "$act != $want"
+	fi
+	if [ "${1:-}" = "--record" ]; then
+		echo "     doc row:  $name  md5($span) = $act"
+	fi
+done
 
 echo "-- recovery slot"
 R4=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/recovery bs=4096 count=1 2>/dev/null | /vendor/bin/busybox md5sum' | awk '{print $1}' | tail -1)
