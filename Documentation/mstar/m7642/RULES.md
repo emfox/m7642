@@ -245,3 +245,39 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
 3. 盘上文件名必须**一字不差**是 `V8-T652T03-LF1V147.bin`（前缀 `V8-` + 后缀 `.bin`），
    根目录只允许一个 `.bin`；包正确性**按 md5 认**（`rescue-fast.bin` = `7e8ef7a7…`，47,263,776 B）。
 4. 反过来也记一条：**"env 被重写"不能当作"U 盘被读了"的证据** —— 我据此做的推断是错的。
+
+## 六·补十一、2026-11-27：★ 根因 —— `recoverycmd` 必须带 `run stagecmd`
+
+`backups/fix/rescue-fast.bin` 的脚本最后四行是：
+
+```
+setenv bootcmd     mmc read.p 0x23000000 dtb 0x00100000\; mmc read.p 0x25000000 boot     0x02000000\; bootm 0x25000000
+setenv recoverycmd mmc read.p 0x23000000 dtb 0x00100000\; mmc read.p 0x25000000 recovery 0x02000000\; bootm 0x25000000
+setenv WDT_ENABLE 0
+saveenv
+```
+
+它把 `recoverycmd` 覆盖成**不含 `run stagecmd`** 的版本。而我们的镜像靠 mboot 把厂内核预读到
+`0x30000000`：交接桩 `probes/handoff/abort-postmmu.S` 做的是
+`copies the staged factory kernel (0x30000800 -> 0x20280000, 0x12d4a00 bytes)`，
+然后 `b 0x21220000`。没有 `run stagecmd` ⟹ 那块是垃圾 ⟹ **跳进去必死**。
+
+⟹ 这解释了 2026-11-27 上午第一次救援之后**所有**镜像（含最老的 `bl1`）同一症状失败：
+mboot 自己的 logo、无 adb、功率恒定。
+
+**修法**（远程改 env 走不通：整盘 `/dev/block/mmcblk0` 写是静默无效的，MPOOL 里的 env 块
+在 p2 末尾 `0x2E0000`/`0x2F0000`，用 `mmcblk0p2` 写能落盘，但过一会儿又会被改回去）：
+
+```sh
+tools/host/rescue/mk-envfix-bin.py backups/fix/rescue-fast.bin backups/fix/rescue-envfix.bin
+```
+
+它保留原包 payload 逐字节不变（偏移不变），只换 16 KiB 脚本并重算 header CRC，
+把 `recoverycmd` 改成文档里那条**已验证可用**的 126 字符版本：
+
+```
+mmc erase.p misc; mmc read.p 0x23000000 dtb 0x100000; mmc read.p 0x25000000 recovery 0x2000000; run stagecmd; bootm 0x25000000
+```
+
+⚠ **恢复包可以改，但文件名/位置纪律见六·补十**：只许把旧包移到 `bak/`，并在同一条回复里
+写清"怎么改回去"。
