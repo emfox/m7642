@@ -349,6 +349,18 @@ static void emmc_probe(void)
 			sscanf(nb0, "%u:%u", &ma, &mi);
 			res[11] = (ma << 16) | mi;
 		}
+		/* Dump /proc/partitions verbatim: it names every registered disk
+		 * with the major:minor the kernel actually assigned, which ends the
+		 * guessing about what /dev/mmcblk0 points at. */
+		{
+			int pf = open("/proc/partitions", O_RDONLY);
+			int pr = 0;
+			if (pf >= 0) {
+				pr = read(pf, (void *)&res[16], 192);
+				close(pf);
+			}
+			res[15] = (uint32_t)(pr > 0 ? pr : 0);
+		}
 		/* and what does a plain open of the devtmpfs node say? */
 		{
 			int tf = open("/dev/mmcblk0", O_RDWR);
