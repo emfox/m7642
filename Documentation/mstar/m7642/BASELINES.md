@@ -146,7 +146,9 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 > [static/D-conclusion.md](static/D-conclusion.md)）。全库 668 张扫过，入口有致命缺陷的只有 6 张：
 > `ep2`、`hov1`、`hov2`、`hov3`、`fac1`、`rst1` —— 症状是 `code0 = udf #0` 和/或
 > 桩错位一个 `page_size`，**它们从来没被执行过，所以任何"NO RETURN"都不构成证据**。
-> `ep1`/`ep3` 是同类里结构正确的（`ep3` 为本次重出）。
+> 同类里**结构正确**的是 `ep1`（`code0` 用无害指令、`code1` 是 `bl` 且目标处真有桩）。
+> 这批裸机桩容器（`ep*` / `hov*`）在 2026-11-27 晚清理时已删，**结论留在 `check-image.sh` 的断言里**：
+> `code0` 不得为 `udf #0`，`code1` 的目标必须真落在桩上（差一个 `page_size` 的错已经害过两次）。
 > 另有 **`wb-*` 22 张不是阶梯**（"记录+交接"，tramp 压在 `_raw_spin_trylock*` /
 > `queued_spin_lock_slowpath` 正文上，无 `.meta`，`TRAMP_AT` 陈旧）⟹ **不许当台阶、不许当回退**。
 
