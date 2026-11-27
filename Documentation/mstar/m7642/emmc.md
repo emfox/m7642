@@ -538,3 +538,54 @@ m7642: wtest: RESULT nw=4096 nr=4096 diff=1          # diff=1 ⟹ 0 字节不同
 * 把写测试扩到 **多块 / 跨页 / 非对齐**（现在只验了 1 块 4096 B，对齐）；
 * 写 **userdata 尾部**再验一次（现在落在 recovery 槽里，虽然是我们自己的区，但那是"会被覆盖"的地方）；
 * 我们内核的 `fsync` 路径耗时 ~1.0 s/4 KiB（`FLUSH_CACHE` 忙等），要看大规模写是否可接受。
+
+---
+
+# 文件级读写：已实现，但**任何 mount 都会把机器挂死**（2026-11-27 23:2x–23:5x）
+
+## 做了什么
+
+`/init` 里新增 `m7642_fs_probe`（分档，`m7642_fs_probe=N`）：
+
+| 档 | 动作 |
+|---|---|
+| 0/1 | **tmpfs 对照**：`mount("none","/mnt","tmpfs")` + 建文件 + 写 5 B |
+| 2 | `mount(p22 system, ext4, ro, noload)` + 读 `build.prop` |
+| 3 | `mount(p26 userdata, ext4, rw)` |
+| 4/5 | `mkdir`、`open(O_CREAT)`、`write 4 KiB`、`fsync` |
+| 6 | `pread` 读回比对、`unlink`、`umount` |
+
+写文件走的是**文件系统**，不再裸写分区扇区——这正是你要的"更安全"的形态。
+
+## 结果：**连 tmpfs 都挂**
+
+| 档 | 结果 |
+|---|---|
+| 1（只 tmpfs） | ❌ NO RETURN |
+| 2（ext4 ro + noload） | ❌ NO RETURN |
+| 2'（ext4 ro，无 noload） | ❌ NO RETURN |
+
+⟹ **不是 ext4 的问题**，是 `mount()` 这条路径本身（或紧随其后的一步）。
+
+## 已经排除的三条（都有实测）
+
+1. **不是大块读**：读尺寸阶梯（4 KiB→512 KiB，每步先把进度写到 dtb 分区 256 KiB 处再读）
+   跑完最后一步 —— 介质上的标记是 `M764 | step=8 | size=0x80000 | ok=1`，即 **512 KiB 读成功**。
+2. **不是"睡着的挂死任务"**：加 `hung_task_panic=1 hung_task_timeout_secs=10`
+   （`CONFIG_DETECT_HUNG_TASK=y` 已开）**没有 panic** ⟹ 卡住的不是 D 状态睡眠，而是 **CPU 在转圈**。
+   这与驱动的**轮询模式**吻合：`ENABLE_eMMC_INTERRUPT_MODE=0`，`eMMC_FCIE_WaitEvents()` 是忙等，
+   读不完成就永远转，既不 panic 也不超时。
+3. **不是厂方没这么用**：厂内核把 `system/vendor/userdata/cache/…` 全部 ext4 挂着（选项很普通），
+   同一块硬件没问题。
+
+## 下一步（明确，不是猜）
+
+对着 **4.9 的 `eMMC_FCIE_WaitEvents` 与 `eMMC_CMD17/18` 实现**逐行比对我们移植版：
+mount 的第一次 I/O 走的是 **buffer_head（`sb_bread`，块大小 1024）**，而我们已验证成功的是
+**页缓存路径（`kernel_read`，4 KiB 对齐）**。两者在驱动里落到哪个分支、`JOB_BLK_CNT`
+（`dmalen>>9`）在 1024 B 时算成几块、以及轮询超时后的错误处理，都是候选点。
+**仪器已经就位**：读尺寸阶梯 + 介质上的进度标记（挂死也不丢），把同样的手法接到
+"块大小 1024 / 非 4 KiB 对齐"的读上即可定位。
+
+> 注：这不影响 `emmc1` 基线——那个基线的写能力是**块设备层**验证过的（4 KiB 写 + fsync + 读回 +
+> 厂内核介质交叉验证），文件系统层是**新增能力**，还没打通。

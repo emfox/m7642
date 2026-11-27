@@ -477,6 +477,140 @@ static int r_probe_parts(uint32_t *res)
 	return n;
 }
 
+
+/*
+ * File-level eMMC test: use the filesystems like a filesystem instead of poking
+ * raw sectors, which is both safer and the substrate the black box needs.
+ *
+ * Timing is on our side here: we boot from the recovery slot, so Android is not
+ * running and /data (userdata) is NOT mounted -- no coherency problem from
+ * mounting it read-write, writing one small file, fsync-ing it, reading it back
+ * and unlinking it.  The read-only half touches the system partition, which we
+ * never write.
+ *
+ *   m7642_fs_probe       run from /init
+ */
+#define FS_MNT		"/mnt"
+#define FS_FILE		FS_MNT "/local/tmp/m7642-fs-test.bin"
+
+static int fs_stage(void)
+{
+	char b[2048];
+	int f = open("/proc/cmdline", O_RDONLY), r = 0, n = 9;
+	const char *p;
+
+	if (f >= 0) { r = read(f, b, sizeof(b) - 1); close(f); }
+	if (r <= 0) return 9;
+	b[r] = 0;
+	p = strstr(b, "m7642_fs_probe=");
+	if (p && p[16] >= '1' && p[16] <= '6') n = p[16] - '0';
+	return n;
+}
+
+static void fs_probe(void)
+{
+	static uint8_t wbuf[4096], rbuf[4096];
+	ssize_t nw = -1, nr = -1;
+	int fd, i, diff = -1, e = 0, r;
+	char line[160];
+	int stage = fs_stage();
+
+	mkdir(FS_MNT, 0755);
+	mknod("/dev/mmcblk0p22", S_IFBLK | 0600, makedev(179, 22));	/* system  */
+	mknod("/dev/mmcblk0p26", S_IFBLK | 0600, makedev(179, 26));	/* userdata */
+
+	/* Control: if even tmpfs cannot be mounted here, the problem is the mount
+	 * path itself, not ext4.  Stage 1 = this control only. */
+	r = mount("none", FS_MNT, "tmpfs", 0, NULL);
+	kmsg("m7642: fs: CONTROL mount tmpfs -> %d errno=%d", r, r ? errno : 0);
+	if (r == 0) {
+		int f2 = open(FS_MNT "/hello", O_CREAT | O_RDWR, 0600);
+		ssize_t w2 = -1;
+
+		kmsg("m7642: fs: CONTROL create on tmpfs -> %d errno=%d", f2, f2 < 0 ? errno : 0);
+		if (f2 >= 0) {
+			w2 = write(f2, "hello", 5);
+			kmsg("m7642: fs: CONTROL write -> %zd", w2);
+			close(f2);
+		}
+		umount(FS_MNT);
+	}
+	if (stage <= 1)
+		return;
+
+	/* --- 1) read-only mount of the system partition, then read a file --- */
+	r = mount("/dev/mmcblk0p22", FS_MNT, "ext4", MS_RDONLY, "noload");
+	kmsg("m7642: fs: stage gate = %d", stage);
+	kmsg("m7642: fs: mount system(ro) -> %d errno=%d", r, r ? errno : 0);
+	if (stage <= 1) return;
+	if (r == 0) {
+		fd = open(FS_MNT "/build.prop", O_RDONLY);
+		e = fd < 0 ? errno : 0;
+		kmsg("m7642: fs: open system/build.prop -> %d errno=%d", fd, e);
+		if (fd >= 0) {
+			nr = read(fd, line, sizeof(line) - 1);
+			if (nr > 0) {
+				line[nr] = 0;
+				kmsg("m7642: fs: read %zd bytes: %.48s", nr, line);
+			} else {
+				kmsg("m7642: fs: read system file -> %zd errno=%d", nr, nr < 0 ? errno : 0);
+			}
+			close(fd);
+		}
+		umount(FS_MNT);
+	}
+	if (stage <= 2) return;
+
+	/* --- 2) read-write mount of userdata: create/write/fsync/read/unlink --- */
+	for (i = 0; i < (int)sizeof(wbuf); i++)
+		wbuf[i] = (uint8_t)(0xa0 + (i & 0x3f));
+
+	r = mount("/dev/mmcblk0p26", FS_MNT, "ext4", 0, NULL);
+	e = r ? errno : 0;
+	kmsg("m7642: fs: mount userdata(rw) -> %d errno=%d", r, e);
+	if (r || stage <= 3)
+		return;
+
+	mkdir(FS_MNT "/local", 0755);
+	mkdir(FS_MNT "/local/tmp", 0777);
+
+	fd = open(FS_FILE, O_CREAT | O_RDWR | O_TRUNC, 0644);
+	e = fd < 0 ? errno : 0;
+	kmsg("m7642: fs: create %s -> %d errno=%d", FS_FILE, fd, e);
+	if (stage <= 4)
+		goto fs_out;
+	if (fd >= 0) {
+		nw = write(fd, wbuf, sizeof(wbuf));
+		e = nw < 0 ? errno : 0;
+		kmsg("m7642: fs: write -> %zd errno=%d", nw, e);
+		if (stage <= 5)
+			goto fs_out;
+		e = fsync(fd) < 0 ? errno : 0;
+		kmsg("m7642: fs: fsync -> errno=%d", e);
+		close(fd);
+
+		fd = open(FS_FILE, O_RDONLY);
+		if (fd >= 0) {
+			nr = read(fd, rbuf, sizeof(rbuf));
+			close(fd);
+			if (nr == (ssize_t)sizeof(rbuf)) {
+				diff = 0;
+				for (i = 0; i < (int)sizeof(rbuf); i++)
+					if (rbuf[i] != wbuf[i]) { diff = i + 1; break; }
+			}
+		}
+		kmsg("m7642: fs: RESULT nw=%zd nr=%zd diff=%d (1 = identical, >1 = first bad byte)",
+		     nw, nr, diff < 0 ? -1 : diff + 1);
+		unlink(FS_FILE);
+		kmsg("m7642: fs: unlinked, umounting");
+	}
+fs_out:
+	if (fd >= 0)
+		close(fd);
+	umount(FS_MNT);
+	kmsg("m7642: fs: done");
+}
+
 int main(void)
 {
 	static struct report r;
@@ -559,6 +693,22 @@ int main(void)
 				if (p)
 					sleep_ms = atol(p + 20);
 			}
+		}
+	}
+	/*
+	 * m7642_fs_probe: file-level eMMC test (mount system read-only, mount
+	 * userdata read-write, create/write/fsync/read/unlink one small file).
+	 */
+	{
+		int f = open("/proc/cmdline", O_RDONLY);
+		char cb[512];
+		ssize_t cn;
+
+		if (f >= 0) {
+			cn = read(f, cb, sizeof(cb) - 1);
+			close(f);
+			if (cn > 0 && strstr(cb, "m7642_fs_probe"))
+				fs_probe();
 		}
 	}
 	/*

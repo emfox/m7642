@@ -29,7 +29,7 @@ verify() {
 	local bad=0
 	for kv in CONFIG_ARCH_MSTAR=y CONFIG_MMC_MSTAR_MCI=y \
 		  CONFIG_MSTAR_M7642_BUILTIN_DTB=y CONFIG_ARM64_VA_BITS=39 \
-		  CONFIG_MMC_BLOCK_MINORS=32 \
+		  CONFIG_MMC_BLOCK_MINORS=32 CONFIG_EXT4_FS=y \
 		  CONFIG_DEVMEM=y CONFIG_DEVTMPFS=y CONFIG_MAGIC_SYSRQ=y; do
 		grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv" >&2; bad=1; }
 	done
@@ -53,6 +53,10 @@ $SRC/scripts/config --file "$OUT/.config" --enable MSTAR_M7642_PARTITION
 # above (system, userdata, dtb, ...) is unreachable -- which is exactly what
 # made p12 report ENXIO after the parser started listing 26 partitions.
 $SRC/scripts/config --file "$OUT/.config" --set-val MMC_BLOCK_MINORS 32
+# A filesystem for file-level work (the black box writes records to a *file*,
+# which is safer than poking raw sectors).  ext4 is what the vendor partitions
+# actually carry.
+$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
 $MK olddefconfig >/dev/null 2>&1
 
 echo "== verifying"
