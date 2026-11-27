@@ -114,17 +114,8 @@ fi
 [ "$NORB" = "--no-readback" ] || timeout 60 $ADB -s $TV push "$KO" /data/local/tmp/probeRW.ko >/dev/null 2>&1
 
 # 3) boot
-# RB=sysrq: write the BCB ourselves and bounce the kernel with sysrq-b instead of
-# `adb reboot recovery`.  Use it when the flashed image does not come up: it
-# skips Android's shutdown path, which is where the factory recovery image seems
-# to get restored over ours.
-if [ "${RB:-adb}" = "sysrq" ]; then
-	log "== BOOT via BCB + sysrq-b (no Android shutdown)"
-	"$HOME/coding/m7642/tools/host/bcb-reboot.sh" 2>&1 | sed 's/^/  /' || exit 5
-else
-	log "== adb reboot recovery"
-	timeout 15 $ADB -s $TV reboot recovery >/dev/null 2>&1
-fi
+log "== adb reboot recovery"
+timeout 15 $ADB -s $TV reboot recovery >/dev/null 2>&1
 T0=$(date +%s)
 for i in $(seq 1 $((WAIT_S / 5))); do
 	sleep 5
