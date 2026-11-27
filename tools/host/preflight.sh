@@ -60,13 +60,27 @@ fi
 # is a host path and is checked separately.
 eff(){ sort "$1" 2>/dev/null | grep -E '^CONFIG_[A-Z0-9_]+=(y|m)$' \
 	| grep -v '^CONFIG_INITRAMFS_SOURCE=' | md5sum | cut -c1-8; }
-for pair in "linux-735-base:e5c5fa85" "linux-735-wifi:26df3b9c"; do
+# linux-735-base tracks the *current baseline* config.  2026-11-28: the baseline
+# moved to emmc1 (MStar partition parser + CONFIG_MMC_BLOCK_MINORS=32), so the
+# recorded value is the effective hash of probes/configs/m7642-735-emmc.config
+# (a5b54874).  The old e5c5fa85 was up1.config, i.e. the pre-eMMC baseline.
+# The exact-match check below is the stronger one: it catches drift that the
+# y/m-only hash cannot see.
+BASELINE_CFG=$ROOT/probes/configs/m7642-735-emmc.config
+for pair in "linux-735-base:a5b54874" "linux-735-wifi:26df3b9c"; do
 	tree=${pair%%:*}; want=${pair##*:}
 	if [ -d "$BUILD/kernel/$tree" ]; then
 		got=$(eff "$BUILD/kernel/$tree/.config")
 		[ "$got" = "$want" ] && ok "effective config $tree ($got)" \
 			|| bad "effective config $tree" "$got != recorded $want (BASELINES section 0.5)"
-		src=$(sed -n 's/^CONFIG_INITRAMFS_SOURCE="\(.*\)"$/\1/p' "$BUILD/kernel/$tree/.config")
+		if [ "$tree" = "linux-735-base" ] && [ -f "$BASELINE_CFG" ] && [ -f "$BUILD/kernel/linux-735-base/.config" ]; then
+	if cmp -s "$BASELINE_CFG" "$BUILD/kernel/linux-735-base/.config"; then
+		ok "linux-735-base .config == archived baseline config"
+	else
+		bad "linux-735-base .config" "differs from $(basename "$BASELINE_CFG") -- regenerate with tools/host/mk-config.sh"
+	fi
+fi
+src=$(sed -n 's/^CONFIG_INITRAMFS_SOURCE="\(.*\)"$/\1/p' "$BUILD/kernel/$tree/.config")
 		if [ -n "$src" ] && [ -d "$src" ]; then
 			ok "initramfs source $tree -> $(basename "$src")"
 		else
