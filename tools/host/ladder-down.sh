@@ -34,6 +34,10 @@ rung(){
 }
 
 say "ladder: start"
+# The gate first: host tools, source/config drift, archived md5s and the TV-side
+# state (partitions, BCB, env).  A rung failing while the gate is red says nothing
+# about the kernel.
+"$ROOT/tools/host/preflight.sh" | sed 's/^/   /' || { say "ladder: STOP -- preflight failed"; exit 20; }
 rung bl1 || { say "ladder: STOP at bl1 -- the boot route itself is broken, no experiments"; exit 10; }
 grep -qE "usb 1-1|idVendor=0e8d" "$OUT/bl1-readback.dmesg.txt" 2>/dev/null && \
 	say "   bl1: WARNING -- saw USB lines, bl1 was supposed to have none"

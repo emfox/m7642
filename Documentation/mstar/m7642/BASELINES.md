@@ -13,6 +13,72 @@
 2. **改任何东西之前先记下当前台阶**；每级台阶的判定至少**跑两遍**（同一镜像会时通时挂）。
 3. **`out/` 里的历史镜像不要删**——它们是"当时确实能跑"的物证，配置丢了也能拿镜像回归。
 
+
+## 〇·补、基线的另一半：**电视侧基线状态**（缺一即"基线跑不起来"）
+
+> 一条基线 = **(git tag, config)** + **电视侧状态** + **构建机环境**。
+> 以前只记了第一项，于是"盒子状态变了"被反复误判成"内核坏了"。
+
+### 1. 分区内容（厂值 md5 是判据）
+
+| 分区 | 期望（厂值） | 基线为什么依赖它 |
+|---|---|---|
+| `boot`（p8，LBA 186368） | **`6272b10dcaf5e9efa40491d87f2c1289`**，33,554,432 B | env `stagecmd` 把它预读到 `0x30000000`；我们镜像的交接桩把它拷到 `0x20280000`、跳 `0x21220000`。**内容不对 ⟹ 所有镜像静默死在 logo** |
+| `dtb`（p12） | **`b3e1886db49b2299e363bf1f611e7d97`**，1,048,576 B | mboot 总是读到 `0x23000000`；我们的内核吃自带 DTB（`CONFIG_MSTAR_M7642_BUILTIN_DTB=y`），但分区必须存在可读 |
+| `recovery`（p7，LBA 120832） | 静止时 = 厂值 **`7c2f467bbda49053951c0ce547d11a00`**（32 MiB 全片）；实验时 = 本轮刷进去的镜像 | 我们的镜像从这里启动 |
+| `misc`（p6） | 前 32 B **全 0**（无 `boot-recovery`） | BCB **非消费式**：带着旧标志刷 = 每次开机都回 recovery |
+| `MPOOL`（p2，LBA 14336，size 6144） | env 在 **`+0x2E0000` / `+0x2F0000`**（`dd seek=736/752`） | 整盘 `/dev/block/mmcblk0` 的写**静默无效**；只有分区设备能落盘 |
+
+### 2. mboot env（`MBOOL+0x2E0000`，主备两份，CRC = crc32[4:0x10000]）
+
+| 键 | 期望 | 缺了会怎样 |
+|---|---|---|
+| `recoverycmd` | 以 `mmc erase.p misc;` 开头，且含 `run stagecmd`，读 `recovery 0x02000000` | 无自愈 ⟹ 挂了就锁死；无 staging ⟹ 交接失败（**今天锁死三次的根因**） |
+| `stagecmd` | `mmc read.p 0x30000000 boot 0x2000000` | 交接桩拷到垃圾并跳进去 |
+| `verify` | `n` | 我们的镜像没签名，会被拒 |
+| `upgrade_mode` | `null` | 非 null 会走升级路径 |
+| `MstarUpgrade_complete` | 0/1 皆可（一次性标志；1 = 不再自动升级） | 0 时插盘会强制升级 |
+| `WDT_ENABLE` | 厂值 `1`（**不要改**，改成 0 也会被 mboot 写回） | — |
+
+### 3. 设备在线状态
+
+| 项 | 期望 |
+|---|---|
+| `adb connect 192.168.10.60:5555` | 可连 |
+| `getprop sys.boot_completed` | `1`（adb 走 WiFi，**只有 Android 完整起来才有**） |
+| 单 adb 属主 | `/tmp/m7642-adb.pid`（`run-image.sh` 串行化） |
+| 电源/红外 | `~/.local/bin/mihome-ctl`，插座 `--did 2188570626`，遥控名 `电视` |
+
+### 4. 执行前检查（可复用）
+
+```sh
+tools/host/tvstate.sh          # 电视侧：分区 md5 / BCB / env / 在线（约 20 s）
+tools/host/tvstate.sh --full   # 再加整槽 md5（约 50 s）
+tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 md5，FAIL 即拒绝刷写
+```
+
+`run-image.sh` / `ladder-down.sh` / `wifi-round.sh` 开头都调用 `preflight.sh`。
+
+### 5. 已知的"场地"负结论（别再重复）
+
+| 做法 | 结论 |
+|---|---|
+| 厂值 **boot** 镜像（`6272b10d…`）写进 **recovery** 槽 → `adb reboot recovery` | **起不来 Android**（2026-11-20 实测，今天我又重犯一次）⟹ 不能拿它当"槽可用"的判据 |
+| 厂值 **recovery** 镜像在该槽 | 能起，但停在原厂 recovery：不认遥控、不起 adbd |
+| `boot` 分区内容非厂值 | logo 停住，按电源只是重播 |
+
+### 6. 构建机环境（次要，仅构建需要）
+
+| 项 | 值 |
+|---|---|
+| 交叉工具链 | `~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-*`，gcc **13.3.0** |
+| adb | `~/coding/m7642/tools/tv/adb/platform-tools/adb`（1.0.41 / 37.0.1） |
+| python3 | **3.14.10**；`md5sum`/`dd` 常规 |
+| 内核源码 | `~/coding/m7642-build/kernel/linux-git`，基线 tag **`m7642-up7`** |
+| 构建树 | `kernel/linux-735-base`（有效 config md5 `e5c5fa85`）、`kernel/linux-735-wifi`（`26df3b9c`） |
+| initramfs | `~/coding/m7642-build/initramfs/`、`initramfs-mt76/` |
+| 磁盘 | `~/coding` 剩余 ≥ 5 GB |
+
 ## 一、基线总表（**当前基线 = up7**）
 
 | # | 名称 | 镜像（`out/`） | 镜像 md5（当次产物） | git tag / 分支 | config 文件 | 状态 |

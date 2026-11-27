@@ -1,73 +1,117 @@
 #!/bin/bash
-# preflight.sh -- machine-check the invariants that have cost real rescues.
+# preflight.sh -- the one gate every hardware action passes through.
 #
-# Every disaster today was a *checkable* fact, not a judgement call:
+# RULES.md is the rule file; this script is its machine-checkable half.  It was
+# written because every failure on 2026-11-27 was a *checkable* fact, not a
+# judgement call: a missing host tool, a stale BCB, an environment script that
+# had lost "run stagecmd", an image whose md5 no longer matched the archived
+# baseline.  Each of those cost a rescue trip.
 #
-#   - mboot's recoverycmd no longer read the full 32 MiB (a rescue flash rewrites
-#     it), so every image was loaded truncated and the box stopped at mboot's logo;
-#   - the BCB said "boot-recovery" while the recovery slot held something that
-#     cannot boot, so each power-on went straight back into it;
-#   - the image on the stick / in the slot was identified by name, not by md5.
+# Exit codes: 0 = safe to flash, 1 = do not flash, 2 = device not reachable.
 #
-# So check them mechanically before a round instead of trusting anyone's memory
-# (RULES.md section 0 and section 6.8).  Exit code 0 = safe to flash.
+# Called by run-image.sh, ladder-down.sh and wifi-round.sh; run it by hand before
+# any manual dd / env edit / U-disk action.
 set -u
 ROOT=$HOME/coding/m7642
+BUILD=$HOME/coding/m7642-build
 TVSH=$ROOT/tools/host/tvsh.sh
-OUT=$HOME/coding/m7642-build/out
+OUT=$BUILD/out
 fail=0
-say(){ printf '%-46s %s\n' "$1" "$2"; }
-bad(){ fail=1; say "$1" "$2"; }
+say(){ printf '  %-42s %s\n' "$1" "$2"; }
+ok(){  say "$1" "PASS"; }
+bad(){ fail=1; say "$1" "FAIL  $2"; }
+warn(){ say "$1" "WARN  $2"; }
 
-echo "== preflight $(date +%T)"
+cat <<'EOF'
+== preflight (RULES.md 摘要: 只认明确标记 / BCB 非消费式 / 禁 sysrq / U 盘按 md5 /
+   写 eMMC 只走 by-name 分区 / 一次只改一处 / 结论分三档)
+EOF
 
-# 1) Android reachable at all
+# ---------------------------------------------------------------- 1 host tools
+echo "-- host"
+for t in aarch64-buildroot-linux-gnu-gcc aarch64-buildroot-linux-gnu-objcopy \
+	 aarch64-buildroot-linux-gnu-objdump aarch64-buildroot-linux-gnu-as; do
+	p=$(PATH=$BUILD/toolchain/gcc13/bin:$PATH command -v $t 2>/dev/null)
+	[ -n "$p" ] && ok "toolchain: $t" || bad "toolchain: $t" "not in $BUILD/toolchain/gcc13/bin"
+done
+ADB=$ROOT/tools/tv/adb/platform-tools/adb
+[ -x "$ADB" ] && ok "adb binary" || bad "adb binary" "$ADB missing"
+[ -x "$HOME/.local/bin/mihome-ctl" ] && ok "mihome-ctl (power/IR)" || bad "mihome-ctl" "missing"
+command -v python3 >/dev/null && ok "python3 $(python3 -V 2>&1 | awk '{print $2}')" || bad "python3" "missing"
+free_g=$(df -BG --output=avail "$HOME/coding" 2>/dev/null | tail -1 | tr -dc 0-9)
+[ "${free_g:-0}" -ge 5 ] && ok "disk free ${free_g}G" || bad "disk free ${free_g:-0}G" "need >=5G"
+
+# ------------------------------------------------------- 2 source and out trees
+echo "-- trees"
+SRC=$BUILD/kernel/linux-git
+if [ -d "$SRC/.git" ]; then
+	ok "kernel source present"
+	git -C "$SRC" rev-parse -q --verify m7642-up7 >/dev/null \
+		&& ok "baseline tag m7642-up7" || bad "baseline tag m7642-up7" "missing"
+	[ -z "$(git -C "$SRC" status --porcelain)" ] && ok "source tree clean" \
+		|| warn "source tree dirty" "$(git -C "$SRC" status --porcelain | wc -l) file(s); images may not be reproducible"
+else
+	bad "kernel source" "$SRC missing"
+fi
+# Compare each build tree's *effective* config (=y/=m lines) against the value
+# recorded in BASELINES.md, not against probes/configs/*.config: those files are
+# historical exports (the wifi-mod one has drifted -- ARC4/CONNAC_LIB/RTL_CARDS
+# are =y there and =m in the tree that actually built mod17..bt2).  INITRAMFS_SOURCE
+# is a host path and is checked separately.
+eff(){ sort "$1" 2>/dev/null | grep -E '^CONFIG_[A-Z0-9_]+=(y|m)$' \
+	| grep -v '^CONFIG_INITRAMFS_SOURCE=' | md5sum | cut -c1-8; }
+for pair in "linux-735-base:e5c5fa85" "linux-735-wifi:26df3b9c"; do
+	tree=${pair%%:*}; want=${pair##*:}
+	if [ -d "$BUILD/kernel/$tree" ]; then
+		got=$(eff "$BUILD/kernel/$tree/.config")
+		[ "$got" = "$want" ] && ok "effective config $tree ($got)" \
+			|| bad "effective config $tree" "$got != recorded $want (BASELINES section 0.5)"
+		src=$(sed -n 's/^CONFIG_INITRAMFS_SOURCE="\(.*\)"$/\1/p' "$BUILD/kernel/$tree/.config")
+		if [ -n "$src" ] && [ -d "$src" ]; then
+			ok "initramfs source $tree -> $(basename "$src")"
+		else
+			bad "initramfs source $tree" "${src:-unset} missing"
+		fi
+	else
+		bad "build tree $tree" "missing"
+	fi
+done
+for d in initramfs initramfs-mt76; do
+	[ -x "$BUILD/$d/init" ] && ok "initramfs: $d/init" || bad "initramfs: $d/init" "missing or not executable"
+done
+
+# --------------------------------------------------------------- 3 arch. images
+echo "-- archived images"
+img_md5(){ [ -f "$OUT/m7642-$1.img" ] && md5sum "$OUT/m7642-$1.img" | cut -d' ' -f1 || echo missing; }
+for pair in "bl1:618c4cda4059841b2d7d122f38001193" "up7:45525a459c6f005d29c49340a9a70f7a"; do
+	tag=${pair%%:*}; want=${pair##*:}
+	got=$(img_md5 "$tag")
+	[ "$got" = "$want" ] && ok "image $tag md5" || bad "image $tag md5" "$got != $want"
+done
+
+# --------------------------------------------------------------------- 4 device
+echo "-- device"
 if [ "$(timeout 40 $TVSH 'getprop sys.boot_completed' 2>/dev/null | tail -1)" = "1" ]; then
-	say "android up" "PASS"
+	ok "android up (192.168.10.60:5555)"
 else
-	bad "android up" "FAIL -- recover the box first (U-disk); do not flash blind"
-	echo "== preflight: STOP"
-	exit 1
+	bad "android up" "not reachable -- fix reachability first, do not flash blind"
+	echo "== preflight: STOP (device)"
+	exit 2
 fi
 
-# 2) mboot environment: recoverycmd must read the whole container
-ENVLOG=$HOME/coding/m7642-build/logs/preflight-env.log
-$ROOT/tools/host/mboot-env.sh >"$ENVLOG" 2>&1
-if grep -q "recoverycmd.*recovery 0x0*2000000" "$ENVLOG"; then
-	say "env recoverycmd reads 32 MiB" "PASS"
-else
-	got=$(grep -o "recoverycmd[^\"]*" "$ENVLOG" | head -1)
-	bad "env recoverycmd reads 32 MiB" "FAIL -- ${got:-not found}; run mboot-env.sh --fix"
-fi
-if grep -qE "WDT_ENABLE[[:space:]]+0" "$ENVLOG"; then
-	say "env WDT_ENABLE = 0" "PASS"
-else
-	say "env WDT_ENABLE" "WARN -- check $ENVLOG"
-fi
-if grep -qE "MstarUpgrade_complete[[:space:]]+1" "$ENVLOG"; then
-	say "env MstarUpgrade_complete = 1" "PASS"
-else
-	say "env MstarUpgrade_complete" "WARN -- a stick would force an upgrade again"
-fi
-
-# 3) BCB: must be clear before we start (it gets set by the flash step itself)
-BCB=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/misc bs=13 count=1 2>/dev/null | /vendor/bin/busybox od -v -A n -c | tr -d " \n"')
-case "$BCB" in
-*boot-recovery*) bad "BCB clear" "FAIL -- misc says boot-recovery; run clear-bcb.sh" ;;
-*) say "BCB clear" "PASS" ;;
+# ------------------------------------------- 5 TV-side state (partitions + env + BCB)
+echo "-- tv state"
+$ROOT/tools/host/tvstate.sh --full
+case $? in
+0) ok "tvstate" ;;
+2) bad "tvstate" "device unreachable"; echo "== preflight: STOP (device)"; exit 2 ;;
+*) fail=1; say "tvstate" "MISMATCH -- see the lines above" ;;
 esac
 
-# 4) the known-good images still exist with their recorded md5
-check_img(){ # <tag> <md5>
-	if [ ! -f "$OUT/m7642-$1.img" ]; then bad "image $1 present" "FAIL -- missing"; return; fi
-	got=$(md5sum "$OUT/m7642-$1.img" | cut -d' ' -f1)
-	[ "$got" = "$2" ] && say "image $1 md5" "PASS" || bad "image $1 md5" "FAIL -- $got != $2"
-}
-check_img bl1 618c4cda4059841b2d7d122f38001193
-check_img up7 45525a459c6f005d29c49340a9a70f7a
-
+# ------------------------------------------------------------------ 6 BCB state
+# Covered by tvstate.sh above (misc command field must be empty).
 if [ $fail -ne 0 ]; then
-	echo "== preflight: STOP (fix the FAILs above; see RULES.md section 0)"
+	echo "== preflight: STOP -- fix the FAILs above (RULES.md section 0/8)"
 	exit 1
 fi
-echo "== preflight: OK"
+echo "== preflight: OK -- safe to flash"
