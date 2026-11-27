@@ -15,6 +15,8 @@
 #include <sys/mount.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <sys/sysmacros.h>
+#include <sys/types.h>
 
 #define REPORT_PA 0x23081000UL
 #define LOG_PA    0x23082000UL
@@ -281,7 +283,30 @@ static void reset_probe(void)
  * shows both "did the driver accept it" and "did it reach the medium".
  */
 #define EMMC_RESULT_PA 0x2308f000UL
-#define EMMC_PROBE_OFF (31UL * 1024 * 1024)
+/* One step per boot: the write path can hard-hang, and with maxcpus=1 the
+ * parent never runs, so "did the box come back" is the only signal.
+ *   m7642_emmc_probe=1 open only  2 +pwrite  3 +fsync  4 +sync  5 +pread/compare
+ *   m7642_emmc_probe   (no digit) = all */
+static int emmc_stage(void)
+{
+	char b[2048];
+	int f = open("/proc/cmdline", O_RDONLY), r = 0, n = 9;
+	const char *p;
+
+	if (f >= 0) { r = read(f, b, sizeof(b) - 1); close(f); }
+	if (r <= 0) return 9;
+	b[r] = 0;
+	p = strstr(b, "m7642_emmc_probe=");
+	if (p && p[17] >= '1' && p[17] <= '5') n = p[17] - '0';
+	return n;
+}
+/* Absolute byte offset on the WHOLE disk.  This kernel does not create
+ * partition nodes at all (CONFIG_MMC_BLOCK_MINORS=8 vs 26 GPT partitions, and
+ * disk_scan_partitions never prints a 'mmcblk0: p1 p2 ...' line), so p7 cannot
+ * be opened: ENXIO.  Write inside the dtb partition instead (LBA 264832, 1 MiB,
+ * of which only the first 23 KiB is the real DTB), at +64 KiB -- blank, and
+ * restorable from backups/dtb.img. */
+#define EMMC_PROBE_OFF (264832UL * 512 + 64 * 1024)
 #define EMMC_MAGIC     0x4d373634U
 
 static void emmc_probe(void)
@@ -290,27 +315,53 @@ static void emmc_probe(void)
 	static uint8_t wbuf[4096], rbuf[4096];
 	ssize_t nw = -1, nr = -1;
 	int fd, err = 0, i, diff = -1;
+	int stage = emmc_stage();
 
 	for (i = 0; i < (int)sizeof(wbuf); i++)
 		wbuf[i] = (uint8_t)(0x40 + (i & 0x3f));
 
-	fd = open("/dev/mmcblk0p7", O_RDWR);
-	if (fd < 0) {
-		err = errno;
-		fd = open("/dev/mmcblk0", O_RDWR);
-		if (fd < 0)
-			err = errno;
+	/* The initramfs carries a minimal static /dev and there is no udev, so
+	 * the block nodes simply do not exist: the very first version of this
+	 * probe got ENOENT here and never touched the card at all (the result
+	 * page read err=2).  Create them from /proc/partitions' numbering:
+	 * mmcblk0 is 179:0, its partitions 179:1..N. */
+	/* The major number is DYNAMIC: mmc_blk allocates one at register time, so
+	 * the vendor kernel's 179 (what /proc/partitions shows on Android) is wrong
+	 * for us -- mknod(179,0) then open() gives ENXIO, which is exactly what two
+	 * rounds measured.  Ask the kernel instead. */
+	{
+		int sf = open("/sys/class/block/mmcblk0/dev", O_RDONLY);
+		unsigned ma = 179, mi = 0;
+		char nb[32];
+		int r = 0;
+
+		if (sf >= 0) { r = read(sf, nb, sizeof(nb) - 1); close(sf); }
+		if (r > 0) { nb[r] = 0; sscanf(nb, "%u:%u", &ma, &mi); }
+		mknod("/dev/mmcblk0", S_IFBLK | 0600, makedev(ma, mi));
 	}
+	fd = open("/dev/mmcblk0", O_RDWR);
+	if (fd < 0)
+		err = errno;
+	if (res) { res[8] = 1; msync(res, 0x1000, MS_SYNC); }	/* opened */
 	if (fd >= 0) {
+		if (stage <= 1) goto out;
 		nw = pwrite(fd, wbuf, sizeof(wbuf), EMMC_PROBE_OFF);
+		if (res) { res[2] = (uint32_t)nw; res[8] = 2; msync(res, 0x1000, MS_SYNC); }
+		if (stage <= 2) goto out;
 		fsync(fd);
+		if (res) { res[8] = 3; msync(res, 0x1000, MS_SYNC); }
+		if (stage <= 3) goto out;
 		sync();
+		if (res) { res[8] = 4; msync(res, 0x1000, MS_SYNC); }
+		if (stage <= 4) goto out;
 		nr = pread(fd, rbuf, sizeof(rbuf), EMMC_PROBE_OFF);
+		if (res) { res[3] = (uint32_t)nr; res[8] = 5; msync(res, 0x1000, MS_SYNC); }
 		if (nr == (ssize_t)sizeof(rbuf)) {
 			diff = 0;
 			for (i = 0; i < (int)sizeof(rbuf); i++)
 				if (rbuf[i] != wbuf[i]) { diff = i + 1; break; }
 		}
+out:
 		close(fd);
 	}
 
@@ -323,6 +374,7 @@ static void emmc_probe(void)
 		res[5] = (uint32_t)(diff + 1);	/* 0 = identical, 1 = first byte differs */
 		res[6] = (uint32_t)EMMC_PROBE_OFF;
 		res[7] = 0;
+		res[8] = 6;
 		msync(res, 0x1000, MS_SYNC);
 	}
 }
