@@ -17,7 +17,8 @@
 #   mk-config.sh                 # from probes/configs/m7642-735-up1.config
 #   mk-config.sh <config-file>   # from an arbitrary archived config
 #   mk-config.sh --with-ext4     # ... plus CONFIG_EXT4_FS (experimental)
-#   mk-config.sh --with-fs       # baseline + EXT4_FS + TMPFS (mount debug)
+#   mk-config.sh --with-fs       # baseline + EXT4_FS + TMPFS + QUOTA (mount debug)
+#   mk-config.sh --with-wifi     # baseline + the mt7663u module set
 #   mk-config.sh --check         # only verify the current .config
 set -eu
 ROOT=$HOME/coding/m7642
@@ -29,13 +30,21 @@ MK="make -C $SRC O=$OUT ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu-"
 
 verify() {
 	local bad=0
-	for kv in CONFIG_ARCH_MSTAR=y CONFIG_MMC_MSTAR_MCI=y \
+	# The two that decide whether the eMMC has any partition nodes at all.
+	for kv in CONFIG_MSTAR_M7642_PARTITION=y CONFIG_MMC_BLOCK_MINORS=32 \
+		  CONFIG_ARCH_MSTAR=y CONFIG_MMC_MSTAR_MCI=y \
 		  CONFIG_MSTAR_M7642_BUILTIN_DTB=y CONFIG_ARM64_VA_BITS=39 \
 		  CONFIG_MMC_BLOCK_MINORS=32 \
 		  CONFIG_DEVMEM=y CONFIG_DEVTMPFS=y CONFIG_MAGIC_SYSRQ=y; do
 		grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv" >&2; bad=1; }
 	done
 	grep -qx "# CONFIG_STRICT_DEVMEM is not set" "$OUT/.config" || { echo "  MISSING '# CONFIG_STRICT_DEVMEM is not set'" >&2; bad=1; }
+	if [ "${WITH_WIFI:-0}" = 1 ]; then
+		for sym in MT7663U CFG80211 MAC80211; do
+			grep -qE "^CONFIG_$sym=[ym]$" "$OUT/.config" || { echo "  MISSING CONFIG_$sym" >&2; bad=1; }
+		done
+		grep -qx "CONFIG_NET=y" "$OUT/.config" || { echo "  MISSING CONFIG_NET=y" >&2; bad=1; }
+	fi
 	grep -q '^CONFIG_INITRAMFS_SOURCE="' "$OUT/.config" || { echo "  MISSING CONFIG_INITRAMFS_SOURCE" >&2; bad=1; }
 	return $bad
 }
@@ -43,6 +52,7 @@ verify() {
 for a in "$@"; do
 	[ "$a" = "--with-ext4" ] && WITH_EXT4=1
 	[ "$a" = "--with-fs" ] && WITH_FS=1
+	[ "$a" = "--with-wifi" ] && WITH_WIFI=1
 done
 [ "${1:-}" = "--with-ext4" ] && CFG=$ROOT/probes/configs/m7642-735-up1.config
 # --with-fs starts from the *baseline* config, so the result differs from
@@ -50,6 +60,18 @@ done
 # parser, 32 minors, VA_BITS, ...) identical to the baseline while an ext4
 # mount is being debugged.
 [ "${1:-}" = "--with-fs" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
+# --with-wifi: same baseline, plus the modules the MT7663U dongle needs.  The
+# important part is what it does NOT change: the partition parser and the minor
+# count.  The 11-27 wifi .config drifted and lost CONFIG_MSTAR_M7642_PARTITION,
+# so on a disk with no MBR and no GPT there were no partition nodes at all and
+# every experiment that touched one (including the media logger) silently had
+# nowhere to write.  generate from the baseline instead of trusting that file.
+# ... and it has to start from the wifi base, not from the emmc baseline: the
+# baseline has CONFIG_NET off entirely, so every wireless symbol is dropped by
+# olddefconfig again.  The archived wifi config is the only base that has the
+# network stack; what it lost is the MStar partition parser (2026-11-28), and
+# verify() below now asserts that, so this cannot regress silently.
+[ "${1:-}" = "--with-wifi" ] && CFG=$ROOT/probes/configs/m7642-735-wifi.config
 
 if [ "${1:-}" = "--check" ]; then
 	echo "== verifying $OUT/.config"
@@ -78,6 +100,22 @@ fi
 # control that separates "the mount path is broken" from "ext4 is broken".
 # Without CONFIG_TMPFS the control mount fails with EINVAL (shmem registers
 # "tmpfs" but rejects every option), i.e. the control proves nothing.
+if [ "${WITH_WIFI:-0}" = 1 ]; then
+	# The wireless stack is not reachable from the baseline at all: without
+	# CONFIG_NETDEVICES (and WLAN/WIRELESS above it) olddefconfig silently
+	# drops every one of these again, which is exactly how the 11-26 round
+	# lost a whole evening.  Set the whole chain, deepest first.
+	for opt in NETDEVICES WIRELESS WLAN RFKILL; do
+		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
+	done
+	# The wifi base builds these in (=y).  Only add what is missing; do not
+	# flip them to =m, which would change the module set the images expect.
+	for opt in CFG80211 MAC80211 MT76_USB MT76_CONNAC_LIB MT7615_COMMON \
+		   MT7663_USB_SDIO_COMMON MT7663U; do
+		grep -qE "^CONFIG_$opt=[ym]$" "$OUT/.config" || \
+			$SRC/scripts/config --file "$OUT/.config" --module "$opt"
+	done
+fi
 if [ "${WITH_FS:-0}" = 1 ]; then
 	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
 	$SRC/scripts/config --file "$OUT/.config" --enable TMPFS

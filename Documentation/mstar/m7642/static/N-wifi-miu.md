@@ -151,7 +151,15 @@ linux-735-wifi/.config 里没有 CONFIG_MSTAR_M7642_PARTITION
 K=~/coding/m7642-build/kernel/linux-735-wifi tools/host/mk-config.sh --with-wifi
 ```
 
-`--with-wifi` 还没写进 `mk-config.sh`，要加的就是：`MT7663U=m`、`MT76x0U`/`MT76_CONNAC_LIB` 等
+**2026-11-28 02:2x 已修**：`mk-config.sh --with-wifi` 现在**从归档的 wifi 配置起**（不是从
+emmc 基线起 —— 基线 `CONFIG_NET` 是关的，从它出发无线符号会被 `olddefconfig` 又一次全丢掉，
+这个坑当晚踩过一遍就有据可查），并在 `verify()` 里断言
+`CONFIG_MT7663U/CFG80211/MAC80211` 至少有一个是 `y` 或 `m`、`CONFIG_NET=y`、
+以及 `CONFIG_MSTAR_M7642_PARTITION=y` + `CONFIG_MMC_BLOCK_MINORS=32`。
+生成结果归档为 `probes/configs/m7642-735-wifi2.config`（md5 `d339767a…`），
+树内 `.config` 已与它一致。**断言写进 verify 是关键：这三类"静默丢符号"今晚一共踩了三次。**
+
+要加的就是：`MT7663U=m`、`MT76x0U`/`MT76_CONNAC_LIB` 等
 模块、`CFG80211=m`、`MAC80211=m`，**并且在 `verify()` 里断言 `CONFIG_MSTAR_M7642_PARTITION=y`
 与 `CONFIG_MMC_BLOCK_MINORS=32`**（这两条是"有没有分区节点"的全部）。
 修好之后再跑 §5 的 `wf1`→`wf2` 流程，判据仍然是 `m7642_xiu` 打出的出错地址。
