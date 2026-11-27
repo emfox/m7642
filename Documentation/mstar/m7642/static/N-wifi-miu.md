@@ -175,7 +175,8 @@ emmc 基线起 —— 基线 `CONFIG_NET` 是关的，从它出发无线符号�
 | 1 | `wf1` 零记录 | `linux-735-wifi/.config` 丢了 `CONFIG_MSTAR_M7642_PARTITION` | 已修（`--with-wifi` 从归档 wifi 配置起 + `verify()` 断言） |
 | 2 | `wf2/3` `device/endpoint not found (fd=-1 ep=-1)` | `bulk-test.c` 用 `strtol(buf, NULL, 0)` 读 sysfs 的 `idVendor`（`"0e8d"`）—— base 0 把前导 `0` 当**八进制**，解析成 0，永远不等于 `0x0e8d` | 已修（新增 `read_sysfs_hex()`，base 16） |
 | 3 | `wf4/5` `open /dev/bus/usb/001/002 -> errno=2` | 没挂 usbfs 时这些节点**不存在**（devtmpfs 不建） | 已加 `mkdir` + `mount("usbfs", ...)` |
-| 4 | `wf6` `usbfs mount failed: errno=19` | 这份内核里 `mount(2)` 不认 `usbfs` 这个 fstype（`drivers/usb/core/devio.c:774` 确实注册了 `"usbfs"`，但本配置下拿不到） | **未解决** |
+| 4 | `wf6` `usbfs mount failed: errno=19` | **现内核根本没有 "usbfs" 这个文件系统**：`drivers/usb/core/devio.c` 的 `usb_devio_init()` 只注册**字符设备**（major 189），没有 `register_filesystem()`。`/dev/bus/usb/*` 是 udev 建的普通字符节点 | 改法：自己 `mknod` |
+| 5 | `wf7` `open /dev/bus/usb/001/002 -> errno=19` | 节点建对了（`makedev(189, 1*128+2)`），但 `usbdev_open()` 找不到对应设备（ENODEV）。同时 **sysfs 扫描仍然失败**（hex 已修），所以 `opendir("/sys/bus/usb/devices")` 或读取属性的那一步还有问题 | **未解决** |
 
 ### 这条结论必须写下来
 

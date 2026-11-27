@@ -1295,15 +1295,38 @@ int main(void)
 	mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
 	mount("proc", "/proc", "proc", 0, NULL);
 	mount("sysfs", "/sys", "sysfs", 0, NULL);
-	/* usbfs: the bulk test opens /dev/bus/usb/BBB/DDD, and with nothing
-	 * mounting usbfs the path simply does not exist (devtmpfs does not
-	 * create the USB device nodes here -- measured: open() returned ENOENT
-	 * even though the dongle had enumerated).  usbfs synthesises
-	 * /dev/bus/usb/<bus>/<dev> for every connected device. */
-	mkdir("/dev/bus", 0755);
-	mkdir("/dev/bus/usb", 0755);
-	if (mount("usbfs", "/dev/bus/usb", "usbfs", 0, NULL) != 0)
-		kmsg("m7642: usbfs mount failed: errno=%d", errno);
+	/*
+	 * /dev/bus/usb/BBB/DDD for the bulk test.
+	 *
+	 * There is no "usbfs" *filesystem* to mount in a current kernel --
+	 * drivers/usb/core/devio.c only registers a char device (major 189);
+	 * mount("usbfs") therefore fails with ENODEV, and nothing creates the
+	 * nodes because there is no udev here.  Make them ourselves: the minor
+	 * is busnum*128 + devnum, so bus 1 device 2 is (189, 130).
+	 */
+	{
+		int bus, dev;
+
+		mkdir("/dev/bus", 0755);
+		mkdir("/dev/bus/usb", 0755);
+		for (bus = 1; bus <= 2; bus++) {
+			char d[32];
+
+			snprintf(d, sizeof(d), "/dev/bus/usb/%03d", bus);
+			mkdir(d, 0755);
+			for (dev = 1; dev <= 4; dev++) {
+				char n[48];
+				char nn[8];
+
+				snprintf(nn, sizeof(nn), "%03d", dev);
+				snprintf(n, sizeof(n), "%s/%s", d, nn);
+				if (mknod(n, S_IFCHR | 0666,
+					  makedev(189, bus * 128 + dev)) != 0 &&
+				    errno != EEXIST)
+					kmsg("m7642: mknod %s: errno=%d", n, errno);
+			}
+		}
+	}
 
 	/* m7642_wdt_ms=N: arm the hardware watchdog for N ms and never kick it. */
 	{
