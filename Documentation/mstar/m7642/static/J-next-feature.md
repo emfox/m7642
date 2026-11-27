@@ -45,3 +45,48 @@
 3. **WiFi 收口**：需要先有黑匣子，否则还是"挂死无数据"。
 4. **ext4 挂载**（目标 5 的另一半）：分区现在可见了，`CONFIG_EXT4_FS` 打开后挂 `p22 system` 只读验证，
    成本很低，可以顺手做。
+## ⚠ 先纠正一条：**emac 不是可选项——这块板子没有可用的以太网口**
+
+2026-11-27 23:3x 用厂内核（Android）实测，推翻了我先前"emac 最划算"的建议：
+
+| 读数 | 值 | 含义 |
+|---|---|---|
+| `/sys/class/net/` | 有 **`eth0`**，MAC `2c:e0:32:54:eb:a8` | MAC 存在 |
+| `/sys/class/net/eth0/device` | `/sys/devices/virtual/net/…` | netdev **没有 parent 设备**（老厂驱动的写法，不证明有口）|
+| `carrier` / `operstate` / `speed` | `0` / `down` / **`10`** | 固定 10 Mbps、无链路 |
+| `/sys/class/mdio_bus/` | **只有 `fixed-0`** | **没有真实 PHY**，是 fixed-link |
+| `/sys/bus/platform/devices/emac` | 存在，**已绑定 `Mstar-emac`** | 驱动在跑 |
+| 活 DT `/proc/device-tree/emac/` | **只有 `compatible`+`name`**，**没有 `reg`/`interrupts`/`phy-mode`/`fixed-link`** | DT 里**根本没有描述硬件资源** |
+
+⟹ SoC 的 EMAC 块在、驱动也在跑，但它接的是 **fixed-link（无 PHY）**、DT 里连寄存器窗口都没有，
+`eth0` 只是给上层框架看的一个"有线网卡"。**这台机没有可用的有线网口**（至少厂内核从未把它当网口用）。
+**emac 这条建议作废**，不要再提。
+
+## 修正后的推荐：**WiFi（MT7663）收口**，但先做一步"黑匣子"
+
+目标 4（网络）**只能走 USB WiFi**（emac 已排除），而 WiFi 现在卡在 **bulk 一有真实流量就整机硬挂**。
+硬挂时没有任何扳机、DRAM 全丢 ⟹ 每条线索都会消失。而 eMMC 写现在已经通了……
+
+### 第一件（必做，工作量小）：**eMMC 黑匣子**
+把里程碑/dmesg 尾部周期性写进 eMMC 的空白区（`dtb` 分区 +64 KiB 那块已验证可写，或用 `userdata` 尾部），
+**硬挂也不丢**。这是 WiFi bulk、SMP、XIU 三条线共同缺的那一环，也是"把硬挂变成可读现场"的最后一块拼图。
+* 落点：`dtb+64 KiB`（4 KiB 环形缓冲，页序号 + 时间戳 + 最后 N 行 dmesg）
+* 触发：`kthread` 每 200 ms 写一次；或 `panic`/`BUG` 前写一次（配合已有的 `m7642_panic_dump`）
+* 判据：人为制造一次硬挂（`bt1r`），断电重启后用 Android 读那块扇区，看到挂死前的最后几行
+
+### 第二件：**WiFi bulk 收口**
+有了黑匣子，`bt1r`/`bt2r` 那几发（1 条 URB / 2 条连发 / 8 KiB / 跨页）才有意义：
+现在还缺的是"挂死瞬间 EHCI 与 UHC 窗口的寄存器值"，黑匣子可以把它们一起写下去。
+
+### 第三件（顺手）：**ext4 只读挂载**
+分区现在可见（`p22 system`、`p26 userdata`），`CONFIG_EXT4_FS` 打开后只读挂一下即可 —— 这是目标 5
+"ext4 / 根文件系统"的另一半，成本很低。
+
+
+
+2. **eMMC 黑匣子**（不是"移植"，但是乘数）：把里程碑/dmesg 尾写进 eMMC（写已经通了），
+   **硬挂也不丢**。这是 WiFi bulk、SMP、XIU 三条线共同缺的那一环；工作量小（一个 `kthread`
+   + 环形缓冲 + `kernel_write`），建议在 emac 之后立刻做。
+3. **WiFi 收口**：需要先有黑匣子，否则还是"挂死无数据"。
+4. **ext4 挂载**（目标 5 的另一半）：分区现在可见了，`CONFIG_EXT4_FS` 打开后挂 `p22 system` 只读验证，
+   成本很低，可以顺手做。
