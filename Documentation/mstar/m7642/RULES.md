@@ -170,3 +170,23 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
 另记一条今天确认的硬约束（`discipline.md:87`）：**mboot 对 `boot-recovery` 是非消费式的** ——
 一旦 BCB 写进去，**每次开机都进 recovery**，直到 misc 被清（只有 U 盘救援包能清）。
 所以"我们镜像挂死 = 永久锁死"，任何实验镜像都必须先证明不会挂。
+
+## 六·补八、2026-11-27（第五轮结论）：**先读 mboot env，再动镜像**
+
+`bl1`（最老、最简、两次通过的基线）在今天下午也起不来 ⟹ 按阶梯规则，**问题在"跑镜像这条路"，
+不在任何内核改动**。文档里对应的解释只有一个：
+
+> mboot 按 **env** 加载镜像，`flash-and-recovery.md §四`：
+> `recoverycmd = mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; bootm 0x25000000`
+
+我们的容器需要**完整 0x02000000（32 MiB）**：前 21 MB 是带我们入口桩的厂内核，
+`0x1400000` 处才是我们的 Image（mboot 当 ramdisk 装到 `0x21280000`）。
+**任何一次原厂救援包（`rescue-fast.bin` 明确覆盖 `bootcmd`/`recoverycmd`/`WDT_ENABLE`）
+都可能把 env 写回旧值**（旧厂值只读 `0x00800000` 到 `0x45000000`）⟹ mboot 只加载了截断的镜像
+⟹ 停在 mboot 自己的 logo、无 adb、无任何输出 —— 这正是今天下午每一次"NO RETURN"的样子。
+
+⟹ **纪律**：
+1. **任何原厂救援/整机刷写之后，第一条命令是 `tools/host/mboot-env.sh`**（只读，30 秒），
+   核对 `recoverycmd` / `bootcmd` / `WDT_ENABLE` / `MstarUpgrade_complete`；
+2. 不对就 `mboot-env.sh --fix`（重算 CRC、写主备两份），**不用插 U 盘**；
+3. 只有 env 正确之后，才允许按 §五 阶梯跑镜像。
