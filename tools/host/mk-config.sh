@@ -29,6 +29,7 @@ verify() {
 	local bad=0
 	for kv in CONFIG_ARCH_MSTAR=y CONFIG_MMC_MSTAR_MCI=y \
 		  CONFIG_MSTAR_M7642_BUILTIN_DTB=y CONFIG_ARM64_VA_BITS=39 \
+		  CONFIG_MMC_BLOCK_MINORS=32 \
 		  CONFIG_DEVMEM=y CONFIG_DEVTMPFS=y CONFIG_MAGIC_SYSRQ=y; do
 		grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv" >&2; bad=1; }
 	done
@@ -47,6 +48,11 @@ echo "== from $CFG"
 cp "$CFG" "$OUT/.config"
 $MK olddefconfig >/dev/null 2>&1
 $SRC/scripts/config --file "$OUT/.config" --enable MSTAR_M7642_PARTITION
+# This disk has 26 partitions and mmc_blk allocates them as minors under the
+# disk: with CONFIG_MMC_BLOCK_MINORS=8 only mmcblk0p1..p7 exist and everything
+# above (system, userdata, dtb, ...) is unreachable -- which is exactly what
+# made p12 report ENXIO after the parser started listing 26 partitions.
+$SRC/scripts/config --file "$OUT/.config" --set-val MMC_BLOCK_MINORS 32
 $MK olddefconfig >/dev/null 2>&1
 
 echo "== verifying"
