@@ -105,3 +105,19 @@ BIN 不对时 mboot 只会忽略它、照常启动 —— **这一步本身不�
 - [ ] 用 `pack.py` 配一张 A 盘（原厂四分区），验证通道成立
 - [ ] 确认 mboot 找的文件名（`MstarUpgrade.bin` / `*.bin` / 大小写敏感）
 - [ ] 通道成立后再做 B 盘（测试盘）
+
+## 八、2026-11-27 增补：最小的"清 BCB"盘（16 KB，无 payload）
+
+被 sticky BCB 锁在 recovery 里时（`RULES.md` 六·补五），不需要 76 MB 的完整救援盘：
+一个**只有脚本**的 BIN 就够，因为 `mmc erase.p misc` 不读 payload。
+
+```sh
+tools/host/rescue/mk-bcbclear-bin.py -o ~/coding/m7642-build/backups/MstarUpgrade-bcbclear.bin
+# 生成物 16416 字节 = 16 KiB 脚本 + 32 字节 footer；脚本正文只有 "mmc erase.p misc"
+```
+
+- footer 与 `mkbin.py` 完全一致（`"12345678" | crc32(header) | tag | header[:16]`，已校验）；
+- 拷到 FAT32 U 盘根目录、改名 `MstarUpgrade.bin`、插电视、上电即可；
+- 若 mboot 不认（文件名/CRC/型号不符），它**只会忽略**，不会写 flash —— 这一点是这条路敢用的前提。
+
+比它更省事的是 Android 还能连上时的 `tools/host/clear-bcb.sh`（`run-image.sh` 收尾已自动调用）。

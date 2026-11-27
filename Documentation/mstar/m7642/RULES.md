@@ -118,3 +118,20 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
 6. 厂方模块**带符号**，`strings` → `readelf -sW` → `objdump --start-address` 是这台机器上最便宜的情报手段
    （adb pull 常失败，用 `cat` 重定向）。
 7. `maxcpus=2` 到此为止：邮箱（早/晚）、无栈桩、主线 spin-table 都试过，全不灵（`smp.md` §八）。
+
+## 六·补五、2026-11-27（第三轮）：sticky BCB —— 今天把机器锁在 recovery 里了
+
+1. **tramp 交接永远不会清 BCB**：`adb reboot recovery` 把 `boot-recovery` 写进 `misc`，
+   而我们的收尾是 panic → tramp **直接跳进厂方内核**，mboot 再也不跑 ⟹ 那个标志一直留着。
+2. 下一次**真正的冷启动**（待机、拔电、WDT 复位）就会读它 → 进 recovery 槽。
+   又因为 Android 会把**原厂** recovery 镜像刷回那个槽（§六.2），于是变成：
+   **原厂 recovery UI + 不认红外 + 不起 adbd** ⟹ 网络侧完全进不去。
+   今天就是这样把盒子锁死的（10:0x–10:3x，至今未解）。
+3. ⟹ **每发实验后必须清 BCB**：`tools/host/clear-bcb.sh`（`run-image.sh` 收尾已自动调用）。
+   它把 `misc` 前 32 字节清零并读回校验（BCB 的 `command[32]`）。
+4. 万一还是锁住了：**救援 U 盘**。最小可用件已经做好 ——
+   `~/coding/m7642-build/backups/MstarUpgrade-bcbclear.bin`（**16 KB，无 payload**，
+   脚本只有一行 `mmc erase.p misc`）。做法：拷到 FAT32 U 盘根目录改名 `MstarUpgrade.bin` →
+   插电视 → 上电。mboot 不认这个 BIN 时**只会忽略**，不会写 flash（`recovery-stick.md` §五）。
+   若连 U 盘通道也不认，用 `backups/m7642-rescue.bin`（76 MB，原厂四分区）那张完整救援盘。
+5. 这一条比"能不能复位"更致命：**复位只是丢 DRAM，sticky BCB 丢的是机器的可达性。**

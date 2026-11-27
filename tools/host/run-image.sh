@@ -170,3 +170,12 @@ PY
 else
 	log "== VERDICT $TAG: no report (magic!=M764 or len=0) - kernel did not reach /init"
 fi
+
+# The hand-over is a jump into the vendor kernel, so mboot never runs again and
+# the "boot-recovery" flag stays in misc.  The next cold boot would then enter
+# the recovery slot -- and Android restores the *factory* recovery image there,
+# which starts no adb and ignores the remote.  Clear it while we still can.
+if [ -x "$HOME/coding/m7642/tools/host/clear-bcb.sh" ]; then
+	"$HOME/coding/m7642/tools/host/clear-bcb.sh" 2>&1 | sed 's/^/  /' || \
+		log "  WARNING: could not clear the BCB -- the next cold boot may land in recovery"
+fi
