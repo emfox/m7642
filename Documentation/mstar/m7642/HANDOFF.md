@@ -72,6 +72,20 @@
 - **eMMC**：读 ✅（`mmcblk0` + 分区都能枚举）；**写路径从未实现 ❌**（`emmc.md`:418 CMD24/25）。
   Android 侧写入已证明介质正常 ⟹ 问题在我们内核。
 
+## 〇·补、★ 当前基线 = `emmc1`（2026-11-27 23:1x 起）
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `out/m7642-emmc1.img` md5 `1069b170a784cc6543eceb6b94f75a64` |
+| 代码 | git tag **`m7642-emmc1`** → `1c777fb35`（分支 `m7642-usb-upstream`） |
+| 配置 | `probes/configs/m7642-735-emmc.config` md5 `9c5325f8ea48e9aa7634d5d94ac9c1ab` |
+| 一键校验/重建 | `tools/host/build-baseline.sh emmc1 [--check]` |
+| 能力 | eMMC **读写完整**（26 分区 + 4 KiB 写/fsync/读回，介质侧由厂内核验证）；USB EHCI + `0e8d:7663` 枚举照旧 |
+| 判据 | `Run /init as init process`；`mstar: 26 partitions`；`wtest RESULT … diff=1`；厂内核读到写入模式 |
+
+两个坑（已在 `mk-config.sh` 里固定，别再手改）：`CONFIG_MSTAR_M7642_PARTITION=y`（否则没有分区节点）、
+`CONFIG_MMC_BLOCK_MINORS=32`（=8 时 `p8` 以上全部 `ENXIO`）。
+
 ## 一、先读这几份（按顺序）
 
 1. **[RULES.md](RULES.md)** —— 90 行，唯一规则文件；`discipline.md` 已并入（只剩指针）。

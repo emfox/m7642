@@ -88,6 +88,7 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 | 2 | **mod17**：WiFi 全栈做成**模块**（`CONFIG_MODULES=y`），由 `/init` 逐个 `init_module`；停在 bulk 提交之前 | `m7642-mod17.img` | `3b77240ae3df92888913ec243538d1ae` | `m7642-up7` + 模块化 config | `probes/configs/m7642-735-wifi-mod.config` | ✅ RAN（WiFi 未起，见 USB-WIFI-HANDOFF §8） |
 | 3 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8`（旧分支） | `probes/configs/m7642-bl1.config`（归一 `b35b3268…`） | ✅ 2 跑通过 |
 | 4 | **bl2**：旧厂方 EHCI 栈，**MT7663 枚举**（历史基线，仅作回退） | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8`（旧分支 `m7642-usb-mstar`，tag `vstack-20261126`） | `probes/configs/m7642-bl2.config`（归一 `1aaf0f59…`） | ✅ 3 跑通过 |
+| 5 | **emmc1**：**eMMC 读写完整**（MStar/mboot 分区解析器 + 26 个分区 + 4 KiB 写/fsync/读回，并且**介质侧由厂内核验证**），USB 栈沿用 up7（`0e8d:7663` 仍枚举） | `m7642-emmc1.img` | `1069b170a784cc6543eceb6b94f75a64` | `m7642-emmc1` → `1c777fb35` | `probes/configs/m7642-735-emmc.config`（md5 `9c5325f8…`） | ✅ 1 跑通过（RAN + 26 分区 + wtest diff=1 + 厂内核读到写入模式） |
 | — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…` | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`
@@ -362,6 +363,21 @@ make -C ~/coding/m7642-build/kernel/linux-git O=~/coding/m7642-build/kernel/linu
 | `base1` | `6df40bfc…` | 树 `85b6b4462` | `m7642-735-up1.config` | RAN + 枚举（09:37 一发） | 2026-11-27 09:37 |
 | `rp6`/`rp6b` | — | 同上 | 同上 | 用户态 AEON 复位 2/2、DRAM 跨复位保留、5 页存活 | 2026-11-27 06:0x |
 | `mt76wdt` | — | 树 `85b6b4462` | `m7642-735-wifi-mod.config` | mt76 硬挂后 **WDT 自动复位回 Android 2/2**（+44 s/+53 s） | 2026-11-27 09:1x |
+
+### ★ 2026-11-27 23:1x：新基线 `emmc1`（eMMC 读写完整）
+
+| 判据 | 实测 |
+|---|---|
+| `Run /init as init process` | ✅（`RETURNED +27 s`，report magic `34 36 37 4d`，dmesg 32 KB）|
+| 分区解析 | ✅ `mstar: 26 partitions from the mboot table` + `mmcblk0: p1 … p26` |
+| 写 + 落盘 | ✅ `kernel_write -> 4096`、`fsync -> 0`、`kernel_read -> 4096`、`diff=1`（读回 0 字节不同）|
+| 介质侧（厂内核读 `by-name/dtb` 64 KiB 处） | ✅ `40 41 42 … 7f`（正是写入的 `0x40+(i&0x3f)`）|
+| 不伤原有内容（`dtb[0:32 KiB]`） | ✅ md5 `d47f1ef1…` 与基线指纹一致 |
+| USB（沿用 up7 的栈） | ✅ `ehci-mstar … USB 2.0 started` + `idVendor=0e8d, idProduct=7663` |
+
+关键点：`CONFIG_MMC_BLOCK_MINORS` 必须是 **32**（8 时只有 `p1..p7` 存在，`p8` 以上一律 `ENXIO`——
+我们的解析器会打印 26 个，但块层只注册 7 个；`emmc1` 之前那发 `open 179:12 failed: -6` 就是这个）。
+`mk-config.sh` 现在会自动带上这两项（解析器 + MINORS=32）。
 
 ### 未通过 / 未验证（**不是基线，不许用来做判断**）
 

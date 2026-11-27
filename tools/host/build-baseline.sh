@@ -29,13 +29,17 @@ BL=${1:?usage: build-baseline.sh <bl1|bl2> [--check]}
 MODE=${2:-}
 
 case "$BL" in
-bl1) TAG=m7642-bl1; IMG_MD5=618c4cda4059841b2d7d122f38001193
+bl1) TAG=m7642-bl1; IMG_MD5=618c4cda4059841b2d7d122f38001193; CODE=254c5bbd8
      CFG=$ROOT/probes/configs/m7642-bl1.config; CFG_MD5=b35b32680cc08e202b8cb457ae9678a0
      WHAT="bare 7.3.5 + dmesg channel (no USB stack at all)" ;;
-bl2) TAG=m7642-bl2; IMG_MD5=5c6bf281357e1500c53da400ea83ba3d
+bl2) TAG=m7642-bl2; IMG_MD5=5c6bf281357e1500c53da400ea83ba3d; CODE=254c5bbd8
      CFG=$ROOT/probes/configs/m7642-bl2.config; CFG_MD5=1aaf0f59a39e85b9acd5aaa78de725fa
      WHAT="vendor MStar EHCI stack, MT7663 enumerates" ;;
-*)   echo "unknown baseline '$BL' (bl1|bl2)"; exit 1 ;;
+emmc1) TAG=m7642-emmc1; IMG_MD5=1069b170a784cc6543eceb6b94f75a64
+     CFG=$ROOT/probes/configs/m7642-735-emmc.config; CFG_MD5=9c5325f8ea48e9aa7634d5d94ac9c1ab
+     CODE=1c777fb35
+     WHAT="eMMC read+write complete: MStar/mboot partition parser (26 partitions), 4 KiB write + fsync + read-back verified on the medium" ;;
+*)   echo "unknown baseline '$BL' (bl1|bl2|emmc1)"; exit 1 ;;
 esac
 
 echo "== $BL: $WHAT"
@@ -43,7 +47,7 @@ echo "   code tag   : $TAG"
 echo "   config     : $CFG"
 
 # 1) code: the tag must point at the recorded commit
-want_code=${WANT_CODE:-254c5bbd8}
+want_code=${WANT_CODE:-$CODE}
 have_code=$(git -C "$SRC" rev-parse --short "$TAG" 2>/dev/null) || {
 	echo "ABORT: tag $TAG missing in $SRC"; exit 2; }
 [ "$have_code" = "$want_code" ] || {
