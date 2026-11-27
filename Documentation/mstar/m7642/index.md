@@ -45,7 +45,8 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 | [usb-phy.md](usb-phy.md) | UTMI 上电序列：活体 vs m7322 源码对照 |
 | [hdmi.md](hdmi.md) | HDMI RX/TX 盘点（两条链路都零源码） |
 | [smp.md](smp.md) | 多核启动协议（非标准 spin-table；§八：两条已知协议都不灵） |
-| [CHANNEL.md](CHANNEL.md) | ★ 观测通道：复位/跨复位存活页/还缺什么（2026-11-27） |
+| [CHANNEL.md](CHANNEL.md) | ★ 观测通道：复位/跨复位存活页/WDT 自动恢复（2026-11-27） |
+| [vendor-wdt-xiu.md](vendor-wdt-xiu.md) | ★ 厂方 WDT / XIU 超时的寄存器图（反汇编所得） |
 | [remote-testing.md](remote-testing.md) | 不插 U 盘、不按键的远程验证路径 |
 | [ir-and-recovery.md](ir-and-recovery.md) | 红外救不了砖（解码在内核里）、mboot 的启动模式与远程恢复边界 |
 | [mboot-bootmode.md](mboot-bootmode.md) | mboot 镜像结构、内置 env、`update_mode` 命令，以及为什么没有纯软件救砖路径 |

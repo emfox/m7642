@@ -64,6 +64,28 @@ Android 起来后用 `probeRW` 逐页读回（`tools/host/read-cands.sh`）。
 真要长期用，把信标的 `M7642_LOG_MAX` 降到 `0xE000` 以下，
 或者干脆让信标只写 `0x23090000` 那块（`0x23090000..0x23091fff` 共 8 KiB）。
 
+## 二·补、★ WDT：硬挂的自动恢复（2026-11-27 第二轮）
+
+反汇编厂方模块 `utpa2k.ko` 把看门狗**真的**找出来了（Android 里 `WdtHeartBeatTas`
+线程喂的就是它），寄存器图和实测见 **[vendor-wdt-xiu.md](vendor-wdt-xiu.md)**。
+`/init` 里 `m7642_wdt_ms=N` 装狗、不再喂：
+
+| 镜像 | 命令行 | 结果 |
+|---|---|---|
+| `mt76xiu` / `mt76xiu2` | 不装狗 | **NO RETURN**（80 W 硬挂，人工拔电） |
+| `mt76wdt` | `m7642_wdt_ms=20000` | ✅ **RETURNED +44 s / +53 s（2/2）** |
+
+⟹ **两种通道，按需要选**：
+
+| 要什么 | 用哪条 | 数据 | 需要活着的 CPU |
+|---|---|---|---|
+| 从硬挂里自己爬回来（功能性判据、自动恢复） | **WDT**（`m7642_wdt_ms`） | ✗ DRAM 会丢 | ✗ 不需要 |
+| 死之前的现场（traceback、里程碑） | **AEON 复位**（`m7642_reset_probe`）+ `0x23090000` | ✓ DRAM 保留 | ✓ 需要 |
+
+顺带把"XIU 总线超时"这条也测了（厂方有硬件块、默认关）：挂上探测器跑同一条会挂死的路径，
+**两发都是 NO RETURN**；把 ISR 从 panic 改成只记录再跑一发，**仍然 NO RETURN**。
+⟹ 按厂方那套配置，XIU 超时救不了这次的 bulk 硬挂（细节与未排除项见 `vendor-wdt-xiu.md` §二）。
+
 ## 三、还缺的那一环：硬挂时没有扳机
 
 硬挂（bulk 流量那种）时：CPU0 死在不可中断的访问里 → 没有用户态 → 没有复位 →
@@ -109,10 +131,12 @@ Android 起来后用 `probeRW` 逐页读回（`tools/host/read-cands.sh`）。
 2. **查第三种 SMP 机制**：厂内核 kallsyms 里 `mstar_smp_spin_table_*` 存在但
    热插拔时既不写 `0x1F200A20` 也不写 `0x100510` ⟹ 反汇编 `cpu_up` 路径
    （`secondary_start_kernel` 入口、`smp_boot_secondary`），或查 ATF 的 SMC。
-3. **XIUt/总线超时**：如果卡住的总线访问能**以 abort 结束**而不是死等，CPU 就能继续跑，
+3. ~~XIUt/总线超时~~（已试，见 §二·补 与 `vendor-wdt-xiu.md` §二：当前配置下无效）：如果卡住的总线访问能**以 abort 结束**而不是死等，CPU 就能继续跑，
    那就根本不需要第二颗核。DT 里有 `xiu_timeout_int`（`interrupts = <0 >`，未确认）。
    注意：厂方 `ehci.h` 里的 `_USB_XIU_TIMEOUT_PATCH` **名字误导** —— 它只是把"16 位拼 32 位"
    的两次读写放进 `hcd->usb_reset_lock` 自旋锁里（防并发撕裂），**不是**硬件超时；
    而且这个宏在 4.9 树里是 `#define ... 0`（关的）。所以 XIUt 这条要另找寄存器，
    不能照着这个宏抄。**这条对 WiFi 的 bulk 硬挂可能是同一把钥匙（也可能什么都不是）。**
-4. WDT 布防序列（读厂方二进制）。
+4. ~~WDT 布防序列~~（已成，见 §二·补）。
+5. **把"WDT 自动恢复"接到 WiFi 的每一发实验上**：现在挂死一轮 ≈ 1 分钟，
+   可以做"改一处驱动 + 装狗跑一发"的快速循环；只是每发仍然只有功能性判据。

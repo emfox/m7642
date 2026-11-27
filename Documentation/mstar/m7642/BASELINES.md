@@ -254,3 +254,20 @@ make -C ~/coding/m7642-build/kernel/linux-git O=~/coding/m7642-build/kernel/linu
 - 新增 `/init` 开关：`m7642_reset_probe`、`m7642_emmc_probe`（危险）。
 - 内核侧：commit `21138ff79`（两种从核协议 + 诊断），DT 已恢复 `spin-table` / `maxcpus=1`，
   所以当前工作树 + `up1` 配置 = `up7` 基线行为（`maxcpus=2` 只会多打印两条错误）。
+
+## 一·补三、2026-11-27 第二轮实验镜像
+
+| 镜像 | 变化 | 结果 |
+|---|---|---|
+| `smp6`/`smp7` | `mstar-spin-table` + `maxcpus=2` + `m7642_smp_late`（3 s 后重写邮箱再 `add_cpu()`，重试 4 次） | ✅ RAN、**4 次重试全不灵**（`SMP: Total of 1`），⟹ 不是"太早"，是根本不听 |
+| `wdt1`/`wdt2` | `/init` 装 WDT（5 s / 4 s）+ `m7642_wdt_wait` | ✅ 到点**自己复位**（+20 s / +26 s），但页面全零 ⟹ WDT 复位**丢 DRAM** |
+| `xiu1` | 只使能 XIU 探测器 + 自测（写） | ✅ RAN（写不触发超时），IRQ 注册成功 |
+| `xiu2` | XIU + 读 DRAM 空洞 | ✅ RAN（读 0x43000000 返回 0，不是空洞） |
+| `mt76xiu`/`mt76xiu2` | XIU 探测器 + mt76 全量加载（ISR 先 panic、后改成只记录） | ❌ **NO RETURN 2/2** ⟹ XIU 救不了 bulk 硬挂 |
+| **`mt76wdt`** | `m7642_wdt_ms=20000` + mt76 全量加载 | ✅ **RETURNED +44 s / +53 s（2/2）** ⟹ 硬挂可自动恢复 |
+| `base1` | 恢复 `up1` 配置 + 基线命令行重建（含 `m7642-xiu.o` 但默认不开） | 见下 |
+
+- 新配置目录：`initramfs-mt76/`（带 9 个 mt76 `.ko` 的 initramfs 副本，供 `CONFIG_INITRAMFS_SOURCE` 用；
+  `initramfs/` 本身保持干净）。
+- 厂方模块存档：`~/coding/m7642-build/vendor-mods/`（`utpa2k.ko` 25 MB、`mik.ko` 6.7 MB、`misck.ko`）。
+- 寄存器/驱动情报：**[vendor-wdt-xiu.md](vendor-wdt-xiu.md)**。

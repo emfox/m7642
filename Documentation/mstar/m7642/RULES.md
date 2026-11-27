@@ -102,3 +102,19 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
    `5` = 复位探测轮。看到 `ver=4` 说明 `/init` 没走到 dump。
 8. `tvsh.sh`（自动重连）、`dumppa.sh`（dump 任意物理页）、`read-cands.sh`（跨复位存活判读）
    已进仓，不要再手写 adb 重试。
+
+## 六·补四、2026-11-27 第二轮（WDT / XIU / 多核收尾）
+
+1. **硬挂可以自动恢复了**：`/init` 加 `m7642_wdt_ms=N`（装狗、不喂）⟹ 超时后盒子自己复位，
+   约 20–50 s 回到 Android（2/2 实测）。**但 DRAM 会丢**，`0x23081000/0x23090000` 全零。
+2. 要**数据**就用 AEON 用户态复位（`m7642_reset_probe`，DRAM 保留）；要**自动恢复**就用 WDT。
+   两者不可兼得。
+3. `m7642_wdt_wait` 是 WDT 的自证开关：狗真咬就永远读不到"did NOT bite"那行。
+4. WDT 寄存器：`RIU+0x6000`(kick/byte)、`+0x6008`(上次是狗咬的/byte)、
+   `+0x6010`(超时低 16)、`+0x6014`(超时高 16)、**12 MHz**（12000 tick/ms）。
+   旧文档里写的 `+0x600C` **不是**超时寄存器 —— 这是当年"狗不咬"的真正原因。
+5. XIU 超时（`m7642_xiu`，DT 节点 `xiu-timeout@1f200200`，SPI 83）**当前配置下救不了 bulk 硬挂**（2 发实测）。
+   别再拿它当"让卡住的访问 abort"的现成解法。
+6. 厂方模块**带符号**，`strings` → `readelf -sW` → `objdump --start-address` 是这台机器上最便宜的情报手段
+   （adb pull 常失败，用 `cat` 重定向）。
+7. `maxcpus=2` 到此为止：邮箱（早/晚）、无栈桩、主线 spin-table 都试过，全不灵（`smp.md` §八）。

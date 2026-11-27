@@ -169,6 +169,51 @@ static void sw_reset(void)
 	kmsg("m7642: sw_reset: still alive -- the reset did not take");
 }
 
+
+/* ---- MStar watchdog: the reset trigger that needs no CPU cooperation ------
+ *
+ * Recovered on 2026-11-27 from the vendor's own driver, /vendor/lib/modules/
+ * utpa2k.ko (MDrv_WDT_... and HAL_WDT_...), which is what Android's "[WdtHeartBeatTas]"
+ * thread feeds.  Register block base = RIU base + 0x6000:
+ *
+ *   +0x0000  byte   kick ("clear"); the vendor feeder writes 1 here about
+ *                   once a second
+ *   +0x0008  byte   bit0 = "the last reset was a watchdog reset"; write 1 to
+ *                   clear it
+ *   +0x0010  u16    timeout, low half    \  ticks of 12 MHz: 12000 ticks = 1 ms
+ *   +0x0014  u16    timeout, high half   /  (HAL_WDT_SetTimer_ms: ms*12000)
+ *
+ * "Enabled" is simply "timeout != 0" (HAL_WDT_IsEnable reads +0x10/+0x14 and
+ * tests for non-zero); HAL_WDT_Start() is a stub that just returns 1.
+ *
+ * The old note in wdt-beacon.md ("wrote pm+0x6000 / pm+0x600C and it never bit")
+ * used +0x600C, which is not the timeout register at all -- that is why it
+ * never fired.  Live proof of the layout: on Android, +0x6010/+0x6014 read
+ * 0x0e00/0x0727, i.e. 0x07270e00 ticks = 9999.7 ms, a 10 s watchdog.
+ *
+ * So: arm it here, never kick, and a hung kernel is reset by hardware.  That is
+ * the missing "who presses the button" for the observation channel (CHANNEL.md).
+ */
+#define WDT_PA		0x1f006000UL
+#define WDT_TICKS_PER_MS 12000u
+
+static void wdt_arm_ms(uint32_t ms)
+{
+	volatile uint16_t *w = map_pa(WDT_PA, 0x1000);
+	uint32_t ticks = ms * WDT_TICKS_PER_MS;
+
+	if (!w) {
+		kmsg("m7642: wdt: cannot map the watchdog window");
+		return;
+	}
+	w[0x08 / 2] = 1;			/* clear "last reset was WDT" */
+	w[0x10 / 2] = (uint16_t)(ticks & 0xffff);	/* timeout low  */
+	w[0x14 / 2] = (uint16_t)(ticks >> 16);		/* timeout high */
+	kmsg("m7642: wdt: timeout %u ms (%u ticks)", ms, ticks);
+	w[0x00 / 2] = 1;			/* load the counter; no further kicks */
+	kmsg("m7642: wdt: armed, nobody will kick it");
+}
+
 static void reset_probe(void)
 {
 	unsigned int i;
@@ -279,6 +324,55 @@ int main(void)
 	mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
 	mount("proc", "/proc", "proc", 0, NULL);
 	mount("sysfs", "/sys", "sysfs", 0, NULL);
+
+	/* m7642_wdt_ms=N: arm the hardware watchdog for N ms and never kick it. */
+	{
+		int f = open("/proc/cmdline", O_RDONLY);
+		char cb[512];
+		ssize_t cn = -1;
+
+		if (f >= 0) {
+			cn = read(f, cb, sizeof(cb) - 1);
+			close(f);
+		}
+		if (cn > 0) {
+			char *p2;
+
+			cb[cn] = 0;
+			p2 = strstr(cb, "m7642_wdt_ms=");
+			if (p2) {
+				uint32_t ms = (uint32_t)strtoul(p2 + 13, NULL, 0);
+
+				if (ms) {
+					/* Also plant a record where it can be read
+					 * back afterwards: the point of this run is
+					 * (a) does the dog bite at all and (b) does
+					 * DRAM survive a watchdog reset (the AEON
+					 * reset does, see CHANNEL.md). */
+					void *r = map_pa(0x23090000UL, 0x1000);
+
+					if (r) {
+						uint32_t *w = r;
+
+						w[0] = 0x4d373634;
+						w[1] = 0x5444574d;	/* "MWDT" */
+						w[2] = ms;
+						w[3] = 0xc0dec0de;
+						msync(r, 0x1000, MS_SYNC);
+					}
+					wdt_arm_ms(ms);
+					/* m7642_wdt_wait: for testing the
+					 * watchdog itself -- if it bites we never
+					 * reach the message below. */
+					if (strstr(cb, "m7642_wdt_wait")) {
+						sleep(ms / 1000 + 3);
+						kmsg("m7642: wdt: still alive %u ms after arming -- it did NOT bite",
+						     ms + 3000);
+					}
+				}
+			}
+		}
+	}
 
 	/* EHCI enumeration (and the mt76x3 firmware load) happens after our own
 	 * initcalls; without this the dumped log stops before the port is probed.
