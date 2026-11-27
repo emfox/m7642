@@ -35,7 +35,8 @@ if ps + ks > len(d): print("  !! kernel_size runs past end of file")
 # the entry word: code1 lives at *kernel* offset 4, i.e. file page_size + 4
 w = struct.unpack_from('<I', d, ps + 4)[0]
 bl = (w >> 26) == 0x25
-tgt = (ps + ((w & 0x3ffffff) << 2) - (ps + 4)) if bl else None   # container offset
+# code1 sits at kernel offset 4, so target = 4 + imm26*4 (in container offsets)
+tgt = (4 + (((w & 0x3ffffff) << 2))) if bl else None
 print("entry word     file[0x%x] = 0x%08x  %s" % (ps + 4, w,
       ("bl -> container+0x%x (PA 0x%x)" % (tgt, ka + tgt)) if bl else "NOT a bl"))
 # hand-over stub: at container offset 0x1400000 by convention
