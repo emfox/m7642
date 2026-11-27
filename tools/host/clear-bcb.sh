@@ -22,7 +22,7 @@ $TVSH 'getprop sys.boot_completed' >/dev/null 2>&1 || { echo "clear-bcb: Android
 # Zeroing the first 32 bytes means "no command", which boots Android.
 $TVSH '/vendor/bin/busybox dd if=/dev/zero of=/dev/block/by-name/misc bs=1 count=32 conv=notrunc 2>&1 | tail -1; /vendor/bin/busybox sync'
 
-OUT=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/misc bs=32 count=1 2>/dev/null | /vendor/bin/busybox od -A n -t x1 | tr -d " \n"')
+OUT=$($TVSH '/vendor/bin/busybox dd if=/dev/block/by-name/misc bs=32 count=1 2>/dev/null | /vendor/bin/busybox od -v -A n -t x1 | tr -d " \n"')
 case "$OUT" in
 0000000000000000000000000000000000000000000000000000000000000000)
 	echo "clear-bcb: misc command field is now zero -- next cold boot goes to Android" ;;
