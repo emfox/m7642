@@ -215,3 +215,17 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
    核对 `recoverycmd` / `bootcmd` / `WDT_ENABLE` / `MstarUpgrade_complete`；
 2. 不对就 `mboot-env.sh --fix`（重算 CRC、写主备两份），**不用插 U 盘**；
 3. 只有 env 正确之后，才允许按 §五 阶梯跑镜像。
+
+## 六·补九、2026-11-27（第六轮）：**别再用屏幕颜色当判据**
+
+我这轮又提议"看 framebuffer 颜色"来分"mboot 没跳进我们的镜像"和"内核早死"，这是**违反文档**的：
+
+- `discipline.md` §1：**洋红来源不明**，`boot_recovery.jpg` 实测不存在 ⟹ 停在洋红**既不能判"内核没跑"，也不能判"跑到第几级"**；土黄（`0xCCCC`）也不能判 rung；
+- `HANDOFF.md`：**屏幕只有 bootloader logo**（fbcon 活但**面板不扫我们那块 buffer**，`calib3`/`fb1`/`paint1` 三次标定）。
+
+⟹ 这台机器**没有可用的视觉通道**；`flash-and-recovery.md §六` 那张"四种颜色"表在本机不成立，只能当历史。
+
+**当前唯一远程可判的假设**（A：写没落到 eMMC）用 `tools/host/check-medium.sh` 判：
+写 → `sync` → `echo 3 > drop_caches` → 读回。三次都活 = 写在介质上；失败 = 只进了页缓存。
+若 A 成立，`run-image.sh` 的"槽内 md5 校验"等于自欺（读的是同一份缓存），
+这能解释"救援之后所有镜像全部 NO RETURN"。
