@@ -305,3 +305,43 @@ tools/host/ladder-down.sh      # bl1 → up7，逐级核对文档里的"应看�
 - `bl1` 不过 ⟹ **跑镜像这条路本身坏了**，停止一切实验，先修这条路；
 - `bl1` 过、`up7` 不过 ⟹ 问题在 USB 栈那一层，与 WiFi 实验无关；
 - 两级都过 ⟹ 才能往上做新实验，且新镜像必须先登记到本节"已通过"里。
+
+## 一·补五、2026-11-27 20:1x 收工状态（下次从这里开始）
+
+### 现在机器是什么状态
+
+- **Android 正常**、BCB 已清（`clear-bcb.sh`）、recovery 槽里是**原厂 recovery**（Android 的
+  `install-recovery.sh` 每次启动都会把槽刷回厂值，这是文档记过的行为，不是异常）；
+- **env 已按 `mboot-env.md` §4/§7 写好**（两份 md5 一致）：
+  `recoverycmd = mmc erase.p misc; mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; run stagecmd; bootm 0x25000000`、
+  `stagecmd = mmc read.p 0x30000000 boot 0x2000000`、`verify=n`、`upgrade_mode=null`；
+  ⟹ **实验失败不再锁死**：断电重开自动回 Android（当天验证 4 次）。
+- **U 盘**：根目录 `V8-T652T03-LF1V147.bin`（`rescue-fast.bin`，md5 `7e8ef7a7…`）已由用户改回正确名字，
+  没有被移动/删除。
+
+### 唯一还开着的坑：我们的镜像仍然起不来
+
+当天下午起，`bl1` / `base1` / `chan1` / `hov2` 全部同一症状：**无任何 dump、停在约 77–82 W**。
+
+已排除（每一条都有实测）：
+
+| 假设 | 怎么排除的 |
+|---|---|
+| 我今天的内核改动 | `bl1`（最老、最简单基线）同样失败 |
+| env 少 `run stagecmd` / 少 `mmc erase.p misc` | 按文档写对后仍然失败（`env-map-check.sh` 可复核） |
+| `verify` / `upgrade_mode` / `mboot_default_env` | 实测 `n` / `null` / `0` |
+| `dtb` 分区被救援包改写 | `CONFIG_MSTAR_M7642_BUILTIN_DTB=y`，内核用自带 DTB |
+| 写没落盘 | `check-medium.sh`：写 → `drop_caches` → 读回 3/3 一致 |
+| 只是 `/init` 的问题 | 换成"AEON 复位、不依赖 tramp"的方案（`chan1`）也没跑到 `/init` |
+| mboot 的 recovery 路径坏了 | 原厂 recovery 镜像从该槽能起（今天多次），路径本身通 |
+
+### 下次的第一件事（已经准备好的工具）
+
+1. `tools/host/env-map-check.sh` —— 确认 env 两份与 mboot 读的是同一块；
+2. `tools/host/mk-reset-container.py probes/resetstub/handover.bin out.img` ——
+   **最小容器测试**：内核换成一个 104 字节的桩（写 `M764/BOOT` 到 `0x23080000`，
+   再把暂存厂内核 `0x30000800 → 0x20280000` 拷过去、跳 `0x21220000`）。
+   - 桩必须放在容器 `Image+0x1400000`（PA `0x21680000`，在拷贝区之外）；
+   - **能回 Android** ⟹ mboot 进入了我们的容器且 staging 正常 ⟹ 故障在内核早期引导；
+   - **回不去** ⟹ staging 或 `bootm` 这一步有问题。
+   （当天最后一次 `hov2` 用的就是这个布局，结果仍是 NO RETURN，但还没在正确位置复核桩字节，下次先核对。）3. 已知回归台阶：`bl1`（`618c4cda…`）、`up7`（`45525a45…`），`tools/host/ladder-down.sh` 一条命令跑。
