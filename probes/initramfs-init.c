@@ -214,6 +214,18 @@ static void wdt_arm_ms(uint32_t ms)
 	kmsg("m7642: wdt: armed, nobody will kick it");
 }
 
+/* Disarm the kernel-armed deadline (m7642_kwdt_ms) before handing over, so the
+ * watchdog does not fire under Android and reboot it out from under us. */
+static void wdt_disarm(void)
+{
+	volatile uint16_t *w = map_pa(WDT_PA, 0x1000);
+
+	if (!w)
+		return;
+	w[0x10 / 2] = 0;
+	w[0x14 / 2] = 0;
+}
+
 static void reset_probe(void)
 {
 	unsigned int i;
@@ -465,6 +477,30 @@ int main(void)
 					usleep(4000 * 1000);
 				}
 			}
+			/*
+			 * m7642_bulk_test=N: drive the MT7663's bulk endpoint from
+			 * userspace through usbfs (see bulk-test.c).  No mt76 module
+			 * must be loaded in this round, otherwise it claims the
+			 * interface first -- leave m7642_load_mods out.
+			 */
+			if (cn > 0 && strstr(cb, "m7642_bulk_test=")) {
+				char *q = strstr(cb, "m7642_bulk_test=");
+				char mode[8];
+				int j = 0;
+
+				q += 16;
+				while (*q && *q != ' ' && j < 7)
+					mode[j++] = *q++;
+				mode[j] = 0;
+				kmsg("m7642: bulk-test: running mode %s", mode);
+				usleep(3000 * 1000);	/* let USB enumerate */
+				if (fork() == 0) {
+					execl("/bulk-test", "bulk-test", mode, NULL);
+					_exit(127);
+				}
+				sleep(6);
+				kmsg("m7642: bulk-test: parent survived mode %s", mode);
+			}
 			if (cn > 0 && strstr(cb, "m7642_reset_probe")) {
 				/* eMMC first, in a child: if the write hangs (the
 				 * documented FLUSH_CACHE symptom) the parent still
@@ -514,6 +550,51 @@ int main(void)
 
 	void *repp = map_pa(REPORT_PA, 0x1000);
 	if (repp) { memcpy(repp, &r, sizeof(r)); msync(repp, 0x1000, MS_SYNC); }
+
+	/* Hand over cleanly: our own watchdog must not fire under Android. */
+	wdt_disarm();
+
+	/*
+	 * Optional: put the same dump where an AEON reset cannot lose it, and use
+	 * that reset instead of panic->trampoline.  The trampoline is the part
+	 * that keeps failing on this box; an AEON reset only needs a live kernel,
+	 * and mboot's self-healing recoverycmd (mmc erase.p misc) makes the next
+	 * power-on boot Android so the page can be read with probeRW.
+	 */
+	{
+		int f = open("/proc/cmdline", O_RDONLY);
+		char cb2[512];
+		ssize_t cn2 = f >= 0 ? read(f, cb2, sizeof(cb2) - 1) : -1;
+
+		if (f >= 0)
+			close(f);
+		if (cn2 > 0) {
+			cb2[cn2] = 0;
+			if (strstr(cb2, "m7642_dump_to_keep") && logp && n) {
+				/* header: magic, ver=7, len at +0x20; text at +64 */
+				uint32_t *kp = map_pa(0x23090000UL, 0x1000);
+
+				if (kp) {
+					uint32_t want = (uint32_t)(n > 0x1f00 ? 0x1f00 : n);
+					void *kt = map_pa(0x23090040UL, 0x2000);
+
+					if (kt) {
+						memcpy(kt, buf, want);
+						msync(kt, 0x2000, MS_SYNC);
+					}
+					kp[0] = 0x4d373634;	/* M764 */
+					kp[1] = 7;		/* ver 7: /init, reset-surviving */
+					kp[8] = want;
+					msync(kp, 0x1000, MS_SYNC);
+				}
+			}
+			if (strstr(cb2, "m7642_reset_after_dump")) {
+				wdt_disarm();
+				kmsg("m7642: /init done, AEON reset instead of panic");
+				sw_reset();
+			}
+		}
+	}
 
 	int k = open("/proc/sysrq-trigger", O_WRONLY);
 	if (k >= 0) { if (write(k, "c", 1) < 0) {} close(k); }
