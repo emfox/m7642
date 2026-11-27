@@ -329,6 +329,34 @@ static void emmc_probe(void)
 	 * the vendor kernel's 179 (what /proc/partitions shows on Android) is wrong
 	 * for us -- mknod(179,0) then open() gives ENXIO, which is exactly what two
 	 * rounds measured.  Ask the kernel instead. */
+	if (res) {
+		/* Is the disk registered at all?  mknod happily creates a node for a
+		 * major:minor that no driver owns, and open() then says ENXIO -- which
+		 * is exactly what five rounds measured.  So record what sysfs says. */
+		int sf0 = open("/sys/class/block/mmcblk0/dev", O_RDONLY);
+		char nb0[32];
+		int r0 = 0;
+
+		res[9] = (uint32_t)(sf0 < 0 ? -errno : 0);
+		if (sf0 >= 0) {
+			r0 = read(sf0, nb0, sizeof(nb0) - 1);
+			close(sf0);
+		}
+		res[10] = (uint32_t)(r0 > 0 ? r0 : 0);
+		if (r0 > 0) {
+			unsigned ma = 0, mi = 0;
+			nb0[r0] = 0;
+			sscanf(nb0, "%u:%u", &ma, &mi);
+			res[11] = (ma << 16) | mi;
+		}
+		/* and what does a plain open of the devtmpfs node say? */
+		{
+			int tf = open("/dev/mmcblk0", O_RDWR);
+			res[12] = (uint32_t)(tf < 0 ? errno : 0);
+			if (tf >= 0) close(tf);
+		}
+		msync(res, 0x1000, MS_SYNC);
+	}
 	{
 		int sf = open("/sys/class/block/mmcblk0/dev", O_RDONLY);
 		unsigned ma = 179, mi = 0;
