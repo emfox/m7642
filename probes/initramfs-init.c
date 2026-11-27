@@ -1330,8 +1330,14 @@ int main(void)
 
 				snprintf(nn, sizeof(nn), "%03d", dev);
 				snprintf(n, sizeof(n), "%s/%s", d, nn);
+				/* drivers/usb/core/hub.c:2691:
+				 *   minor = (busnum - 1) * 128 + (devnum - 1)
+				 * both one-based, so bus 1 device 2 is minor 1.
+				 * Using bus*128+dev (130) made open() return ENODEV
+				 * for every node, which is what kept the bulk test
+				 * from ever submitting a URB. */
 				if (mknod(n, S_IFCHR | 0666,
-					  makedev(189, bus * 128 + dev)) != 0 &&
+					  makedev(189, (bus - 1) * 128 + (dev - 1))) != 0 &&
 				    errno != EEXIST)
 					kmsg("m7642: mknod %s: errno=%d", n, errno);
 			}
@@ -1516,6 +1522,27 @@ int main(void)
 				/* On the medium, not just in dmesg: a bulk URB that
 				 * wedges the controller takes the whole box with it,
 				 * and then only the medium is left. */
+				/* A built-in mt7663u claims the dongle's interfaces
+				 * at probe time, so usbfs cannot claim them (EBUSY).
+				 * Unbind it for the duration: that is exactly the
+				 * "no mt76 in the way" condition this test needs. */
+				{
+					int i;
+
+					for (i = 0; i < 4; i++) {
+						char nm[32];
+						char ub[80] = "/sys/bus/usb/drivers/mt7663u/unbind";
+						int uf;
+
+						uf = open(ub, O_WRONLY);
+						if (uf < 0)
+							break;
+						snprintf(nm, sizeof(nm), "1-1:1.%d", i);
+						if (write(uf, nm, strlen(nm)) > 0)
+							kmsg("m7642: unbound %s from mt7663u", nm);
+						close(uf);
+					}
+				}
 				BB_STEP("bulk-test: mode %s, letting USB enumerate", mode);
 				usleep(3000 * 1000);
 				BB_STEP("bulk-test: mode %s, submitting now", mode);
@@ -1606,6 +1633,12 @@ int main(void)
 	}
 	if (sleep_ms > 0)
 		usleep(sleep_ms * 1000);
+
+	/* Always put the kernel log on the medium, not only inside a probe:
+	 * the interesting part of a WiFi round (mt7663u probing, firmware
+	 * loading, a hang) happens without any probe switch on the command
+	 * line, and wf18 produced nothing at all because of exactly that. */
+	bb_dump_dmesg();
 
 	memset(&r, 0, sizeof(r));
 	r.magic = 0x4d373634;	/* "M764" */

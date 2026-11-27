@@ -255,3 +255,49 @@ bulk-test: claim interface 2 -> rc=-1 errno=2  (ENOENT, 在 root hub 上)
 2. 若坚持用 usbfs：查 `usbdev_lookup_by_minor()` 为什么找不到（读 `drivers/usb/core/devio.c`），
    或者干脆在 `/init` 里扫 `/sys/bus/usb/devices/*/devnum` 之后用
    `mknod` 建**同一个**编号——注意 `busnum==0` 时主设备号不同（devio.c 有专门分支）。
+
+---
+
+## 9. ★ 2026-11-28 07:0x：**bulk 传输提交成功但永远不完成** —— 这就是 WiFi 的根因
+
+`wf16/wf17` 用 usbfs 直接打 bulk 端点（先把 `mt7663u` 从配置里去掉，否则它占着接口）：
+
+```
+claim interface 2 -> rc=0            ← 接口拿到了
+submit #1 ep=0x85 len=2048 -> rc=0   ← URB 提交成功（两个并发也都成功）
+two URBs submitted, mode 2 survived the submit
+still alive 2 s after the second submit
+reap 0 -> errno=11 (EAGAIN)          ← 2 秒后一个都没完成
+```
+
+**提交成功、完成永不到来**。这不是"整机硬挂"，而是"URB 挂在队列里不动"——
+之前所有"一有真实流量就死机"的现象，都可以从这一条推出来。
+
+`wf19/wf20` 再换成真实驱动（`mt7663u` 内建 + 把固件放进
+`initramfs-mt76/lib/firmware/mediatek/`），终于看到固件被加载：
+
+```
+mt7663u 1-1:1.2: mediatek/mt7663pr2h.bin not found, switching to ..._rebb.bin
+mt7663u 1-1:1.2: HW/SW Version: 0x6d702d31, Build Time: 2202211734d63c3
+mt7663u 1-1:1.2: N9 Firmware Version: 7663mp1827, Build Time: 20211230093519
+mt7663u 1-1:1.2: Parsing tailer Region: 0..3
+mt7663u 1-1:1.2: override_addr = 0x00118000, option = 3
+                        ← 之后再无任何一行，观察窗口还有 18 s
+```
+
+固件是 `mt76_usb` 用**bulk OUT** 写进芯片的，而 bulk 永远不完成 ⟹ 驱动就停在这里，
+**静默**（没有超时打印，因为 URB 没超时；`mmc` 那套"有界超时"在 USB 这条路上不存在）。
+
+⟹ **WiFi 的根因锁定为：bulk 传输在本板的 EHCI 上提交后不完成。**
+与 §1 的 H1（缺 MIU 写管道冲刷：HC 读到旧的 qTD/QH 内容，于是既不搬数据也不报错）完全吻合。
+
+### 下一步（按性价比）
+
+1. **一发的判定实验**：usbfs 提交 **bulk OUT**（ep 0x04，小包）再 `REAPURBNDELAY`。
+   若 OUT 也不完成 ⟹ 与方向无关，是描述符可见性（H1）；若 OUT 完成而 IN 不完成，
+   方向性就指向 qTD 的 `hw_token`/PID 处理。
+2. **把真正的 MIU 冲刷补上**：需要先在 m7642 上量出
+   `pm+0x203114` bit0 触发、`pm+0x203140` 的**完成位**（厂方值 0xffff 会让它立刻返回）。
+   现在 `ehci_mstar_drain_writes()` 只是"非 posted 读"的替代品，显然不够。
+3. 已有的 `hcd->has_tt = 1`、两处 drain 点、`m7642_xiu`、`ehci-mstar` 独立驱动都就位，
+   下一发只需要动上面两点之一。
