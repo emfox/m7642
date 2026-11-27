@@ -22,15 +22,25 @@
    ⟹ 新写 `block/partitions/mstar.c`（`CONFIG_MSTAR_M7642_PARTITION`）+ `CONFIG_MMC_BLOCK_MINORS=32`
    ⟹ **26 个分区全部可见**；4 KiB 写 + `fsync` + 读回一致，并由**厂内核**在介质上交叉验证（`emmc.md` 末节）。
 
-### ❌ 未解决（按优先级）
+### ❌ 未解决（按优先级，2026-11-28 00:5x 重写）
 
-1. **任何 `mount()` 都挂死** —— 连 `tmpfs` 都挂 ⟹ **文件系统层没通**（目标 5 的另一半）。
-   已排除：大块读（512 KiB 读成功，介质上的进度标记为证）、ext4 本身（tmpfs 同样挂）、
-   hung task（`hung_task_panic=1` 不 panic ⟹ 卡住的是 **CPU 在轮询里转**，不是睡眠）。
-2. **WiFi bulk**：`0e8d:7663` 枚举 OK，**一有真实流量整机硬挂**。这是目标 4（网络）的唯一路径 ——
-   **emac 已排除：这块板没有可用以太网口**（`/sys/class/mdio_bus` 只有 `fixed-0`；DT 里 `emac` 节点
-   只有 `compatible`，没有 `reg`/`interrupts`；`eth0` 是 10 Mbps fixed-link、无 carrier）。
-3. **SMP**：第三颗核的释放机制未查明（`smp.md` §八）。
+1. **文件系统层** —— 但"`mount()` 挂死"这条**已被推翻**，见 [static/L-ext4-path.md](static/L-ext4-path.md)：
+   * `m7642_fs_probe=1` 因为 **`p[16]` 差一错误**实际跑的是 stage 9（全档）；五发的 `bootargs` 都是 `=1`；
+   * 那批镜像的内核**没有 `CONFIG_TMPFS`**（`ememc1` 基线也没有 `CONFIG_EXT4_FS`），
+     `mount tmpfs` 返回 `EINVAL`、`mount ext4` 返回 `ENODEV`，**都是立即返回**（`bbl2` 实测）；
+   * `/init` 在 **0.72 s** 跑，而 eMMC **1.83 s** 才探测完 ⟹ 那批实验里所有 `mount()` 都对着**不存在的设备**失败。
+   * 真正的候选：厂方生产配置是 **ADMA + 中断 + 异步 IO**，我们三个开关全关（`#else` 分支厂方**从未编译过**），
+     且驱动里有**四行没有出口的 `while(1)`**（`eMMC_hal_v5.c:715/731/546/559`）。
+2. **WiFi bulk**：`0e8d:7663` 枚举 OK，**一有真实流量整机硬挂**（目标 4 的唯一路径；emac 已排除）。
+   **静态审计结论**见 [static/N-wifi-miu.md](static/N-wifi-miu.md)：我们的 EHCI split-register 补丁是对的，
+   缺的是厂方**每次 DMA map 都做的 "MIU 写管道冲刷"**（厂方 4 处 + EHCI bulk 3 处，我们**一处都没有**）。
+   另：`has_tt` 是**死代码** ⟹ `high-speed` 是硬编码常量，`m7642_has_tt` 从来没生效过。
+3. **SMP**：机制**已查明**，见 [static/M-smp-psci.md](static/M-smp-psci.md)：
+   厂方在 `tee_mode=optee` 时**在运行时把 `enable-method` 覆盖成 PSCI（`smc` → ATF）**，
+   而本机 cmdline 正好有 `tee_mode=optee` ⟹ 我们一直在一个**固件没启用的协议**上做实验（邮箱三连败由此解释）。
+   ATF **确定存在**（armfw 分区 + mboot 的 `smc` 交接 + `Security=OPTEE`），不必再花一发去验证。
+   **第一步（零风险）**：只在 DTS 里加 `psci { compatible="arm,psci-1.0"; method="smc"; }`、**不动** `enable-method`，
+   一次正常启动就能从 dmesg 读出 PSCI 版本。
 
 ## 〇·补、当前基线 `emmc1`
 
@@ -59,6 +69,11 @@
 7. **[static/I-emmc-4.9-vs-7.3.md](static/I-emmc-4.9-vs-7.3.md)** —— 4.9 与 7.3 的注册路径对照 +
    "块设备注册其实是好的"这一实测结论。
 8. **[static/J-next-feature.md](static/J-next-feature.md)** —— 下一步选型（**emac 已排除**）。
+   **2026-11-28 新增（先读这三份 + 仪器）**：
+   * [static/L-ext4-path.md](static/L-ext4-path.md) —— `mount()` 结论被推翻的三条证据 + 三个开关 + 四行 `while(1)`
+   * [static/M-smp-psci.md](static/M-smp-psci.md) —— 副核走 PSCI（不是邮箱），零风险第一步
+   * [static/N-wifi-miu.md](static/N-wifi-miu.md) —— 缺 MIU 写管道冲刷；`has_tt` 是死代码
+   * [static/O-instrument.md](static/O-instrument.md) —— 介质黑匣子、四次上机的实测账、已知缺陷
 9. [vendor-wdt-xiu.md](vendor-wdt-xiu.md)、[smp.md](smp.md) §八、[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md) §8。
 
 其余：`static/` 下 A–K 是 11-27 晚的专项分析（容器审计 / 阶梯设计 / 恢复路径 / 4.9↔7.3 / 选型）。
@@ -73,10 +88,22 @@ tools/host/tvstate.sh          # 必须 "TV-side state matches the baseline"
 tools/host/preflight.sh        # 必须 OK（FAIL 不许刷）
 ```
 
-### 2.1 ★ 第一优先：`mount()` 为什么挂死
+### 2.0·补 ★ 2026-11-28 的仪器（先读 [static/O-instrument.md](static/O-instrument.md)）
+
+四条通道 + 一个兜底，**每次上机前先读它**：介质黑匣子（`tools/host/bb-read.sh`）+ DRAM 信标 +
+panic 页（`0x230a0000`）+ 硬件看门狗兜底，外加 `/init` 的 `run_step()` 超时包装
+（可疑调用在子进程里跑，父进程超时后自己 dump + reset）。
+**已知缺陷**：第一次介质写落在 mmc 探测窗口里（~1.9 s），会把机器挂住（`bbl3`/`bbf3` 两发为证）；
+下一发先把第一次介质写推迟到 3 s 之后（见该文 §5）。
+
+### 2.1 ★ 第一优先：文件系统层（不是"`mount()` 为什么挂死"）
 
 **现状**：`m7642_fs_probe=1`（只 mount tmpfs）就 NO RETURN；`ext4 ro + noload` 同样。
 **已排除**：大块读、ext4 本身、hung task（详见 `emmc.md` 末节）。
+
+> ★ 2026-11-28 更正：下面这三条**全部不成立**（`JOB_BL_CNT`=2 自洽、等待**有** 10 s/1 s 超时、
+> 两条路**没有**分叉）。真正的问题是三个开关 + 四行 `while(1)`，见
+> [static/L-ext4-path.md](static/L-ext4-path.md) §5–§7。以下保留原文只作对照。
 
 **下一步（按 4.9 代码逐行对，不要再盲试）**：`mount` 的第一次 I/O 走 **buffer_head（`sb_bread`，块大小 1024）**，
 而已验证成功的是**页缓存路径（`kernel_read`，4 KiB 对齐）**。要对比 4.9 的
@@ -101,7 +128,25 @@ adb -s 192.168.10.60:5555 shell "su -c '/vendor/bin/busybox dd if=/dev/block/by-
 落点、触发、判据写在 [static/J-next-feature.md](static/J-next-feature.md)；
 `kmsg_dumper` 可在 panic/oops 时把整段日志写下去。
 
+### 2.2·补 ★ 零风险先做：把 PSCI 问出来（SMP）
+
+只在 `arch/arm64/boot/dts/mstar/m7642.dtsi` 根下加一个节点，**不动** `enable-method`：
+
+```dts
+psci { compatible = "arm,psci-1.0"; method = "smc"; };
+```
+
+`psci_dt_init()` 在 `setup_arch()` 里**无条件**执行（`arch/arm64/kernel/setup.c:363`），失败只是 `-ENODEV`。
+判读表与后续两步（`enable-method="psci"`、必要时用 0.1 风格节点复刻厂商的 `0x84000003`）
+见 [static/M-smp-psci.md](static/M-smp-psci.md) §3。**注意**：`cpu_psci_cpu_prepare()` 有判空保护，
+所以即使没有 PSCI，最坏也只是保持单核。
+
 ### 2.3 WiFi bulk（目标 4 的唯一路径）
+
+> ★ 2026-11-28 静态审计（[static/N-wifi-miu.md](static/N-wifi-miu.md)）：
+> 先做 **D1**（cmdline 打开 `m7642_xiu`，命中时会打印出错地址并 panic → 交接 → 能读回）和
+> **D2**（在厂方那三处补"非 posted 读 + `dma_wmb()`"）。**在这两步之前不要再做挂点二分**——
+> `USB-WIFI-HANDOFF.md` §八·补·七 已经证明挂点会漂移。
 
 有黑匣子之后才有意义：`bt1r`（1 条 URB）/`bt2r`（2 条连发），usbfs 直打 MT7663 bulk 端点
 （不依赖 mt76）。要抓的是"挂死瞬间 EHCI 与 UHC 窗口的寄存器值"。
@@ -143,11 +188,14 @@ tools/host/ladder-down.sh        # bl1 → up7 逐级验文档标记
 | `tools/host/build-baseline.sh` | `bl1/bl2/emmc1` 的 `--check` 与重建 |
 | `tools/host/mk-config.sh` | 生成/校验构建配置（基线默认；`--with-ext4` 实验）|
 | `tools/host/set-env-rec.sh` | **唯一**该用的 env 写入工具（`mboot-env.sh --fix` 别用：整盘写 + 不带自愈）|
+| `tools/host/bb-read.sh` | **读回介质黑匣子**（`--clear` 清头，`--raw FILE` 解已拉下的镜像）：解码两个环并指出"哪一步没有结果" |
 | `tools/host/check-image.sh` | 离线镜像审计（code0/code1/目标/桩字节；FAIL 时 exit 1）|
 | `tools/host/mk-reset-container.py` | 把裸机桩打成 boot 容器（`code0=b` + `code1=bl`，写盘前自检）|
 | `tools/host/try-recoverycmd.sh` | 换一条 `recoverycmd` 做一次已验证的 recovery 启动（找 env bug 的利器）|
 | `tools/host/ladder-down.sh` / `clear-bcb.sh` / `check-medium.sh` / `tvpower.sh` / `tvsh.sh` | 回退阶梯 / 清 BCB / 判写落盘 / 红外 / 单条 adb |
 | `arch/arm64/kernel/m7642-emmc-wtest.c` | 内核侧 eMMC 写自测（`m7642_emmc_wtest`）与读尺寸阶梯（`m7642_emmc_rdladder`，进度写介质）|
+| `arch/arm64/kernel/m7642-bblog.c` | **内核侧介质黑匣子**（`m7642_bblog[=ms]`），导出 `m7642_bb_log()` 给驱动用 |
+| `tools/host/mk-config.sh --with-fs` | 基线配置 + `EXT4_FS` + `TMPFS`，用于 `linux-735-fs` 这棵实验树 |
 | `block/partitions/mstar.c` | MStar/mboot 分区表解析器（`CONFIG_MSTAR_M7642_PARTITION`，默认 N）|
 
 镜像：基线 `out/m7642-emmc1.img`；历史台阶 `bl1`、`up7`、`rp6`、`base1`、`cap4`、`dbg4`（都 RAN 过）。

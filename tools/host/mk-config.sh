@@ -17,6 +17,7 @@
 #   mk-config.sh                 # from probes/configs/m7642-735-up1.config
 #   mk-config.sh <config-file>   # from an arbitrary archived config
 #   mk-config.sh --with-ext4     # ... plus CONFIG_EXT4_FS (experimental)
+#   mk-config.sh --with-fs       # baseline + EXT4_FS + TMPFS (mount debug)
 #   mk-config.sh --check         # only verify the current .config
 set -eu
 ROOT=$HOME/coding/m7642
@@ -39,8 +40,16 @@ verify() {
 	return $bad
 }
 
-for a in "$@"; do [ "$a" = "--with-ext4" ] && WITH_EXT4=1; done
+for a in "$@"; do
+	[ "$a" = "--with-ext4" ] && WITH_EXT4=1
+	[ "$a" = "--with-fs" ] && WITH_FS=1
+done
 [ "${1:-}" = "--with-ext4" ] && CFG=$ROOT/probes/configs/m7642-735-up1.config
+# --with-fs starts from the *baseline* config, so the result differs from
+# emmc1 only by the filesystems: that keeps every other fact (partition
+# parser, 32 minors, VA_BITS, ...) identical to the baseline while an ext4
+# mount is being debugged.
+[ "${1:-}" = "--with-fs" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
 
 if [ "${1:-}" = "--check" ]; then
 	echo "== verifying $OUT/.config"
@@ -63,6 +72,15 @@ $SRC/scripts/config --file "$OUT/.config" --set-val MMC_BLOCK_MINORS 32
 # --with-ext4 for file-level experiments.
 if [ "${WITH_EXT4:-0}" = 1 ]; then
 	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
+fi
+# --with-fs: the two filesystems the mount experiments need, and nothing else.
+# TMPFS matters even for an ext4 test: mount("none", mnt, "tmpfs") is the
+# control that separates "the mount path is broken" from "ext4 is broken".
+# Without CONFIG_TMPFS the control mount fails with EINVAL (shmem registers
+# "tmpfs" but rejects every option), i.e. the control proves nothing.
+if [ "${WITH_FS:-0}" = 1 ]; then
+	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
+	$SRC/scripts/config --file "$OUT/.config" --enable TMPFS
 fi
 $MK olddefconfig >/dev/null 2>&1
 

@@ -18,6 +18,8 @@
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
+#include <time.h>
+#include <sys/ioctl.h>
 
 #define REPORT_PA 0x23081000UL
 #define LOG_PA    0x23082000UL
@@ -477,6 +479,434 @@ static int r_probe_parts(uint32_t *res)
 	return n;
 }
 
+/* ======================================================================== *
+ * 黑匣子（media log）：把"我走到哪一步"写进 eMMC 介质，而不是只写 DRAM。
+ *
+ * 为什么需要：硬挂（下面 mount 卡死那种）不会 panic，DRAM 通道要等 /init
+ * 把日志 dump 完才可用，而卡死恰恰发生在 dump 之前 —— 2026-11-27 晚全部
+ * "NO RETURN" 的 fs 实验就是这样一份证据都没留下。扇区写已在 emmc1 基线里
+ * 验证过（4 KiB 写 + fsync + 读回逐字节一致，并由厂内核在介质上交叉验证），
+ * 所以每条记录**先**落介质、**再**做那一步：卡死之后用厂内核 dd 读回来
+ * （tools/host/bb-read.sh），最后一条记录就是死点。
+ *
+ * 落点 = dtb 分区（mmcblk0p12, 1 MiB）。真 DTB 只有约 23 KiB，尾部是死区，
+ * 而且有 backups/dtb.img 可恢复；mboot 整块 1 MiB 读进 RAM 时只解析到
+ * totalsize，尾部内容不会被看到（rdladder 已在这里写了很久，未出事）：
+ *
+ *   blk 112..119   4 KiB   本文件的 I/O 阶梯写目标（p12 自己的 scratch）
+ *   blk 128..135   4 KiB   m7642_emmc_wtest 的 scratch（已有）
+ *   blk 504        512 B   黑匣子头：magic / ver / boot 计数 / 环形游标
+ *   blk 512..519   4 KiB   m7642_emmc_rdladder 的"最后一步"标记（已有）
+ *   blk 520..1031  256 KiB 用户态环形日志：512 条 x 512 B
+ *
+ * 记录格式（512 B，小端）：
+ *   +0x00 u32 magic 0x3436374d ("M764")   +0x04 u32 ver = 1
+ *   +0x08 u32 tag (1=step 2=result 3=text) +0x0c u32 boot
+ *   +0x10 u32 seq                         +0x14 u32 ms (开机毫秒)
+ *   +0x18 u32 len                         +0x1c 保留
+ *   +0x20 文本，最多 480 B，不要求 NUL
+ * ======================================================================== */
+#define BB_DEV		"/dev/mmcblk0p12"	/* dtb, 1 MiB, blk 179:12 */
+#define BB_MAGIC	0x3436374dU		/* "M764" */
+#define BB_VER		1U
+#define BB_HDR_BLK	504
+#define BB_HDR_MAGIC	0x42423634U		/* "6BB4" */
+#define BB_RING_BLK	520
+#define BB_RING_N	512
+#define BB_REC		512
+
+#define BB_TAG_STEP	1U	/* "now doing X" -- written BEFORE the act */
+#define BB_TAG_RESULT	2U
+#define BB_TAG_TEXT	3U
+
+struct bb_rec {
+	uint32_t magic, ver, tag, boot, seq, ms, len, rsv;
+	char text[480];
+};
+
+struct bb_hdr {
+	uint32_t magic, ver, boot, next, rsv[4];
+};
+
+static int bb_fd = -1;
+static uint32_t bb_boot, bb_next;
+
+/* BLKBSZGET/BLKBSZSET come from <linux/fs.h>, which fights with <sys/mount.h>;
+ * these are the two numbers _IOR/_IOW produce for them on any 32/64-bit arch. */
+#define BB_BLKBSZGET	0x80041270UL
+#define BB_BLKBSZSET	0x40141271UL
+
+static uint32_t bb_ms(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
+}
+
+/*
+ * /init runs at ~0.8 s, the eMMC is not probed until ~1.8 s (mmc0 comes up
+ * after the USB/display probes).  Opening a partition before that returns
+ * ENXIO, which is exactly what the first version of this ladder did -- it
+ * "ran" 15 steps that were all open failures at 0.82 s and proved nothing.
+ * Wait for the node, like m7642_emmc_wtest already does.
+ */
+static int wait_dev(const char *path, int secs, const char *who)
+{
+	int i;
+
+	for (i = 0; i < secs * 5; i++) {
+		struct stat st;
+
+		if (stat(path, &st) == 0)
+			break;
+		usleep(200 * 1000);
+	}
+	/* kmsg, not bb_log: this is called from bb_open() itself, and bb_log
+	 * would re-enter it.  The wait is visible in dmesg and, indirectly, in
+	 * the timestamp of the first medium record. */
+	if (i)
+		kmsg("m7642: %s: %s appeared after %d ms", who, path, i * 200);
+	return i < secs * 5 ? 0 : -1;
+}
+
+static void bb_open(void)
+{
+	struct bb_hdr h;
+	ssize_t n;
+
+	if (bb_fd >= 0)
+		return;
+	/* devtmpfs normally has the node already; harmless if it does not */
+	mknod(BB_DEV, S_IFBLK | 0600, makedev(179, 12));
+	wait_dev(BB_DEV, 20, "bb");
+	bb_fd = open(BB_DEV, O_RDWR);
+	if (bb_fd < 0)
+		return;
+
+	memset(&h, 0, sizeof(h));
+	n = pread(bb_fd, &h, sizeof(h), (off_t)BB_HDR_BLK * 512);
+	if (n != (ssize_t)sizeof(h) || h.magic != BB_HDR_MAGIC || h.ver != BB_VER) {
+		memset(&h, 0, sizeof(h));
+		h.magic = BB_HDR_MAGIC;
+		h.ver = BB_VER;
+		h.boot = 0;
+		h.next = 0;
+	}
+	h.boot++;
+	bb_boot = h.boot;
+	bb_next = h.next;
+	pwrite(bb_fd, &h, sizeof(h), (off_t)BB_HDR_BLK * 512);
+	fsync(bb_fd);
+}
+
+/* One record to the medium, then to dmesg.  The medium write is what
+ * survives: dmesg only reaches DRAM if /init gets to run its dump. */
+static void bb_log(uint32_t tag, const char *fmt, ...)
+{
+	static struct bb_rec rec;
+	struct bb_hdr h;
+	va_list ap;
+	int l, k;
+
+	memset(&rec, 0, sizeof(rec));
+	va_start(ap, fmt);
+	l = vsnprintf(rec.text, sizeof(rec.text), fmt, ap);
+	va_end(ap);
+	if (l < 0)
+		l = 0;
+	if (l > (int)sizeof(rec.text))
+		l = sizeof(rec.text);
+
+	bb_open();
+	if (bb_fd >= 0) {
+		/* Re-read the cursor: a forked child logs too, and its records
+		 * advance the on-medium cursor.  One 512 B read is cheap. */
+		if (pread(bb_fd, &h, sizeof(h), (off_t)BB_HDR_BLK * 512) ==
+		    (ssize_t)sizeof(h) && h.magic == BB_HDR_MAGIC &&
+		    h.ver == BB_VER) {
+			bb_boot = h.boot;
+			bb_next = h.next;
+		}
+	}
+
+	/* dmesg half: same text, so the DRAM beacon has it too */
+	k = open("/dev/kmsg", O_WRONLY);
+	if (k >= 0) {
+		char m[512];
+		int ml = snprintf(m, sizeof(m), "m7642: bb[%u/%u]: %.*s\n",
+				  bb_boot, bb_next, l, rec.text);
+
+		if (ml > 0 && write(k, m, ml) < 0) { }
+		close(k);
+	}
+
+	if (bb_fd < 0)
+		return;
+
+	rec.magic = BB_MAGIC;
+	rec.ver = BB_VER;
+	rec.tag = tag;
+	rec.boot = bb_boot;
+	rec.seq = bb_next++;
+	rec.ms = bb_ms();
+	rec.len = (uint32_t)l;
+
+	pwrite(bb_fd, &rec, sizeof(rec),
+	       (off_t)(BB_RING_BLK + (rec.seq % BB_RING_N)) * 512);
+
+	memset(&h, 0, sizeof(h));
+	h.magic = BB_HDR_MAGIC;
+	h.ver = BB_VER;
+	h.boot = bb_boot;
+	h.next = bb_next;
+	pwrite(bb_fd, &h, sizeof(h), (off_t)BB_HDR_BLK * 512);
+
+	/* One fsync covers both writes; without it a hang loses the page cache
+	 * copy -- and the whole point is to survive a hang. */
+	fsync(bb_fd);
+}
+
+/* Convenience: a step announcement and its result are two records, so a reader
+ * can tell "did not finish" from "failed". */
+#define BB_STEP(...)	bb_log(BB_TAG_STEP, __VA_ARGS__)
+#define BB_DONE(...)	bb_log(BB_TAG_RESULT, __VA_ARGS__)
+
+static int cmdline_has(const char *key)
+{
+	char b[2048];
+	int f = open("/proc/cmdline", O_RDONLY), r;
+
+	if (f < 0)
+		return 0;
+	r = read(f, b, sizeof(b) - 1);
+	close(f);
+	if (r <= 0)
+		return 0;
+	b[r] = 0;
+	return strstr(b, key) != NULL;
+}
+
+static void sw_reset(void);
+static void wdt_disarm(void);
+
+/*
+ * A step that may never return.
+ *
+ * A hard hang inside mount()/write() takes the machine with it.  Running the
+ * risky call in a child lets the parent survive: it writes the report page and
+ * the dmesg into the reset-surviving DRAM page and resets the SoC (the AEON
+ * reset keeps DRAM -- CHANNEL.md).  So a hang costs one round trip and still
+ * produces the full log; the media record written just before it names the
+ * step.  Without this a hang produces nothing at all, which is how the evening
+ * of 2026-11-27 was spent.
+ *
+ * The parent must have written its bb record BEFORE calling run_step().
+ */
+#define LOG_MAX_X	0x10000
+
+static void give_up(const char *name, int secs)
+{
+	static char buf[LOG_MAX_X];
+	void *logp, *repp;
+	struct report r;
+	long n;
+
+	kmsg("m7642: TIMEOUT: '%s' did not return in %d s -- dump + AEON reset",
+	     name, secs);
+
+	n = syscall(SYS_syslog, 3 /* READ_ALL */, buf, sizeof(buf) - 1);
+	if (n < 0)
+		n = 0;
+
+	logp = map_pa(LOG_PA, LOG_MAX_X);
+	if (logp && n) {
+		memcpy(logp, buf, n);
+		msync(logp, LOG_MAX_X, MS_SYNC);
+	}
+	memset(&r, 0, sizeof(r));
+	r.magic = 0x4d373634;	/* "M764" */
+	r.ver = 8;		/* 8: /init timeout watchdog fired */
+	r.len = (uint32_t)n;
+	repp = map_pa(REPORT_PA, 0x1000);
+	if (repp) {
+		memcpy(repp, &r, sizeof(r));
+		msync(repp, 0x1000, MS_SYNC);
+	}
+	wdt_disarm();
+	sw_reset();
+	/* sw_reset() returns only if the SoC did not reset.  Then the hardware
+	 * watchdog is the last way out: it needs no CPU cooperation, and without
+	 * it the box just sits there and the round has to be recovered by hand
+	 * (power cycle), which also loses the reason we are here. */
+	kmsg("m7642: TIMEOUT: sw_reset did not take, arming the hardware watchdog");
+	wdt_arm_ms(10000);
+	for (;;)
+		pause();
+}
+
+struct step_res {
+	int rc;
+	int err;
+	long n;
+};
+
+static struct step_res *sr;	/* MAP_SHARED: the child reports through this */
+
+static int run_step(const char *name, int secs, void (*fn)(void))
+{
+	pid_t p;
+	int i;
+
+	if (sr)
+		memset(sr, 0, sizeof(*sr));
+	sr->rc = -1;
+	p = fork();
+	if (p == 0) {
+		fn();
+		_exit(0);
+	}
+	if (p < 0)
+		return -1;
+	for (i = 0; i < secs * 10; i++) {
+		int st;
+
+		if (waitpid(p, &st, WNOHANG) == p) {
+			BB_DONE("step '%s': rc=%d err=%d n=%ld", name,
+				sr->rc, sr->err, sr->n);
+			return 0;
+		}
+		usleep(100 * 1000);
+	}
+	give_up(name, secs);
+	return -1;
+}
+
+/*
+ * The I/O ladder: which *shape* of request kills the machine?
+ *
+ * Everything known to work is 4 KiB-aligned and page sized: the kernel_read()
+ * ladder (4 KiB..512 KiB) and the wtest write.  The first thing an ext4 mount
+ * does is different in three ways -- it sets the block device's block size to
+ * 1024, it reads 1024 bytes at byte offset 1024 (sb_bread, the superblock), and
+ * its buffer is kmalloc'd rather than page aligned.  These steps reproduce
+ * exactly that, without mounting anything.
+ *
+ * Reads go to p22 (system, the real target, read-only).  Writes go to p12's own
+ * scratch at 56 KiB, which nothing else uses.
+ */
+#define LAD_DEV_R	"/dev/mmcblk0p22"	/* system: read-only ladder */
+
+struct lad {
+	const char *what;
+	int wr;
+	off_t off;
+	size_t len;
+	int misalign;		/* buffer offset inside a page */
+};
+
+static const struct lad ladder[] = {
+	{ "read 512  @1024 (sb, 1 sector)",	0, 1024,	512,	0 },
+	{ "read 1024 @1024 (sb_bread size)",	0, 1024,	1024,	0 },
+	{ "read 1024 @1024 misaligned buf",	0, 1024,	1024,	64 },
+	{ "read 2048 @1024",			0, 1024,	2048,	0 },
+	{ "read 1024 @0",			0, 0,		1024,	0 },
+	{ "read 4096 @0 (page, known good)",	0, 0,		4096,	0 },
+	{ "read 4096 @1024 (odd len)",		0, 1024,	4096,	0 },
+	{ "read 4096 @4096",			0, 4096,	4096,	0 },
+	{ "read 8192 @4096",			0, 4096,	8192,	0 },
+	{ "read 65536 @0",			0, 0,		65536,	0 },
+	{ "write 512  @p12+56K",		1, 56 * 1024,	512,	0 },
+	{ "write 1024 @p12+56K+512",		1, 56 * 1024 + 512, 1024, 0 },
+	{ "write 1024 @p12+56K+256 (odd)",	1, 56 * 1024 + 256, 1024, 0 },
+	{ "write 4096 @p12+56K (page)",		1, 56 * 1024,	4096,	0 },
+	{ "write 8192 @p12+56K+4096",		1, 56 * 1024 + 4096, 8192, 0 },
+};
+
+static void fs_io_ladder(void)
+{
+	static uint8_t page[65536 + 4096] __attribute__((aligned(4096)));
+	int fr = -1, fw = -1, i, n = (int)(sizeof(ladder) / sizeof(ladder[0]));
+
+	mknod(LAD_DEV_R, S_IFBLK | 0600, makedev(179, 22));
+	mknod(BB_DEV, S_IFBLK | 0600, makedev(179, 12));
+
+	/* p22 needs a writable descriptor for BLKBSZSET below; a block device
+	 * opened O_RDWR and never written touches nothing on the medium. */
+	wait_dev(LAD_DEV_R, 20, "ladder");
+	BB_STEP("ladder: opening %s and %s", LAD_DEV_R, BB_DEV);
+	fr = open(LAD_DEV_R, O_RDWR);
+	fw = open(BB_DEV, O_RDWR);
+	BB_DONE("ladder: open r=%d(wr=%d) w=%d(wr=%d)", fr, fr < 0 ? errno : 0,
+		fw, fw < 0 ? errno : 0);
+
+	for (i = 0; i < n; i++) {
+		const struct lad *s = &ladder[i];
+		uint8_t *p = page + s->misalign;
+		int fd = s->wr ? fw : fr;
+		ssize_t got;
+
+		if (fd < 0)
+			break;
+		/* this record is written BEFORE the request: if the request
+		 * never returns, this line is the last thing on the medium */
+		BB_STEP("ladder %d/%d: %s (off=%d len=%d)",
+			i + 1, n, s->what, (int)s->off, (int)s->len);
+		if (s->wr) {
+			memset(p, 0xa5, s->len);
+			got = pwrite(fd, p, s->len, s->off);
+			if (got > 0 && fsync(fd) != 0)
+				BB_DONE("ladder %d: fsync errno=%d", i + 1, errno);
+		} else {
+			memset(p, 0, s->len);
+			got = pread(fd, p, s->len, s->off);
+		}
+		BB_DONE("ladder %d: %s -> %d (errno=%d)", i + 1,
+			got < 0 ? "FAILED" : "ok", (int)got, got < 0 ? errno : 0);
+	}
+
+	/* --- what ext4 does before its first read ----------------------------
+	 * ext4_fill_super() calls sb_min_blocksize(sb, 1024) -> set_blocksize()
+	 * on the block device, and only then sb_bread()s the superblock.  A
+	 * 1024-byte block size changes how the block layer chops and merges the
+	 * request, so the ladder above (device left at its default block size)
+	 * does not cover the real sequence.  Do it in the same order. */
+	if (fr >= 0) {
+		int bs = 1024, cur = 0, r;
+		uint8_t *p = page;
+
+		BB_STEP("bs: BLKBSZGET on p22");
+		r = ioctl(fr, BB_BLKBSZGET, &cur);
+		BB_DONE("bs: BLKBSZGET -> %d block size=%d errno=%d", r, cur,
+			r ? errno : 0);
+
+		BB_STEP("bs: BLKBSZSET 1024 (what ext4 does first)");
+		r = ioctl(fr, BB_BLKBSZSET, &bs);
+		BB_DONE("bs: BLKBSZSET -> %d errno=%d", r, r ? errno : 0);
+
+		BB_STEP("bs: read 1024 @1024 at bs=1024 (the ext4 superblock)");
+		memset(p, 0, 1024);
+		r = (int)pread(fr, p, 1024, 1024);
+		BB_DONE("bs: read 1024 @1024 -> %d errno=%d", r, r < 0 ? errno : 0);
+		if (r == 1024)
+			BB_DONE("bs: sb magic %02x%02x (ef53 = ext4)", p[56], p[57]);
+
+		BB_STEP("bs: read 4096 @0 at bs=1024");
+		memset(p, 0, 4096);
+		r = (int)pread(fr, p, 4096, 0);
+		BB_DONE("bs: read 4096 @0 -> %d errno=%d", r, r < 0 ? errno : 0);
+
+		/* leave the device as we found it */
+		cur = cur > 0 ? cur : 512;
+		ioctl(fr, BB_BLKBSZSET, &cur);
+	}
+	if (fr >= 0)
+		close(fr);
+	if (fw >= 0)
+		close(fw);
+	BB_DONE("ladder: done, %d steps", i);
+}
 
 /*
  * File-level eMMC test: use the filesystems like a filesystem instead of poking
@@ -488,7 +918,11 @@ static int r_probe_parts(uint32_t *res)
  * and unlinking it.  The read-only half touches the system partition, which we
  * never write.
  *
- *   m7642_fs_probe       run from /init
+ *   m7642_fs_probe=1..6   run from /init, stage N (9 = all stages)
+ *   m7642_io_ladder       run ONLY the raw I/O ladder (no mount at all)
+ *
+ * Every step is written to the medium first, then run in a child with a
+ * timeout, so neither a hang nor a failure can swallow the evidence.
  */
 #define FS_MNT		"/mnt"
 #define FS_FILE		FS_MNT "/local/tmp/m7642-fs-test.bin"
@@ -502,113 +936,206 @@ static int fs_stage(void)
 	if (f >= 0) { r = read(f, b, sizeof(b) - 1); close(f); }
 	if (r <= 0) return 9;
 	b[r] = 0;
+	/* NB: "m7642_fs_probe=" is 15 characters, so the digit is p[15].
+	 * This used to read p[16], which never matched -> n stayed 9 and every
+	 * run silently did ALL stages, including the ones it was supposed to
+	 * skip.  That is how "even tmpfs hangs" got into the notes: the run
+	 * labelled stage 1 was not stage 1 at all. */
 	p = strstr(b, "m7642_fs_probe=");
-	if (p && p[16] >= '1' && p[16] <= '6') n = p[16] - '0';
+	if (p && p[15] >= '1' && p[15] <= '9') n = p[15] - '0';
 	return n;
+}
+
+/* --- the individual steps ---------------------------------------------- */
+
+static void s_mount_tmpfs(void)
+{
+	sr->rc = mount("none", FS_MNT, "tmpfs", 0, NULL);
+	sr->err = sr->rc ? errno : 0;
+	if (sr->rc == 0) {
+		int f = open(FS_MNT "/hello", O_CREAT | O_RDWR, 0600);
+
+		sr->n = f >= 0 ? write(f, "hello", 5) : -1;
+		sr->err = f < 0 ? errno : sr->err;
+		if (f >= 0)
+			close(f);
+		umount(FS_MNT);
+	}
+}
+
+static void s_mount_sys_ro(void)
+{
+	sr->rc = mount("/dev/mmcblk0p22", FS_MNT, "ext4", MS_RDONLY, "noload");
+	sr->err = sr->rc ? errno : 0;
+}
+
+static void s_read_prop(void)
+{
+	static char line[160];
+	int f = open(FS_MNT "/build.prop", O_RDONLY);
+
+	sr->rc = f;
+	sr->err = f < 0 ? errno : 0;
+	if (f >= 0) {
+		sr->n = read(f, line, sizeof(line) - 1);
+		if (sr->n > 0) {
+			line[sr->n] = 0;
+			BB_DONE("fs: build.prop: %.48s", line);
+		}
+		close(f);
+	}
+}
+
+static void s_umount(void)
+{
+	sr->rc = umount(FS_MNT);
+	sr->err = sr->rc ? errno : 0;
+}
+
+static void s_mount_userdata(void)
+{
+	sr->rc = mount("/dev/mmcblk0p26", FS_MNT, "ext4", 0, NULL);
+	sr->err = sr->rc ? errno : 0;
+	if (sr->rc == 0) {
+		mkdir(FS_MNT "/local", 0755);
+		mkdir(FS_MNT "/local/tmp", 0777);
+	}
+}
+
+static void s_write_file(void)
+{
+	static uint8_t wbuf[4096];
+	int i, f;
+
+	for (i = 0; i < (int)sizeof(wbuf); i++)
+		wbuf[i] = (uint8_t)(0xa0 + (i & 0x3f));
+	f = open(FS_FILE, O_CREAT | O_RDWR | O_TRUNC, 0644);
+	sr->rc = f;
+	sr->err = f < 0 ? errno : 0;
+	if (f >= 0) {
+		sr->n = write(f, wbuf, sizeof(wbuf));
+		sr->err = sr->n < 0 ? errno : 0;
+		close(f);
+	}
+}
+
+static void s_fsync_file(void)
+{
+	int f = open(FS_FILE, O_RDWR);
+
+	sr->err = -1;
+	if (f >= 0) {
+		sr->rc = fsync(f);
+		sr->err = sr->rc ? errno : 0;
+		close(f);
+	}
+}
+
+static void s_read_back(void)
+{
+	static uint8_t wbuf[4096], rbuf[4096];
+	int i, f;
+
+	for (i = 0; i < (int)sizeof(wbuf); i++)
+		wbuf[i] = (uint8_t)(0xa0 + (i & 0x3f));
+	memset(rbuf, 0, sizeof(rbuf));
+	f = open(FS_FILE, O_RDONLY);
+	sr->err = f < 0 ? errno : 0;
+	if (f < 0)
+		return;
+	sr->n = read(f, rbuf, sizeof(rbuf));
+	close(f);
+	sr->rc = 0;
+	if (sr->n == (long)sizeof(rbuf)) {
+		for (i = 0; i < (int)sizeof(rbuf); i++)
+			if (rbuf[i] != wbuf[i]) {
+				sr->rc = i + 1;
+				break;
+			}
+	} else {
+		sr->rc = -2;
+	}
+}
+
+static void s_unlink(void)
+{
+	sr->rc = unlink(FS_FILE);
+	sr->err = sr->rc ? errno : 0;
 }
 
 static void fs_probe(void)
 {
-	static uint8_t wbuf[4096], rbuf[4096];
-	ssize_t nw = -1, nr = -1;
-	int fd, i, diff = -1, e = 0, r;
-	char line[160];
 	int stage = fs_stage();
+
+	sr = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE,
+		  MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (sr == MAP_FAILED)
+		return;
+
+	bb_open();
+	BB_STEP("fs: probe start stage=%d", stage);
+
+	/* The ladder first: it is the instrument check, and if it stops we know
+	 * which request shape stopped it (the record below is on the medium). */
+	BB_STEP("fs: I/O ladder");
+	run_step("io ladder", 90, fs_io_ladder);
+	if (cmdline_has("m7642_io_ladder")) {
+		BB_DONE("fs: ladder-only run finished");
+		return;
+	}
 
 	mkdir(FS_MNT, 0755);
 	mknod("/dev/mmcblk0p22", S_IFBLK | 0600, makedev(179, 22));	/* system  */
 	mknod("/dev/mmcblk0p26", S_IFBLK | 0600, makedev(179, 26));	/* userdata */
 
 	/* Control: if even tmpfs cannot be mounted here, the problem is the mount
-	 * path itself, not ext4.  Stage 1 = this control only. */
-	r = mount("none", FS_MNT, "tmpfs", 0, NULL);
-	kmsg("m7642: fs: CONTROL mount tmpfs -> %d errno=%d", r, r ? errno : 0);
-	if (r == 0) {
-		int f2 = open(FS_MNT "/hello", O_CREAT | O_RDWR, 0600);
-		ssize_t w2 = -1;
-
-		kmsg("m7642: fs: CONTROL create on tmpfs -> %d errno=%d", f2, f2 < 0 ? errno : 0);
-		if (f2 >= 0) {
-			w2 = write(f2, "hello", 5);
-			kmsg("m7642: fs: CONTROL write -> %zd", w2);
-			close(f2);
-		}
-		umount(FS_MNT);
-	}
+	 * path itself, not ext4.  Stage 1 = this control only.
+	 * (tmpfs is registered by mm/shmem.c even with CONFIG_TMPFS=n -- that
+	 * option only gates the mount *options* -- so this control is real.) */
+	BB_STEP("fs: CONTROL mount tmpfs on %s", FS_MNT);
+	run_step("mount tmpfs", 20, s_mount_tmpfs);
 	if (stage <= 1)
 		return;
 
 	/* --- 1) read-only mount of the system partition, then read a file --- */
-	r = mount("/dev/mmcblk0p22", FS_MNT, "ext4", MS_RDONLY, "noload");
-	kmsg("m7642: fs: stage gate = %d", stage);
-	kmsg("m7642: fs: mount system(ro) -> %d errno=%d", r, r ? errno : 0);
-	if (stage <= 1) return;
-	if (r == 0) {
-		fd = open(FS_MNT "/build.prop", O_RDONLY);
-		e = fd < 0 ? errno : 0;
-		kmsg("m7642: fs: open system/build.prop -> %d errno=%d", fd, e);
-		if (fd >= 0) {
-			nr = read(fd, line, sizeof(line) - 1);
-			if (nr > 0) {
-				line[nr] = 0;
-				kmsg("m7642: fs: read %zd bytes: %.48s", nr, line);
-			} else {
-				kmsg("m7642: fs: read system file -> %zd errno=%d", nr, nr < 0 ? errno : 0);
-			}
-			close(fd);
-		}
-		umount(FS_MNT);
+	BB_STEP("fs: mount system(ro,noload) -- ext4 sb_bread comes next");
+	run_step("mount system ro", 30, s_mount_sys_ro);
+	if (sr->rc == 0) {
+		BB_STEP("fs: open+read system/build.prop");
+		run_step("read build.prop", 30, s_read_prop);
+		BB_STEP("fs: umount system");
+		run_step("umount system", 20, s_umount);
 	}
-	if (stage <= 2) return;
-
-	/* --- 2) read-write mount of userdata: create/write/fsync/read/unlink --- */
-	for (i = 0; i < (int)sizeof(wbuf); i++)
-		wbuf[i] = (uint8_t)(0xa0 + (i & 0x3f));
-
-	r = mount("/dev/mmcblk0p26", FS_MNT, "ext4", 0, NULL);
-	e = r ? errno : 0;
-	kmsg("m7642: fs: mount userdata(rw) -> %d errno=%d", r, e);
-	if (r || stage <= 3)
+	if (stage <= 2)
 		return;
 
-	mkdir(FS_MNT "/local", 0755);
-	mkdir(FS_MNT "/local/tmp", 0777);
+	/* --- 2) read-write mount of userdata: create/write/fsync/read/unlink --- */
+	BB_STEP("fs: mount userdata(rw)");
+	run_step("mount userdata rw", 30, s_mount_userdata);
+	if (sr->rc || stage <= 3)
+		return;
 
-	fd = open(FS_FILE, O_CREAT | O_RDWR | O_TRUNC, 0644);
-	e = fd < 0 ? errno : 0;
-	kmsg("m7642: fs: create %s -> %d errno=%d", FS_FILE, fd, e);
+	BB_STEP("fs: create+write %s", FS_FILE);
+	run_step("create+write", 30, s_write_file);
 	if (stage <= 4)
 		goto fs_out;
-	if (fd >= 0) {
-		nw = write(fd, wbuf, sizeof(wbuf));
-		e = nw < 0 ? errno : 0;
-		kmsg("m7642: fs: write -> %zd errno=%d", nw, e);
-		if (stage <= 5)
-			goto fs_out;
-		e = fsync(fd) < 0 ? errno : 0;
-		kmsg("m7642: fs: fsync -> errno=%d", e);
-		close(fd);
 
-		fd = open(FS_FILE, O_RDONLY);
-		if (fd >= 0) {
-			nr = read(fd, rbuf, sizeof(rbuf));
-			close(fd);
-			if (nr == (ssize_t)sizeof(rbuf)) {
-				diff = 0;
-				for (i = 0; i < (int)sizeof(rbuf); i++)
-					if (rbuf[i] != wbuf[i]) { diff = i + 1; break; }
-			}
-		}
-		kmsg("m7642: fs: RESULT nw=%zd nr=%zd diff=%d (1 = identical, >1 = first bad byte)",
-		     nw, nr, diff < 0 ? -1 : diff + 1);
-		unlink(FS_FILE);
-		kmsg("m7642: fs: unlinked, umounting");
-	}
+	BB_STEP("fs: fsync");
+	run_step("fsync", 30, s_fsync_file);
+	if (stage <= 5)
+		goto fs_out;
+
+	BB_STEP("fs: read back + compare");
+	run_step("read back", 30, s_read_back);
+	BB_DONE("fs: RESULT diff=%d (0 = identical, >0 = first bad byte, -2 = short read)",
+		sr->rc);
+
+	BB_STEP("fs: unlink");
+	run_step("unlink", 20, s_unlink);
 fs_out:
-	if (fd >= 0)
-		close(fd);
-	umount(FS_MNT);
-	kmsg("m7642: fs: done");
+	BB_STEP("fs: umount %s", FS_MNT);
+	run_step("umount", 20, s_umount);
+	BB_DONE("fs: done");
 }
 
 int main(void)
@@ -707,7 +1234,8 @@ int main(void)
 		if (f >= 0) {
 			cn = read(f, cb, sizeof(cb) - 1);
 			close(f);
-			if (cn > 0 && strstr(cb, "m7642_fs_probe"))
+			if (cn > 0 && (strstr(cb, "m7642_fs_probe") ||
+				   strstr(cb, "m7642_io_ladder")))
 				fs_probe();
 		}
 	}
@@ -892,6 +1420,12 @@ int main(void)
 				wdt_disarm();
 				kmsg("m7642: /init done, AEON reset instead of panic");
 				sw_reset();
+				/* sw_reset() returning means the SoC did not reset:
+				 * let the hardware watchdog finish the job instead
+				 * of sitting there (a manual power cycle would also
+				 * lose the DRAM pages we just filled). */
+				kmsg("m7642: /init: sw_reset did not take, arming the watchdog");
+				wdt_arm_ms(15000);
 			}
 		}
 	}
