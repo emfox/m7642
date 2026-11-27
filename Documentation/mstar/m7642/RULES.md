@@ -54,7 +54,10 @@
 - 沙箱 `/tmp` 是 10 MB tmpfs 且**每条命令开始清空** ⟹ 不当备份、不放产物。
 - 产物一律落 `~/coding/m7642-build/`。
 - **写 eMMC 只走 `by-name` 分区设备**；整盘 `/dev/block/mmcblk0` 的写是**静默无效**的
-  （env 在 `MPOOL`：`seek=736` / `752`）。
+  （env 在 `MPOOL`：`seek=736` / `752`，即 `+0x2E0000` / `+0x2F0000`）。
+- 偏移算错前先查 `~/coding/m7642-build/ref/emmcboot/e64.bin`（eMMC 前 64 MB 归档）：
+  2026-11-27 那次把 `MPOOL+0x2E000` 当成 env 写了两块 64 KiB，事后用它证明那片**本来就是全零**，
+  没有损伤。**归档 e64 是"我到底写坏了什么"的判据**。
 
 ## 6 U 盘与救援
 
