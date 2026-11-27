@@ -1,118 +1,119 @@
-# ★ 新会话从这里开始（2026-11-27 05:3x 定稿）
+# ★ 新会话从这里开始（2026-11-27 15:5x 定稿）
 
-> 这份是**总入口**。两条任务线的最终状态、可复现产物、以及"下次能接着干什么"都在这里；
-> 细节按链接跳。历史记录在本文后半段（2026-11-26 的旧交接）保持原样，只作考古。
+> 这是**总入口**。动手前先读 [RULES.md](RULES.md)（87 行，唯一规则文件，§0 是血账摘要）。
+> 本文 = 现在的状态 + 下一步的确切命令 + 今天踩的坑。文末是 2026-11-26 及更早的历史，只作考古。
 
 ## 〇、一句话现状
 
-- **任务①（USB 栈上游化）✅ 完成**：分支 `m7642-usb-upstream`，5 个上游候选提交 + 4 个
-  bring-up 提交，18 文件 **+818/−623**；`up7` 镜像累计 **6 次**真机验证 **MT7663 枚举成功**
-  （中断驱动，2 ms 轮询已删）。验收 grep 全 0 命中。
-- **任务②（WiFi 出 `wlanX`）❌ 卡住并已标记 blocked**：这颗 UHC 在这套 EHCI 驱动下，
-  **bulk 通路只要有真实流量就整机硬挂**（无 printk、无 panic），而**所有观测通道都不可用**。
-  详见 [USB-WIFI-HANDOFF.md §8·补·八](USB-WIFI-HANDOFF.md) 的"收口"一节。
-- **任务③（对外信息通道）🚧 2026-11-27 打通一半**：见 **[CHANNEL.md](CHANNEL.md)**。
-  已实测：用户态写 RIU 两个寄存器**能真的复位**（2/2，约 20 s 回 Android）、
-  **DRAM 跨复位保留**、**`0x23090000` 等 5 个页跨复位存活**。
-  缺的只有"硬挂时谁来按复位键"：`maxcpus=2` 的两条已知协议都试过、都不灵
-  （`smp.md` §八，厂内核另有第三种机制未查明）；WDT 也没挖出来。
-  **第二轮（同日 09:xx）又补上一半**：反汇编厂方模块 `utpa2k.ko` 把**看门狗**找出来了，
-  `/init` 装狗不喂 ⟹ **硬挂自己复位回 Android（2/2，+44 s / +53 s）**，
-  于是"挂死一轮"从 ~10 分钟降到 ~1 分钟；代价是 WDT 复位**丢 DRAM**（数据还是拿不到）。
-  同时把 **XIU 总线超时**也实现了并实测：**救不了这次的 bulk 硬挂**（2/2 NO RETURN）。
-  细节与寄存器图见 **[vendor-wdt-xiu.md](vendor-wdt-xiu.md)**。
-  ⟹ 现在：要**数据**用 AEON 复位（需活着的 CPU）；要**自动恢复**用 WDT（不要数据）。
+- **设备本身起不来 Android**：81 W、无 ping、两次断电（12 s / 30 s）未恢复。BCB 已清、`bootcmd` 指厂值
+  boot 槽 ⟹ 走的是正常启动，**不是**我们的镜像。原因待查（最可能 `/data` 被今天约 10 次硬断电伤到）。
+- **我们的镜像自 14:0x 起全部起不来**：`bl1`（最老基线）/`base1`/`chan1`/`hov2` 同一症状 ——
+  无任何 dump、停在 77–82 W。**现在没有"能起来的台阶"**。
+- **今天确认的根因链**：`rescue-fast.bin` 的脚本把 `recoverycmd` 覆盖成不含
+  `mmc erase.p misc`（自愈）与 `run stagecmd`（staging）的版本 ⟹ ①所有镜像静默死在 logo
+  ②挂一次就永久锁死（今天 4 次插盘）。**env 已按 `mboot-env.md` §4/§7 写回并验证**，
+  自愈已生效：挂死只需一次断电。
+- **静态审计纠正了两个假结论**：`hov1`/`hov2` 的入口字不是 `bl`（mboot 跳进全零页），
+  所以"mboot 没进我们的镜像"**从未被证实**；新的 `ep2`/`hov3` 已修正并静态校验。
+- **WiFi**：USB 栈上游化 ✅、`0e8d:7663` 枚举 ✅（6 次验证，中断驱动）；**bulk 一有真实流量整机硬挂 ❌**（未解）。
+- **eMMC**：读 ✅（`mmcblk0` + 分区都能枚举）；**写路径从未实现 ❌**（`emmc.md`:418 CMD24/25）。
+  Android 侧写入已证明介质正常 ⟹ 问题在我们内核。
 
-## 一、先读这几份
+## 一、先读这几份（按顺序）
 
-0. **[discipline.md](discipline.md)** —— **权威血账（684 行，"本文件是必读"）**。
-   `RULES.md §0` 是它的一页摘要；两份冲突以它为准。**动手前先读它 §1/§2。**
-1. **[CHANNEL.md](CHANNEL.md)** —— 观测通道：哪条复位路径真的复位、哪些页跨复位存活、
-   还缺什么（2026-11-27 新增，接"硬挂拿不到现场"这条线就先读它）。
-2. **[BASELINES.md](BASELINES.md)** —— 当前基线 `up7` + 实验镜像索引（含 md5）、
-   怎么跑 / 怎么读 dmesg / **`/init` 的全部命令行开关** / 怎么回退。
-3. **[RULES.md](RULES.md)** —— 用失败换来的硬约束（含 2026-11-27 新增的八条）。
-4. **[USB-UPSTREAM.md](USB-UPSTREAM.md)** —— 上游化结果：5 个提交、实测事实表、
-   验收判据、这一轮做掉的 A/B、还剩什么。
-5. **[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md)** —— WiFi 全过程（§8 按轮次记到收口）。
-6. **[smp.md](smp.md)** —— 多核：两条已知协议都试过、都不灵（§八）。
-7. **[vendor-wdt-xiu.md](vendor-wdt-xiu.md)** —— 厂方模块里挖出来的 WDT 与 XIU 超时寄存器图。
+1. **[RULES.md](RULES.md)** —— 87 行，唯一规则文件；`discipline.md` 已并入（只剩指针）。
+2. **[BASELINES.md](BASELINES.md)** —— §〇·补（电视侧基线状态：分区指纹/BCB/env/分区表）、
+   §五（回退阶梯）、§一·补四~六（今天的记账）、§〇·补 4（可复用检查 `tvstate.sh`）。
+3. **[CHANNEL.md](CHANNEL.md)** —— 观测通道：哪条复位真能用、哪些页跨复位存活。
+4. **[vendor-wdt-xiu.md](vendor-wdt-xiu.md)** —— WDT / XIU 寄存器图（从厂方模块反汇编）。
+5. **[smp.md](smp.md) §八**（`maxcpus=2` 全封）、**[USB-WIFI-HANDOFF.md](USB-WIFI-HANDOFF.md) §8**（WiFi 收口）。
+6. **[emmc.md](emmc.md)** —— eMMC 读写现状与 P4 写计划。
 
-## 二、任务①的产物（可直接拿去评审/提交）
+## 二、下一步（按顺序，命令都在这里）
+
+### 2.1 先把盒子弄回来
 
 ```sh
-cd ~/coding/m7642-build/kernel/linux-git
-git log --oneline m7642-7.3.5..HEAD          # 9 个提交，前 5 个是上游候选
-git diff --stat m7642-7.3.5..HEAD            # 18 文件 +818/−623
+cd ~/coding/m7642
+tools/host/tvstate.sh            # 电视侧状态：分区指纹 / BCB / env / 在线
 ```
+- Android 不在时：断电 10 s → 上电 → 3 s → 红外 `POWER`（`run-image.sh` 的 `recover()` 同款）；
+- 仍不行：U 盘已在机上，**按住机身电源键**再插电 10–15 s（根目录 `V8-T652T03-LF1V147.bin`
+  = `backups/fix/rescue-fast.bin`，md5 `7e8ef7a7…`）；
+- 救完记得：`tools/host/clear-bcb.sh` + **`tools/host/set-env-rec.sh`**（救援包会重写 env）。
 
-| 提交 | 内容 |
-|---|---|
-| `usb: ehci: support the MStar UHC operational register map` | `ehci.h` 访问器 + `mstar_uhc` 标志 + bmcs 速度解码 |
-| `usb: ehci: use 128-byte descriptor alignment on the MStar UHC` | `ehci-mem.c` 一行 |
-| `phy: mstar: add the m7642 USB2 UTMI PHY driver` | `phy_ops` + 厂方时序（去噪）+ binding |
-| `usb: host: add the MStar m7642 EHCI glue` | ~215 行 glue（`ehci-brcm.c` 形态） |
-| `arm64: dts: mstar: describe the USB port the WiFi module sits on` | `usb-dma-window` + ehci3/phy3 + DT `memory-region` 池 |
-| 另 4 个 `arm64: m7642: ...` | beacon / watchdog / 参数解析，**明确标注不上游** |
+### 2.2 判"mboot 到底进没进我们的镜像"（一次上电，不需要 U 盘）
 
-复现一次基线（约 5 分钟）：
 ```sh
-cd ~/coding/m7642 && tools/host/build-baseline.sh bl2   # 或按 BASELINES §六 手工
-cp probes/configs/m7642-735-up1.config ~/coding/m7642-build/kernel/linux-735-base/.config
-tools/host/build-image.sh linux-735-base upX && FAST=1 tools/host/run-image.sh upX
+tools/host/preflight.sh                                    # 必须 PASS
+FAST=1 WAIT_S=150 tools/host/run-image.sh ep2 --no-readback
+tools/host/tvsh.sh 'insmod /data/local/tmp/probeRW.ko addr=0x23090000 len=0x40 op=r; rmmod probeRW; cat /data/local/tmp/probeRW.out'
 ```
+`ep2` 的入口是 `bl 0x21680000` → 100 字节桩：写 `M764`/`BOOT` + x0 + x30 到 `0x23090000`
+→ 脉冲 AEON 复位（温复位保留 DRAM）→ 自愈让下一次上电回 Android。
 
-## 三、任务②的卡点（下次要接的话，先确认外部条件）
-
-**硬事实**：控制传输/枚举/读芯片 ID（`rev=76630010`）/power-on/MCU 全正常；
-**bulk 一有真实流量整机硬挂**（CPU 死在不可中断的访问里，既无 printk 也无 panic）。
-不是本次上游化引入的回归 —— 旧的整体厂方栈在 WiFi 配置下同样从未到 `wlanX`。
-
-**已排除**（都是真机证据，见 BASELINES 的实验索引与 HANDOFF §8）：设备 probe、驱动注册、
-本移植的 USB 驱动（`wu9`）、local-mem 池（`wu5`/`mod18`）、内核体积/数据体积（`bloat1`/`os1`）、
-固件提供方式（`wu1`/`wu3`）、`PAGE_POOL` 连带项（编不过）、32/128 字节对齐（`a32full`）、
-厂方 MIU 冲刷（`flush1`）、队深 1（`qd3`）。
-
-**为什么停**：观测手段全用尽 ——
-- 电视**没有串口**且用户不愿拆机；屏幕只有 bootloader logo（fbcon 活但面板不扫我们那块 buffer，
-  `calib3`/`fb1`/`paint1` 标定过）；GICv2 无 pseudo-NMI；SoC WDT 不咬（`wdt-beacon.md` 实测四轮）；
-- **内核态 panic 换不来 tramp 交接**（`wdg4` vs `wdg5` 对照），只有 `/init` 用户态 panic 可以；
-- QEMU 起不了这份内核（`virt`/`zcu102` 都无任何输出）。
-
-**要继续需要外部条件之一**：可接串口的机器/旧电视或把主板拿到台面；独立 arm64 平台
-（另一块板 / PCIe USB 卡 / 该 IP 的 QEMU 模型）；或明确接受"盲改 + 功能性判据"的低效试错。
-
-**已经搭好、下次可直接用的脚手架**（别重复劳动）：
-- **模块化 WiFi 启动路径**：`CONFIG_MODULES=y` + mt76 全模块，`/init` 逐个 `init_module`，
-  支持"只加载前 N 个"和"最后一个 fork 出去"（`mod17` 已跑通）；
-  .ko 放在 `~/coding/m7642-build/modules-staging/`（**不要放回 initramfs**，会污染基线），
-  用法见那里的 `README.txt`。
-- **bisect 挂点的标准手法**：在 `mt7615/usb.c` 的 `mt7663u_probe` 里插 `pr_info` + 提前 `return`，
-  重编**单个模块**（~30 s）→ 换 .ko → 重打镜像 → 上一发；每一发都能从 dmesg 读到"走到哪一步"。
-
-## 四、可复现性清单（离开前都归档了）
-
-| 东西 | 在哪 |
+| 记录页内容 | 结论 |
 |---|---|
-| 内核代码 | `~/coding/m7642-build/kernel/linux-git`，分支 `m7642-usb-upstream`，tag `m7642-up7` |
-| 旧厂方栈（参照/回退） | 同仓 tag `vstack-20261126`，分支 `m7642-usb-mstar` |
-| 基线镜像 | `~/coding/m7642-build/out/m7642-*.img`（md5 见 BASELINES） |
-| 配置 | `probes/configs/`（up1 / wifi-up / wifi-up-nodrv / wifi-up-nofw / wifi-mod / wifi-os / odd / up-odd…） |
-| `/init` 源码（参数化版） | 设备：`~/coding/m7642-build/initramfs/init.c`；本仓备份：`probes/initramfs-init.c` |
-| 模块 .ko 与用法 | `~/coding/m7642-build/modules-staging/`（含 README.txt） |
-| 中断控制器 / 寄存器事实 | `USB-UPSTREAM.md §三`、`artifacts/usb/factory-*.txt` |
+| `34 36 37 4d` + `42 4f 4f 54` + 非零 x0 | **mboot 进了容器** ⟹ 故障在内核 `primary_entry` 之后 → 走 2.3 |
+| 没有/旧内容，且盒子自己回 Android | 进了但记录被覆盖（`0x23090000` 在 mboot 的 dtb 装载区 `0x23000000..0x23100000` 内，需换页） |
+| 盒子挂住（一次断电） | 换 `hov3`（走厂内核交接）判 staging；仍不行则问题在 mboot 加载侧 |
+
+### 2.3 检查点阶梯（离线预编，每档一次上电）
+
+`R2 primary_entry` → `R3 setup_arch` → `R4 start_kernel`，每档"记录 + 温复位"，第一次录不到的就是死区。
+**要做的工装**：给 `probes/handoff/mk-multi.sh` 增加一个 `record+reset` 入口（目前只有 `save`/`restore`），
+桩形态照 `probes/resetstub/entryprobe.S`，把档号写进记录头。
+
+### 2.4 之后再谈 WiFi / eMMC
+
+- **WiFi**：`bt1r`（1 条 URB）/`bt2r`（2 条连发），usbfs 直打 MT7663 bulk 端点（不依赖 mt76），
+  挂死会自愈；场景 3/4/5/6（隔 1 s / 跨页 / 8 KiB / 3 条）的源在 `initramfs/bulk-test.c`。
+- **eMMC**：按 `emmc.md` P4 —— CMD24/25 单块写空白扇区 + 读回比对；安全落点候选
+  `dtb` 分区内偏移 ≥ 64 KiB（真 DTB 只 23 KB）。
+
+## 三、今天踩的坑（别再踩）
+
+| 坑 | 教训 |
+|---|---|
+| 救援包把 `recoverycmd` 覆盖 | 救援后**必须** `set-env-rec.sh`；`tvstate.sh` 会查 |
+| 整盘 `/dev/block/mmcblk0` 写 | **静默无效**；env 走 `by-name/MPOOL` 的 `seek=736/752` |
+| 我把 env 写到 `MPOOL+0x2E000` | 用 `ref/emmcboot/e64.bin` 证明那片本来是零（无害），**偏移必须按文档** |
+| 改了你 U 盘上的包名 | 不擅自改用户 U 盘；要改先说明并给回退命令 |
+| `hov1`/`hov2` 入口不是 `bl` | 容器审计（`check-image.sh`）先跑，别拿无效镜像下结论 |
+| 屏幕颜色当判据 | 本机无视觉通道（面板不扫我们那块 buffer） |
+| `sysrq` 软复位 | 禁止（三次把 `/data` 拖进"logo→3 秒→待机"） |
+| 在 RULES 上加条目而不读 discipline | 已合并成一页并由 `preflight.sh` 每发打印 |
+
+## 四、工件清单
+
+| 工具 | 用途 |
+|---|---|
+| `tools/host/preflight.sh` | 总闸（构建机 + 电视侧 + 归档镜像 md5），FAIL 拒绝刷写 |
+| `tools/host/tvstate.sh` | 电视侧：分区指纹 / BCB / env / 在线（`--full` 整槽，`--record` 打印待回填值） |
+| `tools/host/run-image.sh` | 唯一上机循环（push→busybox dd→槽校验→reboot recovery→读回→清 BCB） |
+| `tools/host/ladder-down.sh` | 基线阶梯 `bl1`→`up7`，先跑 preflight |
+| `tools/host/check-image.sh` | **离线**镜像审计（头部/入口/stub/拷贝区） |
+| `tools/host/mk-reset-container.py` | 把裸机桩打成 boot 容器（会自动 `bl` 到桩） |
+| `tools/host/set-env-rec.sh` | 按文档写回自愈 `recoverycmd`（`MPOOL` seek 736/752） |
+| `tools/host/mboot-env.sh` | 读 env（`--fix` 修 `recoverycmd`/`bootcmd`/`WDT_ENABLE`） |
+| `tools/host/env-map-check.sh` | 复核 env 两份与 mboot 读的是同一块 |
+| `tools/host/clear-bcb.sh` | 清 BCB（每发收尾已自动） |
+| `tools/host/check-medium.sh` | 判"写有没有落到 eMMC"（写→drop_caches→读回） |
+| `probes/resetstub/*.S` | 裸机桩：`minimal`（只复位）、`handover`（记录+交接）、`entryprobe`（记录+复位） |
+
+镜像：`out/m7642-{bl1,up7,base1,base2,chan1,hov2,hov3,ep1,ep2,mt76wdt,rp6,...}.img`；
+归档：`backups/fix/rescue-fast.bin`（救砖首选）、`rescue-envfix.bin`（救砖 + 写回正确 env）、
+`partitions/boot-stock-backup.bin`（厂值 boot `6272b10d…`）、`ref/emmcboot/e64.bin`（eMMC 前 64 MB）。
+
+## 五、设备恢复速查
+
+1. `tools/host/tvstate.sh` 看状态；不在 Android → 断电 10 s / 上电 / 3 s / 红外 POWER；
+2. 仍不就插 U 盘 + 按住机身电源键；救完 `clear-bcb.sh` + `set-env-rec.sh`；
+3. 每次上机前 `preflight.sh`；每发结束确认 BCB 已清。
 
 ---
 
-> ⚠ **以下是 2026-11-26 23:4x 的历史交接，仅作考古。** 其中"中断不通、靠 2 ms 轮询"、
-> "CONFIG_NET 一开就挂"等结论都已被 2026-11-27 的工作取代：中断已修（MStar legacy INTC
-> 源屏蔽位）、2 ms 轮询已删、WiFi 挂死点是 bulk 流量硬挂。**现状看本文顶部。**
-
-# 交接：当前状态与下一步（2026-11-26 23:4x 重写）
-
-> 本文件**取代**此前所有交接版本。旧的 `HANDOFF.md`/`NEXT-SESSION.md`
-> 里关于"内核活不长"、"卡在 /init 之前"、"CONFIG_NET 一开就挂"的结论**是错的**，
-> 已删除，不要再用。
+# 历史（2026-11-26 及更早，只作考古）
 
 ## 一、五项成绩
 

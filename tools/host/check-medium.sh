@@ -26,7 +26,7 @@ ADB=$ROOT/tools/tv/adb/platform-tools/adb
 TV=192.168.10.60:5555
 PART=${1:-cache}
 PAT='M7642-MEDIUM-TEST'
-OFF=0x200000        # 2 MiB into the partition, well clear of anything in use
+OFF=$((16*1024*1024))   # 16 MiB in: cache is 32 MiB, nothing lives there
 
 sh_(){ timeout 60 $ADB -s $TV exec-out "su -c '$1'" </dev/null 2>&1 | tr -d '\r'; }
 
@@ -43,7 +43,7 @@ for i in 1 2 3; do
 	# Push the page cache out so the next read has to come from the medium.
 	sh_ 'sync; echo 3 > /proc/sys/vm/drop_caches'
 	sleep 1
-	got=$(sh_ "/vendor/bin/busybox dd if=/dev/block/by-name/$PART bs=20 skip=$((OFF/1)) count=1 2>/dev/null | /vendor/bin/busybox strings | head -1")
+	got=$(sh_ "/vendor/bin/busybox dd if=/dev/block/by-name/$PART bs=1 skip=$OFF count=24 2>/dev/null | /vendor/bin/busybox strings | head -1")
 	printf '%-28s [%s]\n' "round $i: read back" "$got"
 	case "$got" in
 	*"$PAT-$i"*) ;;
