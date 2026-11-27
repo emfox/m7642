@@ -106,18 +106,23 @@ BIN 不对时 mboot 只会忽略它、照常启动 —— **这一步本身不�
 - [ ] 确认 mboot 找的文件名（`MstarUpgrade.bin` / `*.bin` / 大小写敏感）
 - [ ] 通道成立后再做 B 盘（测试盘）
 
-## 八、2026-11-27 增补：最小的"清 BCB"盘（16 KB，无 payload）
+## 八、2026-11-27 增补：被 sticky BCB 锁住时用**首选救砖包**，不要自制小包
 
-被 sticky BCB 锁在 recovery 里时（`RULES.md` 六·补五），不需要 76 MB 的完整救援盘：
-一个**只有脚本**的 BIN 就够，因为 `mmc erase.p misc` 不读 payload。
+（本节初稿写的是"做一个 16 KB、只含 `mmc erase.p misc` 的包"，**那是错的**，按本文与
+`flash-and-recovery.md` 的实测已经否掉：自制包命令数太少会被 mboot 判成 `Empty Script` 直接拒；
+而 U 盘上的文件名必须是 `V8-T652T03-LF1V147.bin`，只放 `MstarUpgrade.bin` 时 mboot 根本不读。）
 
-```sh
-tools/host/rescue/mk-bcbclear-bin.py -o ~/coding/m7642-build/backups/MstarUpgrade-bcbclear.bin
-# 生成物 16416 字节 = 16 KiB 脚本 + 32 字节 footer；脚本正文只有 "mmc erase.p misc"
-```
+被 sticky BCB（`RULES.md` 六·补五）锁在 recovery 里时的正确做法：
 
-- footer 与 `mkbin.py` 完全一致（`"12345678" | crc32(header) | tag | header[:16]`，已校验）；
-- 拷到 FAT32 U 盘根目录、改名 `MstarUpgrade.bin`、插电视、上电即可；
-- 若 mboot 不认（文件名/CRC/型号不符），它**只会忽略**，不会写 flash —— 这一点是这条路敢用的前提。
+| 项 | 值 |
+|---|---|
+| 包 | `~/coding/m7642-build/backups/fix/rescue-fast.bin`，47,263,776 B，md5 **`7e8ef7a7…`**（按 md5 认，别按名字；`326132c7…` 是 `rescue-norecovery.bin`，不含 recovery 段） |
+| 放法 | FAT32 U 盘**根目录只放一个 `.bin`**，改名 **`V8-T652T03-LF1V147.bin`** |
+| 触发 | **关机状态**：拔电 → **按住机身实体电源键** → 插电 → 按住 10–15 s 到出现进度条 |
+| 效果 | 写 `misc`·`dtb`·`recovery`·`boot`，**保 /data**，约 4 秒；`misc` 被写成厂值 ⟹ BCB 一起清掉 |
+| 收尾 | `rescue-fast.bin` 不设 `MstarUpgrade_complete=1`，救完要手工置 1，否则下次插 U 盘又会强制升级 |
 
-比它更省事的是 Android 还能连上时的 `tools/host/clear-bcb.sh`（`run-image.sh` 收尾已自动调用）。
+若只想恢复原厂商用状态，用官方全量包 `backups/fix/V8-T652T03-LF1V147.bin`（27,492,384 B，
+md5 `3aab78e4…`），代价是 `/data` 被 mboot 擦掉。
+
+Android 还能连上时不需要 U 盘：`tools/host/clear-bcb.sh`（`run-image.sh` 收尾已自动调用）。

@@ -129,9 +129,11 @@ adb 约 100 s 内可用。`adb reboot` 会进待机，需 `socket.sh wake`。
    今天就是这样把盒子锁死的（10:0x–10:3x，至今未解）。
 3. ⟹ **每发实验后必须清 BCB**：`tools/host/clear-bcb.sh`（`run-image.sh` 收尾已自动调用）。
    它把 `misc` 前 32 字节清零并读回校验（BCB 的 `command[32]`）。
-4. 万一还是锁住了：**救援 U 盘**。最小可用件已经做好 ——
-   `~/coding/m7642-build/backups/MstarUpgrade-bcbclear.bin`（**16 KB，无 payload**，
-   脚本只有一行 `mmc erase.p misc`）。做法：拷到 FAT32 U 盘根目录改名 `MstarUpgrade.bin` →
-   插电视 → 上电。mboot 不认这个 BIN 时**只会忽略**，不会写 flash（`recovery-stick.md` §五）。
-   若连 U 盘通道也不认，用 `backups/m7642-rescue.bin`（76 MB，原厂四分区）那张完整救援盘。
+4. 万一还是锁住了：**救援 U 盘 = `backups/fix/rescue-fast.bin`**（47,263,776 B，
+   md5 `7e8ef7a7…`，写 misc/dtb/recovery/boot，保 /data，约 4 秒）。
+   **文件名必须是 `V8-T652T03-LF1V147.bin`**（TCL 前缀 `V8-`，只放 `MstarUpgrade.bin`
+   mboot 根本不读，`discipline.md:277`）；触发要**关机状态下按住机身实体电源键再插电**，
+   按 10–15 s 到进度条。⚠ 同尺寸的 `rescue-norecovery.bin`（md5 `326132c7…`）不含
+   recovery 段，**按 md5 认，别按文件名**；救完记得把 `MstarUpgrade_complete` 置 1。
+   自制的小包（命令数很少）会被判 `Empty Script` 拒收，不要走那条路。
 5. 这一条比"能不能复位"更致命：**复位只是丢 DRAM，sticky BCB 丢的是机器的可达性。**
