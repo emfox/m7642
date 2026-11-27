@@ -1072,6 +1072,13 @@ static void fs_probe(void)
 	if (sr == MAP_FAILED)
 		return;
 
+	/* The card is not ready when /init starts (0.72 s vs 1.83 s) and the
+	 * mmc rescan is still running for a while after that.  Opening and
+	 * writing the partition while the rescan holds the host hung the box on
+	 * 2026-11-28 (bbl3/bbf3: no record at all reached the medium).  Give the
+	 * probe a clear window: everything below runs at t >= 3 s. */
+	sleep(3);
+
 	bb_open();
 	BB_STEP("fs: probe start stage=%d", stage);
 

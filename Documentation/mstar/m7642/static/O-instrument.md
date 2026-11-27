@@ -69,7 +69,9 @@ tools/host/bb-read.sh --raw FILE # 解一个已经拉下来的镜像
 | 1 | `bbl2` | 基线配置（**无** ext4/tmpfs） | **RAN**，+20 s 回来 | ① `m7642_fs_probe=1` 因为差一错误跑的是 stage 9；② `mount tmpfs → EINVAL`、`mount ext4 → ENODEV`（配置里没有）；③ **`/init` 0.72 s，eMMC 1.83 s**：那时打开分区全是 `ENXIO` |
 | 2 | `bbf2` | fs 配置（`EXT4+TMPFS`）+ 我加的"四行 `while(1)` 有界化" | 回来（+37 s），**报告页/介质全空** | 与 3 对照：有界化能把"死"变成"能回来" |
 | 3 | `bbf3` | fs 配置，**去掉**有界化，加内核 bblog | **NO RETURN**（242 s），介质空 | 见 §5 |
-| 4 | `bbl3` | **基线配置** + 新 `/init`（`wait_dev`）+ 内核 bblog | **NO RETURN**（202 s），介质空 | **不是 ext4 配置的问题** |
+| 4 | `bbl3` | **基线配置** + 新 `/init`（`wait_dev`）+ 内核 bblog | **NO RETURN**（202 s），介质空 | 与 5 对照 ⟹ **是"在探测窗口里碰分区"挂的**，不是 ext4 配置 |
+| 5 | `bbl4` | 基线配置，第一次介质写**推迟到 3 s**，bblog 关闭 | **RAN**（+60 s），**介质 55 条记录全在** | **仪器成立**。I/O 阶梯 15 档全过；`mount tmpfs → EINVAL`、`ext4 → ENODEV`（配置里没有） |
+| 6 | `bbf5` | `--with-fs` 配置（`EXT4+TMPFS`），同样的延迟 | **RAN**（+59 s），55 条记录 | **`mount tmpfs` rc=0、`mount system ext4 ro noload` rc=0**；只剩 `build.prop` ENOENT / `userdata` EINVAL 两个错误码 |
 
 > 两次挂死后都是"断电 10 s / 上电 / 红外 POWER"救回，`tvstate.sh` 复核 **PASS**；
 > env 自愈前缀工作正常。
@@ -91,9 +93,9 @@ tools/host/bb-read.sh --raw FILE # 解一个已经拉下来的镜像
 **最可能**（推测）：在卡还在 `mmc_rescan`/分区扫描时就去 `open` + 读写分区设备，
 与探测线程抢同一个 `disk->open_mutex` / `host` 锁，形成互等；单核 + 轮询驱动 ⟹ 整机停。
 
-**最便宜的验证（下一发，不用改逻辑）**：把第一次介质写推迟到 **3 s 之后**
-（`wait_dev` 之后再 `sleep(3)`；内核 bblog 改成 `schedule_delayed_work(..., 3*HZ)`），
-其余不动。若介质记录出现 ⟹ 结论成立；若仍空 ⟹ 换下一个怀疑点（`ioctl BLKBSZSET`、`pwrite 512 B`）。
+**已验证的修法**：把第一次介质写推迟到 **3 s 之后**
+（`fs_probe()` 开头 `sleep(3)`；内核 bblog 平时关掉，需要时改成
+`schedule_delayed_work(..., 3*HZ)`）。**`bbl4`/`bbf5` 两发都因此正常出记录**。
 
 **恢复办法（已验证）**：断电 10 s → 上电 → 3 s → 红外 `POWER`；`tvstate.sh` 复核。
 注意 env 自愈只保证"下一次上电回 Android"，**不会**在你按住电源键之前生效。

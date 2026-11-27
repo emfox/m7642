@@ -24,7 +24,13 @@
 
 ### ❌ 未解决（按优先级，2026-11-28 00:5x 重写）
 
-1. **文件系统层** —— 但"`mount()` 挂死"这条**已被推翻**，见 [static/L-ext4-path.md](static/L-ext4-path.md)：
+1. **文件系统层 —— 2026-11-28 01:0x 实测：ext4 挂得上。**
+   `bbf5`（基线 + `EXT4_FS` + `TMPFS`）的介质记录：I/O 阶梯 15 档**全过**（含 1024 B@1024 的超级块读，
+   magic `53ef`）、`mount tmpfs` **rc=0**、**`mount p22(system) ext4 ro noload` rc=0**、`umount` rc=0。
+   剩下的只是两个具体错误码：`open /mnt/build.prop` → `ENOENT`、`mount p26(userdata) ext4 rw` → `EINVAL`
+   （userdata 实测也是 ext4 `53ef`，与 system 的唯一差别是没加 `noload` ⟹ journal 相关）。
+   详见 [static/L-ext4-path.md](static/L-ext4-path.md) §10。
+   下面这条是**历史**（"`mount()` 挂死"已被推翻）：
    * `m7642_fs_probe=1` 因为 **`p[16]` 差一错误**实际跑的是 stage 9（全档）；五发的 `bootargs` 都是 `=1`；
    * 那批镜像的内核**没有 `CONFIG_TMPFS`**（`ememc1` 基线也没有 `CONFIG_EXT4_FS`），
      `mount tmpfs` 返回 `EINVAL`、`mount ext4` 返回 `ENODEV`，**都是立即返回**（`bbl2` 实测）；

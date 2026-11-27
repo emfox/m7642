@@ -209,3 +209,36 @@ fs2_1 : ... m7642_fs_probe=1 ...
 | ADMA→线性 是"厂方没跑过的配置" | **有对照的推论**（厂方寄存器指纹 `05=0010/08=0001`） |
 | 四行 `while(1)` 是唯一的无界挂点 | **有对照的推论**（穷举 + "没 panic"这一硬约束） |
 | `ClearEvents_Reg0` / `CLK_STOP` 是触发点 | **推测** |
+
+---
+
+## 10. ★ 2026-11-28 01:0x 实测：**ext4 挂得上**
+
+仪器修好（第一次介质写推迟到 3 s，见 [O-instrument.md](O-instrument.md) §5）之后，
+用 `--with-fs` 配置（基线 + `EXT4_FS` + `TMPFS`）跑了一发（tag `bbf5`），介质黑匣子记录：
+
+| 步骤 | 结果 |
+|---|---|
+| I/O 阶梯 15 档（512 B / 1024 B@1024 / 1024 B 非对齐缓冲 / 2048 / 4096@1024 / 8192 / 64 KiB 读；512/1024/4096/8192 写） | **全过**（`ok`，耗时 ~0.26 s/档） |
+| `read 1024 @1024`（ext4 超级块） | `ok -> 1024`，**magic `53ef`** |
+| `mount tmpfs`（对照） | **`rc=0`**，并在其上建文件写 5 B 成功 |
+| `mount p22(system) ext4 ro noload` | **`rc=0` —— 挂上了** |
+| `open /mnt/build.prop` | `rc=-1 errno=2 (ENOENT)` ← 待查 |
+| `umount` | `rc=0` |
+| `mount p26(userdata) ext4 rw` | `rc=-1 errno=22 (EINVAL)` ← 待查 |
+
+同一发在基线配置（无 ext4/tmpfs）下是：`mount tmpfs → EINVAL`、`mount ext4 → ENODEV`（tag `bbl4`）。
+两发都**正常返回**（没有硬挂）。
+
+⟹ **"文件系统层没通"这件事不存在**。块设备路径、buffer_head、1024 B 读、ext4 超级块解析、
+`mount()` 本身，全部工作。目标 5 剩下的只是两个**具体错误码**。
+
+### 剩下的两个 EINVAL/ENOENT（下一发就能定）
+
+* `build.prop` 的 `ENOENT`：Android 上 `/system/build.prop` 确实在分区根（实测 `ls /system`）。
+  所以要么是 `noload` + 脏 journal 让目录项还没落盘，要么是那次挂载的根不是我以为的那个
+  （下一发在挂载后 `readdir` 打前几个名字即可）。
+* userdata 的 `EINVAL`：**它是 ext4**（实测超级块 `53 ef`，与 system 相同）。
+  与 system 的唯一区别是 **没加 `noload`** ⟹ 只可能是 journal 相关
+  （我们的机器都是硬断电，`s_state` 不干净）。下一发：`mount rw + noload` 与 `mount ro` 各一次，
+  把"journal 回放"和"rw 本身"分开。
