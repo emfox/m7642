@@ -412,3 +412,14 @@ tools/host/ladder-down.sh      # bl1 → up7，逐级核对文档里的"应看�
    - **能回 Android** ⟹ mboot 进入了我们的容器且 staging 正常 ⟹ 故障在内核早期引导；
    - **回不去** ⟹ staging 或 `bootm` 这一步有问题。
    （当天最后一次 `hov2` 用的就是这个布局，结果仍是 NO RETURN，但还没在正确位置复核桩字节，下次先核对。）3. 已知回归台阶：`bl1`（`618c4cda…`）、`up7`（`45525a45…`），`tools/host/ladder-down.sh` 一条命令跑。
+
+## 一·补六、2026-11-27 14:5x 现状（收工时盒子不在正常状态）
+
+- 14:1x 收工时盒子已恢复 Android（`boot_completed=1`）、BCB 已清；**14:4x 再看时变成 81 W 无 ping**，
+  两次断电（12 s / 30 s）都回不来。
+- 此时 BCB 为空、`bootcmd` 指向厂值 `boot` 槽 ⟹ 走的是**正常 Android 启动**，不是我们镜像。
+- 最可能的原因：今天约 10 次硬断电（RULES §2 明写会伤 `/data`，且会自我强化）。
+  下次在现场的处理顺序：断电重开 → 仍不行则原厂 recovery 的 wipe data / U 盘 `rescue-fast.bin`
+  （后者会清 `/data`）。
+- 记录这条是为了避免下次把它误判成"内核/镜像问题"：**判据先看 `tvstate.sh`，它现在会告诉你
+  BCB、env、分区指纹三件事；Android 自己起不来时这三项都可能是对的。**
