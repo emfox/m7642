@@ -45,6 +45,15 @@ def main():
 			 0, 0x21180000, TAGS_ADDR, PAGE)
 	img = bytearray(hdr) + b"\x00" * (at - PAGE) + stub
 	img += b"\x00" * (ksz - len(img))
+	# code1 (kernel offset 4) must branch to the stub, otherwise mboot jumps to
+	# kernel_addr and executes the zero page -- which looks exactly like "the
+	# loader never entered our image" (that mistake invalidated hov1/hov2).
+	pc = KERNEL_ADDR + 4
+	tgt = KERNEL_ADDR + at
+	delta = tgt - pc
+	if abs(delta) >= (1 << 27):
+		raise SystemExit("bl out of range: 0x%x" % delta)
+	struct.pack_into("<I", img, PAGE + 4, 0x94000000 | ((delta >> 2) & 0x3FFFFFF))
 	img += b"\x00" * (SIZE - len(img))
 	open(sys.argv[2], "wb").write(bytes(img))
 	print("wrote %s: kernel_size=%d (%d-byte stub)" % (sys.argv[2], ksz, len(stub)))
