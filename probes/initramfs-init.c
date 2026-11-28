@@ -2546,7 +2546,10 @@ int main(void)
 	{
 		int k;
 
-		for (k = 0; k < 7; k++) {
+		/* 3 x 4 s, not 7: the ethernet probe lands 20 s after boot (i.e. ~21 s),
+		 * and the ping plus its prints have to happen well before the run's
+		 * end-of-run hang (~59 s) or they never reach the medium (net21..net23). */
+		for (k = 0; k < 3; k++) {
 			usleep(4 * 1000 * 1000);
 			bb_dump_tail(4000);
 		}
@@ -2596,6 +2599,10 @@ int main(void)
 	emac_irq_probe("after-ping");
 
 	bb_dump_dmesg();
+	/* After the full dump, not before: the full dump is 164 records and it used
+	 * to overwrite the tail records that carry the interesting window prints
+	 * (measured 2026-11-28, net21/net22). */
+	bb_dump_tail(8000);
 
 	memset(&r, 0, sizeof(r));
 	r.magic = 0x4d373634;	/* "M764" */

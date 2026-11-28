@@ -2801,3 +2801,47 @@ m7642 是 `pm+0x22600/...`）。⟹ 结论：**代码本身不错，是"兄弟�
    * 有 irq、有 poll、有 `rx desc` 但没交帧 ⟹ 描述符读索引/`RAM_VA_PA_OFFSET`；
    * 有 irq、无 poll ⟹ `delay_int_status & 0x8000` 判断与 `EMAC_INT_RCOM` 位不匹配（这家代码有两套 RX 完成语义）；
    * 无 irq ⟹ INTC 解除还没真正生效（`net20` 里计数从 0→13 说明已生效，故概率低）。
+
+### 38.6 net24（ping 提前后，仪器正常返回）：**中断处理函数其实没跑**
+
+把延迟窗口从 28 s 缩到 12 s，让 ping 落在 30–35 s（早于运行末尾的挂死点），并确认记录覆盖
+0.3–49.1 s。结果：
+
+```
+21.475 mstar-emac: INTC SPI 9 unmasked (0xffff -> 0xfdff)
+25.936 eth0: brought up          28.989 carrier=1
+29.875 emacreg[before-ping]: ISR=00000000 IER=00001fb8 IMR=00000078
+30.555 ping → 192.168.10.1   (44 B)      32.609 无回应
+39.335 emacreg[after-ping]:  ISR=00000110 IER=00001fb8 IMR=00000000
+```
+
+* `ISR=0x110`、`IMR=0`、`IER=0x1fb8`、INTC 已解除屏蔽 —— 条件都满足；
+* **但 `MDev_EMAC_interrupt()` 里的 `pr_info` 一条都没有**（该字符串在 `vmlinux` 里确实存在，
+  且窗口内记录完整覆盖）⟹ **中断处理函数在这一发里没有运行**。
+
+对比 `net20`（解除 INTC 之后 `/proc/interrupts` 计数从 0 变成 13），差别只能是**时序**：
+那次 13 次计数可能来自解除屏蔽瞬间的一批 pending，之后线就不再触发。
+
+⟹ **假设：MStar INTC 除了 per-SPI 的 mask 位，还有 pending/状态寄存器需要确认（或写 1 清除）**，
+只清 mask 不足以让后续边沿/电平持续上报。
+
+### 38.7 下一发（纯 `/dev/mem`，不改驱动）
+
+1. 读 MStar INTC（`0x1f203200`）的寄存器窗口：`0x34 + spi/16` 那一组之外，把 `0x00..0x40`
+   一起打出来（mask / pending / status 三组通常相邻），对比"解除后是否仍 pending 且不触发"；
+2. 读 GIC 侧不方便，但可以从 `/proc/interrupts` 看计数是否在 ping 期间增长；
+3. 对照厂商代码里 INTC 的初始化（`grep -rn "1f203200\|intc" drivers/mstar2/`）——EHCI 只做了 mask，
+   可能 EMAC 这条线还需要别的位。
+
+### 38.8 有线这条线的最终状态（今晚收尾）
+
+| 环节 | 状态 | 依据 |
+|---|---|---|
+| 网口存在 / PHY | ✅ SoC 内部 PHY（Albany），100 Mbps | carrier=1 |
+| `eth0` 注册 / MAC | ✅ `2c:e0:32:54:eb:a8` | net9/net10 |
+| IP 配置 | ✅ `192.168.10.61/24` | net14+ |
+| TX | ✅ 计数与帧都出去 | tx_pkt/tx_b 增长 |
+| MAC 收帧 | ✅ 硬件好帧计数增长 | §36.13 |
+| RX DMA 写描述符 | ✅ DONE 位在置、帧长合理 | net17/18 |
+| 中断（GIC） | 🟡 `net20` 计数 0→13；`net24` 处理函数未运行 | §38.2/38.6 |
+| 交付到协议栈 / ping | ❌ | rx_bytes 恒 0 |
