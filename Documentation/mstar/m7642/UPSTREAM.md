@@ -65,3 +65,41 @@
 2. 去掉全局 `mstar_pm_base` 依赖，驱动自己 `ioremap` 并改用 `readl/writew`；
 3. 删 `M7642 MARK` 打印、canary 页停放、`m7642_rx_poll_*` 死代码、WoC/未用分支；
 4. 保留厂方 RX 环逻辑（已验证可用），作为 B 的原型参考。
+
+## 8. Spike 进度（2026-11-29 06:1x–06:4x，分支 `m7642-macb-spike`）
+
+**已保存的现状**：内核 tag `m7642-net75-lan-baseline`（`a21497948`），驱动目录另存
+`~/coding/m7642-build/backups/mstar-emac-net75-20261129-0613.tar.gz`；文档 tag `m7642-net75-docs`。
+
+**已做的 B 原型**（提交 `3cf29f947`，91 行）：
+
+| 改动 | 内容 |
+|---|---|
+| `macb.h` | `macb_config` 增加可选 `readl/writel`（+ 前置声明 `struct macb`） |
+| `macb_main.c` | `m7642_readl/writel`（16 位双半字 + 偏移×2）、`m7642_unmask_intc()`（INTC 解屏蔽）、`m7642_config`、`of_match` 增加 `"mstar,m7642-emac"`、probe 里让 config 的访问器优先 |
+| DTS | compatible 改为 `mstar,m7642-emac`；加 `clocks/clock-names`；根节点加 `fixed-clock`；`phy-mode = "rmii"`；`ethernet-phy@0` 子节点 |
+| `mk-config.sh` | 新增 `--with-macb`（MACB/PHYLIB/OF_MDIO/PHYLINK on，**MSTAR_EMAC off**，带 verify 断言） |
+
+**实测结果（macb1 / macb2 / macb3，boots 192–194）**：
+
+```
+eth0: absent (errno=19)                       ← /init 找不到网口
+macb[..]: 1f204000.ethernet driver=unbound    ← 平台设备在，但没有驱动绑定
+（所有已存镜像里搜 "macb"：0 条消息，连 probe 失败都没有）
+ncr@0x00=0  IMR=0x1fff  RBQP=0                ← MAC 完全没被初始化
+```
+
+⟹ **`macb_probe()` 根本没被调用**（不是 probe 失败——失败会打印 `probe with driver macb failed`）。
+
+**下一步要查的三件事**（按代价排序）：
+
+1. `1f204000.ethernet` 的 `of_node` 在 sysfs 里读不到（`errno=2`），而设备本身存在 ⟹
+   先确认这个平台设备到底是不是从我们的 DTS 节点创建出来的（列 `/sys/bus/platform/devices/` 与
+   该设备目录内容，读 `uevent` 看 `OF_COMPATIBLE_0`）；
+2. 若没有 of_node ⟹ 说明 DT 节点没被 `of_platform_populate` 收编（父节点 `soc` 的
+   `compatible`/`ranges`/`status` 需要复核），这与"厂商驱动当年能 probe"矛盾，需要解释；
+3. 若 of_node 正常 ⟹ 抓**早期** dmesg（现转储只保留最后 64 KB，被我们的日志冲掉了），
+   看 `macb` 是否因 `pclk`/PHY 而 `-EPROBE_DEFER`。
+
+> 注：`macb1`–`macb3` 三发都以 `NO RETURN` 结束（机器挂住，需断电恢复），但介质里 `/init` 的记录完整，
+> 结论可用。恢复流程照 `RULES.md` §6。
