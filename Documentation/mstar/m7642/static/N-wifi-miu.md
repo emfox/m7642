@@ -2845,3 +2845,64 @@ m7642 是 `pm+0x22600/...`）。⟹ 结论：**代码本身不错，是"兄弟�
 | RX DMA 写描述符 | ✅ DONE 位在置、帧长合理 | net17/18 |
 | 中断（GIC） | 🟡 `net20` 计数 0→13；`net24` 处理函数未运行 | §38.2/38.6 |
 | 交付到协议栈 / ping | ❌ | rx_bytes 恒 0 |
+
+## 40. 2026-11-29 00:0x–00:3x：**TX 已经修好**；RX 还差最后一层（映射矛盾）
+
+### 40.1 ★ TX 的根因：`Chip_Flush_Memory_Range` 在我们的 shim 里是**空函数**
+
+厂商 TX 路径是"memcpy 进 bounce buffer → 把 bus 地址写 TAR → 写 TCR 触发"，中间靠：
+
+```c
+#elif defined(CONFIG_ARM) || defined(CONFIG_ARM64)
+        Chip_Flush_Memory_Range(0, 0xFFFFFFFFUL);      /* 厂商：冲刷整个缓存 */
+```
+
+而 `mstar_emac_shim.h` 里它是 `{ (void)start; (void)size; }` ⟹ **CPU 写的数据还在缓存里，
+MAC 从 DRAM 读到的是旧内容**。排队计数在涨、线上没有帧——这正是我们看到的。
+
+**修法**：把 shim 实现为 `dcache_clean_poc(start, start+size)`，并把 3 处 ARM64 调用改成
+按范围冲刷 bounce buffer（`skb_addr`, `len` / `skb->len`）。
+
+**判据（外部观察者）**：从主机看邻居表——
+
+```
+192.168.10.222 dev wlp0s20f3 lladdr 2c:e0:32:54:eb:a8 STALE     ← 我们的 ARP 真的到了线上
+```
+
+（`net33` 里同一测试是**空**的，`net34` 修好后出现。）**TX 闭环。** ✓
+
+### 40.2 RX：DMA 在写、计数在涨，但驱动"看不见"描述符
+
+`net38` 的轮询打印与 `/dev/mem` 直读**互相矛盾**：
+
+| 观察者 | 结果 |
+|---|---|
+| 驱动（`dma_alloc_coherent` 返回的 VA，PA=0x21100000） | `done=0/32 desc0=0x1100100/0x0`（= 初始化值） |
+| `/init` 经 `/dev/mem` 读同一 PA | `desc[0] addr=0x00000001 size=0x0233f846`，`21..32/32 DONE` |
+
+两者都自称"非缓存"，却看到不同内容 ⟹ **驱动的 VA 与 PA 0x21100000 不是同一物理页**
+（`dma_alloc_coherent` 在 arm64 上返回的是 **vmalloc 区**的地址 `0xffffffc080d8d000`，
+而 `/dev/mem` 读的是物理地址；如果该 VA 的对端物理页不是 0x21100000，就出现这个现象）。
+
+### 40.3 下一发（判决性，一次定）
+
+**Canary 测试**：`/init` 往 `0x21100F00`（同一页、环之后）写 `0x4D373634`，
+驱动在轮询里打印它自己映射的同一个字：
+
+* 读到 `0x4d373634` ⟹ 同一页，问题在"驱动读的时机/缓存维护"，改用 `Chip_Inv_Cache_Range_VA_PA`
+  在每次读描述符前失效对应行即可；
+* 读到 0/别的 ⟹ **不是同一页**，那就**退回 `__get_free_pages`（线性映射）**，
+  并在"交给 MAC 前冲刷、从 MAC 取回后失效"两个方向显式维护缓存（厂商原本就是这么做的）。
+
+### 40.4 有线这条线的状态（截至本轮）
+
+| 环节 | 状态 |
+|---|---|
+| PHY / 链路 | ✅ 100 Mbps，SoC 内部 PHY（Albany） |
+| `eth0` + MAC | ✅ `2c:e0:32:54:eb:a8` |
+| IP / ARP 发出 | ✅（主机邻居表能学到我们） |
+| **TX** | ✅ **修好**（缓存冲刷） |
+| MAC 收帧（硬件计数） | ✅ |
+| RX DMA 写描述符 | ✅（`/dev/mem` 可见 DONE 与合理帧长） |
+| **RX 交付到协议栈** | ❌ 驱动的映射看不到描述符（§40.2） |
+| ping | ❌ 等上一行 |

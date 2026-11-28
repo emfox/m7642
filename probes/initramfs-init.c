@@ -1755,17 +1755,26 @@ static void emac_desc_probe(const char *when)
 	BB_DONE("desc[%s]: %d/32 DONE set", when, done);
 
 	{
-		volatile uint8_t *b = map_pa(0x21100100UL, 0x1000);
+		/* mmap needs a page-aligned offset: map the page, step over the
+		 * descriptor table by hand (0x100 = 32 * 8 bytes). */
+		volatile uint8_t *page = map_pa(0x21100000UL, 0x20000);
+		volatile uint8_t *b0, *b1;
 
-		if (!b) {
-			BB_DONE("devmem[%s]: rx buffer map failed errno=%d",
+		if (!page) {
+			BB_DONE("devmem[%s]: rx page map failed errno=%d",
 				when, errno);
 			return;
 		}
-		BB_DONE("rxbuf[%s]: %02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x %02x%02x %02x%02x",
-			when, b[0], b[1], b[2], b[3], b[4], b[5],
-			b[6], b[7], b[8], b[9], b[10], b[11],
-			b[12], b[13], b[14], b[15]);
+		b0 = page + 0x100;		/* RX_BUFFER_BASE */
+		b1 = page + 0x900;		/* second RX buffer (entry size 0x800) */
+		BB_DONE("rxbuf0[%s]: %02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%02x%02x %02x%02x",
+			when, b0[0], b0[1], b0[2], b0[3], b0[4], b0[5],
+			b0[6], b0[7], b0[8], b0[9], b0[10], b0[11],
+			b0[12], b0[13], b0[14], b0[15]);
+		BB_DONE("rxbuf1[%s]: %02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%02x%02x %02x%02x",
+			when, b1[0], b1[1], b1[2], b1[3], b1[4], b1[5],
+			b1[6], b1[7], b1[8], b1[9], b1[10], b1[11],
+			b1[12], b1[13], b1[14], b1[15]);
 	}
 }
 
@@ -1827,8 +1836,45 @@ static void emac_irq_probe(const char *when)
 		BB_DONE("emacreg[%s]: map failed errno=%d", when, errno);
 		return;
 	}
-	BB_DONE("emacreg[%s]: ISR=%08x IER=%08x IMR=%08x",
-		when, e[0x24 / 4], e[0x28 / 4], e[0x30 / 4]);
+	BB_DONE("emacreg[%s]: ISR=%08x IER=%08x IMR=%08x RBQP=%08x",
+		when, e[0x24 / 4], e[0x28 / 4], e[0x30 / 4], e[0x18 / 4]);
+}
+
+
+/* Dump the first few lines of a /proc file (ARP table, dev stats). */
+static void dump_proc(const char *path, const char *tag, int maxl)
+{
+	int f = open(path, O_RDONLY);
+	char buf[800];
+	ssize_t n;
+	int off = 0, lines = 0;
+
+	if (f < 0) {
+		BB_DONE("%s: missing errno=%d", tag, errno);
+		return;
+	}
+	n = read(f, buf, sizeof(buf) - 1);
+	close(f);
+	if (n <= 0) {
+		BB_DONE("%s: empty", tag);
+		return;
+	}
+	buf[n] = 0;
+	while (off < n && lines < maxl) {
+		char *nl = strchr(buf + off, '\n');
+		int len = nl ? (int)(nl - (buf + off)) : (int)(n - off);
+
+		if (len > 120)
+			len = 120;
+		if (len > 0) {
+			buf[off + len] = 0;
+			bb_log(BB_TAG_RESULT, "%s: %s", tag, buf + off);
+			lines++;
+		}
+		if (!nl)
+			break;
+		off = (int)(nl - buf) + 1;
+	}
 }
 
 
@@ -2587,13 +2633,18 @@ int main(void)
 	emac_irq_probe("before-ping");
 	emac_desc_probe("before-ping");
 	eth_stats("eth0", "before-ping");
-	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
+	eth_ping("eth0", "192.168.10.222", "255.255.255.0", "192.168.10.1");
 	eth_stats("eth0", "after-gw");
-	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.100");
+	eth_ping("eth0", "192.168.10.222", "255.255.255.0", "192.168.10.100");
 	eth_stats("eth0", "after-host");
 	/* The ping window is when the interrupt/poll prints appear; get them out
 	 * before anything else writes (the final full dump gets truncated if the
 	 * box hangs, which it does at the end of most of these runs). */
+	dump_proc("/proc/net/arp", "arp", 6);
+	/* A second round: the first one populates the ARP cache (if ARP works at
+	 * all), so this one only fails if ICMP itself is the problem. */
+	eth_ping("eth0", "192.168.10.222", "255.255.255.0", "192.168.10.1");
+	dump_proc("/proc/net/arp", "arp2", 6);
 	bb_dump_tail(6000);
 	emac_desc_probe("after-ping");
 	emac_irq_probe("after-ping");
