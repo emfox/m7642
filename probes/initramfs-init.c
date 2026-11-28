@@ -1813,6 +1813,25 @@ static void dump_interrupts(const char *when)
 }
 
 
+/*
+ * Read the EMAC interrupt trio through /dev/mem: ISR (0x24), IER (0x28), IMR (0x30)
+ * at the block base 0x1F204000.  net18 showed descriptors going DONE while
+ * /proc/interrupts kept the handler at zero, and MDev_EMAC_open() does write IER,
+ * so either IMR masks the source, IER did not land, or SPI 9 is the wrong line.
+ */
+static void emac_irq_probe(const char *when)
+{
+	volatile uint32_t *e = map_pa(0x1f204000UL, 0x1000);
+
+	if (!e) {
+		BB_DONE("emacreg[%s]: map failed errno=%d", when, errno);
+		return;
+	}
+	BB_DONE("emacreg[%s]: ISR=%08x IER=%08x IMR=%08x",
+		when, e[0x24 / 4], e[0x28 / 4], e[0x30 / 4]);
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -2562,13 +2581,19 @@ int main(void)
 	net_dump_links("late");
 	/* Physical link is up (carrier=1): prove the rest of the path with a ping. */
 	dump_interrupts("late");
+	emac_irq_probe("before-ping");
 	emac_desc_probe("before-ping");
 	eth_stats("eth0", "before-ping");
 	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
 	eth_stats("eth0", "after-gw");
 	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.100");
 	eth_stats("eth0", "after-host");
+	/* The ping window is when the interrupt/poll prints appear; get them out
+	 * before anything else writes (the final full dump gets truncated if the
+	 * box hangs, which it does at the end of most of these runs). */
+	bb_dump_tail(6000);
 	emac_desc_probe("after-ping");
+	emac_irq_probe("after-ping");
 
 	bb_dump_dmesg();
 
