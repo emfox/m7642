@@ -2590,3 +2590,46 @@ stats[after-host]:  tx_pkt=13  rx_pkt=29  tx_bytes=838   rx_bytes=0
 2. 把 cache 维护补上（`dma_sync_single_for_cpu` / `dma_sync_single_for_device`），
    替换 shim 里那两个空函数；
 3. 确认 `RBQP_BASE`/`RX_DMA_EN` 是否按厂商值写入（可以对 `MDev_EMAC_HW_init` 加第二级 MARK）。
+
+### 36.13 net16：**硬件收到了帧，是驱动的 RX 交付坏了**
+
+在 `MDev_EMAC_rx()` 里加了一次性描述符打印，`net16` 里**一条都没出现** ⟹ 这个函数没被调用过。
+而 `rx_packets` 仍在涨——来自第 1094 行：
+
+```c
+LocPtr->stats.rx_packets += MHal_EMAC_Read_OK();   /* MAC 硬件的"好帧计数" */
+```
+
+⟹ **这是关键分辨**：
+
+| 层 | 状态 |
+|---|---|
+| PHY + MAC 收帧（硬件计数） | ✅ `MHal_EMAC_Read_OK()` 在增长 |
+| 驱动的 RX 交付（NAPI/描述符） | ❌ `MDev_EMAC_rx()` 从未被调用、`rx_bytes` 恒 0 |
+
+所以不是"线没通/PHY 没起来"，而是 **RX 描述符环或 RX 中断没工作**。
+`RX_NAPI` 路径下，RX 中断里 `if (delay_int_status & 0x8000) napi_schedule_prep(...)`
+没被触发，或者触发了但 NAPI poll 没跑。
+
+### 36.14 下一步（不用再改驱动就能做）
+
+用 `/init` 的 `/dev/mem` **直接看描述符**（PA `0x21100000`，32 条 × 8 字节）：
+
+* 若 `EMAC_DESC_DONE` 位**有置位** ⟹ MAC 在写描述符，问题在驱动的读取/搬运；
+* 若**全为零** ⟹ MAC 根本没往我们的描述符表里写（`RBQP_BASE` 寄存器没配对，或 RX DMA 没使能）。
+
+同时把 `MHal_EMAC_Read_OK()` 之外的几个 RX 寄存器（`RBQP`、RX 控制）也读出来对照厂商值。
+这一发**不需要重新编译驱动**，只改 `/init`。
+
+### 36.15 有线这条线的现状小结
+
+| 环节 | 状态 |
+|---|---|
+| 网口/PHY | ✅ 100 Mbps，SoC 内部 PHY（Albany），PHY 地址 0 |
+| `eth0` 注册 + MAC | ✅ `2c:e0:32:54:eb:a8` |
+| 链路 carrier | ✅ 1 |
+| IP 配置 | ✅ `192.168.10.61/24` |
+| MAC 层收帧 | ✅ 硬件好帧计数在涨 |
+| TX | ✅ 计数器与帧都出去了 |
+| 驱动 RX 交付 | ❌ 描述符环/中断 |
+| ping 通 | ⬜ 卡在上面这条 |
