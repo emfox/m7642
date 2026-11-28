@@ -2693,3 +2693,84 @@ MHal_EMAC_Write_IDR(EMAC_INT_ALL);          /* 清所有 pending */
 
 三种读数组合分别指向：屏蔽位没开（改驱动一行）/ IER 没写进去（open 没走到）/
 线号不对（改 DT 用 SPI 105 或厂商 `emac_int` 的真实值）。
+
+## 38. 2026-11-28 23:0x：中断寄存器定位 + **MStar INTC 是关键缺口**（net19/net20）
+
+### 38.1 三个中断寄存器（`net19`，EMAC 基址 `0x1F204000`，`/dev/mem` 直读）
+
+```
+emacreg[before-ping]: ISR=00000000 IER=00001fb8 IMR=00000090
+emacreg[after-ping]:  ISR=00000110 IER=00001fb8 IMR=00000000
+```
+
+* `IER=0x1fb8` 该开的中断都开了；`ISR & ~IMR = 0x110 ≠ 0` ⟹ **MAC 确实在拉中断线**；
+* 而 `/proc/interrupts` 里 `eth0` 的计数是 **0** ⟹ 线号/门控有问题。
+
+线号本身是对的：厂 DTB 里 EHCI 的 `usb_int2` 是 `<0 0x24 4>`，我们的 `GIC_SPI 36`＝0x24；
+同理 `emac_int = <0 0x09 4>` → `GIC_SPI 9`（virq 41）✓。
+
+### 38.2 ★ 缺口是 **MStar INTC**（`0x1f203200`）
+
+我们的 EHCI 驱动里早就有这段（`ehci-mstar.c:101`）：
+
+```c
+reg = intc + (0x34 + spi / 16) * 4;
+mask = readw(reg);
+if (mask & BIT(spi % 16))
+        writew(mask & ~BIT(spi % 16), reg);      /* 解除该 SPI 的屏蔽 */
+```
+
+EMAC 的 SPI 9 从来没被解除过——`net20` 加上同样的解除后：
+
+```
+mstar-emac: INTC SPI 9 unmasked (0xffff -> 0xfdff)     ← 之前整组都是屏蔽的
+15:         13          0          0          0  GICv2  41 Level  eth0   ← 中断开始计数
+```
+
+⟹ **中断从 0 变成 13**，这一层通了。
+
+### 38.3 还差最后一跳：中断进了、帧还没交付
+
+`net20` 仍然 `rx_bytes=0`、ping 无回应。中断处理函数已经在跑（13 次），
+但 `MDev_EMAC_rx()` 里的描述符打印没出现在可读记录里（这一发最后 dmesg 全量转储被挂死打断，
+只拿到 5.6 KB 尾部）。下一步要确认的是：
+
+1. 中断处理函数里 **RX 分支有没有进**（`delay_int_status & 0x8000` 那个判断）；
+2. NAPI poll 有没有被 schedule（`MDev_EMAC_RX_napi_poll`）；
+3. 若 poll 跑了但没交帧 ⟹ 描述符读索引/`RAM_VA_PA_OFFSET` 的问题（我们已知 `p_recv` 的地址算法）。
+
+## 39. 厂商代码的出处与"是否匹配这块硬件"（用户提问，2026-11-28 23:1x）
+
+### 39.1 出处
+
+| 线索 | 事实 |
+|---|---|
+| 我们的参照树 `kernel/mstar-4.9` | `VERSION 4.9.118`；`arch/arm64/configs/` 里是 **`t22_defconfig`**、`defconfig`、`ranchu64_defconfig` |
+| EMAC 的 HAL 路径 | `drivers/mstar2/hal/**m7322**/emac/`（不是 m7642） |
+| 文件头 | `Copyright(C) 2019 MediaTek Inc.`，GPLv2/BSD 双许可（MTK SDK 标准件） |
+| 外部证据 | Fire TV / Grundig Vision 6 的内核源码树是 `kernel/mstar/**t22**/`、`t22_fhd_defconfig`；Hisense “xiaoyushan” 电视是 **MStar m7322**；MStar 机顶盒（如 ZTE B860AV1.1）日志里就是 `drivers/mstar2/drv/emac/mdrv_emac.c` |
+
+⟹ **这套代码是 MTK/MStar 面向 "t22"/m7322 平台的 mstar2 SDK**，不是 m7642 专用实现。
+
+### 39.2 所以"匹配吗"：**IP 同族、平台胶水不同**
+
+* 网卡 IP 属于同一族（`emac v3`），寄存器语义、描述符布局一致 ⟹ 所以我们能一路推进到"DMA 收帧"；
+* 但**平台相关部分**全部不同，而每个差异都真的咬了人：
+
+| 平台差异 | 我们踩到的现象 |
+|---|---|
+| 预留内存（`get_boot_mem_info(EMAC_MEM)`） | size=0 → `ioremap_wc(pa,0)` 失败 → `BUG_ON` |
+| 固定 IRQ 常量 `MAC_IRQ`(=201) | `request_irq(201)=-EINVAL` |
+| PHY 位置（内部 PHY / Albany） | 走外部 MDIO → PHY 不应答 → `carrier=0` |
+| **中断门控（MStar INTC）** | MAC 拉线但 GIC 从不触发（§38） |
+| PAD/时钟树 | 尚未涉及（可能影响 RMII/内部 PHY 的时钟） |
+
+同一棵树里 **EHCI 也吃过同样的亏**（`USB-WIFI-HANDOFF.md:76`：厂方源码头是 m7322 的偏移，
+m7642 是 `pm+0x22600/...`）。⟹ 结论：**代码本身不错，是"兄弟平台的配置"**，
+每个平台差异都要按实测改，不能照抄。
+
+### 39.3 有没有"更匹配"的源码？
+
+* TCL 官方 GPL 只有 `mt9653`（M7332）、`mt9618`、`mt9655`、`mt9221` 等，**没有 mt9652**（`tcl-gpl-sources.md`）；
+* 主线里没有这个 MAC 的驱动（`mtk_star_emac` 是 MT8\* 路由器的另一套 IP）；
+* 因此**没有现成的 m7642 版 emac 驱动**可用，继续在 m7322 的 mstar2 代码上做平台适配是正确路线。
