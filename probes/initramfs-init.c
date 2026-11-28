@@ -1753,6 +1753,32 @@ static void emac_desc_probe(const char *when)
 				i, a, sz, !!(a & 1));
 	}
 	BB_DONE("desc[%s]: %d/32 DONE set", when, done);
+	/* Canary: a marker in the same page but past the ring.  The driver prints the
+	 * same word from its own mapping; equal means "same physical page, so the
+	 * disagreement is cache maintenance", different means "not the same page". */
+	d[0xF00 / 4] = 0x4d373634UL;
+	BB_DONE("canary[%s]: wrote 0x4d373634 at 0x21100f00 -> %#x",
+		when, d[0xF00 / 4]);
+		/* The driver parks the first received frame here (0x21100f10..) plus its
+		 * length (0x21100f30), so the bytes reach us without printk. */
+		{
+			volatile uint8_t *fh = (volatile uint8_t *)d + 0xF10;
+
+			BB_DONE("framehdr[%s]: %02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%02x%02x|%02x%02x%02x%02x%02x%02x len=%u",
+				when, fh[0], fh[1], fh[2], fh[3], fh[4], fh[5],
+				fh[6], fh[7], fh[8], fh[9], fh[10], fh[11],
+				fh[12], fh[13], fh[14], fh[15], fh[16], fh[17],
+				d[0xF30 / 4]);
+			{
+				volatile uint8_t *f2 = (volatile uint8_t *)d + 0xF60;
+
+				BB_DONE("frame2hdr[%s]: %02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%02x%02x idx=%u buf_off=%#x rxbuf_off=%#x",
+					when, f2[0], f2[1], f2[2], f2[3], f2[4], f2[5],
+					f2[6], f2[7], f2[8], f2[9], f2[10], f2[11],
+					f2[12], f2[13], d[0xF34 / 4], d[0xF40 / 4],
+					d[0xF44 / 4]);
+			}
+		}
 
 	{
 		/* mmap needs a page-aligned offset: map the page, step over the
@@ -1838,6 +1864,15 @@ static void emac_irq_probe(const char *when)
 	}
 	BB_DONE("emacreg[%s]: ISR=%08x IER=%08x IMR=%08x RBQP=%08x",
 		when, e[0x24 / 4], e[0x28 / 4], e[0x30 / 4], e[0x18 / 4]);
+	/* Dump the whole low register block so we can see which offset actually holds
+	 * the ring pointer (RBQP reads 0, which is suspicious: the write may be going
+	 * to the wrong offset on this chip).  Look for 0x01100000 / 0x21100000. */
+	BB_DONE("emacrw[%s]: %08x %08x %08x %08x %08x %08x %08x %08x",
+		when, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]);
+	BB_DONE("emacrw[%s]: %08x %08x %08x %08x %08x %08x %08x %08x",
+		when, e[8], e[9], e[10], e[11], e[12], e[13], e[14], e[15]);
+	BB_DONE("emacrw[%s]: %08x %08x %08x %08x %08x %08x %08x %08x",
+		when, e[16], e[17], e[18], e[19], e[20], e[21], e[22], e[23]);
 }
 
 
@@ -1875,6 +1910,41 @@ static void dump_proc(const char *path, const char *tag, int maxl)
 			break;
 		off = (int)(nl - buf) + 1;
 	}
+}
+
+
+/*
+ * Find where the MAC actually puts received frames: scan the 64 KiB window that
+ * holds the RX ring and buffers for a broadcast destination MAC (ff:ff:..) or for
+ * our own address as the source.  Prints the offset and the first 14 bytes, which
+ * tells us the true buffer base instead of guessing new ones.
+ */
+static void emac_scan_frames(const char *when)
+{
+	static const uint8_t our_mac[6] = { 0x2c, 0xe0, 0x32, 0x54, 0xeb, 0xa8 };
+	volatile uint8_t *p = map_pa(0x21100000UL, 0x10000);
+	int i, hits = 0;
+
+	if (!p) {
+		BB_DONE("scan[%s]: map failed errno=%d", when, errno);
+		return;
+	}
+	for (i = 0; i + 20 < 0x10000 && hits < 8; i++) {
+		int bcast = p[i] == 0xff && p[i+1] == 0xff && p[i+2] == 0xff &&
+			    p[i+3] == 0xff && p[i+4] == 0xff && p[i+5] == 0xff;
+		int src_us = !memcmp((const void *)(p + i + 6), our_mac, 6);
+
+		if (!bcast && !src_us)
+			continue;
+		BB_DONE("scan[%s]: %s @+%#x %02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%02x%02x",
+			when, bcast ? "bcast-dst" : "our-src", i,
+			p[i], p[i+1], p[i+2], p[i+3], p[i+4], p[i+5],
+			p[i+6], p[i+7], p[i+8], p[i+9], p[i+10], p[i+11],
+			p[i+12], p[i+13]);
+		hits++;
+		i += 40;		/* skip past this frame */
+	}
+	BB_DONE("scan[%s]: %d hits", when, hits);
 }
 
 
@@ -2630,12 +2700,13 @@ int main(void)
 	net_dump_links("late");
 	/* Physical link is up (carrier=1): prove the rest of the path with a ping. */
 	dump_interrupts("late");
+	emac_scan_frames("before-ping");
 	emac_irq_probe("before-ping");
 	emac_desc_probe("before-ping");
 	eth_stats("eth0", "before-ping");
-	eth_ping("eth0", "192.168.10.222", "255.255.255.0", "192.168.10.1");
+	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
 	eth_stats("eth0", "after-gw");
-	eth_ping("eth0", "192.168.10.222", "255.255.255.0", "192.168.10.100");
+	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.100");
 	eth_stats("eth0", "after-host");
 	/* The ping window is when the interrupt/poll prints appear; get them out
 	 * before anything else writes (the final full dump gets truncated if the
@@ -2643,7 +2714,7 @@ int main(void)
 	dump_proc("/proc/net/arp", "arp", 6);
 	/* A second round: the first one populates the ARP cache (if ARP works at
 	 * all), so this one only fails if ICMP itself is the problem. */
-	eth_ping("eth0", "192.168.10.222", "255.255.255.0", "192.168.10.1");
+	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
 	dump_proc("/proc/net/arp", "arp2", 6);
 	bb_dump_tail(6000);
 	emac_desc_probe("after-ping");
