@@ -2446,3 +2446,65 @@ PSK (set in config) - hexdump(len=32)          ← 日志到此为止，之后�
 | `up` 后偶尔几次切频道成功、之后失败 | 端点被毒住的时机取决于哪一条 UR 卡住（时序相关，run-to-run 不同） |
 | 数据 TX 一直正常 | 数据走 ep2，与 MCU 端点不同 |
 | 20 s 后才看到 timeout | `mcu.timeout = 20*HZ`，之后每条命令都 1 s 发送超时（-110） |
+
+## 36. 2026-11-28 21:2x–21:4x：**暂停 WiFi，转以太网（RJ45）**
+
+用户找到并插上了 RJ45 网线，要求优先做有线。先复核了 11-27 那条"这台机没有可用网口"的结论：
+
+### 36.1 那条结论**作废**（当时没插网线）
+
+同一台机、厂内核（Android），**只读**：
+
+```
+carrier: 1        （11-27 记录是 0）
+speed:   100      （之前 10）
+flags:   0x1003   → UP, LOWER_UP
+rx_bytes: 1,655,669   tx_bytes: 626,369      ← 真实流量
+```
+
+⟹ 有线口是真的、100 Mbps、厂内核下正常收发。**"没有网口"是没插线时的误判。**
+
+### 36.2 硬件/驱动身份（回答"是什么型号、有没有现成驱动"）
+
+| 项 | 事实 |
+|---|---|
+| MAC | **MStar/MTK SoC 内置 emac v3**（`compatible = "mstar-emac"`，RIU 16 位窗口 `0x1F204000`、XIU32 `0x1F3A4200`，IRQ = GIC SPI 9 → Linux virq 15） |
+| PHY | **MDIO 地址 0**（厂驱动 `[ PHY Addr ] ==> :0`），型号未直接暴露（厂驱动不走 phylib，用 EMAC 自己的 MDIO 寄存器，还读 0x21/0x22 两个厂商寄存器做 100M 链路判断） |
+| 主线现成驱动 | ❌ 没有。主线里的 `mtk_star_emac` 是 **MT8\* 路由器**的 STAR MAC，与本 IP 不同 |
+| 我们树里 | ✅ 已有厂商驱动的移植（`drivers/net/ethernet/mstar/emac/`，8.6k 行，含 `mhal_emac_v3.c`），DTS 节点也已在 |
+
+### 36.3 三个卡点，逐个修掉（net1→net9）
+
+| 现象 | 根因 | 修法 |
+|---|---|---|
+| `CONFIG_MSTAR_EMAC=y` 却**编不进镜像**（System.map 无符号） | `drivers/net/ethernet/Makefile` 里**没有** `obj-$(CONFIG_MSTAR_EMAC) += mstar/`（只 source 了 Kconfig） | 补这一行 |
+| 真 probe 时**整机在 `/init` 之前挂住** | 探针太早、没有观测通道 | 加 `m7642_emac_late`：probe 只挂 20 s 延时工作，真正的 init 在 `/init` 已经落过 dmesg 之后才跑（`net5` 由此暴露出下面这条） |
+| `kernel BUG at mdrv_emac_v3.c:3590`（`BUG_ON(!ioremap_wc(pa, 0))`） | 厂驱动靠 `get_boot_mem_info(EMAC_MEM)` 拿预留区；主线没有 ⟹ **size=0** | 用 `__get_free_pages(order 8)` 分配 **1 MiB** 连续内存（厂商预留区就是 `0x100000`，见 36.2 同族日志）；`dma_alloc_coherent` 因 netdev 无 DMA mask 会失败 |
+| `request_irq(201) -> -22 (EINVAL)` | 厂驱动的 `MAC_IRQ`(=201) 在 `MDev_EMAC_init()` 里被使用，而 **DT 的 IRQ 是在 init 之后才赋值**（顺序反了） | probe 开头就 `platform_get_irq()` 存进全局，init 里优先用它 |
+
+### 36.4 `net9`：**`eth0` 注册成功**
+
+```
+mstar-emac: DT irq 15
+M7642 MARK 09 request_irq(15)
+M7642 MARK 10 request_irq(15) -> 0
+M7642 MARK 12 register_netdev
+M7642 MARK 20 MDev_EMAC_init returned 0
+net: eth0 mac=00:00:00:00:00:00        ← ★ 网口出现了
+```
+
+`Wrong PHY Addr and reset to 0` 也印证了 PHY 地址 = 0（与厂内核一致）。
+
+### 36.5 还差的（按顺序）
+
+1. **MAC 地址**还是全零（厂值 `2c:e0:32:54:eb:a8`）——要么从 OTP/efuse 读，要么用 DT 的 `local-mac-address` 先给一个；
+2. **链路状态**：`net` 镜像用的是**基线 initramfs**（`--with-net` 的 config 指向它，不是 `initramfs-mt76`），
+   所以新加的 `carrier/speed` 打印没生效 ⟹ 下一发把 `INITRAMFS_SOURCE` 指到 `initramfs-mt76`（它是超集）；
+3. **收发验证**：有了 carrier 再配静态 IP + ping 网关。
+
+### 36.6 仪器教训（新增）
+
+* `--with-net` 是从**基线 config** 派生的，`INITRAMFS_SOURCE` 跟着基线走；wifi 那套 init 的改进（carrier 打印、
+  `m7642_wpa` 开关、尾部周期落盘）在 net 镜像里**不存在**——写测试脚本时要先确认 initramfs 是哪一份；
+* 厂商驱动的 `early_param("m7642_emac_late")` 会打印 `Malformed early option`（因为它按 `k=v` 解析），
+  但功能生效；要消除这条噪声得改用 `strstr(boot_command_line, ...)`。

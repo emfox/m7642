@@ -19,6 +19,7 @@
 #   mk-config.sh --with-ext4     # ... plus CONFIG_EXT4_FS (experimental)
 #   mk-config.sh --with-fs       # baseline + EXT4_FS + TMPFS + QUOTA (mount debug)
 #   mk-config.sh --with-wifi     # baseline + the mt7663u module set
+#   mk-config.sh --with-net      # baseline + the mstar EMAC ethernet driver
 #   mk-config.sh --check         # only verify the current .config
 set -eu
 ROOT=$HOME/coding/m7642
@@ -39,6 +40,12 @@ verify() {
 		grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv" >&2; bad=1; }
 	done
 	grep -qx "# CONFIG_STRICT_DEVMEM is not set" "$OUT/.config" || { echo "  MISSING '# CONFIG_STRICT_DEVMEM is not set'" >&2; bad=1; }
+	if [ "${WITH_NET:-0}" = 1 ]; then
+		for kv in CONFIG_NET=y CONFIG_INET=y CONFIG_NETDEVICES=y \
+			  CONFIG_MSTAR_EMAC=y CONFIG_MII=y; do
+			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (no ethernet)" >&2; bad=1; }
+		done
+	fi
 	if [ "${WITH_WIFI:-0}" = 1 ]; then
 		for sym in MT7663U CFG80211 MAC80211; do
 			grep -qE "^CONFIG_$sym=[ym]$" "$OUT/.config" || { echo "  MISSING CONFIG_$sym" >&2; bad=1; }
@@ -63,6 +70,7 @@ for a in "$@"; do
 	[ "$a" = "--with-ext4" ] && WITH_EXT4=1
 	[ "$a" = "--with-fs" ] && WITH_FS=1
 	[ "$a" = "--with-wifi" ] && WITH_WIFI=1
+	[ "$a" = "--with-net" ] && WITH_NET=1
 	[ "$a" = "--wifi-builtin" ] && WIFI_BUILTIN=1
 done
 [ "${1:-}" = "--with-ext4" ] && CFG=$ROOT/probes/configs/m7642-735-up1.config
@@ -87,6 +95,11 @@ done
 # drifted (no partition parser, then a series of config edits) and its images
 # stopped booting while the baseline kept booting.
 [ "${1:-}" = "--with-wifi" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
+# --with-net: same baseline plus the ethernet stack and the ported MStar EMAC
+# driver (drivers/net/ethernet/mstar/emac, compatible "mstar-emac").  The RJ45
+# port is real: under the vendor kernel eth0 comes up at 100 Mbps with the cable
+# in (carrier=1, measured 2026-11-28), so this is a wiring job, not a port.
+[ "${1:-}" = "--with-net" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
 
 if [ "${1:-}" = "--check" ]; then
 	echo "== verifying $OUT/.config"
@@ -115,6 +128,15 @@ fi
 # control that separates "the mount path is broken" from "ext4 is broken".
 # Without CONFIG_TMPFS the control mount fails with EINVAL (shmem registers
 # "tmpfs" but rejects every option), i.e. the control proves nothing.
+if [ "${WITH_NET:-0}" = 1 ]; then
+	# Plain IPv4 networking plus the vendor EMAC driver.  MII is needed because
+	# the vendor driver keeps its own MII bus (MDev_EMAC_mdio_read/write) instead
+	# of using phylib; PHYLIB itself is not required.
+	for opt in NET NETDEVICES INET PACKET UNIX MII MSTAR_EMAC; do
+		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
+	done
+fi
+
 if [ "${WITH_WIFI:-0}" = 1 ]; then
 	# The most important two: this board's EHCI controller and its UTMI PHY
 	# are *our* drivers (local additions).  The archived wifi base predates

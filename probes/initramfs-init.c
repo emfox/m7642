@@ -1923,8 +1923,12 @@ int main(void)
 
 	/* Association test with real wpa_supplicant (cross-built, static):
 	 * bring the link up with the credentials the factory Android uses and
-	 * report what the kernel/nl80211 says. */
-	{
+	 * report what the kernel/nl80211 says.
+	 *
+	 * Off unless m7642_wpa is on the command line: the WiFi phase takes 90 s and
+	 * can wedge the box (the MCU endpoint), which would hide the result of an
+	 * unrelated experiment such as the ethernet one. */
+	if (cmdline_has("m7642_wpa")) {
 		pid_t sp;
 		int wmaster = -1;
 		char wslave[64] = "";
@@ -2221,8 +2225,34 @@ int main(void)
 							*strchr(mac, '\n') = 0;
 					}
 				}
-				BB_DONE("net: %s mac=%s", ne->d_name,
-					mn > 0 ? mac : "(none)");
+				{
+					/* Link state for the wired port: carrier/speed
+					 * only exist for interfaces that have them. */
+					char cbuf[16] = "-", sbuf[16] = "-";
+					char p3[128];
+					int cf, sf;
+
+					snprintf(p3, sizeof(p3),
+						 "/sys/class/net/%s/carrier", ne->d_name);
+					cf = open(p3, O_RDONLY);
+					if (cf >= 0) {
+						if (read(cf, cbuf, sizeof(cbuf) - 1) > 0) {
+							cbuf[strcspn(cbuf, "\n")] = 0;
+						}
+						close(cf);
+					}
+					snprintf(p3, sizeof(p3),
+						 "/sys/class/net/%s/speed", ne->d_name);
+					sf = open(p3, O_RDONLY);
+					if (sf >= 0) {
+						if (read(sf, sbuf, sizeof(sbuf) - 1) > 0)
+							sbuf[strcspn(sbuf, "\n")] = 0;
+						close(sf);
+					}
+					BB_DONE("net: %s mac=%s carrier=%s speed=%s",
+						ne->d_name, mn > 0 ? mac : "(none)",
+						cbuf, sbuf);
+				}
 			}
 			closedir(nd);
 		}
@@ -2233,6 +2263,18 @@ int main(void)
 	 * the interesting part of a WiFi round (mt7663u probing, firmware
 	 * loading, a hang) happens without any probe switch on the command
 	 * line, and wf18 produced nothing at all because of exactly that. */
+	/* Watchdog-style tail dumps: the deferred EMAC probe touches hardware 20 s
+	 * after boot and can wedge the machine, so keep the last few KB on the
+	 * medium up to that moment (a hang then still leaves the evidence). */
+	{
+		int k;
+
+		for (k = 0; k < 7; k++) {
+			usleep(4 * 1000 * 1000);
+			bb_dump_tail(4000);
+		}
+	}
+
 	bb_dump_dmesg();
 
 	memset(&r, 0, sizeof(r));
