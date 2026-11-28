@@ -564,6 +564,8 @@ tools/host/run-image.sh emmc1     # 有线网这一级之前的最新基线（eM
 7. emac Makefile 加 `-DCONFIG_ETHERNET_ALBANY=1`；
 8. 5 ms 定时器轮询 `MDev_EMAC_rx()`（非中断路径）；
 9. 不广播 `NETIF_F_IP_CSUM`/`IPV6_CSUM`，并清掉 MAC 的 `TX_CHECKSUM_ENABLE`；
-10. `/init`：SIOCSIFADDR 之后**先打开 `ping_group_range`**，再用内核 ICMP（`SOCK_DGRAM,IPPROTO_ICMP`）。
+10. `/init`：SIOCSIFADDR 之后**先打开 `ping_group_range`**，再用内核 ICMP（`SOCK_DGRAM,IPPROTO_ICMP`）；
+11. `/init` 的 dmesg 转储走**批量模式**（不逐条 fsync、每 32 块留进度标记），且**先写 DRAM 报告页再碰介质**
+    —— 否则末尾会偶发整机挂死（N 文 §44）。
 
 > 细节与每一发的判据见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §36–§43。
