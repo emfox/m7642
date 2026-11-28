@@ -1288,6 +1288,101 @@ bb_out:
 	BB_DONE("fs: done");
 }
 
+/*
+ * EHCI + async-QH snapshot, straight through /dev/mem.
+ *
+ * The open question after §20.9 is whether the *host* controller stopped or the
+ * *device* stopped answering: every bulk transfer times out, yet EP0 (control)
+ * still works.  Two host-side states settle it without the driver's help:
+ *   - USBSTS.HCHalted (bit 12): the HC is halted -> host side gave up;
+ *   - the QH the HC is actually executing (ASYNCLISTADDR): its token's Active
+ *     bit and next-qTD say whether the HC is still walking our descriptor or
+ *     parked on one that the device never completes.
+ * Works even when bulk is dead, because /dev/mem does not touch USB.
+ */
+static void ehci_snapshot(const char *when)
+{
+	/* mmap() needs a page-aligned offset: map the page and step 0x600 in. */
+	volatile unsigned char *pg = map_pa(0x1f022600UL & ~0xfffUL, 0x2000);
+	volatile unsigned char *e = pg ? pg + (0x1f022600UL & 0xfff) : NULL;
+	uint32_t a[32], b[32];
+	int i, k;
+
+	if (!e) { BB_DONE("ehci[%s]: cannot map controller", when); return; }
+	for (i = 0; i < 32; i++)
+		a[i] = *(volatile uint32_t *)(e + i * 4);
+	usleep(20000);
+	for (i = 0; i < 32; i++)
+		b[i] = *(volatile uint32_t *)(e + i * 4);
+	/* Two sweeps 20 ms apart: the word that changes is FRINDEX, which also
+	 * tells us where the operational block really is (CAPLENGTH is 0x10 here,
+	 * yet the EHCI core may sit at a vendor-specific offset). */
+	for (k = 0; k < 4; k++) {
+		BB_DONE("ehci[%s] %02x: %08x %08x %08x %08x %08x %08x %08x %08x", when,
+			k * 0x20, a[k*8+0], a[k*8+1], a[k*8+2], a[k*8+3],
+			a[k*8+4], a[k*8+5], a[k*8+6], a[k*8+7]);
+	}
+	BB_DONE("ehci[%s] delta: %08x %08x %08x %08x %08x %08x %08x %08x", when,
+		a[0] ^ b[0], a[1] ^ b[1], a[2] ^ b[2], a[3] ^ b[3],
+		a[4] ^ b[4], a[5] ^ b[5], a[6] ^ b[6], a[7] ^ b[7]);
+	BB_DONE("ehci[%s] delta2: %08x %08x %08x %08x %08x %08x %08x %08x", when,
+		a[8] ^ b[8], a[9] ^ b[9], a[10] ^ b[10], a[11] ^ b[11],
+		a[12] ^ b[12], a[13] ^ b[13], a[14] ^ b[14], a[15] ^ b[15]);
+	BB_DONE("ehci[%s] delta3: %08x %08x %08x %08x %08x %08x %08x %08x", when,
+		a[16] ^ b[16], a[17] ^ b[17], a[18] ^ b[18], a[19] ^ b[19],
+		a[20] ^ b[20], a[21] ^ b[21], a[22] ^ b[22], a[23] ^ b[23]);
+	BB_DONE("ehci[%s] delta4: %08x %08x %08x %08x %08x %08x %08x %08x", when,
+		a[24] ^ b[24], a[25] ^ b[25], a[26] ^ b[26], a[27] ^ b[27],
+		a[28] ^ b[28], a[29] ^ b[29], a[30] ^ b[30], a[31] ^ b[31]);
+}
+
+/* First wl* interface, or "wlan0" if there is none yet. */
+static int wl_ifname(char *out, size_t n)
+{
+	DIR *d = opendir("/sys/class/net");
+	struct dirent *de;
+
+	if (d) {
+		while ((de = readdir(d)) != NULL) {
+			if (de->d_name[0] != 'w' || de->d_name[1] != 'l')
+				continue;
+			snprintf(out, n, "%s", de->d_name);
+			closedir(d);
+			return 1;
+		}
+		closedir(d);
+	}
+	snprintf(out, n, "wlan0");
+	return 0;
+}
+
+/*
+ * Force a fresh enumeration of the WiFi dongle.
+ *
+ * Measured 2026-11-28: the first instance stops completing bulk transfers a few
+ * seconds after the firmware download (control transfers keep working), and a
+ * deauthorise/re-authorise brings bulk back -- the next MCU command after the
+ * re-probe returned 0.  So hand the chip a clean instance before touching RF.
+ */
+static int usb_reenum(void)
+{
+	static const char *auth = "/sys/bus/usb/devices/1-1/authorized";
+	int af = open(auth, O_WRONLY);
+
+	if (af < 0)
+		return -1;
+	if (write(af, "0", 1) != 1) { close(af); return -1; }
+	close(af);
+	usleep(500 * 1000);
+	af = open(auth, O_WRONLY);
+	if (af < 0)
+		return -1;
+	if (write(af, "1", 1) != 1) { close(af); return -1; }
+	close(af);
+	return 0;
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -1653,6 +1748,7 @@ int main(void)
 	if (sleep_ms > 0)
 		usleep(sleep_ms * 1000);
 
+
 	/* Association test with real wpa_supplicant (cross-built, static):
 	 * bring the link up with the credentials the factory Android uses and
 	 * report what the kernel/nl80211 says. */
@@ -1695,11 +1791,7 @@ int main(void)
 				close(sk);
 		}
 
-		/* Everything up to here is about to be put at risk: the first real
-		 * nl80211 action has wedged this box every time so far, and a wedged
-		 * USB controller takes the whole machine with it (no panic, so no
-		 * hand-over and no DRAM read-back).  Put the kernel log on the medium
-		 * first -- that is the only channel that survives the power cycle. */
+
 		bb_dump_dmesg();
 		BB_STEP("assoc: starting wpa_supplicant on wlan0");
 		sp = fork();
@@ -1880,6 +1972,7 @@ int main(void)
 			closedir(nd);
 		}
 	}
+
 
 	/* Always put the kernel log on the medium, not only inside a probe:
 	 * the interesting part of a WiFi round (mt7663u probing, firmware

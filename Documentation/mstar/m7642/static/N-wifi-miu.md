@@ -1784,3 +1784,91 @@ ready bits: mt7663 用 WIFI_FUNC_NO_CR4_READY_BITS = BITS(0,1)（mt7668 是 BITS
    * **UDMA/HIF 的 TX 超时与检测使能**（§23.3 最后一行那类）；
 2. 顺手补 `mt7663u_copy()` 的越界读（5 行，上游已有补丁形态）；
 3. 这些都不需要先动设备；等电视空下来再按 §21.5 做只读探测。
+
+## 24. 2026-11-28 17:4x–18:0x 真机实验（wifi13–wifi19）
+
+### 24.1 `wifi13/14/15/16`：EHCI 寄存器快照（从 `/init` 经 `/dev/mem`）
+
+`/init` 里加了 `ehci_snapshot()`：按 `mmap` 页对齐映射 `0x1f022600`，连读 0x00–0x7F 两遍
+（间隔 20 ms，用 XOR 差找"哪个字在变"）。实测原始值：
+
+```
++00: 00000010 00000100 00000001 00000000 00000006 00000000 00000000 00000000
++20: 00000025 00000001 00008000 00000000 00000037 00000000 00001eac 00000000
++40: 00000000 00000000 00002000 00000100 00000000 00000100 00000001 00000000
++60: 00000005 00000000 000000c1 00000000 ...
+（20 ms 后只有 +0x38、+0x48、+0x50 在变）
+```
+
+按 CAPLENGTH=0x10 解码会得到 `USBCMD=0x6`（停+复位）、`PORTSC1=0`（无连接）——
+**与"设备在跑、EP0 可用"自相矛盾** ⟹ 这一带不是工作控制器的运算寄存器窗口
+（MStar 的 UHC 块与 EHCI 核的映射关系与标准布局不同）。**结论：这条路读不出可信状态，别再花时间。**
+
+### 24.2 `wifi17`：一次性探针 —— **重新枚举后 bulk 立刻复活**
+
+在 `up` 失败后对 `/sys/bus/usb/devices/1-1/authorized` 写 0→1：
+
+```
+usb: deauthorized 1-1
+usb: reauthorized 1-1
+ieee80211 phy1: Selected rate control algorithm 'minstrel_ht'   ← 二次 probe 成功
+mcu cmd 0xef send ret 0                                         ← ★ bulk OUT 又通了
+```
+
+⟹ **芯片与 USB 链路是好的；卡住的是"每一次枚举实例"的主机侧状态。**
+
+### 24.3 `wifi18`：把重新枚举挪到 `up` 之前 —— **几秒后又断**
+
+```
+5.675s usb: re-enumerating 1-1 before RF (was wlan0)
+19.8 s usb: re-enumerated, netdev now wlan0 (tries=50)     ← netdev 名字没变，白等了 10 s
+20.0 s up: bringing wlan0 up
+29.7 s up: SIOCSIFFLAGS failed errno=5 (EIO)
+```
+同一次运行里二次 probe 的日志：
+
+```
+mt7663u ... N9 Firmware Version: 7663mp1827, Build Time: 20211230093519
+m7642: <- start_firmware ret=0                     ← 固件又下载成功
+ieee80211 phy1: ...                                ← 注册成功
+mt7663u 1-1:1.2: Message 000000ef (seq 1) timeout   ← ★ 几秒后 bulk 又断了
+```
+
+⟹ **"重新枚举能救"只是一时**；失效在**每次枚举后几秒内必然复发**（时间型，与用户操作无关），
+而 `up` 这次变成 **EIO**（`mt76` 把 `bus_hung` 置位后直接返回 -EIO）。
+
+### 24.4 `wifi19`：`m7642_no_miu_wait` 单变量对照 —— **排除**
+
+同镜像只改一个 bootargs：去掉 `m7642_no_miu_wait`（即恢复厂商默认的"等 MIU 写完成"）。
+
+| | 有 `no_miu_wait`（wifi5） | 去掉（wifi19） |
+|---|---|---|
+| `up` 结果 | `errno=110`，2.1 s | **`errno=110`，2.1 s（一样）** |
+
+⟹ 与 §11.2 的老结论一致：**MIU 写完成等待不是原因**（这次是在真固件 + 真 mt76 流量下复验的）。
+
+### 24.5 这一轮之后的状态
+
+| 已排除 | 依据 |
+|---|---|
+| 固件缺失/版本不对 | 2021-12 的 E2/Mobile 与设备原厂一致；下载 193 块成功 |
+| `RX_HDR_TRANS` / `PM_STATE_CTRL` / `MAC_INIT_CTRL` 协议不认 | §20.2/20.9 的 RX 计数与寄存器读 |
+| 设备侧死亡 | wifi17：重新枚举后 `0xef` 成功 |
+| MIU 写完成等待 | wifi19（单变量） |
+| `has_tt` | §11.5（旧）、本轮未再变 |
+| 主机 async 环整体坏掉 | 控制传输（也走 async 环）始终可用 |
+| EHCI 寄存器直读 | wifi13–16：读到的窗口与标准布局不符，不可信 |
+
+**仍然成立的关键事实**：bulk IN/OUT 在**每次枚举后几秒**内静默失效，EP0 一直可用，
+重新枚举可短暂恢复。这是**时间型**失效。
+
+### 24.6 下一步（按性价比）
+
+1. **USB 电源状态**：`up` 失败后读 `/sys/bus/usb/devices/1-1/power/runtime_status`、
+   `.../power/control`、`.../power/autosuspend_delay_ms` —— 若 `suspended`，
+   就是 USB 自动挂起（mt76 默认不开，但 HCD 或别的路径可能开），把 autosuspend 关掉即可；
+2. **失效时刻精确化**：在 mt76 的 TX 完成/提交路径加"第一次失败"的一次性打印
+   （状态码、端点、长度、`msg_seq`），确认是 `-ETIMEDOUT`（URB 不完成）还是 `-EPROTO/-ESHUTDOWN`；
+3. 若都不是：怀疑 **EHCI 周期调度/SOF 停摆**（设备 3 ms 无 SOF 会自行 suspend），
+   这时要看的是 HC 的 FRINDEX 是否还在走 —— 但 §24.1 说明 `/dev/mem` 读不可信，
+   得在内核侧用 `ehci_readl(ehci, &ehci->regs->frame_index)` 打点。
