@@ -629,3 +629,27 @@ mt7615_register_device(mdev)  ←（在函数后半段）固件下载/启动都�
 或者更省：在 `mt76_mcu_send_msg()` 的返回处加一行（谁没回来就一目了然）。
 `m7642_bb_log()` 不要在这些路径上用 —— 它在 probe 上下文里会自己做 eMMC 写 + `fsync`，
 `wf32` 就是被它自己拖住 10 秒的（教训记在这里）。
+
+### 13.2 `wf35`：第一条失败的 MCU 命令是 **WTBL_UPDATE**（`0x32ed`）
+
+给 `mt76_mcu_skb_send_and_get_msg()` 加了"进入/返回"两行，拿到完整时间线：
+
+```
+[5.66] -> start_firmware(addr=0x118000 flag=3)
+[5.67] mcu cmd 0x2    len 8     send ret 0
+[5.69] <- start_firmware ret=0
+[5.69] mcu cmd 0x21ed len 1540  send ret 0
+[5.70] mcu cmd 0x3eed len 12    send ret 0
+[7.10] mcu cmd 0x47ed len 8     send ret 0
+[7.11] mcu cmd 0x32ed len 8     enter
+[8.14] mcu cmd 0x32ed len 8     send ret -110   ← ETIMEDOUT（1 s 超时）
+        ← 之后 37 秒一行都没有 ⟹ 超时之后 probe 线程**卡死**，而不是返回失败
+```
+
+`0x32ed` = `MCU_EXT_CMD_WTBL_UPDATE`（`mt76_connac_mcu.h:1278`，`0x32` 是 ext 命令号）。
+前面的 ext 命令（`0x3eed`、`0x47ed`）都正常返回，说明 MCU 通道是通的，
+**只有 WTBL 更新没人应答**，然后驱动在超时之后挂住。
+
+下一步：在 `-110` 之后的第一条调用（`mt7615_mac_wtbl_update()` 之后的
+`mt7615_mac_init`/`mt7615_wtbl_init` 收尾）加打印，看超时后到底停在哪；
+同时确认 `_rebb` 固件是否支持 WTBL 命令（`mt7663pr2h.bin` 缺失可能真的是关键）。
