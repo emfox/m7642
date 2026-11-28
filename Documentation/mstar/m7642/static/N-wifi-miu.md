@@ -1907,3 +1907,53 @@ panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console
 ```
 
 （`base5` 合并基线用的是另一套：`m7642_init_sleep_ms=6000 m7642_fs_probe=9`，见 HANDOFF §二。）
+
+## 26. 2026-11-28 18:4x 真机（wifi21–wifi22）：USB 电源假设排除 + 固件最后的事件
+
+### 26.1 `wifi21`：USB 自动挂起 —— **配置上就不可能**
+
+`/init` 里读 `1-1/power/{runtime_status,control,autosuspend_delay_ms}` 全部返回 `(none)`，
+写 `power/control` 直接 `ENOENT`。查配置：
+
+```
+CONFIG_PM            # CONFIG_PM is not set
+```
+
+⟹ 这个内核**没有 runtime PM**，USB autosuspend 不可能发生。**假设当场排除**（不需要再跑）。
+
+### 26.2 `wifi22`：把 MCU 事件解码（eid/ext_eid/seq/len）
+
+`mt7615_mcu_rx_event()` 里加一行打印后，一次启动里的事件序列（内核时间）：
+
+```
+eid=4   ext=2   seq=1   len=12
+eid=1   ext=0   seq=2   len=12        ← eid=1 = MCU_EVENT_CMD_DONE（命令完成）
+eid=1   ext=0   seq=13  len=12
+eid=4   ext=3   seq=14  len=12
+eid=1   ...（若干）
+eid=237 ext=0   seq=12  len=20  skb=36   ← 最后三条都是 eid=0xED
+eid=237 ext=0   seq=12  len=20  skb=36
+eid=237 ext=0   seq=13  len=20  skb=36
+```
+
+`eid=0xED` 就是 **`MCU_EVENT_EXT`**（`mt76_connac_mcu.h:1069`）——即"扩展事件，真事件号在
+`ext_eid` 里"。但实测 `ext_eid=0`，于是 `mt7615_mcu_rx_event()` 的所有已知事件都不匹配，
+而 `seq≠0` 又让它**落进 `mt76_mcu_rx_event()` 被当成"命令应答"入队**。
+⟹ 这两条都值得单独查：**① 扩展事件为什么认不出来；② 它们被错当应答后，是否顶掉了真正等待中的那条命令的应答。**
+
+### 26.3 另一条硬事实：TX URB **根本没有完成**
+
+`usb.c` 的 TX 完成回调里本来就有 `dev_err("tx urb failed: %d")`，而全部日志里**一条都没有**
+⟹ 失败不是"URB 报错"，而是 **URB 一直不完成**（`usb_bulk_msg()` 1 s 超时后 `usb_kill_urb`）。
+配合 §26.1（没有电源管理）与 §20.9（EP0 正常），能排除的都排完了：
+**要么固件不再从 bulk OUT 端点取数据，要么 HC 永远不处理这条 qTD。**
+
+### 26.4 现在的假设表（只剩两条，都需要再一轮实测）
+
+| # | 假设 | 判定方法 |
+|---|---|---|
+| A' | 固件在初始化末段进入"半死"状态（扩展事件之后不再取 bulk 数据） | 在 `mt7615_init_work()` 的 MCU 命令之间插"探针命令"（如读寄存器类 MCU cmd），看从第几条开始不应答 |
+| B' | 扩展事件被错当应答，顶掉了等待中的命令，驱动状态机错乱后不再重试 | 把 `eid==MCU_EVENT_EXT` 一律送 `mt7615_mcu_rx_unsolicited_event()`，再看 `up` 是否还失败 |
+
+**下一步（代码级、小改动）**：先做 **B'**（一行判断，风险低、和厂商驱动的处理方式更接近：
+厂商把 `0xED` 当"扩展事件"处理，不会把它当命令应答），做完按 §20.5 的判据验证。
