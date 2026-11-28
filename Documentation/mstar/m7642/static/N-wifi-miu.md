@@ -2393,3 +2393,56 @@ PSK (set in config) - hexdump(len=32)          ← 日志到此为止，之后�
 | 选 AP / 组 RSN+PSK | ✅ |
 | 认证（auth） | ❌ 帧未进入驱动；随后整机硬挂 |
 | 关联 / 4 次握手 | ⬜ 未到达 |
+
+## 35. 2026-11-28 21:1x（wifi49）：夹住了 —— **MCU 端点被毒住，数据端点仍健康**
+
+给 `/init` 加了"窗口内每 10 s 只落 ring 尾部 6 KB"（`bb_dump_tail()`，行前缀 `t: `），
+代价很小（每次约 70 条记录），终于拿到了 wpa 窗口内的内核时间线：
+
+```
+43.657 tx done status 0 len 284
+43.703 set_channel 2412 (40 MHz)
+43.705 mcu cmd 0x8ed len 76
+44.744 mcu cmd 0x8ed send ret -110          ← 从这里起 MCU 发送全线 -110
+44.749 / 45.769 / 47.796 … 0x8ed 每条都 -110
+48.806 tx enter len 212 fc0=40 → tx submit ret 0 → tx done status 0   ← 数据 TX 仍然正常
+51.733 （介质最后的记录，之后整机挂住）
+```
+
+### 35.1 第一次失败在哪
+
+把三份尾部拼起来，**首条失败是**：
+
+```
+15.8x  CHANNEL_SWITCH (0x8ed, seq 10) 发出，固件不回答
+35.809 Message 000008ed (seq 10) timeout      ← 20 s 超时后才浮现
+36.837 起 所有 0x8ed send ret -110
+```
+
+即 **wpa 开始扫描后的第一次切频道就没人应答**，此后 MCU 的 bulk OUT 全部 -110。
+
+### 35.2 关键分辨：**只有 MCU 端点坏了**
+
+同一时刻 `tx submit ep2 ret 0` / `tx done status 0` 仍然成功 ⟹
+
+* 芯片、USB 链路、**数据端点**都健康；
+* **只有 MCU 用的那个 bulk OUT 端点**（`MT_EP_OUT_INBAND_CMD`）卡死。
+
+这正是 §11.6 记的"一次失败把端点毒住"，而不是"固件死了"。
+
+### 35.3 由此得到的两个候选修法（下一发二选一）
+
+1. **超时后复位该端点**：在 `mt76u_bulk_msg()` 返回 `-ETIMEDOUT` 后调用
+   `usb_reset_endpoint(udev, ep)`（必要时配合 `usb_unlink_urb`），把端点从卡死状态拉回来；
+   若可行，后续 MCU 命令就能继续走，扫描/auth 才有机会完成。
+2. **绕开"切频道风暴"**：让 wpa 不做全量扫描（`bssid=<AP>` + 直接把 `scan_freq` 定为工作信道），
+   减少 `CHANNEL_SWITCH` 次数——但 §32 已经证明扫描本身是成功的，所以这条只是缓解。
+
+### 35.4 与前面几节的对照
+
+| 现象 | 解释 |
+|---|---|
+| `up` 之前一切正常 | 那时没有扫描，MCU 命令稀疏 |
+| `up` 后偶尔几次切频道成功、之后失败 | 端点被毒住的时机取决于哪一条 UR 卡住（时序相关，run-to-run 不同） |
+| 数据 TX 一直正常 | 数据走 ep2，与 MCU 端点不同 |
+| 20 s 后才看到 timeout | `mcu.timeout = 20*HZ`，之后每条命令都 1 s 发送超时（-110） |

@@ -1512,6 +1512,49 @@ static void dump_pty(int mfd, const char *tag, int max_lines)
 }
 
 
+/*
+ * Write only the tail of the kernel log to the medium.
+ *
+ * Needed while wpa_supplicant is running: the interesting driver prints happen
+ * inside that window and the box can die before the full dump at the end (wifi48),
+ * but a full dump every few seconds would cost hundreds of eMMC write+fsync
+ * cycles -- which is itself what hung the box in wifi44.  Lines are prefixed "t: "
+ * so they can be told apart from the full dumps.
+ */
+static void bb_dump_tail(size_t nbytes)
+{
+	static char buf[LOG_MAX];
+	const char *p, *nl;
+	long n;
+	int cnt = 0;
+
+	n = syscall(SYS_syslog, 3 /* READ_ALL */, buf, sizeof(buf) - 1);
+	if (n <= 0)
+		return;
+	p = ((size_t)n > nbytes) ? buf + n - nbytes : buf;
+	nl = memchr(p, '\n', buf + n - p);
+	if (nl)
+		p = nl + 1;
+	while (p < buf + n && cnt < 80) {
+		size_t len;
+		char line[200];
+
+		nl = memchr(p, '\n', buf + n - p);
+		len = nl ? (size_t)(nl - p) : (size_t)(buf + n - p);
+		if (len > sizeof(line) - 1)
+			len = sizeof(line) - 1;
+		memcpy(line, p, len);
+		line[len] = 0;
+		bb_log(BB_TAG_RESULT, "t: %s", line);
+		cnt++;
+		if (!nl)
+			break;
+		p = nl + 1;
+	}
+	BB_DONE("tail: %d lines", cnt);
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -1966,6 +2009,8 @@ int main(void)
 			 * the old window killed it ~200 ms after it issued
 			 * NL80211_CMD_AUTHENTICATE (measured 2026-11-28). */
 			for (i = 0; i < 180; i++) {
+				if (i && i % 20 == 0)
+					bb_dump_tail(6000);
 				char st[256];
 				int c = -1;
 				ssize_t n2 = -1;
