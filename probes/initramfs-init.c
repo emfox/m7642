@@ -2036,6 +2036,9 @@ int main(void)
 
 			/* SIGTERM, not SIGKILL: wpa exits through its eloop and glibc
 			 * flushes the block-buffered log on the way out. */
+			/* The driver prints from this window must reach the medium
+			 * before anything else writes: get them out first. */
+			bb_dump_dmesg();
 			kill(sp, SIGTERM);
 			{
 				int st = -1;
@@ -2045,19 +2048,32 @@ int main(void)
 			}
 			{
 				int wf = open("/wpa.log", O_RDONLY);
+				static char ring[40][200];
 				char line[200];
-				int li = 0, ln = 0;
+				int li = 0, total = 0, ln = 0, k;
 
 				if (wf < 0) {
 					BB_DONE("wpa.log: absent errno=%d", errno);
 				} else {
-					while (li < 300 &&
-					       (ln = readline_fd(wf, line, sizeof(line))) > 0) {
-						bb_log(BB_TAG_RESULT, "wpa: %s", line);
-						li++;
+					/* Keep only the tail: each record costs an eMMC
+					 * write + fsync, and copying 239 of them is what the
+					 * box was doing when it hung on 2026-11-28. */
+					while ((ln = readline_fd(wf, line, sizeof(line))) > 0) {
+						ln = (int)strlen(line);
+						if (ln >= (int)sizeof(ring[0]))
+							ln = sizeof(ring[0]) - 1;
+						memcpy(ring[total % 40], line, ln + 1);
+						total++;
 					}
 					close(wf);
-					BB_DONE("wpa.log: %d lines", li);
+					li = total < 40 ? total : 40;
+					for (k = 0; k < li; k++) {
+						int idx = (total - li + k) % 40;
+
+						bb_log(BB_TAG_RESULT, "wpa: %s", ring[idx]);
+					}
+					BB_DONE("wpa.log: %d lines total, last %d kept",
+						total, li);
 				}
 
 		}

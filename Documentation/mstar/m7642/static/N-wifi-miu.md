@@ -2307,3 +2307,40 @@ PSK (set in config) - hexdump(len=32)          ← 日志到此为止，之后�
 | 扫描（2.4 GHz 单频） | ✅ 39 ms，5–11 个 BSS |
 | 选 AP / 组 RSN+PSK | ✅ 选中 `zzz`（−27 dBm） |
 | 认证（auth） | ❌ 驱动处理时硬挂 |
+
+## 33. 2026-11-28 20:4x（wifi45/wifi46）：**数据帧 TX 正常**；auth 在 `sta_add` 之前就停住
+
+### 33.1 打点位置
+
+* `mt7615_mac_sta_add()`：入口 / `add_bss_info` 返回后 / `mcu_sta_add` 前后；
+* `mt76_connac_mcu_sta_cmd()`：入口；
+* `mt76u_tx_kick()` / `mt76u_complete_tx()`：数据帧提交与完成（各前 40 次）。
+
+### 33.2 实测（wifi46）
+
+```
+14.846 m7642: tx submit ep2 len 284 ret 0
+14.846 m7642: tx done   status 0 len 284
+38.982 … 同上一组
+43.622 … 同上一组
+```
+
+* **数据帧 TX 完全正常**（284 B 的 probe 帧，提交 ret=0、完成 status=0）；
+* **`sta_add` / `sta_cmd` 一条都没有** ⟹ `mt7615_mac_sta_add()` **从未被调用**。
+
+⟹ 卡点精确定位到：**`NL80211_CMD_AUTHENTICATE` 之后、`mac_sta_add` 之前**
+（mt7615 没有实现 `mgd_prepare_tx`，auth 帧本应走普通 TX 路径，但这条帧也没出现在队列提交里）。
+
+### 33.3 顺带发现的两个仪器问题（都已修）
+
+1. **把 239 行 wpa 日志逐条写介质（每条一次 fsync）本身会让整机挂住**——现在只保留**尾部 40 行**，
+   并且把"wpa 窗口结束后的 dmesg"**提前**到日志拷贝之前落盘（否则驱动打印会被后面的写入挤掉）。
+2. `wpa.log` 实际有 **757 行**（`-dd` 很啰嗦），只有尾部有意义。
+
+### 33.4 下一步（一处打点即可继续推进）
+
+在 `mt7615_tx()`（或 `mt76_tx()`）入口加一行：`pr_info("m7642: tx skb len %u qid %d", skb->len, qid)`。
+* 若**没有**这行 ⟹ 帧在 mac80211 内部就没发出来（看 auth 的 channel/BSS 状态）；
+* 若**有**这行但随后挂住 ⟹ 卡在驱动 TX 内部（`mt7615_tx` → `mt76_tx` → 队列）。
+
+这两种情况的下一步完全不同，所以先分这一刀。
