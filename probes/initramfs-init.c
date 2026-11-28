@@ -20,6 +20,8 @@
 #include <sys/types.h>
 #include <time.h>
 #include <sys/ioctl.h>
+#include <net/if.h>
+#include <signal.h>
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -1633,6 +1635,131 @@ int main(void)
 	}
 	if (sleep_ms > 0)
 		usleep(sleep_ms * 1000);
+
+	/* Association test with real wpa_supplicant (cross-built, static):
+	 * bring the link up with the credentials the factory Android uses and
+	 * report what the kernel/nl80211 says. */
+	{
+		pid_t sp;
+
+		/* The tools live on /data (userdata), not in the initramfs: the
+		 * kernel image stays small, and the binaries are the same files
+		 * pushed from Android.  Read-write ext4 mount of p26 is proven. */
+		mkdir("/mnt", 0755);
+		BB_STEP("assoc: mounting userdata for the tools");
+		/* read-only + noload: no journal replay, no quota support needed */
+		if (mount("/dev/mmcblk0p26", "/mnt", "ext4", MS_RDONLY, "noload") != 0)
+			BB_DONE("assoc: mount userdata failed errno=%d", errno);
+		else
+			BB_DONE("assoc: userdata mounted");
+
+		mkdir("/var", 0755);
+		mkdir("/var/run", 0755);
+		mkdir("/var/run/wpa_supplicant", 0755);
+		/* Bisect: does simply bringing wlan0 up wedge the box, or is it
+		 * the scan/assoc that does?  Say so before and after. */
+		{
+			int sk = socket(AF_INET, SOCK_DGRAM, 0);
+			struct ifreq ifr;
+
+			memset(&ifr, 0, sizeof(ifr));
+			strncpy(ifr.ifr_name, "wlan0", IFNAMSIZ - 1);
+			BB_STEP("up: bringing wlan0 up");
+			if (sk >= 0 && ioctl(sk, SIOCGIFFLAGS, &ifr) == 0) {
+				ifr.ifr_flags |= IFF_UP;
+				if (ioctl(sk, SIOCSIFFLAGS, &ifr) != 0)
+					BB_DONE("up: SIOCSIFFLAGS failed errno=%d", errno);
+				else
+					BB_DONE("up: wlan0 is UP");
+			} else {
+				BB_DONE("up: cannot query wlan0 errno=%d", errno);
+			}
+			if (sk >= 0)
+				close(sk);
+		}
+
+		BB_STEP("assoc: starting wpa_supplicant on wlan0");
+		sp = fork();
+		if (sp == 0) {
+			/* Send wpa_supplicant's own trace to the kernel log, not to a
+			 * file: if its first nl80211 call wedges the box, a file never
+			 * reaches the medium but the printk ring does (give_up() dumps
+			 * it, and the watchdog panics into the hand-over). */
+			int o = open("/dev/kmsg", O_WRONLY);
+
+			if (o >= 0) { dup2(o, 1); dup2(o, 2); close(o); }
+			execl("/mnt/local/tmp/wifi/wpa_supplicant",
+			      "wpa_supplicant", "-Dnl80211", "-iwlan0",
+			      "-c/mnt/local/tmp/wifi/wpa_supplicant.conf",
+			      "-dd", NULL);
+			_exit(127);
+		}
+		if (sp > 0) {
+			int i;
+
+			for (i = 0; i < 60; i++) {	/* up to 30 s */
+				char st[256];
+				int c = -1;
+				ssize_t n2 = -1;
+
+				usleep(500 * 1000);
+				c = fork();
+				if (c == 0) {
+					int o = open("/wpa-status.txt", O_WRONLY |
+						     O_CREAT | O_TRUNC, 0644);
+
+					if (o >= 0) { dup2(o, 1); dup2(o, 2); close(o); }
+					execl("/wpa_cli", "wpa_cli", "-iwlan0",
+					      "status", NULL);
+					_exit(127);
+				}
+				if (c > 0) {
+					int stt;
+
+					waitpid(c, &stt, 0);
+				}
+				c = open("/wpa-status.txt", O_RDONLY);
+				if (c >= 0) {
+					n2 = read(c, st, sizeof(st) - 1);
+					close(c);
+					if (n2 > 0) {
+						st[n2] = 0;
+						if (strstr(st, "wpa_state=COMPLETED")) {
+							BB_DONE("assoc: COMPLETED after %d ms",
+								(i + 1) * 500);
+							break;
+						}
+					}
+				}
+			}
+			{
+				int lf = open("/wpa.log", O_RDONLY);
+				static char lb[3072];
+
+				if (lf >= 0) {
+					ssize_t ln2 = read(lf, lb, sizeof(lb) - 1);
+
+					close(lf);
+					if (ln2 > 0) {
+						char *q, *nl3;
+						int cnt = 0;
+
+						lb[ln2] = 0;
+						q = lb;
+						while (*q && cnt < 14) {
+							nl3 = strchr(q, '\n');
+							if (nl3) *nl3 = 0;
+							BB_DONE("wpa| %s", q);
+							cnt++;
+							if (!nl3) break;
+							q = nl3 + 1;
+						}
+					}
+				}
+			}
+			kill(sp, SIGKILL);
+		}
+	}
 
 	/* Run the nl80211 scanner and put its output on the medium.  A scan
 	 * touches the radio for the first time, so log before it and give up

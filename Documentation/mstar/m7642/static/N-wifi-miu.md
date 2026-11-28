@@ -930,3 +930,31 @@ AF_PACKET 收发 EAPOL）。所以它一启动就处在"没有网络栈"的环�
 
 **这条比射频挂死更基础**：没有 INET/PACKET，wpa_supplicant 不可能完成关联，
 而且它"启动即整机停住"可能就是在这种缺件状态下走到的坏路径。
+
+### 16.9 `wf57`（INET/PACKET/UNIX 已在配置里并断言）：又没进 `/init`
+
+```
+wf57: kernel 13.0 MB, RETURNED/NO RETURN 264 s, 介质 newest boot 仍 52（无新记录）
+```
+
+所以"配置缺 INET"这条虽然**确实存在**（`wf55` 的 `EAFNOSUPPORT` 为证），但还没被真正跑过：
+`wf56/wf57` 这两发连 `/init` 都没进。这与 §16.7 的投送可疑点一致，且
+`wf53`（11.3 MB）当时是能进的、`wf54/55`（11.9 MB）也能进——**从 `wf56` 起（11.9→13.0 MB）不行了**。
+
+下一会话按这个顺序（每步都很短）：
+
+1. **投送对照放在"刷完不重启"**（§16.7 的命令）跑一次，确认 13.0 MB 的镜像也在槽里；
+2. 若在槽里仍不进 `/init`：把 `CONFIG_INET/PACKET` 之外新加的东西逐个回退（先只留 INET），
+   找出让镜像"起不来"的那一项；
+3. 一旦 `/init` 能进、`up:` 记录变成 `wlan0 is UP`，再看 wpa_supplicant 的 `-dd` 输出
+   （已经 dup2 到 `/dev/kmsg`，`give_up()` 会把它写到介质）。
+
+### 16.10 到这一晚为止的净状态
+
+| 项 | 状态 |
+|---|---|
+| MT7663 固件下载 / 启动 | ✅（193 块，`start_firmware ret=0`） |
+| 芯片初始化 → `wlan0` + MAC | ✅（`b8:ab:62:09:23:7c`） |
+| `/data`（ext4）在我们的内核里读挂 | ✅（`MS_RDONLY` + `noload`） |
+| userspace（wpa_supplicant 2.11 + libnl 3.9，静态） | ✅ 交叉编译完成，放 `/data/local/tmp/wifi/` |
+| **关联（连上 zzz_5G）** | ❌ 未走通：镜像近两发没进 `/init`；进得去时 `IFF_UP/scan` 会让整机停住；且曾缺 `INET/PACKET`（已修未验） |

@@ -71,7 +71,7 @@ BASELINE_CFG=$ROOT/probes/configs/m7642-735-emmc.config
 # the archived wifi base, which had earlier lost CONFIG_MSTAR_M7642_PARTITION --
 # no partitions at all, and the media logger had nowhere to write).  The
 # recorded value is the effective hash of probes/configs/m7642-735-wifi2.config.
-for pair in "linux-735-base:a5b54874" "linux-735-wifi:bd720d12"; do
+for pair in "linux-735-base:a5b54874" "linux-735-wifi:3fe0d052"; do
 	tree=${pair%%:*}; want=${pair##*:}
 	if [ -d "$BUILD/kernel/$tree" ]; then
 		got=$(eff "$BUILD/kernel/$tree/.config")

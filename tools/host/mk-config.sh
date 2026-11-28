@@ -44,7 +44,8 @@ verify() {
 			grep -qE "^CONFIG_$sym=[ym]$" "$OUT/.config" || { echo "  MISSING CONFIG_$sym" >&2; bad=1; }
 		done
 		grep -qx "CONFIG_NET=y" "$OUT/.config" || { echo "  MISSING CONFIG_NET=y" >&2; bad=1; }
-		for kv in CONFIG_USB_EHCI_MSTAR=y CONFIG_PHY_MSTAR_M7642_USB2=y; do
+		for kv in CONFIG_INET=y CONFIG_PACKET=y CONFIG_UNIX=y CONFIG_EXT4_FS=y \
+			  CONFIG_USB_EHCI_MSTAR=y CONFIG_PHY_MSTAR_M7642_USB2=y; do
 			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (no USB host controller, no dongle)" >&2; bad=1; }
 		done
 	fi
@@ -96,12 +97,6 @@ $SRC/scripts/config --file "$OUT/.config" --set-val MMC_BLOCK_MINORS 32
 # baseline is no longer reproducible from its archived config.  Pass
 # --with-ext4 for file-level experiments.
 if [ "${WITH_EXT4:-0}" = 1 ]; then
-	# Networking the way wpa_supplicant needs it: AF_INET for its own control
-	# socket, AF_PACKET for EAPOL frames.  Without CONFIG_INET even
-	# socket(AF_INET) fails with EAFNOSUPPORT (measured 2026-11-28).
-	$SRC/scripts/config --file "$OUT/.config" --enable INET
-	$SRC/scripts/config --file "$OUT/.config" --enable PACKET
-	$SRC/scripts/config --file "$OUT/.config" --enable UNIX
 	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
 fi
 # --with-fs: the two filesystems the mount experiments need, and nothing else.
@@ -120,6 +115,12 @@ if [ "${WITH_WIFI:-0}" = 1 ]; then
 	# is mounted read-only with noload, so no journal replay and no quota
 	# support is needed.
 	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
+	# Networking the way wpa_supplicant needs it: AF_INET for its control
+	# socket, AF_PACKET for EAPOL frames.  Without CONFIG_INET even
+	# socket(AF_INET) fails with EAFNOSUPPORT (measured 2026-11-28).
+	$SRC/scripts/config --file "$OUT/.config" --enable INET
+	$SRC/scripts/config --file "$OUT/.config" --enable PACKET
+	$SRC/scripts/config --file "$OUT/.config" --enable UNIX
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_MSTAR
 	$SRC/scripts/config --file "$OUT/.config" --enable PHY_MSTAR_M7642_USB2
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_HCD
