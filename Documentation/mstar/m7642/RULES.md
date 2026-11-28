@@ -113,6 +113,14 @@
 | **"改了配置就死"当成配置问题** | 上面那条踩坏的区域**只取决于镜像大小**：基线不受影响，"基线＋任何子系统"都被推过那个地址 ⟹ 连续两轮的"`CONFIG_NET` 是触发点""ext4 编进来就死""树脏"全是假象。**这类"随体积出现、点位漂移、无 panic"的猝死先查镜像装载/固定地址，不要按 Kconfig 二分** |
 | **`show_mem()` 后面才是 panic** | `init/initramfs.c` 的 `panic_show_mem` 是"先 `show_mem()` 再 `panic(fmt)`"，所以**错误串永远排在那一大串 Mem-Info 之后**，读回永远看不到；要定位就把宏改成先打错误。想找 `show_mem` 的调用者：入口插 `dump_stack()` |
 | **串口取证** | **本机没有串口口子，要拆机才能引出；这是新电视，不拆。** 任何"接串口看 ATF/uboot 打印"的建议都是**无效方案**，不要再提、不要再写进任何"下一步"。`uart.md` 讲的是内核驱动侧 console，不是可用的物理通道 |
+| **把 `dma_alloc_coherent()` 的 handle 当物理地址** | 2026-11-29 有线网：该 handle 在本 SoC 上**不是** CPU 物理地址（DT 里有 DMA 地址平移）。判据是 canary：`/init` 经 `/dev/mem` 往 PA `0x21100F00` 写 `0x4D373634`，驱动经那个 VA 读回 **0**。⟹ 要给设备"物理地址"的驱动必须用**线性映射页**（`__get_free_pages` + `virt_to_phys`）+ 显式 cache 维护，不能图省事用 coherent 分配的 handle |
+| **把厂商的 cache 冲刷写成空桩** | `Chip_Flush_Memory_Range()` 在 shim 里曾是 `{(void)start;(void)size;}`。后果：**TX 计数在涨、线上一个帧都没有**（MAC 从 DRAM 读到旧数据）。同类还有 `Chip_Inv_Cache_Range_VA_PA()`（RX 描述符/帧数据前必须 inval）。外部判据最硬：**从主机看邻居表**能不能学到我们的 MAC |
+| **自己手搓 ICMP 校验和** | 2026-11-29 用 `SOCK_RAW, IPPROTO_ICMP` 自算校验和，对端一律丢（主机侧实测 `Icmp InCsumErrors +3`）。更坑的是：改 `SOCK_DGRAM, IPPROTO_ICMP`（内核算校验和）会**静默回退**到 raw —— 因为 `/proc/sys/net/ipv4/ping_group_range` 不含我们。**先用内核 ping socket 并显式打开 `ping_group_range`**，不要在 userspace 重算校验和 |
+| **`mmap("/dev/mem")` 偏移不对齐** | 偏移必须是**页对齐**，否则 `EINVAL`。曾把 `0x21100100` 直接 mmap 失败当成"映射不可用"，其实应当先映射 `0x21100000` 再按偏移取 |
+| **仪器自污染** | `m7642_bb_log()` 每条也进 dmesg；一次 /init 会写几十条，几秒就把 ring 冲掉，**要看的驱动行反而消失**（很多"打印没出现"是这么来的）。驱动侧要留证据就写**自己的缓冲**（如 canary 页），由 `/init` 经 `/dev/mem` 读出，别跟 printk 抢 ring |
+| **以为厂商 HAL 的寄存器表处处适用** | 我们手上的厂方代码是 **m7322/t22 SDK**（见 §9）。有线网的实测反例：`RBQP`(0x18) 在这颗芯片上**读回 0、写不进去**，真正的 RX 环指针在 **XIU32 窗口 `0x1F3A4200+0x30`**（值形如 `0x0110006x`）。**每个厂商常量都要在本芯片上找判据验证**，包括偏移、位宽、内部/外部 PHY |
+| **`NO RETURN` 之后用"最新 mtime 的镜像"** | `run-image.sh` 收尾失败时不读介质，`logs/bb-*.img` 里最新那个往往是**上一发**的；直接拿它分析会得出反向结论（本轮误判过一次"UDP 发不出去"，其实 `sendto` 排在配 IP 之前就失败了）。**先 `bb-read.sh` 看 boot 号，再按 boot 号挑记录** |
+| **把"发不出去"和"发出去没人回"混为一谈** | 有线网排查里两者差一步：`sendto` 的返回值 + 对端是否收到（在主机上开一个 UDP 监听）能直接分开。2026-11-29 就是先证明 **TV→主机的 UDP 单播能到**，才把范围收窄到 ICMP 帧本身 |
 
 ## 8 每次执行前的检查
 
@@ -122,3 +130,45 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 
 `run-image.sh`、`ladder-down.sh`、`wifi-round.sh` 开头都会调用它；手工上机动作前也先跑一次。
 主机侧依赖清单见 `BASELINES.md` 的「基线依赖的主机环境」一节。
+
+## 9 厂商代码怎么用（provenance）与"平台胶水"判据
+
+> 2026-11-29 有线网移植的总结：**这套厂方代码不是 m7642 的实现，而是同门 SDK 的一份参考**。
+> 照抄它的常量必然踩坑；照抄它的**结构**（描述符布局、收发流程）通常是对的。
+
+### 9.1 来源
+
+| 项 | 事实 |
+|---|---|
+| 归属 | MTK/MStar **mstar2 SDK**，`Copyright(C) 2019 MediaTek Inc.`；`arch/arm64/configs/t22_defconfig`、`drivers/mstar2/hal/m7322/…` ⟹ **t22 / m7322 世代** |
+| 与我们芯片的关系 | 同一 IP 家族（EMAC v3 / EHCI-MStar 等），**平台胶水不同** |
+| TCL GPL 侧 | 公开的是 mt9653/mt9618/mt9655/mt9221，**没有 mt9652**（本机） |
+| 上游 | `mtk_star_emac` 是**另一个 IP**（MT8xxx 路由器），不能拿来替换 |
+
+### 9.2 已知"胶水差异"清单（每条都有实测判据）
+
+| 差异 | 厂方代码假设 | 本机实测 | 判据 |
+|---|---|---|---|
+| 描述符区 | 预留内存 + `ioremap_wc`，`get_boot_mem_info(EMAC_MEM)` | 主线上没有预留区 ⟹ 自己分配 | `BUG_ON(!ioremap_wc(...))` at probe |
+| 中断号 | `MAC_IRQ` = 201 | GIC SPI 9（virq 15） | `request_irq(201) -> -22` |
+| INTC 屏蔽 | 已解除 | SPI 9 被 INTC 屏蔽 | 计数 0 → 13（解除后） |
+| PHY | 外置 MDIO | **SoC 内部 PHY（Albany）** | `carrier=0` ⟹ 加 `-DCONFIG_ETHERNET_ALBANY` 后 `carrier=1` |
+| 环指针寄存器 | `RBQP`(0x18) | **XIU32 `0x1F3A4200+0x30`**（0x18 读回 0） | 扫描窗口找 `0x0110_xxxx` |
+| cache 维护 | `Chip_Flush/Inv_*` 真做 | 我们的 shim 曾是空桩 ⟹ **TX 静默丢弃** | 主机邻居表能否学到我们 |
+| TX 校验和 | 广播 `NETIF_F_IP_CSUM` | 硬件不做 ⟹ 每个 IP 帧被对端丢 | ARP 通、IP 不通 |
+| EHCI 偏移 | m7322 的 | 本机不同（见 `USB-WIFI-HANDOFF.md:76`） | 枚举失败 |
+
+**规矩**：新增任何厂商常量（偏移/尺寸/位定义）时，**同一条提交里必须写下本机的判据**——一条
+寄存器读数、一次外部观察、或一个 canary。没有判据的常量视为未验证。
+
+### 9.3 有线网的"开关—配置"对应（改之前先看这里）
+
+| 开关 / 宏 | 位置 | 作用 |
+|---|---|---|
+| `--with-net` | `tools/host/mk-config.sh` | NET/INET/PACKET/UNIX/MII/**MSTAR_EMAC**，并把 `INITRAMFS_SOURCE` 指到 `initramfs-mt76` |
+| `-DCONFIG_ETHERNET_ALBANY=1` | `drivers/net/ethernet/mstar/emac/Makefile` | 用 SoC 内部 PHY；缺了就 `carrier=0` |
+| `m7642_emac_late` | bootargs | probe 推迟 20 s（早期 bring-up 用；正常不需要） |
+| `m7642_bblog=5000` | bootargs | 内核侧黑匣子，不依赖 `/init` |
+| `ping_group_range` | `/init` 运行时 | 打开后才能用内核 ICMP（见 §7 对应行） |
+
+> 基线 = `--with-net` + `initramfs-mt76`；**不要**在这个 profile 上再叠加 `--with-wifi`，两者目前没做过联合验证。

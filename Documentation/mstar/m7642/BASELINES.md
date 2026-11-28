@@ -84,7 +84,7 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 | initramfs | `~/coding/m7642-build/initramfs/`、`initramfs-mt76/` |
 | 磁盘 | `~/coding` 剩余 ≥ 5 GB |
 
-## 一、基线总表（**当前基线 = up7**）
+## 一、基线总表（**当前基线：有线网 = `net64`；USB/WiFi = `up7`**）
 
 | # | 名称 | 镜像（`out/`） | 镜像 md5（当次产物） | git tag / 分支 | config 文件 | 状态 |
 |---|---|---|---|---|---|---|
@@ -93,6 +93,7 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 | 3 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8`（旧分支） | `probes/configs/m7642-bl1.config`（归一 `b35b3268…`） | ✅ 2 跑通过 |
 | 4 | **bl2**：旧厂方 EHCI 栈，**MT7663 枚举**（历史基线，仅作回退） | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8`（旧分支 `m7642-usb-mstar`，tag `vstack-20261126`） | `probes/configs/m7642-bl2.config`（归一 `1aaf0f59…`） | ✅ 3 跑通过 |
 | 5 | **emmc1**：**eMMC 读写完整**（MStar/mboot 分区解析器 + 26 个分区 + 4 KiB 写/fsync/读回，并且**介质侧由厂内核验证**），USB 栈沿用 up7（`0e8d:7663` 仍枚举） | `m7642-emmc1.img` | `1069b170a784cc6543eceb6b94f75a64` | `m7642-emmc1` → `1c777fb35` | `probes/configs/m7642-735-emmc.config`（md5 `9c5325f8…`） | ✅ 1 跑通过（RAN + 26 分区 + wtest diff=1 + 厂内核读到写入模式） |
+| 6 | **net64**：**有线以太网（MStar EMAC + SoC 内部 PHY）可以 ping 通**；`/init` 配 `192.168.10.61/24`，网关 `192.168.10.1` 与构建机 `192.168.10.100` 都回 ICMP Echo Reply；RX 用 5 ms 定时器驱动环（不依赖中断） | `m7642-net64.img` | `395dc80b7447e6e929807e6f6d25e362` | `afe895e31`（分支 `m7642-7.3.5`，树 `linux-735-net`） | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`；profile 由脚本生成，不单独归档文件） | ✅ 1 跑通过（boot 176：`icmp type 0` ×8、`rx_b` 7820→8906→10215） |
 | — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…` | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`
@@ -490,3 +491,74 @@ recoverycmd = mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; run s
   （后者会清 `/data`）。
 - 记录这条是为了避免下次把它误判成"内核/镜像问题"：**判据先看 `tvstate.sh`，它现在会告诉你
   BCB、env、分区指纹三件事；Android 自己起不来时这三项都可能是对的。**
+
+## 一·补八、★ 2026-11-29：有线网基线 `net64`（RJ45 能 ping 通）
+
+> 目标 4（网络）的有线部分在这一级达标。**它与 up7/emmc1 不是同一棵树**：
+> `linux-735-net` 是独立的 out-of-tree 构建树，profile 由 `mk-config.sh --with-net` 生成。
+
+### 1. 身份三件套
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `out/m7642-net64.img`，md5 **`395dc80b7447e6e929807e6f6d25e362`** |
+| 内核 | 树 `~/coding/m7642-build/kernel/linux-735-net`，源 `kernel/linux-git` @ **`afe895e31`** |
+| 配置 | `tools/host/mk-config.sh --with-net` ⟹ `.config` md5 **`8e89616bf683e87662c73bc93f1bb196`**（`CONFIG_MSTAR_EMAC=y`、NET/INET/PACKET/UNIX/MII、`INITRAMFS_SOURCE=…/initramfs-mt76`） |
+| `/init` | `~/coding/m7642-build/initramfs-mt76/init.c`（镜像源，另存一份在 `probes/initramfs-init.c`） |
+
+### 2. 判据（缺一不算通过）
+
+```sh
+tools/host/build-image.sh linux-735-net net64      # 建镜像
+tools/host/preflight.sh                            # 必须 PASS（设备 up + 镜像 md5）
+tools/host/run-image.sh net64                      # 交接后自动回 Android
+tools/host/bb-read.sh                              # ★ 收尾失败时手工补读，并按 boot 号挑记录
+```
+
+介质里应当出现（boot 号比上一发 **+1**）：
+
+```
+ping[pl=32] → 192.168.10.1     →  reply 40 bytes, icmp type 0
+ping[pl=32] → 192.168.10.100   →  reply 40 bytes, icmp type 0
+stats[after-host]: … rx_b=10215 …          ← rx_bytes 必须比 before-ping 大
+arp: 192.168.10.1 / 192.168.10.100  0x2 …   ← 两条都 resolved
+```
+
+### 3. 这一级包含什么 / 不包含什么
+
+**包含**（都是这一级验证过的）：
+- 链路：`carrier=1`、100 Mbps、SoC **内部 PHY**（`-DCONFIG_ETHERNET_ALBANY=1`）；
+- MAC/IP：`2c:e0:32:54:eb:a8`、`192.168.10.61/24`、`ip: eth0 address …`；
+- **ARP 双向**、**IPv4 双向**（UDP 单播实测到达主机）、**ICMP Echo Reply 双向**；
+- RX：线性映射描述符区 + 显式 cache 维护 + 5 ms 定时器轮询（`rx_b` 稳定增长）；
+- TX：bounce buffer + `dcache_clean_poc`（`Chip_Flush_Memory_Range` 真实现）。
+
+**不包含 / 未验证**：
+- **中断路径**：GIC SPI 9 可解除 INTC 屏蔽（曾计数 13），但处理函数后来不再运行 ⟹ 现在靠轮询；
+- `speed`/`duplex` 未通过 ethtool 暴露；DHCP 未测；IPv6 未测；
+- 与 `--with-wifi` 的联合 profile **没做过**；
+- 长时间稳定性：多轮出现"运行末尾整机挂死（≈50 s 后）"，怀疑 TX 完成/队列回收，未定位。
+
+### 4. 回退
+
+```sh
+tools/host/run-image.sh emmc1     # 有线网这一级之前的最新基线（eMMC 读写完整）
+```
+
+有线网的改动全部落在 `drivers/net/ethernet/mstar/emac/`、DTS 的 `emac` 节点与 `mk-config.sh --with-net`，
+不影响 `emmc1`/`up7` 的任何判据。
+
+### 5. 从零重建这一级（10 步改动的顺序）
+
+1. `drivers/net/ethernet/Makefile` 加 `obj-$(CONFIG_MSTAR_EMAC) += mstar/`；
+2. DTS `emac@1f204000`（IRQ `GIC_SPI 9`）+ `local-mac-address`；
+3. 描述符区改**线性映射页**（`__get_free_pages` + `virt_to_phys`），**不用** `dma_alloc_coherent`；
+4. `Chip_Flush_Memory_Range` 实现为 `dcache_clean_poc`，TX 前冲刷 bounce buffer；
+5. RX 描述符/帧数据前 `dcache_inval_poc`，回写后 `clean`；
+6. RX 环按厂商布局读（`RAM_PA_BASE` + 缓冲 `+0x100 + i*0x800`）；环指针用 **XIU32 `0x1F3A4200+0x30`** 核对；
+7. emac Makefile 加 `-DCONFIG_ETHERNET_ALBANY=1`；
+8. 5 ms 定时器轮询 `MDev_EMAC_rx()`（非中断路径）；
+9. 不广播 `NETIF_F_IP_CSUM`/`IPV6_CSUM`，并清掉 MAC 的 `TX_CHECKSUM_ENABLE`；
+10. `/init`：SIOCSIFADDR 之后**先打开 `ping_group_range`**，再用内核 ICMP（`SOCK_DGRAM,IPPROTO_ICMP`）。
+
+> 细节与每一发的判据见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §36–§43。
