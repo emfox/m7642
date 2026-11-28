@@ -558,3 +558,52 @@ bits 10-11 = CERR 3、bit15 = IOC、bits 16-30 = 字节数（64 / 1024 / 1536 �
 
 > 这也给 `hcd->has_tt` / MIU ECO / `ehci_mstar_drain_writes()` 三条"修正"一个诚实的结论：
 > **它们都不是这个现象的原因**（都已 A/B 排除）；它们是否仍然有价值是另一个问题。
+
+---
+
+## 13. ★★★ 2026-11-28 08:3x：**固件下载成功、固件启动成功** —— 卡点在启动之后
+
+`wf33/wf34` 在 `__mt76_mcu_send_firmware()`（每块）、`mt76u_copy()`（失败时）、
+以及 `mt7615_load_firmware()` 里 `mt76_connac_mcu_start_firmware()` 前后加了 `pr_info`：
+
+```
+[2.49] m7642: mt76 fwdl 278528 left, chunk 4028      ← 第一块
+...    （193 块，每块 4028 B，约 6 ms 一块）
+[3.70] m7642: mt76 fwdl 3388 left, chunk 3388        ← 最后一块
+[3.70] mt7663u 1-1:1.2: override_addr = 0x00118000, option = 3
+[3.71] m7642: -> start_firmware(addr=0x118000 flag=3)
+[3.73] m7642: <- start_firmware ret=0                ← 固件起来了
+                        ← 之后 41 秒，一行都没有
+```
+
+**两条大结论：**
+
+1. **bulk OUT 是好的**（193 块 MCU 消息全部完成，~20 ms/KB）。
+   §12 里"设备 NAK 掉 bulk OUT"只对 **usbfs 直接打端点**成立——
+   那是在芯片还没固件、也没做 `vendor control` 初始化的时候瞎灌数据。
+   走 mt76 正常路径（先 vendor control 配置、再 MCU 消息）时 bulk 完全正常。
+2. **固件下载 + 启动都成功**（`ret=0`）。WiFi 卡在**启动之后的第一步**：
+   `mt7663_register_device()` → 之后的第一个 MCU 命令/EEPROM 读取，
+   **静默卡住 41 秒**（没有任何错误打印，说明是无穷等待，不是超时）。
+
+### 下一发的落点（已经不需要猜）
+
+`mt7663_load_firmware()` 返回 0 之后、`mt7663u_probe()` 继续往下走：
+`mt7663_register_device()` → `mt76_register_device()` → 里面会
+`mt7615_mcu_set_eeprom` / `mt7615_eeprom_init` / `mt76_get_rate_power_limits` 等，
+每一条都是"MCU 命令 + 轮询应答"。要么在 `mt76_mcu_send_msg()` 的错误/完成点加一行，
+要么在 `mt7615_eeprom_init()` 入口加一行——**下一个 pr_info 就能指出是哪一条命令**。
+
+### 顺带确认的固件事实
+
+`initramfs-mt76/lib/firmware/mediatek/` 里的两个文件是**厂方 blobs 改名而来**：
+
+| mt76 期望的名字 | 实际文件 | 大小 | 设备上的对应物 |
+|---|---|---|---|
+| `mt7663pr2h.bin` | 缺 | — | — |
+| `mt7663pr2h_rebb.bin` | `mt7663_patch_e2_hdr.bin` | 278558 | `/vendor/firmware/mt7663_patch_e2_hdr.bin` ✓ 同名同大小 |
+| `mt7663_n9_rebb.bin` | `WIFI_RAM_CODE_MT7663.bin` | 445800 | `/vendor/firmware/WIFI_RAM_CODE_MT7663.bin` ✓ |
+
+设备上**没有** mt76 格式的 `mt7663pr2h.bin`（`/vendor/firmware/` 全是厂方格式），
+所以 `_rebb` 是被迫的选择。它**能下载、能启动**（`ret=0`），
+但之后 MCU 不应答——这条线索值得和"固件变体"一起记着。
