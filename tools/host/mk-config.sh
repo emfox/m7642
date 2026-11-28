@@ -135,6 +135,11 @@ if [ "${WITH_NET:-0}" = 1 ]; then
 	for opt in NET NETDEVICES INET PACKET UNIX MII MSTAR_EMAC; do
 		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
 	done
+	# The instrumented initramfs: it prints carrier/speed for every interface
+	# and takes the wpa/mcu switches on the command line.  The baseline image
+	# pointed at ~/coding/m7642-build/initramfs, which has neither.
+	$SRC/scripts/config --file "$OUT/.config" --set-str INITRAMFS_SOURCE \
+		"$HOME/coding/m7642-build/initramfs-mt76"
 fi
 
 if [ "${WITH_WIFI:-0}" = 1 ]; then

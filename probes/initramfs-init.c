@@ -536,6 +536,16 @@ struct bb_hdr {
 };
 
 static int bb_fd = -1;
+/*
+ * Bulk mode: used by the dmesg dump, which writes a few hundred records back to
+ * back.  Each normal record costs a pread of the header, a /dev/kmsg mirror and
+ * an fsync (~30 ms), so a 164-record dump parks the box in dense eMMC writes for
+ * seconds -- and occasionally wedges it (measured 2026-11-29: boots 168..175 all
+ * stop right where the dump starts, while boot 176 gets through).  In bulk mode
+ * we skip the kmsg mirror (which also stops flooding the kernel ring we are
+ * trying to capture) and fsync once at the end instead of per record.
+ */
+static int bb_bulk;
 static uint32_t bb_boot, bb_next;
 
 /* BLKBSZGET/BLKBSZSET come from <linux/fs.h>, which fights with <sys/mount.h>;
@@ -639,7 +649,7 @@ static void bb_log(uint32_t tag, const char *fmt, ...)
 	}
 
 	/* dmesg half: same text, so the DRAM beacon has it too */
-	k = open("/dev/kmsg", O_WRONLY);
+	k = bb_bulk ? -1 : open("/dev/kmsg", O_WRONLY);
 	if (k >= 0) {
 		char m[512];
 		int ml = snprintf(m, sizeof(m), "m7642: bb[%u/%u]: %.*s\n",
@@ -671,8 +681,9 @@ static void bb_log(uint32_t tag, const char *fmt, ...)
 	pwrite(bb_fd, &h, sizeof(h), (off_t)BB_HDR_BLK * 512);
 
 	/* One fsync covers both writes; without it a hang loses the page cache
-	 * copy -- and the whole point is to survive a hang. */
-	fsync(bb_fd);
+	 * copy -- and the whole point is to survive a hang.  Bulk mode defers it. */
+	if (!bb_bulk)
+		fsync(bb_fd);
 }
 
 /* Convenience: a step announcement and its result are two records, so a reader
@@ -706,6 +717,7 @@ static void bb_dump_dmesg(void)
 		return;
 	}
 	BB_STEP("dmesg: dumping %ld bytes to the medium", n);
+	bb_bulk = 1;
 	for (off = 0; off < n; off += BB_TEXT_MAX) {
 		char line[BB_TEXT_MAX + 24];
 		int l = (int)(n - off);
@@ -716,7 +728,14 @@ static void bb_dump_dmesg(void)
 		snprintf(line, sizeof(line), "dmesg %03d: %.*s", chunk++, l,
 			 buf + off);
 		bb_log(BB_TAG_TEXT, "%s", line);
+		/* A marker every 32 chunks: if the dump ever wedges again, the medium
+		 * says how far it got instead of showing nothing at all. */
+		if ((chunk % 32) == 0)
+			bb_log(BB_TAG_STEP, "dmesg: %d/%ld chunks",
+			       chunk, (n + BB_TEXT_MAX - 1) / BB_TEXT_MAX);
 	}
+	bb_bulk = 0;
+	fsync(bb_fd);
 	BB_DONE("dmesg: %d chunks written", chunk);
 }
 
@@ -1607,8 +1626,21 @@ static void net_dump_links(const char *when)
  * RX and the interrupt.  Everything is hand-rolled because the initramfs has no
  * libc helpers beyond the syscalls.
  */
+static void eth_ping_sz(const char *ifname, const char *addr, const char *mask,
+			const char *gw, int payload);
+
 static void eth_ping(const char *ifname, const char *addr, const char *mask,
 		     const char *gw)
+{
+	/* 42-byte ARP frames work in both directions while ~98-byte ICMP frames do
+	 * not, so probe the size dependence: 0/4/32 bytes of payload. */
+	eth_ping_sz(ifname, addr, mask, gw, 0);
+	eth_ping_sz(ifname, addr, mask, gw, 4);
+	eth_ping_sz(ifname, addr, mask, gw, 32);
+}
+
+static void eth_ping_sz(const char *ifname, const char *addr, const char *mask,
+			const char *gw, int payload)
 {
 	int sk = socket(AF_INET, SOCK_DGRAM, 0);
 	struct ifreq ifr;
@@ -1637,7 +1669,26 @@ static void eth_ping(const char *ifname, const char *addr, const char *mask,
 
 	/* ICMP echo through a raw socket: the kernel fills in the IP header. */
 	{
-		int r = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+		/* Prefer a ping socket: the kernel builds the ICMP header and its
+		 * checksum (our hand-rolled raw echo arrived with a bad checksum --
+		 * measured on the host as Icmp InCsumErrors +3, net62c), and the kernel
+		 * also matches the reply for us. */
+		/* A ping socket only works if this group may create one; the default
+		 * ping_group_range excludes us, which silently fell back to a raw socket
+		 * and our own (rejected) checksum.  Open the range first. */
+		int r;
+		int pf = open("/proc/sys/net/ipv4/ping_group_range", O_WRONLY);
+
+		if (pf >= 0) {
+			if (write(pf, "0 2147483647", 12) != 12)
+				BB_DONE("ping: ping_group_range write failed errno=%d", errno);
+			close(pf);
+		}
+		r = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+		if (r < 0) {
+			BB_DONE("ping: ping socket refused errno=%d, using raw", errno);
+			r = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+		}
 		struct {
 			uint8_t type, code;
 			uint16_t csum, id, seq;
@@ -1658,24 +1709,32 @@ static void eth_ping(const char *ifname, const char *addr, const char *mask,
 		pkt.id = 0x7642;
 		pkt.seq = 1;
 		pkt.magic = 0x4d373634;		/* "M764" */
+		if (r >= 0 && 1) {
+			/* ping socket path: leave the header fields to the kernel */
+			pkt.type = 8;
+			pkt.code = 0;
+			pkt.csum = 0;
+			goto send_it;
+		}
 		{
 			/* Byte-wise so the packed struct never needs 2-byte alignment. */
 			const uint8_t *b = (const uint8_t *)&pkt;
 			uint32_t sum = 0;
 			int i;
 
-			for (i = 0; i < (int)sizeof(pkt); i += 2)
+			for (i = 0; i < 8 + payload; i += 2)
 				sum += ((uint32_t)b[i] << 8) | b[i + 1];
 			while (sum >> 16)
 				sum = (sum & 0xffff) + (sum >> 16);
 			pkt.csum = (uint16_t)~sum;
 		}
+send_it:
 		memset(&to, 0, sizeof(to));
 		to.sin_family = AF_INET;
 		inet_aton(gw, &to.sin_addr);
-		n = sendto(r, &pkt, sizeof(pkt), 0, (struct sockaddr *)&to,
+		n = sendto(r, &pkt, 8 + payload, 0, (struct sockaddr *)&to,
 			   sizeof(to));
-		BB_DONE("ping: sendto(%s) -> %d errno=%d", gw, (int)n, errno);
+		BB_DONE("ping[pl=%d]: sendto(%s) -> %d", payload, gw, (int)n);
 		setsockopt(r, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 		n = recv(r, buf, sizeof(buf), 0);
 		if (n > 0) {
@@ -2020,6 +2079,33 @@ static void emac_ring_snapshot(const char *when)
 			when, idx, fr[0], fr[1], fr[2], fr[3], fr[4], fr[5],
 			fr[6], fr[7], fr[8], fr[9], fr[10], fr[11], fr[12], fr[13]);
 	}
+}
+
+
+/* Send one UDP datagram with a kernel-built IP header: separates "our ICMP is
+ * malformed" from "outbound IP does not work at all". */
+static void eth_udp(const char *dst, int port, const char *tag)
+{
+	int s = socket(AF_INET, SOCK_DGRAM, 0);
+	struct sockaddr_in to;
+
+	if (s < 0) {
+		BB_DONE("udp[%s]: socket errno=%d", tag, errno);
+		return;
+	}
+	memset(&to, 0, sizeof(to));
+	to.sin_family = AF_INET;
+	to.sin_port = htons(port);
+	inet_aton(dst, &to.sin_addr);
+	{
+		const char *msg = "M7642-PROBE";
+		ssize_t n = sendto(s, msg, strlen(msg), 0, (struct sockaddr *)&to,
+				   sizeof(to));
+
+		BB_DONE("udp[%s]: sendto(%s:%d) -> %d errno=%d", tag, dst, port,
+			(int)n, n < 0 ? errno : 0);
+	}
+	close(s);
 }
 
 
@@ -2811,12 +2897,41 @@ int main(void)
 					f[k*14+20], f[k*14+21]);
 		}
 	}
+	{
+		volatile uint8_t *r = map_pa(0x21100000UL, 0x10000);
+		/* 0x211FFFC0 is 0xF0000 into the region: map the second 64 KiB too */
+		volatile uint8_t *t = map_pa(0x211F0000UL, 0x10000);
+
+		(void)r;
+		if (t) {
+			volatile uint8_t *f = t + 0xFFC0;
+			int k;
+
+			BB_DONE("txframe: len=%u", *(volatile uint32_t *)(t + 0xFFF0));
+			for (k = 0; k < 3; k++)
+				BB_DONE("txframe: %02x%02x%02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x",
+					f[k*14+0], f[k*14+1], f[k*14+2], f[k*14+3],
+					f[k*14+4], f[k*14+5], f[k*14+6], f[k*14+7],
+					f[k*14+8], f[k*14+9], f[k*14+10], f[k*14+11],
+					f[k*14+12], f[k*14+13], f[k*14+14], f[k*14+15],
+					f[k*14+16], f[k*14+17], f[k*14+18], f[k*14+19],
+					f[k*14+20], f[k*14+21], f[k*14+22], f[k*14+23],
+					f[k*14+24], f[k*14+25], f[k*14+26], f[k*14+27],
+					f[k*14+28], f[k*14+29]);
+		}
+	}
 	emac_ring_snapshot("before-ping");
 	emac_ptr_scan("emac0", 0x1f204000UL, 0x2000UL);
 	emac_ptr_scan("xiu32", 0x1f3a4200UL, 0x1000UL);
 	emac_scan_frames("before-ping");
 	emac_irq_probe("before-ping");
 	emac_desc_probe("before-ping");
+	/* The address has to exist before anything can be sent: the earlier UDP probe
+	 * returned -1 because it ran before SIOCSIFADDR (net61). */
+	eth_ping_sz("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1", 0);
+	eth_udp("192.168.10.255", 9999, "bcast");
+	eth_udp("192.168.10.100", 9999, "unicast");
+	eth_udp("192.168.10.1", 9999, "gw");
 	eth_stats("eth0", "before-ping");
 	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
 	eth_stats("eth0", "after-gw");
@@ -2840,12 +2955,15 @@ int main(void)
 	emac_desc_probe("after-ping");
 	emac_irq_probe("after-ping");
 
-	bb_dump_dmesg();
-	/* After the full dump, not before: the full dump is 164 records and it used
-	 * to overwrite the tail records that carry the interesting window prints
-	 * (measured 2026-11-28, net21/net22). */
-	bb_dump_tail(8000);
-
+	/*
+	 * DRAM first, medium second.
+	 *
+	 * The medium dump writes a few hundred records; on this box that burst
+	 * occasionally wedges the machine (measured 2026-11-29: boots 168..175 stop
+	 * exactly where the dump starts, while 176 gets through).  The report page
+	 * and LOG_PA cost no eMMC at all, so fill them *before* risking the burst --
+	 * then a wedge in the dump can no longer lose the verdict, only the dmesg.
+	 */
 	memset(&r, 0, sizeof(r));
 	r.magic = 0x4d373634;	/* "M764" */
 	r.ver = reset_probe_done ? 5 : 3;
@@ -2859,6 +2977,12 @@ int main(void)
 
 	void *repp = map_pa(REPORT_PA, 0x1000);
 	if (repp) { memcpy(repp, &r, sizeof(r)); msync(repp, 0x1000, MS_SYNC); }
+
+	bb_dump_dmesg();
+	/* After the full dump, not before: the full dump is ~164 records and it used
+	 * to overwrite the tail records that carry the interesting window prints
+	 * (measured 2026-11-28, net21/net22). */
+	bb_dump_tail(8000);
 
 	/* Hand over cleanly: our own watchdog must not fire under Android. */
 	wdt_disarm();
