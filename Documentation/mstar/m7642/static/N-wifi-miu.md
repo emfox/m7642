@@ -3068,3 +3068,71 @@ Icmp:  InMsgs=0  InEchos=0  …  OutEchos=3
 | RX 交付（ARP/IP） | ✅ `arp=53 ip=161` |
 | ARP 解析 | ✅ 两个条目都 resolved |
 | **ICMP / ping** | ❌ 单播 ICMP 不进栈（本轮唯一未解） |
+
+## 43. ★★★ 2026-11-29 02:1x：**有线 ping 通了**（目标达成）
+
+### 43.1 结果（net64，boot 176）
+
+```
+/init 配 192.168.10.61/24 后：
+ping[pl=0]  → 192.168.10.1     →  short reply 8
+ping[pl=4]  → 192.168.10.1     →  short reply 12
+ping[pl=32] → 192.168.10.1     →  reply 40 bytes, icmp type 0    ← ★ ICMP Echo Reply
+ping[pl=32] → 192.168.10.100   →  reply 40 bytes, icmp type 0    ← ★ 对主机也通
+stats: rx_b 7820 → 8906 → 10215                                    ← rx_bytes 同步增长
+ARP:   192.168.10.1 / 192.168.10.100 均 resolved (0x2)
+```
+
+### 43.2 最后一环的根因：**不是驱动**，是 `/init` 里手搓的 ICMP
+
+* 我原来用 `SOCK_RAW, IPPROTO_ICMP` 自算校验和 —— 对方内核判为坏校验和丢弃
+  （主机侧实测 `Icmp InCsumErrors +3`）；
+* 改用 ping socket（`SOCK_DGRAM, IPPROTO_ICMP`，内核生成 ICMP 与校验和）时会**静默回退**到 raw，
+  因为 `/proc/sys/net/ipv4/ping_group_range` 默认不包含我们；
+* **打开 `ping_group_range`（写 `0 2147483647`）后，内核版 ICMP 立即得到回应**。
+
+⟹ **驱动侧在 net51 之后就已经是好的**：TX（`Chip_Flush_Memory_Range` 真正实现）+ RX（线性映射 +
+显式缓存维护 + 按厂商布局读环）合起来就能收发 IP；之前所有"ping 不通"都指向了 ICMP 帧的构造。
+
+### 43.3 复现步骤（有线网）
+
+```sh
+# 1) 配置档（基线 + 网络栈 + MStar EMAC + 仪器化 initramfs）
+K=~/coding/m7642-build/kernel/linux-735-net tools/host/mk-config.sh --with-net
+#    → CONFIG_NET/INET/PACKET/UNIX/MII/MSTAR_EMAC=y，INITRAMFS_SOURCE=…/initramfs-mt76
+#    → verify 断言通过（config md5 记在 .meta）
+
+# 2) 构建与上机
+tools/host/build-image.sh linux-735-net net64
+tools/host/preflight.sh                 # 必须 PASS
+tools/host/run-image.sh net64           # 交接后自动回 Android
+tools/host/bb-read.sh                   # 读介质黑匣子（boot 号 +1 才算这一发）
+
+# 3) /init 自动做：等 eth0 → IFF_UP → 读 carrier/speed → SIOCSIFADDR 192.168.10.61/24
+#    → 打开 ping_group_range → ping 192.168.10.1 与 192.168.10.100（0/4/32 字节负载）
+#    → ARP/fib_trie/snmp/描述符/canary 快照全部落介质
+```
+
+判据：介质里出现 `ping: reply N bytes, icmp type 0`，且 `stats[...] rx_b` 增长。
+
+### 43.4 有线移植的完整改动清单（从零到 ping 通）
+
+| # | 改动 | 原因 |
+|---|---|---|
+| 1 | `drivers/net/ethernet/Makefile` 加 `obj-$(CONFIG_MSTAR_EMAC) += mstar/` | 之前只 source 了 Kconfig，驱动从未编入 |
+| 2 | DTS 节点 `emac@1f204000`（IRQ GIC SPI 9）+ `local-mac-address` | 前者本来就有；MAC 由 DT 提供（驱动自读为 0） |
+| 3 | 描述符区用**线性映射页**（`__get_free_pages` + `virt_to_phys`），不用 `dma_alloc_coherent` | 后者的 dma_handle 在本 SoC 上不是 CPU 物理地址（canary 实测） |
+| 4 | `Chip_Flush_Memory_Range` 真正实现（`dcache_clean_poc`），TX bounce buffer 按范围冲刷 | 否则 MAC 从 DRAM 读到旧数据：TX 计数涨、线上无帧 |
+| 5 | RX 描述符/帧数据前 `dcache_inval_poc`，回写后 `clean` | 非一致 DMA |
+| 6 | RX 环指针在 **XIU32 `0x1F3A4200+0x30`**（`RBQP`(0x18) 在这颗芯片上读回 0） | 定位 MAC 的真实环位置 |
+| 7 | `-DCONFIG_ETHERNET_ALBANY=1` | PHY 是 **SoC 内部 PHY**，否则 `carrier=0` |
+| 8 | 5 ms 定时器驱动 RX 环（不依赖中断） | INTC 的 SPI 9 屏蔽位可清、但处理函数仍不跑；轮询可直接工作 |
+| 9 | 不广播 `NETIF_F_IP_CSUM` / 不设 MAC 的 `TX_CHECKSUM_ENABLE` | 让协议栈自己算 IP 校验和（硬件侧不可信） |
+| 10 | `/init`：`ping_group_range` + 内核 ICMP | 手搓 raw ICMP 的校验和被对端丢弃 |
+
+### 43.5 仍未做（不影响本目标）
+
+* 中断路径：`INTC` SPI 9 解除屏蔽后 `/proc/interrupts` 曾计数 13 次，但后来处理函数不再运行；
+  目前靠 5 ms 轮询，功能可用。
+* `speed`/`duplex` 未通过 ethtool 暴露（`carrier` 已可用）。
+* 尚未接 DHCP / 上层协议栈测试（静态 IP + ICMP 已足够证明通路）。
