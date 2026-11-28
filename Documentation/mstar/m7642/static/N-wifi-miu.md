@@ -958,3 +958,28 @@ wf57: kernel 13.0 MB, RETURNED/NO RETURN 264 s, 介质 newest boot 仍 52（无�
 | `/data`（ext4）在我们的内核里读挂 | ✅（`MS_RDONLY` + `noload`） |
 | userspace（wpa_supplicant 2.11 + libnl 3.9，静态） | ✅ 交叉编译完成，放 `/data/local/tmp/wifi/` |
 | **关联（连上 zzz_5G）** | ❌ 未走通：镜像近两发没进 `/init`；进得去时 `IFF_UP/scan` 会让整机停住；且曾缺 `INET/PACKET`（已修未验） |
+
+### 16.11 投送已排除：13.0 MB 镜像**在槽里正确、但整机在 `/init` 之前就停住**
+
+```
+local md5 = 4b2e3e588ba50f852598d8320fd62fad
+slot  md5 = 4b2e3e588ba50f852598d8320fd62fad      ← DELIVERY OK（刷完立刻回读）
+reboot recovery → 110 s 后 adb 不可达（整机停住），介质 newest boot 仍 52、零新记录
+```
+
+⟹ **不是投送**；是"加了 `CONFIG_INET/PACKET/UNIX` 的那份配置编出来的内核"在
+`/init` 之前就停住（硬挂，连 panic 交接都没发生）。
+
+下一发的最小二分（三个镜像，每个 3 分钟）：
+
+| # | 配置 | 目的 |
+|---|---|---|
+| A | 只加 `CONFIG_INET`（不加 PACKET/UNIX） | 是不是 INET 本身 |
+| B | 只加 `CONFIG_PACKET` | 是不是 PACKET |
+| C | 什么都不加，但把 initramfs 撑到 13.0 MB（塞回 wpa_supplicant） | 是不是纯粹体积 |
+
+判据仍是介质里有没有 `/init` 的第一条记录（`assoc: mounting userdata`）。
+
+顺带：这一晚 wifi 树的镜像"能不能起来"一直不稳定（6.9 MB 的 `emmc1` 次次 RAN，
+11–13 MB 的 wifi 镜像时好时坏），所以 C 这一发值得先做——它能把"体积/布局"这条彻底排除，
+否则后面所有射频实验都建在流沙上。
