@@ -1080,3 +1080,127 @@ wf61: 基线 + NET + NETDEVICES + WIRELESS + WLAN + PACKET + UNIX + INET
 | 无 | 无记录 | **A**：内核死在 `/init` 之前 |
 
 这一条必须在继续二分 `CONFIG_NET` 之前做，否则会把"仪器失效"当成"内核挂了"。
+
+## 17. 2026-11-28 下午：仪器修好之后，**16.16 的结论被推翻**
+
+### 17.1 先修仪器（这是本节唯一确定的好消息）
+
+三条结论，都有实测：
+
+1. **内核侧黑匣子本来就在，只是没开**。`arch/arm64/kernel/m7642-bblog.c` 早就写好、
+   `late_initcall` 里 `bb_open_wait()` 等 p12 出现（实测 200 ms）后写一条带 **boot 计数**
+   的记录；`m7642_bblog=NNN` 还每 NNN ms 写一条 tick。**它不依赖 `/init`**，所以能回答
+   "内核到底跑到哪"。此前从没在命令行上开过（`bb-read.sh` 一直显示 kernel `boot=0`）。
+2. **DRAM 信标（`m7642-logdump.c`）是无条件 1 Hz**，而且 `postcore_initcall` 起就工作，
+   报告页 `0x23081000`（`ver=4`）+ 日志页 `0x23082000` + 复位后可读的
+   `0x23090000`（`ver=6`）。它的间隔现在可配：`m7642_beacon_ms=200`。
+3. 上一发**没读回**的原因不是"没结果"，而是 `run-image.sh` 在 `NO RETURN` 时直接
+   `exit 4`，**读回和清 BCB 都被跳过**——所以 `wf63/wf64` 的五六次运行一个字节的读数都没有。
+
+实测（`bbl6`，基线配置，4 核）：
+
+```
+userspace header: boot=56 next=4942        ← /init 跑了，逐步记录在
+kernel   header: boot=1  next=20           ← 内核侧记录：late_initcall + 19 个 tick（约 97 s）
+boot 1 seq 0  kernel: reached late_initcall, eMMC ready after 200 ms
+boot 56: assoc → up → wpa → scan → dmesg 54 chunks written     ← 一次完整健康的运行
+```
+
+### 17.2 16.16 的判据为什么站不住
+
+* `wf64` **没有** `ver=9` 那个早期标记：它的 `.config` 里
+  `CONFIG_INITRAMFS_SOURCE=".../initramfs"`（**基线**那份），而 `ver=9` 只加在
+  `initramfs-mt76/init.c` 里。所以"跑 `wf64` 读 `M764`"这个计划对它**永远**不成立。
+* 即使标记在，**硬挂 = 断电恢复 = DRAM 全丢**，而 `M764` 页面正好是 Android 会清零的普通内存
+  （RULES §7 已记）。`wf47–52` 介质里有记录（`/init` 明明跑了），DRAM 页却是全零 ——
+  就是这条。
+* 反向也不成立：`bbl6` 是**完整跑通**的一发，`run-image.sh` 却报
+  `no report … kernel did not reach /init`。原因是"魔数"有**两种字节序**：
+  内核/`/init` 写的是 u32 `0x4d373634`（转储成 `34 36 37 4d`），旧仪器写的是字符串
+  （`4d 37 36 34`）。旧代码只认一种 ⟹ **假阴性**。已修（两种都认，且不再从 DRAM 单方面下结论）。
+
+### 17.3 一个更要命的问题：上一整轮的"单变量"根本不成立
+
+`git status` 里有 **15 个未提交的文件**，其中：
+
+| 未提交的东西 | 影响 |
+|---|---|
+| `m7642.dtsi`：`psci` 节点 + `enable-method="psci"` | **4 核**（emmc1 是 `maxcpus=1`，单核） |
+| 板级 DTS `bootargs`：**去掉 `maxcpus=1`**，`sleep 6000→45000`，新增 `m7642_wdg=60 m7642_xiu m7642_no_has_tt m7642_no_miu_wait` | 启动参数一次改了 5 项 |
+| `arch/arm64/kernel/Makefile` 里的 `m7642-bblog.o` 与 `m7642-bblog.c`（**源文件根本没入库**） | 干净检出会编译失败 / 仪器消失 |
+| USB/EHCI/PHY/mt76/eMMC 的驱动改动 | 上一轮所有镜像都建立在它们之上 |
+
+⟹ `emmc1`（11-27 构建）与 `wf62/63/64` 之间差的**远不止 `CONFIG_NET`**。
+16.14/16.15/16.16 的"配置 diff 只有 92 项、全是网络栈"这句话只在 `.config` 层面成立，
+在**镜像层面**不成立。已全部入库（`c2ab6109c`、`7e1a44ca2`）。
+
+### 17.4 下午的实测：早期猝死**不是某个配置项**
+
+同一个树、同一份源码，只换 `.config`：
+
+| 镜像 | 配置 | 结果 | 内核侧记录 |
+|---|---|---|---|
+| `bbl6` ×2 | 基线 | **RETURNED +117/+118 s，完整跑通** | late_initcall + 19 ticks，`/init` boot 56 全部步骤 |
+| `net1` | 基线 + `CONFIG_NET` | NO RETURN 211 s（需断电） | **无**（连 late_initcall 都没到） |
+| `net1s` | 同上 + `maxcpus=1` | RETURNED +20 s（= 死了，被复位找回） | 无；DRAM 日志止于 0.151 s |
+| `net1i` | + `initcall_debug` | RETURNED +20 s | 止于 2.06 s（`iomap_dio_init` 返回后） |
+| `base2` | 基线 + EXT4/TMPFS/QUOTA | NO RETURN 212 s（需断电） | **无** |
+| `base2i` | 同上 + `maxcpus=1` + 200 ms 信标 | RETURNED +20 s | 止于 2.36 s |
+| `base3` | 同上，但用 08:22 之前的 bootargs | RETURNED +20 s | 止于 0.144 s（`watchdog armed` 之后） |
+
+**关键否定结果**：`net1` 的配置与基线差 75 项、`base3` 差 24 项，**两者的交集是空的**。
+⟹ 不可能有一个共同的配置开关同时解释这两类猝死。（核对命令见 §17.7。）
+
+猝死特征：**全程无声**（无 panic、无 BUG、无 oops；`0x230a0000` 那条 panic 通道历史上就没写进去过），
+死亡时刻在 **0.144 s – 2.4 s 之间漂移**，4 核时是**硬挂**（`m7642_wdg=60` 都不咬，只能断电），
+1 核时会被 SoC 复位自动救回（+20 s，DRAM 保留 ⟹ 可读日志）。这与
+"访问一个时钟/电源没开的寄存器 ⟹ AXI 总线不返回"（`vendor-wdt-xiu.md` 的那类）最像，
+**不像软件 BUG**。
+
+### 17.5 现在唯一与失败相关、且两个坏配置都占的变量：**镜像体积**
+
+| 镜像 | Image | 结果 |
+|---|---|---|
+| `bbl6` | 7,227,904 B | 通过 ×2 |
+| `base3/base2` | 7,762,432 B | 猝死 |
+| `net1` | 8,165,888 B | 猝死 |
+
+目前**没有**任何证据表明超过某个体积就会死（`wf47–52` 是 17.9 MB 且进了 `/init`），
+但它是"两个坏配置都占、好配置不占"的唯一连续变量，所以 **§17.6 的第一发就是查它**。
+
+### 17.6 下一步（按此顺序，每发都能读回）
+
+1. **体积/边界对照**：基线配置 + 一个只增加体积、不新增 initcall 的东西
+   （例如一张 `__initconst` 大表），Image 做到 ≈ 7.8 MB，跑一发。
+   * 死 ⟹ 体积/装载边界问题，与配置无关，转去查 `0x1400000` 装载区与 DTS 保留区；
+   * 活 ⟹ 体积排除，回到"哪个新增 initcall 碰了没上电的寄存器"，用下面的判定法逐项二分。
+2. **判定法（已验证可用）**：每个候选镜像都用
+   `maxcpus=1 initcall_debug m7642_beacon_ms=200 m7642_bblog=5000`。
+   1 核把它从"硬挂"变成"复位可救 + DRAM 日志保留"，信标 200 ms 把死点收窄到 200 ms，
+   `initcall_debug` 打印的**最后一条 `calling X`（没有配对的 `returned X`）就是凶手**。
+3. 二分顺序建议按"碰硬件的程度"排，而不是按配置依赖：
+   `dma_atomic_pool_init` → `ramoops` → `irq_sysfs` → eMMC/MMC 的 `add_disk` 之后的
+   **分区扫描**（`block/partitions/mstar.c`，它要按 LBA 读盘）→ 再是网络栈的 `net_dev_init`。
+
+### 17.7 复核命令
+
+```sh
+# 两个失败配置的交集（应为空）
+python3 - <<'PY'
+def cfg(p):
+    s={}
+    for l in open(p):
+        l=l.strip()
+        if l.startswith('CONFIG_') and '=' in l: k,v=l.split('=',1); s[k]=v
+        elif l.startswith('# CONFIG_') and l.endswith('is not set'): s[l[2:].split(' is not')[0]]='n'
+    return s
+b=cfg('linux-735-base/.config'); n=cfg('linux-735-wifi2/.config'); f=cfg('linux-735-fs/.config')
+dn={k for k in set(b)|set(n) if b.get(k)!=n.get(k)}; df={k for k in set(b)|set(f) if b.get(k)!=f.get(k)}
+print(len(dn),len(df),len(dn&df))
+PY
+# 内核侧黑匣子（每发之后必读，boot 计数变了才算这一发开了仪器）
+tools/host/bb-read.sh | head -6
+```
+
+⚠ 读介质仍然是"boot 号变了才算新数据"（RULES §7）；**没有新 boot 号 = 这一发内核没到 late_initcall**，
+这句话现在有了独立于 `/init` 的依据。

@@ -196,7 +196,23 @@ print(struct.unpack_from('<I',bytes(b),0x20)[0] if len(b)>=0x24 else 0)
 PY
 )
 MAGIC=$(head -c 200 "$OUT.hdr.hex" | sed -n 's/.*0000000023081000: *\(.. .. .. ..\).*/\1/p')
-log "== report page: magic bytes [$MAGIC] (M764 = '34 36 37 4d')  dmesg len=$LEN"
+# "M764" is written two ways on this box and both mean the same thing: the
+# kernel beacon and /init store the u32 0x4d373634, so the dump shows the bytes
+# in little-endian order ('34 36 37 4d'); an older instrument stored the string
+# itself, which shows as '4d 37 36 34'.  Comparing against one order only is how
+# bbl6 -- a full, healthy run -- was reported as "kernel did not reach /init".
+case "$MAGIC" in
+	"34 36 37 4d"|"4d 37 36 34") MAGIC_OK=1 ;;
+	*) MAGIC_OK=0 ;;
+esac
+log "== report page: magic bytes [$MAGIC] (M764 = '34 36 37 4d' or '4d 37 36 34')  dmesg len=$LEN"
+if [ "$MAGIC_OK" = 0 ]; then
+	log "   (not an M764 page: nothing of ours survived in DRAM)"
+elif [ "${LEN:-0}" -le 0 ] || [ "${LEN:-0}" -gt 262144 ]; then
+	# The page is ours but its length word is not a length: another writer owns
+	# this layout.  Do not call that "did not reach /init" -- say what it is.
+	log "   (M764 present but the length word is not usable -- page in a foreign layout)"
+fi
 if [ "${LEN:-0}" -gt 0 ] && [ "${LEN:-0}" -le 262144 ]; then
 	rd 0x23082000 "$LEN" "$OUT.dmesg.hex"
 	python3 - "$OUT.dmesg.hex" "$OUT.dmesg.txt" <<'PY'
@@ -214,7 +230,11 @@ PY
 		&& log "== VERDICT $TAG: RAN (userspace reached: 'Run /init as init process')" \
 		|| log "== VERDICT $TAG: no userspace marker - inspect $OUT.dmesg.txt"
 else
-	log "== VERDICT $TAG: no report (magic!=M764 or len=0) - kernel did not reach /init"
+	# Never concluded from the DRAM side alone: DRAM does not survive the power
+	# cycle that recovers a hard hang, and the page can belong to another
+	# writer.  The medium (bb-read.sh) is the only channel that dates a run.
+	log "== VERDICT $TAG: no usable report page (magic=[$MAGIC] len=${LEN:-0})"
+	log "   NOT a 'kernel did not reach /init' verdict -- read the medium: tools/host/bb-read.sh"
 fi
 
 # The hand-over is a jump into the vendor kernel, so mboot never runs again and

@@ -2,19 +2,20 @@
 
 > 动手前必读：**[RULES.md](RULES.md)**（唯一规则文件，§7 是血账）。
 > 本文只写**结论 + 下一步命令**；过程与实测记录在各自的专项文档里，见文末索引。
-> 最后更新：2026-11-28。**未完成/未测/待整理的完整清单在 [TODO.md](TODO.md)。**
+> 最后更新：2026-11-28（下午：WiFi 那节被推翻，见 §二）。**未完成/未测/待整理的完整清单在 [TODO.md](TODO.md)。**
 
 ## 〇、一句话
 
 **基线 `emmc1` 可用（eMMC 读写完整）；ext4 文件级读写、4 核 SMP 均已打通；
-WiFi 驱动层通了（`wlan0` + MAC），只差关联，卡在一条内核配置问题上。**
+WiFi 驱动层通了（`wlan0` + MAC），只差关联。但当前挡路的是另一件事：
+凡是"基线 + 任何东西"的镜像都会在 `/init` 之前无声猝死（§二）。**
 
 | 目标 | 状态 | 详见 |
 |---|---|---|
 | 1 零风险扫描 | ✅ | 11 个分区全 ext4；厂 DTB 已提取 |
 | 2 长时运行 | ⬜ 未做 | 观测通道已就绪（见 §三） |
 | 3 reboot | ✅ | `arch/arm64/kernel/m7642-restart.c`（AEON_SW_RESET） |
-| 4 网络 / WiFi | 🟡 **驱动通、关联未通** | [static/N-wifi-miu.md](static/N-wifi-miu.md) |
+| 4 网络 / WiFi | 🟡 驱动通、关联未通；且**早期猝死未解**（§二） | [static/N-wifi-miu.md](static/N-wifi-miu.md) §17 |
 | 5 ext4 / 根文件系统 | ✅ | [static/L-ext4-path.md](static/L-ext4-path.md) |
 | — 多核（SMP） | ✅ 4 核 | [static/M-smp-psci.md](static/M-smp-psci.md) |
 
@@ -48,24 +49,43 @@ DTS 里加 `psci` 节点 + `enable-method = "psci"`，并**去掉 bootargs 里�
 `b8:ab:62:09:23:7c`。**关键修复**：`mt7615_init_work` 里的 `mt76_connac_mcu_del_wtbl_all()`
 这颗固件不回，跳过它（`m7642_skip_del_wtbl`，默认开）。见 N 文 §13–14。
 
-## 二、★ WiFi 还剩什么（当前唯一开放项）
+## 二、★ 当前唯一开放项：镜像在 `/init` 之前**无声猝死**（不是 WiFi 问题）
 
-**现象**：从"基线 + 只打开 `CONFIG_NET=y`"起，内核就进不了 `/init`（8.2 MB 镜像）；
-同一时段基线 `emmc1` RAN。配置 diff 仅 92 项、全是网络栈自己的。
+**现象**（2026-11-28 下午实测，见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §17）：
+基线与"基线 + 任何东西"的镜像行为完全不同 ——
 
-**按顺序三发**：
+| 镜像 | 配置 | 结果 |
+|---|---|---|
+| `bbl6` ×2 | 基线 | **完整跑通**（内核侧 20 条记录 + `/init` boot 56 全步骤） |
+| `net1`/`net1s`/`net1i` | 基线 + `CONFIG_NET` | 0.15–2.1 s 猝死 |
+| `base2`/`base2i`/`base3` | 基线 + EXT4 | 0.14–2.4 s 猝死 |
 
-1. **跑 `out/m7642-wf64.img`**（基线+`CONFIG_NET`+新的 DRAM 启动标记 `ver=9`），只判一格：
+**已排除的**：
+* 不是某个配置项 —— 两个坏配置与基线的 diff 分别是 75 项 / 24 项，**交集为空**；
+* 不是投送（整槽 md5 校验通过）、不是体积（`wf47–52` 17.9 MB 且进了 `/init`）；
+* 不是 bootargs（`base3` 换回 08:22 之前的参数照样死）；
+* 不是 panic 路径（`0x230a0000` 从未写入；**全程无 panic/BUG/oops**）。
 
-   | 报告页 `0x23081000` | 介质记录 | 结论 | 之后 |
-   |---|---|---|---|
-   | 有 `M764` | 无 | 内核活着、`/init` 跑了 ⟹ **eMMC 仪器通道坏了** | 修仪器，别改内核 |
-   | 无 | 无 | 内核死在 `/init` 之前 | 走第 2 步 |
+**现在的仪器（都实测过，别再重建）**：
+| 通道 | 开关 | 判读 |
+|---|---|---|
+| 内核侧黑匣子（**不依赖 `/init`**） | `m7642_bblog=5000`（默认已开） | `bb-read.sh` 的 `kernel header: boot=N` 变了才算这一发到了 `late_initcall` |
+| DRAM 信标 | `m7642_beacon_ms=200`（默认已开） | 报告页 `ver=4` + 日志页；200 ms 一次，死点收窄到 200 ms |
+| `/init` 黑匣子 | 自动 | `userspace header: boot=N` |
+| 硬挂兜底 | `m7642_wdg=60` | 60 s 无用户态就 panic 交接（**真·总线硬挂时它不咬**，只能断电） |
 
-2. **二分**：`NET` → `+NETDEVICES` → `+PACKET,UNIX` → `+WLAN,CFG80211,MAC80211` → `+MT7663U`
-   → `+INET`（要 IP 才需要）。每项只加一个，判据同上。
-3. **关联**：`/init` 已会 `mount p26`（`ext4,MS_RDONLY,"noload"`，实测可挂）并执行
-   `/mnt/local/tmp/wifi/wpa_supplicant`（真 2.11 静态；配置 `zzz_5G`/`zcbm2576`，`-dd` 输出接 `/dev/kmsg`）。
+**下一发（按顺序）**：
+1. **体积/边界对照**：基线配置 + 只加体积、不加 initcall（例如 `__initconst` 大表），
+   Image 做到 ≈7.8 MB。死 ⟹ 装载边界问题（查 `0x1400000` 装载区与 DTS 保留区）；活 ⟹ 体积排除。
+2. 用**判定法**做二分：候选镜像一律
+   `maxcpus=1 initcall_debug m7642_beacon_ms=200 m7642_bblog=5000`。
+   1 核把它变成"复位可救 + DRAM 日志保留"，`last calling X` 无配对 `returned X` 即凶手。
+3. 顺序按"碰硬件的程度"：`dma_atomic_pool_init` → `ramoops` → `irq_sysfs` →
+   **eMMC 分区扫描** → 才是网络栈。
+
+**不要再做**：`CONFIG_NET` 逐项二分（前提已被证伪）、靠 DRAM 页判"内核有没有跑"
+（硬挂必被断电清掉）、把 `wf62/63/64` 再跑一遍（它们连早期标记都不带）。
+
 
 ## 三、观测通道（四条，够用）
 
