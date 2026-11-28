@@ -827,3 +827,29 @@ with milestones." && M=$HOME/.local/bin/mihome-ctl; DID=2188570626; timeout 15 $
 - 能进 `/init` ⟹ 是 assoc 段那段代码的问题（虽然它在第一条介质记录之前就崩了，说明更早，
   比如 `mkdir("/var")` 之后的 `fork` 或 `signal.h`/`execl` 相关问题）；
 - 仍不进 ⟹ 是 `etc/wpa_supplicant.conf`/`/var` 目录进了 cpio 之后的问题，逐个移除再试。
+
+### 16.4 更正：`wf49` **确实进了 `/init`**，卡在 wpa_supplicant 启动那一刻
+
+重新读介质（之前读早了，介质里 `next` 还在写）：
+
+```
+boot 49: 45.53s assoc: starting wpa_supplicant on wlan0    ← 之后一条都没有
+```
+
+⟹ `/init` 跑到了 assoc 段、`BB_STEP` 落盘，然后**整机停住**。
+这与 §15 里"把 wlan0 设 IFF_UP + 触发扫描就挂"完全一致——wpa_supplicant 起来做的第一件事
+就是这条路径。所以：
+
+* 不是镜像大小（`wf50` 11.3 MB 也没进 `/init`，`wf51` 17.9 MB 也没进，说明**这两发本身没跑成**，
+  盒子在那几次电源循环后状态可疑）；
+* **真正的现象**：wpa_supplicant → nl80211 → `IFF_UP`/scan → 整机停住。
+
+### 16.5 下一发的两件事（把"停住"变成"有现场"）
+
+1. **把 wpa_supplicant 的输出直接送进内核日志**：
+   `execl("/wpa_supplicant", ..., "-dd", NULL)` 之前用 `dup2(open("/dev/kmsg",O_WRONLY),1/2)`，
+   这样它每次 nl80211 调用都进 printk 环；`give_up()` 超时会把 dmesg 写到介质，
+   于是"最后一个 nl80211 命令"就是答案。
+2. **依赖硬件看门狗兜底**：bootargs 里已有 `m7642_wdg=60`；如果挂死发生在带中断的上下文，
+   60 s 后会 panic → 交接 → 能读 DRAM 页。每发之前务必 `tvpower.sh status` 确认箱子干净
+   （今晚有两次是"上一发的挂死"让下一发白跑）。
