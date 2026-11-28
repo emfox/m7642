@@ -1204,3 +1204,42 @@ tools/host/bb-read.sh | head -6
 
 ⚠ 读介质仍然是"boot 号变了才算新数据"（RULES §7）；**没有新 boot 号 = 这一发内核没到 late_initcall**，
 这句话现在有了独立于 `/init` 的依据。
+
+### 17.8 2026-11-28 14:2x：**干净重建也不行**，且 `EXT4_FS` 一项就够
+
+按"把 eMMC + ext4 + SMP 合成一个基线"的要求，先在**全新空目录** `linux-735-r1` 里用
+`mk-config.sh --with-fs`（config md5 `65369358`，与 L-ext4-path.md 验证过的同一份配方）
+完整编译，排除增量脏状态：
+
+| 镜像 | 树 | 配置（相对基线） | 结果 |
+|---|---|---|---|
+| `base4` | `linux-735-r1`（**全新建**） | +EXT4/TMPFS/QUOTA/DISABLE_CACHE（7 项） | **NO RETURN 215 s** |
+| `x4a` | 同上（增量改配置） | **只 +`EXT4_FS`**（自动带出 `BUFFER_HEAD/CRC16/EXT4_USE_FOR_EXT2/FS_MBCACHE/JBD2`） | **NO RETURN 211 s** |
+
+⟹ 与 16.12 的"树脏"假设**无关**；也不是某个花哨选项：**光把 ext4 编进来就会死**。
+而同一棵树、同一份 dts 的 `bbl6`（基线配置）**2/2 完整跑通**。
+
+⚠ 与此矛盾的事实要记住：**今天 01:5x 的 ext4 实验（`bbf9/bbf10`）是通的**
+（rw 挂载 + 写 + fsync + 读回逐字节一致）。那时的组合是
+`maxcpus=1` + `m7642_init_sleep_ms=2000/6000` + `m7642_fs_probe=N`，**且树是脏的**。
+所以剩下的差异只在"启动配置（4 核 + 新 bootargs）"与"ext4 栈"这两者之间，
+`base3`（脏 fs 树 + 旧 bootargs + maxcpus=1）死得**更早**（0.144 s），说明两个因素都在里面，
+不能再当成单变量。
+
+### 17.9 把功能加进基线时的参数配对（用户 14:3x 提醒，落成规则）
+
+"加 ext4"不是加一个 `CONFIG_EXT4_FS` 就完事，**config 与 cmdline 必须成对**，否则功能在，
+但既不工作也不出证据：
+
+| 功能 | config | cmdline |
+|---|---|---|
+| eMMC 分区 | `MSTAR_M7642_PARTITION=y`、`MMC_BLOCK_MINORS=32` | —（解析器自报 `mstar: 26 partitions`） |
+| ext4 rw 挂 `/data` | `EXT4_FS`、`QUOTA`、`QUOTACTL`、`QFMT_V2`、`QUOTA_TREE` | `m7642_fs_probe=N`（`/init` 的 `fs_stage()`，取值 1–9，9=全做） |
+| 卡的写缓存（journal 不挂死） | `M7642_DISABLE_CACHE=y` | —（dmesg 打 `keeping card write cache off`） |
+| 文件系统对照 | `TMPFS=y` | `m7642_fs_probe=1`（先 tmpfs 对照，再 ext4） |
+| 4 核 | dtsi `psci` 节点 + `enable-method="psci"` | **bootargs 不能有 `maxcpus=1`** |
+| 记录通道 | `m7642-bblog.o`（`ARCH_MSTAR`） | `m7642_bblog=5000`、`m7642_beacon_ms=200` |
+| 硬挂兜底 | — | `m7642_wdg=60`（真总线硬挂不咬） |
+
+⟹ 基线镜像必须同时带上这四组参数，并且**每次判读先 `grep 'Kernel command line'` 确认它们真的进了内核**
+（BASELINES.md 末尾那条纪律）。
