@@ -810,3 +810,20 @@ with milestones." && M=$HOME/.local/bin/mihome-ctl; DID=2188570626; timeout 15 $
    所以只要进了 `/init` 就一定有记录；现在**一条都没有**，进一步说明没进 `/init`。
 3. 电源循环次数很多，`tvstate.sh` 虽然 PASS，但 `recovery slot head` 一直是厂方
    `8575bff3`（Android 会还原），所以每次都必须先刷再启，不能用手上的旧槽。
+
+### 16.3 复测（11:0x）：`emmc1` 仍然 RAN，wifi 树的镜像仍然不进 `/init`
+
+| 镜像 | Image | 结果 |
+|---|---|---|
+| `emmc1`（基线，未改） | 6.9 MB | **RAN**，报告页 `M764`，dmesg 38512 B，`+20 s` |
+| `wf50`（wifi 树，把 wpa_supplicant/wpa_cli/wscan **移出** initramfs） | 11.3 MB | **NO RETURN** 310 s，介质无新记录 |
+
+⟹ 盒子与环境没问题（`emmc1` 证明 `+20 s` 是**成功**的节奏），问题在 **wifi 树自己的镜像**；
+而且**不是**"大二进制"造成的（wf50 已经把它们拿走）。`wf44/wf46` 在同一棵树上还能进 `/init`，
+分界就在 `wf47` 那次改动（`/init` 加了 assoc 段 + `etc/wpa_supplicant.conf` + `mkdir /var`）。
+
+下一会话的第一步（很窄，一发可判）：把 `wf44` 的 `/init` 源码（git 里的上一版）编回去、
+保持现在的 initramfs 内容，跑一发：
+- 能进 `/init` ⟹ 是 assoc 段那段代码的问题（虽然它在第一条介质记录之前就崩了，说明更早，
+  比如 `mkdir("/var")` 之后的 `fork` 或 `signal.h`/`execl` 相关问题）；
+- 仍不进 ⟹ 是 `etc/wpa_supplicant.conf`/`/var` 目录进了 cpio 之后的问题，逐个移除再试。
