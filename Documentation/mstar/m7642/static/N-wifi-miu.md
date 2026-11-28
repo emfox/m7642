@@ -1750,3 +1750,37 @@ ready bits: mt7663 用 WIFI_FUNC_NO_CR4_READY_BITS = BITS(0,1)（mt7668 是 BITS
 
 **若还想从厂商侧追**，真正缺的是 `os/linux/usb_main.c`、`usb_data.c`、`hal.c`/`hif_usb.c`
 （USB/HIF 数据通路）——可以向卖家确认是否有完整 MTK SDK；否则按 §21.5 自己测更划算。
+
+## 23. 2026-11-28 17:3x：专找"USB 这一层的代码"（检索 + 本地核对，不动设备）
+
+### 23.1 厂商 USB 层源码：公开渠道没有
+
+搜过 GitHub / CSDN / OEM GPL 发布 / OpenWrt 厂商 feed / 关键词
+`os/linux/usb_main.c`、`usb_data.c`、`hif_usb.c`、`wlan_mt76x3_usb` —— **都没有可用源码**；
+付费包里恰好也缺这一层（只有 13 个 .c，见 §22.1）。MTK 的 USB/HIF 层是闭源的。
+⟹ **这条路基本堵死**，别再为它花时间。
+
+### 23.2 但"USB 这一层的代码"我们本来就有 —— 就是 mainline mt76
+
+| 文件 | 作用 |
+|---|---|
+| `drivers/net/wireless/mediatek/mt76/usb.c` | 通用 USB 传输：URB 池、提交/完成、RX 重组、`mt76u_vendor_request` |
+| `mt7615/usb.c` | mt7663u 专用：probe、`mt7663u_copy()`、`mt7663u_init_work()` |
+| `mt7615/usb_mcu.c` | MCU over USB（消息头、发送/应答匹配） |
+
+### 23.3 搜到 3 条对口的上游材料，并已核对本地状态
+
+| 上游材料 | 本地状态 | 与我们的关系 |
+|---|---|---|
+| **CVE-2026-68195 / `39afc46c0243`**：`PKT_TYPE_TXRX_NOTIFY` 是 mmio-only，但 `mt7615_queue_rx_skb()` 在所有总线上都交给 `mt7615_mac_tx_free()`，而 **mt7663 USB/SDIO 的队列 ops 没有 `tx_cleanup`** ⟹ RX worker 里空指针调用 | ✅ **我们树里已修**（两处都是 `if (!mt76_is_mmio(mdev)) return/break`） | **排除**：不是我们的 bulk 断因 |
+| **`mt7663u_copy()` 越界读**（2026-09，上游 Jiale Yao）：`len = round_up(len, 4)` 后用取整长度 memcpy，最多读源缓冲后 3 字节 | ❌ 我们树里仍是旧代码（`mt7615/usb.c:64`） | 只是卫生问题（读越过 3 字节，不跨页不崩）；**不是 bulk 断因**，可顺手补 |
+| **[openwrt/mt76 #1015](https://github.com/openwrt/mt76/issues/1015)**：MT7663U 跑 15–60 分钟后 **TX queue tail pointer 冻结**、EAPOL 发不出、4 次握手一直超时；固件 2020-05 版 | 上游 **open、无修法** | 同芯片不同症状的旁证：这颗 USB 固件的 TX 路径本就脆 |
+| 上游 mt792x 补丁：**"按厂商驱动配置 UDMA TX 超时上限并打开超时检测"**（`MT_UDMA_WLCFG_1/MT_WL_TX_TMOUT_LMT` + `MT_WL_TX_TMOUT_FUNC_EN`） | — | **和 H-D 同类**：厂商初始化里有、mainline 没做的寄存器配置 |
+
+### 23.4 由此得到的下一步（仍是静态为主）
+
+1. 在 `mt7615` 里核对"厂商初始化有、我们没做"的**寄存器级**配置，最可疑的两类：
+   * **FWDL/下载模式位**（H-D，§22.3）；
+   * **UDMA/HIF 的 TX 超时与检测使能**（§23.3 最后一行那类）；
+2. 顺手补 `mt7663u_copy()` 的越界读（5 行，上游已有补丁形态）；
+3. 这些都不需要先动设备；等电视空下来再按 §21.5 做只读探测。
