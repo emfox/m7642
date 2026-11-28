@@ -1945,7 +1945,7 @@ int main(void)
 			      /* -f: this build logs to syslog otherwise, and the
 			       * initramfs has no /dev/log -- which is why the log
 			       * stayed empty while wpa itself was running fine. */
-			      "-f/wpa.log", "-dd", NULL);
+			      "-f/wpa.log", "-dd", "-t", NULL);
 			/* If execve fails the child used to die silently, which cost
 			 * several rounds ("wpa never logs anything").  Say why. */
 			{
@@ -1962,7 +1962,10 @@ int main(void)
 		if (sp > 0) {
 			int i;
 
-			for (i = 0; i < 60; i++) {	/* up to 30 s */
+			/* 90 s, not 30: wpa needs a scan plus the auth exchange, and
+			 * the old window killed it ~200 ms after it issued
+			 * NL80211_CMD_AUTHENTICATE (measured 2026-11-28). */
+			for (i = 0; i < 180; i++) {
 				char st[256];
 				int c = -1;
 				ssize_t n2 = -1;
