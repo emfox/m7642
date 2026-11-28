@@ -52,11 +52,14 @@
 
 - 要碰块设备 / 挂载 / U 盘 / 系统目录：`ssh emfox@localhost` 出沙箱。
 - 沙箱 `/tmp` 是 10 MB tmpfs 且**每条命令开始清空** ⟹ 不当备份、不放产物。
+  **实测代价**：编译产物写在 `/tmp`、下一条命令再 `cp` 必然 `No such file`（2026-11-28 因此白等两次构建）；下载/解包/编译一律在 `~/coding/m7642-build/` 下做。
 - 产物一律落 `~/coding/m7642-build/`。
 - **`make` 只能用 `-C <src> O=<out>`**（即 `tools/host/build-image.sh` 的调用方式）。
   在 O= 目录里直接 `make ...`、或给 `make` 灌空行，会让 kbuild 取默认值：`CONFIG_ARCH_MSTAR` 被关掉、
   `CONFIG_ARM64_VA_BITS` 从 39 变 52，编出一个通用 arm64 内核 —— 症状是"镜像静默挂住"，
   2026-11-27 晚因此白烧四发。**要改配置就改 `tools/host/mk-config.sh`，不要手改 `.config`。**
+- 改 `mk-config.sh` 时，新加的 `--enable` 必须落在**对应的分支**里（`--with-fs` / `--with-wifi` 各一段），并写进 `verify()` 的断言列表：2026-11-28 把 `INET/PACKET/UNIX` 塞进了 `--with-fs` 分支，`--with-wifi` 编出来的内核**根本没有网络栈**（`socket(AF_INET)` 直接 `EAFNOSUPPORT`），而当时没人发现，因为没有任何断言。
+- `preflight.sh` 里记着每个构建树的「effective config」哈希；**只要配置变了就要同步那个值**，否则 preflight 直接 FAIL（正确行为，别绕过）。
 - 基线配置里还有两个**不可改**的项：`CONFIG_MSTAR_M7642_PARTITION=y`（没有它就没有任何分区节点）
   与 `CONFIG_MMC_BLOCK_MINORS=32`（=8 时 `p8` 以上全部 `ENXIO`；我们的解析器仍会打印 26 个，别被骗）。
 - **写 eMMC 只走 `by-name` 分区设备**；整盘 `/dev/block/mmcblk0` 的写是**静默无效**的
@@ -78,7 +81,7 @@
 
 | 试过的 | 结论 |
 |---|---|
-| `maxcpus=2`（RISU 邮箱 / 主线 spin-table / 无栈桩 / 晚期重试） | 全不灵，`smp.md` §八 |
+| `maxcpus=2` + 邮箱路线（RISU 邮箱 / 主线 spin-table / 无栈桩 / 晚期重试） | 全不灵：厂方走 **PSCI**（`psci` 节点 + `enable-method="psci"`），**并且 bootargs 里的 `maxcpus=1` 必须去掉**。见 [static/M-smp-psci.md](static/M-smp-psci.md) §5 |
 | 屏幕颜色当判据 | 不可用（本机无视觉通道） |
 | XIU 总线超时 | 当前配置下救不了 bulk 硬挂，`vendor-wdt-xiu.md` §二 |
 | 整盘 `/dev/block/mmcblk0` 写 | 静默无效；改走 `by-name` 分区 |
@@ -87,7 +90,6 @@
 | 自制小体积升级包 | 命令数太少被判 `Empty Script` 拒收 |
 | **改了 `/init` 就直接上机做实验** | `/init` 是仪器本身。改完先用一张"已知能跑"的镜像验证它还能跑到（dmesg+magic+复位），再拿它做实验。2026-11-27 晚我改了 `/init`（hold-dog + stage gate），之后**每张新构建都"起不来"**，查了 8 发才回到原点 —— 一个晚上全消耗在仪器回归上 |
 | **内建 DTB 的开关靠未提交的 dts 修改** | 2026-11-27 那些 `m7642_*` 开关丢过一次，新构建于是既不 dump 也不复位。现在它们已提交（`arm64: dts: m7642: keep the m7642_* bring-up switches in git`） |
-| **改 `/init` 后不先验仪器** | `/init` 是仪器本身。改完先用一张已知能跑的镜像确认它还能 `Run /init as init process`，再拿它做实验。2026-11-27 晚我改了 `/init`，之后**每张新构建都"起不来"**，查了 8 发才回到原点 |
 | **先怀疑被测物、不做对照** | 任何"它挂了"的结论前先跑对照：`tmpfs` 挂载、已知良好镜像、或同一条命令换一个目标。11-27 晚的 `mount()` 挂死，就是靠 `tmpfs` 对照才判定"不是 ext4" |
 | **硬挂前没想好数据怎么带出来** | 硬挂 = DRAM 全丢、没有扳机。要留证据就**先写到介质**（eMMC 已在基线里可写）：读尺寸阶梯就是每步先把进度写到 `dtb+256 KiB` 再读，挂死后由厂内核读回最后一步 |
 | **cmdline 数字开关不校验下标** | `p[strlen(KEY)]` 才是值；`p[16]` 让 `m7642_fs_probe=1` 静默变成"全部档"，五发实验白跑（2026-11-28 才发现）。**开关解析出来的值必须打进 dmesg 和介质记录** |
@@ -98,6 +100,9 @@
 | **读介质读得太早** | `run-image.sh` 一结束就立刻 `bb-read.sh`，读到的是**上一发**的数据（2026-11-28 因此误判两次：一次说"wf49 没进 /init"，其实进了；一次说"镜像起不来"，其实是没换 boot 号） |
 | **上一发挂死，下一发白跑** | 每发之前 `tvpower.sh status` 必须是 `android: up`；`wf46/56/57` 都是在箱子还挂着的状态下白跑 |
 | **为跑通工具把 userspace 塞进 initramfs** | userspace（wpa_supplicant 等）放 `/data`，内核保持小。2026-11-28 塞了 13 MB 二进制，随后四、五发全用在"镜像起不来"上，方向完全跑偏 |
+| **用 `__builtin_return_address(1)` 找调用者** | 在 mt76 的 MCU 路径上试过：`(0)` 只给到包装函数，`(1)` 直接把整机挂死（`wf39` 连 `/init` 都没进）。**要调用链就用 `dump_stack()`** |
+| **在 probe/驱动上下文里用介质日志** | `m7642_bb_log()` 会自己做 eMMC 写 + `fsync`；在 mt76 probe 里用它，把固件下载从 3.6 s 拖成 12.9 s（`wf32`），等于自己制造了"挂住"的假象。驱动侧用 `pr_info`，让 dmesg 通道落介质 |
+| **把配置问题和镜像问题混在一起查** | 症状一样（不进 `/init`），但判据可以分开：`/init` 开头写 DRAM `ver=9` 标记 ⟹ 有标记=内核活着（查仪器/介质），无标记=内核死在前面（查配置）。**先分这一刀再二分** |
 | **串口取证** | **本机没有串口口子，要拆机才能引出；这是新电视，不拆。** 任何"接串口看 ATF/uboot 打印"的建议都是**无效方案**，不要再提、不要再写进任何"下一步"。`uart.md` 讲的是内核驱动侧 console，不是可用的物理通道 |
 
 ## 8 每次执行前的检查
