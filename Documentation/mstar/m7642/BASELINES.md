@@ -84,7 +84,7 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 | initramfs | `~/coding/m7642-build/initramfs/`、`initramfs-mt76/` |
 | 磁盘 | `~/coding` 剩余 ≥ 5 GB |
 
-## 一、基线总表（**当前基线：有线网 = `net64`；USB/WiFi = `up7`**）
+## 一、基线总表（**当前基线：有线网 = `net65`；USB/WiFi = `up7`**）
 
 | # | 名称 | 镜像（`out/`） | 镜像 md5（当次产物） | git tag / 分支 | config 文件 | 状态 |
 |---|---|---|---|---|---|---|
@@ -93,7 +93,7 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 | 3 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8`（旧分支） | `probes/configs/m7642-bl1.config`（归一 `b35b3268…`） | ✅ 2 跑通过 |
 | 4 | **bl2**：旧厂方 EHCI 栈，**MT7663 枚举**（历史基线，仅作回退） | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8`（旧分支 `m7642-usb-mstar`，tag `vstack-20261126`） | `probes/configs/m7642-bl2.config`（归一 `1aaf0f59…`） | ✅ 3 跑通过 |
 | 5 | **emmc1**：**eMMC 读写完整**（MStar/mboot 分区解析器 + 26 个分区 + 4 KiB 写/fsync/读回，并且**介质侧由厂内核验证**），USB 栈沿用 up7（`0e8d:7663` 仍枚举） | `m7642-emmc1.img` | `1069b170a784cc6543eceb6b94f75a64` | `m7642-emmc1` → `1c777fb35` | `probes/configs/m7642-735-emmc.config`（md5 `9c5325f8…`） | ✅ 1 跑通过（RAN + 26 分区 + wtest diff=1 + 厂内核读到写入模式） |
-| 6 | **net64**：**有线以太网（MStar EMAC + SoC 内部 PHY）可以 ping 通**；`/init` 配 `192.168.10.61/24`，网关 `192.168.10.1` 与构建机 `192.168.10.100` 都回 ICMP Echo Reply；RX 用 5 ms 定时器驱动环（不依赖中断） | `m7642-net64.img` | `395dc80b7447e6e929807e6f6d25e362` | `afe895e31`（分支 `m7642-usb-upstream`，树 `linux-735-net`） | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`；profile 由脚本生成，不单独归档文件） | 🟡 1 跑通过（boot 176：`icmp type 0` ×8、`rx_b` 7820→8906→10215）；**按铁律 2 还需一次复跑**才能转 ✅ |
+| 6 | **net65**：**有线以太网（MStar EMAC + SoC 内部 PHY）ping 通**；`/init` 配 `192.168.10.61/24`，网关 `192.168.10.1` 与构建机 `192.168.10.100` 都回 ICMP Echo Reply；RX 用 5 ms 定时器驱动环（不依赖中断）；仪器改为批量转储（解决"运行末尾偶发挂死"） | `m7642-net65.img` | `ab1d837681b634e7aed88554352d560a` | `afe895e31`（分支 `m7642-usb-upstream`，树 `linux-735-net`） | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`） | ✅ **2 跑通过**（boot 177/178：均 `RETURNED`、各 8 条 `icmp type 0`、`rx_b` 5957/7230） |
 | — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…` | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`
@@ -492,7 +492,7 @@ recoverycmd = mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; run s
 - 记录这条是为了避免下次把它误判成"内核/镜像问题"：**判据先看 `tvstate.sh`，它现在会告诉你
   BCB、env、分区指纹三件事；Android 自己起不来时这三项都可能是对的。**
 
-## 一·补八、★ 2026-11-29：有线网基线 `net64`（RJ45 能 ping 通）
+## 一·补八、★ 2026-11-29：有线网基线 `net65`（RJ45 能 ping 通，两跑一致）
 
 > 目标 4（网络）的有线部分在这一级达标。**它与 up7/emmc1 不是同一棵树**：
 > `linux-735-net` 是独立的 out-of-tree 构建树，profile 由 `mk-config.sh --with-net` 生成。
@@ -501,20 +501,21 @@ recoverycmd = mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; run s
 
 | 项 | 值 |
 |---|---|
-| 镜像 | `out/m7642-net64.img`，md5 **`395dc80b7447e6e929807e6f6d25e362`** |
+| 镜像 | `out/m7642-net65.img`，md5 **`ab1d837681b634e7aed88554352d560a`**（`net64` = `395dc80b…`，单跑通过后因仪器修好而换代） |
 | 内核 | 树 `~/coding/m7642-build/kernel/linux-735-net`，源 `kernel/linux-git` @ **`afe895e31`** |
 | 配置 | `tools/host/mk-config.sh --with-net` ⟹ `.config` md5 **`8e89616bf683e87662c73bc93f1bb196`**（`CONFIG_MSTAR_EMAC=y`、NET/INET/PACKET/UNIX/MII、`INITRAMFS_SOURCE=…/initramfs-mt76`） |
 | `/init` | `~/coding/m7642-build/initramfs-mt76/init.c`（镜像源，另存一份在 `probes/initramfs-init.c`） |
 
-> ⚠ **当前状态：⚠ 1 跑通过，按「〇、铁律 2」还差一次复跑才转 ✅**（同一镜像会时通时挂，
-> 必须两跑一致）。复跑时除了判据，还要记录这一发是否正常返回（`RETURNED` vs `NO RETURN`）。
+> ✅ **当前状态：2 跑通过**（boot 177、178，均 `RETURNED`，各 8 条 `icmp type 0`）。
+> 之前"运行末尾偶发挂死"的根因是**仪器**（`bb_dump_dmesg()` 逐条 fsync，164 条 ≈ 5 s 密集
+> eMMC 写），已改为批量转储 + DRAM 报告页先行，转储耗时降到 0.06 s（N 文 §44）。
 
 ### 2. 判据（缺一不算通过）
 
 ```sh
-tools/host/build-image.sh linux-735-net net64      # 建镜像
+tools/host/build-image.sh linux-735-net net65      # 建镜像
 tools/host/preflight.sh                            # 必须 PASS（设备 up + 镜像 md5）
-tools/host/run-image.sh net64                      # 交接后自动回 Android
+tools/host/run-image.sh net65                      # 交接后自动回 Android
 tools/host/bb-read.sh                              # ★ 收尾失败时手工补读，并按 boot 号挑记录
 ```
 
@@ -540,7 +541,8 @@ arp: 192.168.10.1 / 192.168.10.100  0x2 …   ← 两条都 resolved
 - **中断路径**：GIC SPI 9 可解除 INTC 屏蔽（曾计数 13），但处理函数后来不再运行 ⟹ 现在靠轮询；
 - `speed`/`duplex` 未通过 ethtool 暴露；DHCP 未测；IPv6 未测；
 - 与 `--with-wifi` 的联合 profile **没做过**；
-- 长时间稳定性：多轮出现"运行末尾整机挂死（≈50 s 后）"，怀疑 TX 完成/队列回收，未定位。
+- 长时间稳定性：**已改善但未做长跑**——"运行末尾挂死"已定位为仪器（见上），修好后两发都正常返回；
+  仍未做 >10 min 连续收发测试。
 
 ### 4. 回退
 

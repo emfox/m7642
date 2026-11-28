@@ -9,7 +9,7 @@
 **合并基线 `base5` 已成立：eMMC + ext4（rw 挂载/写/fsync/读回一致/重挂）+ 4 核 SMP 同时在跑，
 两次验证一致（§二）。** 那个"基线 + 任何东西就无声猝死"的绊脚石是 hand-over stub 踩坏
 initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差关联。
-**有线网（RJ45）已通**：`192.168.10.61/24` 与网关/构建机互相 ping 通，基线 `net64`（§〇·补二）。
+**有线网（RJ45）已通**：`192.168.10.61/24` 与网关/构建机互相 ping 通，基线 `net65`（§〇·补二）。
 
 | 目标 | 状态 | 详见 |
 |---|---|---|
@@ -20,15 +20,16 @@ initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差�
 | 5 ext4 / 根文件系统 | ✅ **已并入合并基线 base5** | [static/L-ext4-path.md](static/L-ext4-path.md) |
 | — 多核（SMP） | ✅ 4 核 | [static/M-smp-psci.md](static/M-smp-psci.md) |
 
-## 〇·补二、基线 `net64`（有线以太网）
+## 〇·补二、基线 `net65`（有线以太网）
 
 | 项 | 值 |
 |---|---|
-| 镜像 | `out/m7642-net64.img` md5 `395dc80b7447e6e929807e6f6d25e362` |
+| 镜像 | `out/m7642-net65.img` md5 `ab1d837681b634e7aed88554352d560a` |
 | 代码 | 树 `kernel/linux-735-net`，源 `kernel/linux-git` @ `afe895e31`（分支 `m7642-usb-upstream`） |
 | 配置 | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`） |
 | 判据 | 介质里 `ping: reply N bytes, icmp type 0`（网关与主机各一）+ `stats[…]: rx_b` 增长 |
-| 复现 | `build-image.sh linux-735-net net64` → `preflight.sh` → `run-image.sh net64` → `bb-read.sh` |
+| 状态 | ✅ 2 跑通过（boot 177/178，均正常返回） |
+| 复现 | `build-image.sh linux-735-net net65` → `preflight.sh` → `run-image.sh net65` → `bb-read.sh` |
 | 未包含 | 中断路径（现为 5 ms 轮询）、ethtool 速率/双工、DHCP、与 `--with-wifi` 的联合 profile |
 | 细节 | [static/N-wifi-miu.md](static/N-wifi-miu.md) §36–§43 |
 
