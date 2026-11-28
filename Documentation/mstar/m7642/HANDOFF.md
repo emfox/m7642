@@ -2,14 +2,14 @@
 
 > 动手前必读：**[RULES.md](RULES.md)**（唯一规则文件，§7 是血账）。
 > 本文只写**结论 + 下一步命令**；过程与实测记录在各自的专项文档里，见文末索引。
-> 最后更新：2026-11-29（凌晨：**有线网 ping 通**，基线 `net65`（两跑一致），见 §〇·补二）。**未完成/未测/待整理的完整清单在 [TODO.md](TODO.md)。**
+> 最后更新：2026-11-29（凌晨：**有线网 ping 通**，基线 `net75`（两跑一致、RX 纯中断），见 §〇·补二）。**未完成/未测/待整理的完整清单在 [TODO.md](TODO.md)。**
 
 ## 〇、一句话
 
 **合并基线 `base5` 已成立：eMMC + ext4（rw 挂载/写/fsync/读回一致/重挂）+ 4 核 SMP 同时在跑，
 两次验证一致（§二）。** 那个"基线 + 任何东西就无声猝死"的绊脚石是 hand-over stub 踩坏
 initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差关联。
-**有线网（RJ45）已通**：`192.168.10.61/24` 与网关/构建机互相 ping 通，基线 `net65`（§〇·补二）。
+**有线网（RJ45）已通**：`192.168.10.61/24` 与网关/构建机互相 ping 通，基线 `net75`（§〇·补二）。
 
 | 目标 | 状态 | 详见 |
 |---|---|---|
@@ -20,17 +20,17 @@ initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差�
 | 5 ext4 / 根文件系统 | ✅ **已并入合并基线 base5** | [static/L-ext4-path.md](static/L-ext4-path.md) |
 | — 多核（SMP） | ✅ 4 核 | [static/M-smp-psci.md](static/M-smp-psci.md) |
 
-## 〇·补二、基线 `net65`（有线以太网）
+## 〇·补二、基线 `net75`（有线以太网，RX 纯中断）
 
 | 项 | 值 |
 |---|---|
-| 镜像 | `out/m7642-net65.img` md5 `ab1d837681b634e7aed88554352d560a` |
-| 代码 | 树 `kernel/linux-735-net`，源 `kernel/linux-git` @ `afe895e31`（分支 `m7642-usb-upstream`） |
+| 镜像 | `out/m7642-net75.img` md5 `f70e7de5…`（通过时构建；重建 md5 会变，见 BASELINES 注） |
+| 代码 | 树 `kernel/linux-735-net`，源 `kernel/linux-git` @ `a21497948`（分支 `m7642-usb-upstream`） |
 | 配置 | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`） |
 | 判据 | 介质里 `ping: reply N bytes, icmp type 0`（网关与主机各一）+ `stats[…]: rx_b` 增长 |
 | 状态 | ✅ 2 跑通过（boot 177/178，均正常返回） |
-| 复现 | `build-image.sh linux-735-net net65` → `preflight.sh` → `run-image.sh net65` → `bb-read.sh` |
-| 未包含 | 中断路径（现为 5 ms 轮询）、ethtool 速率/双工、DHCP、与 `--with-wifi` 的联合 profile |
+| 复现 | `build-image.sh linux-735-net net75` → `preflight.sh` → `run-image.sh net75` → `bb-read.sh` |
+| 未包含 | ethtool 速率/双工、DHCP、与 `--with-wifi` 的联合 profile |
 | 细节 | [static/N-wifi-miu.md](static/N-wifi-miu.md) §36–§43 |
 
 ## 〇·补、基线 `emmc1`
