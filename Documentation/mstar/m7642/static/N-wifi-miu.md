@@ -494,3 +494,67 @@ usb1..usb4         ← 厂商注册了 4 个 EHCI
 `hw_qtd_next`/`hw_bufp[0..1]`）。这一发只需要在 `submit_async()` 里加一行 `pr_info`
 （那里 `urb`/`qh`/第一个 qTD 都在作用域内），跑 `mode 9`，就能把
 "QH 编程错"和"HC 行为怪"分开。**这是唯一还没排除、且能一次定死的一层。**
+
+---
+
+## 12. ★★★ 2026-11-28 08:1x：QH/qTD 编程是**对的**，停的是设备（NAK/PING）
+
+`wf28` 在 `submit_async()` 里加了 `m7642_ehci_dbg` 打印，把 HC 实际拿到的字段打出来：
+
+```
+IN  ep0 maxp=64  info1=0x40406000 info2=0x40000000   ← 控制传输（正常）
+OUT ep0 maxp=64  info1=0x40406000 info2=0x40000000
+IN  ep5 maxp=512 info1=0x42002502 info2=0x40000000   qtd tok=0x408d80 len=64
+OUT ep4 maxp=512 info1=0x42002402 info2=0x40000000   qtd tok=0x4008c80 len=1024
+OUT ep4 maxp=512 info1=0x42002402 info2=0x40000000   qtd tok=0x6008c80 len=1536
+OUT ep4 ... qh_tok=0x2008c81                          ← 只搬了 1024，剩 512
+```
+
+逐字段解码（`info1`）：
+
+| 字段 | 值 | 判定 |
+|---|---|---|
+| Device Address (bits 0-6) | 2 | ✓ |
+| Endpoint (bits 8-11) | 4 = ep4 / 5 = ep5 | ✓ |
+| Max Packet (bits 16-26) | 0x200 = 512 | ✓ |
+| NakCnt Reload (28-31) | 4 | ✓ |
+| Head of Reclamation (30) | 1 | ✓ async 链 |
+
+`qtd tok` 同样正确：bit7 = Active、bits 8-9 = PID（0=OUT / 1=IN / 2=SETUP）、
+bits 10-11 = CERR 3、bit15 = IOC、bits 16-30 = 字节数（64 / 1024 / 1536 全部对上）。
+`hw_buf[0]` 是池子的 bus 地址（`0x03400050`），`hw_buf[1]` = 0（单页，正确）。
+
+### 关键发现：失败的那次，QH overlay 里写着 "PING"
+
+`OUT 1536` 第二次提交时 `qh_tok = 0x2008c81`：
+
+* bits 16-30 = **0x200 = 512** ⟹ **只搬了 1024 字节，还剩 512**；
+* bit 7 = 1（Active）；
+* **bit 0 = 1 ⟹ EHCI 的 "Ping State"**：HS bulk OUT 被设备 **NAK** 之后，
+  控制器改用 PING 去探测，等设备说"可以了"再继续。
+
+`IN ep5` 那次 `qh_tok = 0x408d80` 与提交时完全一样（Active 原样）⟹ 设备一直在 NAK，
+控制器按规范反复重试（这是**正常行为**，不会超时、不会报错）。
+
+### 结论：这两条"失败"其实是**设备不接受数据**，不是驱动错
+
+* **IN 永远不完成** = 芯片（没有固件在跑）**永远不给 bulk IN 数据** ⟹ NAK 到天荒地老；
+* **OUT 停在 1024/1536** = 芯片的 bulk OUT 接收缓冲有限（约 1 KiB），吃饱了就开始 NAK。
+
+也就是说：我们用 usbfs 打的是一个**只跑着 ROM 的芯片**，
+它的 UART/USB 行为本来就不是"能随便灌数据"。**这就解释了为什么之前所有 bulk 测试都"挂"**——
+不是挂，是设备在 NAK。
+
+### 由此得到的两条行动
+
+1. **不能用 usbfs 空打端点来判断 WiFi 能不能工作**：必须让 `mt7663u` 走完固件下载，
+   而在真正的固件下载里，`mt76` 会先用 **vendor control request** 配置芯片的收发缓冲，
+   然后才 bulk OUT——我们把两条路混在一起测，结论就互相矛盾。
+2. **下一步应该看 `mt7663u` 卡在哪一步**，而不是看 bulk 端点能搬多少：
+   `wf20` 的日志停在 `override_addr = 0x00118000, option = 3`，**之后一行都没有**。
+   这行是 `mt7663_load_firmware()` 里 N9 固件尾部区解析结束、**即将开始真正下载**的位置。
+   下一步：在 `mt76` 的固件下载路径上加里程碑（`mt76_bb_log()` 已导出，驱动可直接调用），
+   看它卡在 `mt76u_vendor_request(WRITE)`、还是 `mt76u_bulk_msg`。
+
+> 这也给 `hcd->has_tt` / MIU ECO / `ehci_mstar_drain_writes()` 三条"修正"一个诚实的结论：
+> **它们都不是这个现象的原因**（都已 A/B 排除）；它们是否仍然有价值是另一个问题。
