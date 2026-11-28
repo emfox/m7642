@@ -2104,3 +2104,53 @@ up: SIOCSIFFLAGS failed errno=110 ← 仍是 20 s 应答等待超时
    或改用 §22.4 的 2023 固件对照。
 3. 若 efuse 读失败 → 用**厂商的 `EEPROM_MT7663.bin`**（1536 字节，已在 initramfs）直接填
    `dev->mt76.eeprom.data`，再下发——这样固件才拿到真实校准数据。
+
+## 29. 2026-11-28 19:4x（wifi29/wifi30）：厂商 eeprom 文件 + eeprom 下发必须保持跳过
+
+### 29.1 `wifi28`：把 eeprom 下发恢复 ⟹ `up` 又失败（并给出原因）
+
+```
+1.938  eeprom head … check_ret=-22 flash=0     ← efuse 读出来的 eeprom 不合法
+2.609  mcu cmd 0x21ed len 1540  send ret 0     ← 下发这份"不合法"的 eeprom
+6.694  up: SIOCSIFFLAGS failed errno=110
+```
+
+### 29.2 `wifi29`：换成厂商 `EEPROM_MT7663.bin` 后 eeprom 合法了，但**下发仍然搞死它**
+
+新增 `m7642_eeprom_from_file()`：`is_mt7663()` 且 `mt7615_check_eeprom()` 失败时，
+用 `request_firmware("mediatek/mt7663_eeprom.bin")`（厂商导出的 1536 B）覆盖 `eeprom.data`。
+
+```
+eeprom taken from the vendor file
+eeprom head 63760002 000c4326 6000 … check_ret=0 flash=1    ← 合法了
+0x21ed len 1540 send ret 0
+up: SIOCSIFFLAGS failed errno=110                            ← 仍然失败
+```
+
+⟹ **不是数据的问题，是"下发这条命令"本身**：这颗固件收到 `EFUSE_BUFFER_MODE`（1540 B）之后就不再应答。
+
+### 29.3 `wifi30`（当前最好）：厂商 eeprom + 跳过下发 ⟹ `up` 成功、BSS 配置跑通多轮
+
+```
+5.794 up: bringing wlan0 up
+5.977 0x8ed(76) ✓   6.026 0x58ed ✓
+6.033 up: wlan0 is UP                 ← ★ 成功（比 wifi27 还快）
+14.3 / 15.0 / 15.2 / 20.3 / 20.4  … 0x8ed + 0x58ed 成对成功（共 70 条非 0xee 命令）
+20.407 0x8ed send ret 0               ← 这一条再没有应答 → 20 s 后 Message 000008ed timeout
+```
+
+对比 wifi27（无厂商 eeprom 文件）：同样是 `up` 成功，但 BSS 配置轮次少得多。
+**`wifi30` = 目前最好的一发**（镜像 md5 `b967efa8c60617d3afea41c824d22565`）。
+
+### 29.4 现在的墙与下一步
+
+**墙**：`MCU_EXT_CMD(BSS_INFO_UPDATE)`（0x8ed）在某个时刻不再被应答；此前同样的命令已成功多轮，
+所以不是"格式不对"，更像**固件在某个具体 nl80211 操作后停摆**。
+
+**下一步（按性价比）**：
+1. 给 `0x8ed`/`0x58ed` 的**每次调用点**加一行"谁在调"（用 `dump_stack()` 一次性，或给
+   `mt7615_mcu_add_bss_info`/`mt7615_mac_add_sta` 各加一个计数器并在超时时打印）；
+2. 对齐时间线：20.407 s 那条对应的是 **wpa_supplicant 的哪一步**（14.5 s 启动 → 之后它在做
+   nl80211 的 set_interface/scan）；
+3. 若仍无解，试 §22.4 的 2023 固件（变体不同），或用 `m7642_do_set_eeprom` 变体重测
+   （已知它会破坏后续命令，只用来确认"固件对 eeprom 的处理与 0x8ed 是否同源"）。
