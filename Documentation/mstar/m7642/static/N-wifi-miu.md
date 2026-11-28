@@ -774,3 +774,39 @@ Next, in order: make sure the box is clean before a run, then split the
 IFF_UP step out, log before and after it and run it under give_up() so the
 hang names itself, then follow mac80211's netdev-up path through mt7615_start
 with milestones." && M=$HOME/.local/bin/mihome-ctl; DID=2188570626; timeout 15 $M action --did "$DID" --siid 2 --aiid 1 >/dev/null 2>&1; sleep 10; timeout 15 $M action --did "$DID" --siid 2 --aiid 1 >/dev/null 2>&1; sleep 4; tools/host/tvpower.sh on 2>&1 | tail -1
+
+---
+
+## 16. 2026-11-28 10:5x：wpa_supplicant 交叉编译成功，但**镜像最近三发都没进 `/init`**
+
+### 16.1 编译（`tools/host/build-wpa.sh`，已入库）
+
+| 组件 | 结果 |
+|---|---|
+| libnl 3.9.0 | 静态（core+genl）装在 `~/coding/m7642-build/wifi-tools/nl` |
+| hostap 2.11 | `wpa_supplicant` **11.8 MB 静态** + `wpa_cli`，`-Dnl80211`，`CONFIG_TLS=internal` |
+
+踩掉的坑：命令行 `CFLAGS=` 会冲掉 Makefile 的 `-I../src`（改成 sed 追加）；libnl3 头在
+`include/libnl3/`；defconfig 默认开 D-Bus/readline（sysroot 无 dbus）；hostap 2.11
+**无条件**编 MACsec（工具链内核头太旧，需把该 .c 包进 `#if 0` 并删掉 `drivers.c`
+里的 ops 表项）；WPA3/SAE/EAP 会拉 bignum（`src/tls/bignum.c` 未链接）⟹ 只留 WPA2-PSK。
+
+`initramfs-mt76/etc/wpa_supplicant.conf`（用现厂内核的网络）：
+`ssid="zzz_5G" psk="zcbm2576" key_mgmt=WPA-PSK scan_freq=5180`。
+
+### 16.2 但最近三发（`wf47/48/49`）都是 `RETURNED +20s`、无报告、介质无新记录
+
+`+20 s` 是"正常 Android 启动"的时间，不是我们镜像的节奏；介质里最新的 boot 仍是 48
+（只有一条 wf46 时代的 `scan:` 记录）。也就是说：**镜像没进到 `/init`**，而不是 `/init` 卡住。
+
+已知可疑点（按代价排序，下一会话先查这个）：
+
+1. **初始化镜像从 7 MB 涨到 17.9 MB**（wpa_supplicant+wpa_cli+wscan 约 13 MB）。
+   `check-image.sh` 仍 PASS（`kernel_size` 0x1400800），但**没有验证过这么大的 Image
+   在这台机器上真的起得来**：`wf46` 之前是 7 MB 的镜像，能进 `/init`；`wf47` 起都是大镜像。
+   ⟹ 先用一张**已知能跑**的镜像（`emmc1` 基线）确认盒子/环境没问题，再用**只加
+   wpa_supplicant、不跑它**的镜像试一发（能进 `/init` 就说明是大镜像的问题）。
+2. 顺序与仪器：`/init` 里 assoc 段的 `BB_STEP("assoc: starting ...")` 在 fork 前写，
+   所以只要进了 `/init` 就一定有记录；现在**一条都没有**，进一步说明没进 `/init`。
+3. 电源循环次数很多，`tvstate.sh` 虽然 PASS，但 `recovery slot head` 一直是厂方
+   `8575bff3`（Android 会还原），所以每次都必须先刷再启，不能用手上的旧槽。
