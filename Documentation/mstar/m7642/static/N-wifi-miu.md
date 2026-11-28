@@ -653,3 +653,22 @@ mt7615_register_device(mdev)  ←（在函数后半段）固件下载/启动都�
 下一步：在 `-110` 之后的第一条调用（`mt7615_mac_wtbl_update()` 之后的
 `mt7615_mac_init`/`mt7615_wtbl_init` 收尾）加打印，看超时后到底停在哪；
 同时确认 `_rebb` 固件是否支持 WTBL 命令（`mt7663pr2h.bin` 缺失可能真的是关键）。
+
+### 13.3 `wf36/wf37`：芯片 ID 正常，WTBL 命令**没人应答**（不是超时长度问题）
+
+```
+[1.36] chipid=0x7663 hwrev=0x8b10 -> rev=0x76630010   ← control 读正常
+...
+[7.12] mcu cmd 0x32ed len 8 enter
+[8.15] mcu cmd 0x32ed send ret -110                    ← 1 s 内就放弃
+```
+* `dev->mt76.mcu.timeout` 本来就是 **20 s**（`mt7615/mcu.c:73`），
+  所以这 1 s 是**重试轮次用尽**（`mt7615_mcu_parse_response()` 收到 `skb == NULL`
+  就返回 `-ETIMEDOUT`，并会打印 `Message 000032ed (seq N) timeout`），
+  **不是**"芯片慢、等久一点就好"。
+* ⟹ 芯片**收到了 WTBL_UPDATE 但不回**。
+* 固件只有 `_rebb` 一对（`mt7663pr2h.bin` 在本机任何地方都不存在，
+  设备 `/vendor/firmware/` 也只有厂方格式），`prefer_offload_fw` 翻过来也一样
+  （primary 仍是缺的那个，回退到同一个 `_rebb`）。
+⟹ 下一步要么搞到 mt76 格式的 `mt7663pr2h.bin`（非 rebb），
+要么绕开 WTBL 更新（`mt7615_mac_wtbl_update` 的调用点）验证后面的流程能不能走通。
