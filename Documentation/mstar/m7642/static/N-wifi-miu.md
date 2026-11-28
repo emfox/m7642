@@ -2154,3 +2154,58 @@ up: SIOCSIFFLAGS failed errno=110                            ← 仍然失败
    nl80211 的 set_interface/scan）；
 3. 若仍无解，试 §22.4 的 2023 固件（变体不同），或用 `m7642_do_set_eeprom` 变体重测
    （已知它会破坏后续命令，只用来确认"固件对 eeprom 的处理与 0x8ed 是否同源"）。
+
+## 30. 2026-11-28 19:5x（wifi31–wifi33）：墙是**跨 band 反复切频道**，与固件构建无关
+
+### 30.1 先修正一个命名错误（重要）
+
+上一节我把 `0x8ed` 当成 `BSS_INFO_UPDATE`，**错了**。按 `mt76_connac_mcu.h` 的枚举：
+
+| 命令 | 真实含义 |
+|---|---|
+| **`0x8ed`** | **`CHANNEL_SWITCH`**（`mt7615_mcu_set_chan_info`） |
+| **`0x58ed`** | `TX_POWER_FEATURE_CTRL`（`mt7615_mcu_set_sku_en`） |
+| `0x27ed` | `EDCA_UPDATE`（×4 = 4 个 AC） |
+| `0x46ed` / `0x45ed` / `0x4eed` / `0x2aed` / `0x3eed` | `MAC_INIT_CTRL` / `DBDC_CTRL` / `SET_RX_PATH` / `DEV_INFO_UPDATE` / `PROTECT_CTRL` |
+
+⟹ `up` 之后反复出现的那对是**每次 `set_channel`**（切频道 + 配发射功率），不是 BSS 配置。
+
+### 30.2 `wifi31`：跳过 `sku_en` 没用
+
+`m7642_do_sku_en`（默认跳过 `TX_POWER_FEATURE_CTRL`）后：`up` 仍成功，频道切换次数 7 → **8**，
+然后照样死在一条 `CHANNEL_SWITCH`。⟹ **不是 sku_en**。
+
+### 30.3 `wifi32`：**频道时间线**（决定性）
+
+给 `mt7615_set_channel()` 加了一行"切到哪个频道"的打印：
+
+```
+14.263 set_channel 2412 MHz  → 0x8ed ✓      14.323 up: wlan0 is UP
+14.898 2412 ✓ → 14.914 5180 ✓ → 15.082 2412 ✓        ← 第 1 次扫频往返，全过
+20.146 2412 ✓ → 20.159 5180 ✓ → 20.278 2412 → 发出去了，永不回答
+41.953 Message 000008ed (seq 14) timeout            ← 20.278 那条，20 s 后才浮出
+```
+
+* 墙不是某个固定频道，而是**第二次"2412 → 5180 → 2412"往返的最后一步**；
+* wpa 的配置里已经有 `scan_freq=5180`（SSID `zzz_5G`，5 GHz ch36），所以扫频本身只扫一个频率，
+  但**工作频道默认是 2412**，于是每次扫频都要跨 band 往返一次。
+
+### 30.4 `wifi33`：换 2023 固件，**一模一样**
+
+把 initramfs 里的固件换成包里那份 2023 版（`mt7663_n9_rebb.bin` = 448,440 B，
+构建树 `usr/initramfs_data.cpio` 里已确认）后：`up` 同样成功（5.849 s），
+同样死在 `Message 000008ed (seq 14) timeout`。
+
+⟹ **墙与固件构建无关**（2021 Mobile/E2 与 2023 GEN4M/PC 表现一致），
+换固件这条路可以关掉了。之后已恢复 2021 版（与厂商一致）。
+
+### 30.5 下一步（两条，都针对"跨 band 往返"）
+
+1. **让工作频道一开始就在 5180**，扫频时就不需要跨 band 往返：
+   在 `/init` 里 `up` 之前用 `wpa_cli`/`iw` 无法设置（没有 iw），但可以在 wpa 配置里加
+   `freq_list=5180`（全局），或先让 mac80211 按 5 GHz 配置信道；
+2. **验证"跨 band"是不是触发条件**：把 wpa 配置改成连 2.4 GHz 的 AP（工作频道 2412 与扫频
+   同为 2.4G），若不再跨 band 且能关联 ⟹ 结论成立。
+
+⚠ 顺带记下：`0x8ed` 超时前那条已经 `send ret 0`，说明**固件是"收下但不再回"**，
+与 §24–§29 的模式一致。
