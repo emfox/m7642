@@ -1548,3 +1548,57 @@ wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> ... link/ether b8:ab:62:09:23:7c
 **下一步（明确）**：把 `mt7615_mcu_init()` 的收尾对齐厂商流程 ——
 发完 `start_firmware` 后等 `PATCH FINISH` 事件（mt76 里对应的 MCU 事件/RX 处理），
 并按厂商的做法检查 ready 位；做完再据 §20.5 的判据（`up` 时 `0x7ed`/`0x46ed` 是否 `ret 0`）验证。
+
+### 20.9 ★ 结论反转：**固件是活的，断的是 bulk 传输通道**
+
+在"超时"的那几条命令之前，用**寄存器读**（USB 控制传输，不经 MCU 队列）读 `MT_CONN_ON_MISC`：
+
+```
+cmd 0x3eed  MISC=0x6  n9_rdy=1  fw_state=3
+cmd 0x47ed  MISC=0x6  n9_rdy=1  fw_state=3
+cmd 0x7ed   MISC=0x6  n9_rdy=1  fw_state=3     ← PM_STATE_CTRL
+cmd 0x46ed  MISC=0x6  n9_rdy=1  fw_state=3     ← MAC_INIT_CTRL
+```
+
+* `n9_rdy=1` ＝ 就是 `__mt7663_load_firmware()` 里 `mt76_poll_msec(MT_CONN_ON_MISC,
+  MT_TOP_MISC2_FW_N9_RDY…)` 等的那个位 —— **固件已下载且在跑**；
+* `fw_state=3` ＝ 正常态；
+* **寄存器读全程成功** ⟹ **EP0（控制传输）是好的**；
+* 但 `0x46ed` 的失败是 **bulk OUT 超时**（`send ret -110`），RX 计数也在同一时刻归零
+  ⟹ **bulk IN / bulk OUT 都断了**。
+
+⟹ 这不是"固件死"、也不是"MTK 协议不认"，而是 **EHCI 的 bulk 通道在固件下载（193 × 4 KiB）
+之后失效** —— 正是本仓 RULES §7 记的"bulk transfers never complete"。
+
+| 层次 | 状态 |
+|---|---|
+| USB 枚举 / 描述符 | ✅ |
+| EP0 控制传输（vendored 寄存器读写） | ✅ 全程可用 |
+| 固件下载（bulk OUT，193 块） | ✅ 完成（`start_firmware ret=0`、`n9_rdy=1`） |
+| 下载之后的 bulk IN/OUT | ❌ **全部超时** |
+| 芯片/固件状态 | ✅ `fw_state=3`、`n9_rdy=1` |
+
+### 20.10 下一步（新的焦点：EHCI bulk 通道）
+
+1. **看下载是怎么把通道弄断的**：193 个 4 KiB 的 bulk OUT，若 EHCI 的 async schedule
+   在某个 qTD 上卡住（或 TF 位没清），后续提交就会全部超时——在 `ehci-q.c` 里给
+   `qh_completions`/`qh_urb_transaction` 加计数（每次完成/每次 submit 各一条），
+   看是"提交不再被处理"还是"提交本身就返回 -110"。
+2. **看是否与 `m7642_no_has_tt` / `m7642_no_miu_wait` 有关**：这两个开关是给 wifi 加的
+   USB 侧绕行；先做**去掉它们**的对照（同镜像、只改 bootargs），若 bulk 就不再断，问题定位。
+3. 参考 RULES §7 那条"bulk 不完成"的旧结论与 `vendor-wdt-xiu.md` 的 XIU 记录。
+
+⚠ 已排除：固件缺失（20.1）、`RX_HDR_TRANS`/`PM_STATE_CTRL`/`MAC_INIT_CTRL` 协议不认（20.2/20.9）、
+idle 太久（20.3）、主机 RX 提交路径（20.8）、厂商源码可得性（20.7）。
+
+### 20.11 本阶段镜像用的 bootargs（与 base5 基线不同，按此复现）
+
+```
+console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump
+m7642_init_sleep_ms=5000 m7642_no_has_tt m7642_no_miu_wait m7642_xiu m7642_wdg=60
+m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000
+ramoops.mem_size=0x40000 ramoops.console_size=0x40000
+```
+
+配置：`mk-config.sh --with-fs --with-wifi --wifi-builtin`（md5 `051ed4ad`），
+initramfs：`initramfs-mt76`（含固件 `/lib/firmware/mediatek/mt7663*_rebb.bin`）。
