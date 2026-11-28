@@ -1388,3 +1388,66 @@ m7642_init_sleep_ms=6000 m7642_bblog=5000 m7642_beacon_ms=200 m7642_fs_probe=9 p
 
 日志：`~/coding/m7642/logs/run-base5-153759.log`、`run-base5b-154023.log`；
 镜像 `out/m7642-base5.img`（md5 `5f23c31bde75601bc83ddf49ed40ea91`）。
+
+## 20. 2026-11-28 16:0x：WiFi 回到正题，**关联前的三道墙全部量化了**
+
+前提：§19 的 stub 修复 + §19.5 的合并基线（4 核 / ext4 / eMMC）。WiFi 镜像用
+`mk-config.sh --with-fs --with-wifi --wifi-builtin`（md5 `051ed4ad`）：
+**无线栈全部 `=y` 内置**（initramfs 里没有 `lib/modules`，模块那条路本来就是空的），
+`INITRAMFS_SOURCE=initramfs-mt76`。
+
+### 20.1 第一道墙：固件根本不在 initramfs 里（已修）
+
+```
+mt7663u 1-1:1.2: mediatek/mt7663pr2h.bin not found, switching to mt7663pr2h_rebb.bin
+mt7663u 1-1:1.2: failed to load mediatek/mt7663pr2h_rebb.bin
+```
+
+⟹ `wlan0 up` 直接 `errno=5 (EIO)`。厂商 blob 在 `~/coding/m7642-build/fw-mt7663/`
+（`WIFI_RAM_CODE_MT7663.bin`→`mediatek/mt7663_n9_rebb.bin`，
+`mt7663_patch_e2_hdr.bin`→`mediatek/mt7663pr2h_rebb.bin`，见 confirmed-facts §…），
+`wf59` 那次"清 initramfs"把它们一起删了。放回 `initramfs-mt76/lib/firmware/mediatek/` 后
+固件下载成功（`-> start_firmware ret=0`，fwdl 193 块）。
+
+### 20.2 第二道墙：`RX_HDR_TRANS` 之后固件**彻底不应答**（已定位，有开关）
+
+在 `mt76/mcu.c` 的 RX 入口加 trace 后（`m7642: mcu rx len .. head ..`），probe 期
+一共收到 **11 个** MCU 事件，然后全静默：
+
+| 命令 | 名称 | 结果 |
+|---|---|---|
+| `0x10` / `0x1` / `0x2` / `0x7`(len 4) | — / PM_STATE_CTRL | ✓ 有应答（`1c0000e0..`） |
+| `0x21ed` | EFUSE_BUFFER_MODE | ✓ 有应答（`240000e0..`） |
+| `0x3eed` | PROTECT_CTRL | 迟到 1.4 s 才回 |
+| **`0x47ed`** | **RX_HDR_TRANS** | `ret 0` 之后**再无任何 RX** |
+| `0x7ed`(len 32) | PM_STATE_CTRL（`up` 时） | ✗ 超时 -110 |
+| `0x46ed` | MAC_INIT_CTRL | ✗ 超时 -110 |
+
+跳过 `RX_HDR_TRANS`（`m7642_no_skip_rx_hdr_trans` 可关）后 **PM_STATE_CTRL 立刻通了**
+（`send ret 0`）⟹ 就是这条命令把固件搞死，和 `del_wtbl_all` 同一类。
+EAPOL 的 RX 头转换因此暂时缺失（4 次握手会用到），以后要用别的方式补。
+
+### 20.3 第三道墙：`MAC_INIT_CTRL` 超时 + wpa_supplicant 硬挂（未解）
+
+* 跳过 `RX_HDR_TRANS` 后，`up` 卡在 `MAC_INIT_CTRL`（`0x46ed`）→ 仍是 `errno=110`，
+  而且 `up` 一共花了 **23 s**（PM 与 MAC_INIT 之间还有约 22 s 没有任何 MCU 输出，待查）；
+* 这一发（`wifi7`）在 `assoc: starting wpa_supplicant` 之后**硬挂**（227 s 不回来、要断电）；
+  而 `wifi4/5/6`（固件早已沉默、`up` 2 s 就失败）都**不挂**。
+  ⟹ "挂"与"固件活着 + 射频真的动起来"相关，正是历史上那个"第一次 RF 动作就挂"，
+  但现在**可以复现、且能拿到挂之前落盘的 dmesg**（`/init` 在动手前 `bb_dump_dmesg()`）。
+
+### 20.4 现在的工件与判读习惯
+
+| 镜像 | 内容 | 结果 |
+|---|---|---|
+| `wifi3` | 无线内置 + 固件刚放回 | `up` EIO→**ETIMEDOUT**，不挂 |
+| `wifi4` | + `init_sleep_ms=5000`（原来 45000） | 不挂；`wlan0` MAC 正常 |
+| `wifi5` | + 容忍 PM 超时 | `up` 2.1 s 失败（下一条也超时） |
+| `wifi6` | + MCU RX trace | 证明 11 个 RX 事件后静默 |
+| `wifi7` | + 跳过 `RX_HDR_TRANS` | PM 通了、MAC_INIT 超时、**挂** |
+
+⚠ `init_sleep_ms` 从 45000 降到 5000 是**关键**：45 s 的空闲会让整机在 wpa 阶段硬挂，
+5 s 就不会 —— 之后所有 WiFi 实验都用短 sleep。
+
+⚠ 下一个要回答的问题：`MAC_INIT_CTRL` 为什么超时（超时值？命令内容？还是固件在
+`0x3eed` 之后就已经半死？），以及那 22 s 空白里驱动在干什么。
