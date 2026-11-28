@@ -3186,3 +3186,49 @@ boot  user_last  kern_last
 
 `git status` 里有 **538 个未跟踪的 `logs/*.log`**，把"树干净"这个单变量信号淹没了。
 已加 `.gitignore: logs/`，并把 `--with-net` 的 `INITRAMFS_SOURCE` 改动与 `init.c` 一起入库。
+
+## 45. 2026-11-29 02:5x：**RX 一直是中断驱动的**（轮询是多余的，已删除）
+
+### 45.1 触发这次排查的原因
+
+§43 里我写"RX 用 5 ms 定时器驱动环（不依赖中断）"。用户问："现在是轮询？那应该改成中断吧"。
+照这个方向一查，结论和我原来的说法**相反**。
+
+### 45.2 判据：把定时器彻底关掉，ping 依旧通
+
+`net74`（`if (0) m7642_rx_poll_start()`，即**完全不启动轮询**）：
+
+```
+paths: irq_entries=0 irq_rx=0 timer_rx=0        ← 我加的两条路径计数器都是 0
+ping: reply 40 bytes, icmp type 0               ← 但 ping 通
+stats: rx_b 9249 → 9672 → 10871                 ← rx_bytes 在涨
+irq[late]: 15: 28 … GICv2 41 Level eth0         ← 中断在计数（29 s，ping 之前）
+```
+
+⟹ **收包由中断路径完成**：厂商 handler 每次中断把整个环排空（所以中断次数不多但能收几百帧）。
+5 ms 定时器是我在"handler 好像不跑"的误判下加的，一直在空转。
+
+**真正让中断路径能用的是前面那批修改**：描述符区线性映射 + 显式 cache 维护
+（否则 handler 里跑起来也读不到环）。`net75`（删掉轮询）两跑全绿：boot 188/189，
+各 8 条 `icmp type 0`，均正常返回。
+
+### 45.3 顺带挖出的两个硬事实（都写进 RULES 了）
+
+1. **MStar 寄存器是"按号寻址"**：`address = base + (reg << 1) - (reg & 1)` ⟹ **寄存器 N 在字节 2N**。
+   我前面按裸偏移读 0x24/0x28/0x30 得到的 "ISR=0x6540 / IER=0x1fb8 / IMR=…" **全是隔壁寄存器**。
+   按号读才是：`RBQP(0x18)@0x30`、`ISR(0x24)@0x48`、`IER(0x28)@0x50`、`IMR(0x30)@0x60`。
+2. **中断寄存器写不进去（也不需要）**：`IER` 读作 0；驱动写 `0xffff` 读回不变；
+   userspace 经 `/dev/mem` 写**任何**寄存器都不生效（读正常）。而 RX 照样工作 ⟹ 这条路不依赖 IER 的 RX 位。
+
+### 45.4 当前有线实现的真实形态
+
+| 环节 | 机制 |
+|---|---|
+| 链路/PHY | SoC 内部 PHY（Albany），`carrier=1` |
+| TX | `ndo_start_xmit` → bounce buffer（`dcache_clean_poc`）→ TAR/TCR |
+| **RX** | **中断**（GIC SPI 9，INTC 解屏蔽）→ 厂商 handler → 排空整个环；**无轮询** |
+| 描述符区 | 线性映射页 + 显式 cache 维护（inval/clean） |
+| 校验和 | 不用硬件卸载（栈自己算） |
+
+> 遗留：`m7642_rx_poll_*` 的函数体还在源码里但已无人调用（后续可删）；
+> `ISR` 的 RX 位（DONE/RCOM）在本机没观察到，handler 里那处调用作为兜底保留。
