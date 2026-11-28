@@ -15,7 +15,7 @@ initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差�
 | 1 零风险扫描 | ✅ | 11 个分区全 ext4；厂 DTB 已提取 |
 | 2 长时运行 | ⬜ 未做 | 观测通道已就绪（见 §三） |
 | 3 reboot | ✅ | `arch/arm64/kernel/m7642-restart.c`（AEON_SW_RESET） |
-| 4 网络 / WiFi | 🟡 驱动通、关联未通（早期猝死已修，§二） | [static/N-wifi-miu.md](static/N-wifi-miu.md) §19 |
+| 4 网络 / WiFi | 🟡 **`up` ✅、扫描 ✅（39 ms/5–11 BSS）、数据帧 TX ✅；认证阶段 MCU 端点被毒住**（§N 28–35） | [static/N-wifi-miu.md](static/N-wifi-miu.md) §35 |
 | 5 ext4 / 根文件系统 | ✅ **已并入合并基线 base5** | [static/L-ext4-path.md](static/L-ext4-path.md) |
 | — 多核（SMP） | ✅ 4 核 | [static/M-smp-psci.md](static/M-smp-psci.md) |
 
@@ -42,6 +42,24 @@ initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差�
 DTS 里加 `psci` 节点 + `enable-method = "psci"`，并**去掉 bootargs 里的 `maxcpus=1`** ⟹
 `PSCIv1.0 detected`、`CPU1/2/3 Booted`、4 核。厂方本就走 PSCI（`tee_mode=optee`），邮箱那套
 在本机从未被 arm 过 —— 见 M 文 §5。
+
+### WiFi（2026-11-28 晚，最新状态见 N 文 §28–§35）
+
+**做到的**：固件下载 → 芯片初始化 → **`ip link set wlan0 up` 成功**（首例）→
+nl80211 初始化 → **扫描 39 ms 拿到 5–11 个 BSS** → 选中 AP → 组 RSN/WPA IE 与 PSK →
+**数据帧（probe）发送与完成都正常**（`tx submit ret 0` / `tx done status 0`）。
+
+**没做到的**：认证帧。wpa 发出 `NL80211_CMD_AUTHENTICATE` 后，**扫描后的第一次
+`CHANNEL_SWITCH` 就没人应答**（20 s 后才浮现超时），随后 **MCU 的 bulk OUT 端点全线 -110**，
+而**同一时刻数据端点仍然健康** ⟹ 是"单端点被毒住"（§11.6 的模式），不是芯片死了。
+
+**下一步（二选一，都写在 N 文 §35.3）**：
+1. `-ETIMEDOUT` 后 `usb_reset_endpoint()`（或整设备 `usb_reset_device()`）把端点拉回来；
+2. 减少切频道次数（避免扫描风暴）。
+
+⚠ 仪器教训（都已改）：wpa 的日志**必须**用 `-f <file>`（这个构建默认发 syslog，initramfs 没有 `/dev/log`）；
+逐条写介质（每条一次 fsync）会把机器拖挂，wpa 日志只留尾部 40 行；
+窗口内每 10 s 只落 ring 尾部 6 KB（`t:` 前缀）。
 
 ### WiFi 驱动层
 
