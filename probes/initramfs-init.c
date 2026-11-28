@@ -1291,6 +1291,23 @@ bb_out:
 int main(void)
 {
 	static struct report r;
+
+	/* Boot marker: prove /init started even if every medium write fails.
+	 * Without this, a run where bb_open() cannot reach the eMMC looks
+	 * exactly like "the kernel died before userspace" (see
+	 * static/N-wifi-miu.md 16.16). */
+	{
+		void *m = map_pa(REPORT_PA, 0x1000);
+
+		if (m) {
+			uint32_t *w = m;
+
+			w[0] = 0x4d373634;	/* "M764" */
+			w[1] = 9;		/* ver 9: /init started */
+			w[8] = 1;		/* non-zero so a reader does not call it empty */
+			msync(m, 0x1000, MS_SYNC);
+		}
+	}
 	static char buf[LOG_MAX];
 	long n;
 
