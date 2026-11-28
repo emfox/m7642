@@ -2508,3 +2508,47 @@ net: eth0 mac=00:00:00:00:00:00        ← ★ 网口出现了
   `m7642_wpa` 开关、尾部周期落盘）在 net 镜像里**不存在**——写测试脚本时要先确认 initramfs 是哪一份；
 * 厂商驱动的 `early_param("m7642_emac_late")` 会打印 `Malformed early option`（因为它按 `k=v` 解析），
   但功能生效；要消除这条噪声得改用 `strstr(boot_command_line, ...)`。
+
+### 36.7 net10–net13：**`carrier=1` —— 有线链路起来了**
+
+| 镜像 | 改动 | 结果 |
+|---|---|---|
+| `net10` | ①DT `local-mac-address = [2c e0 32 54 eb a8]`；②net 档的 `INITRAMFS_SOURCE` 改指 `initramfs-mt76`（带 carrier 打印） | `mstar-emac: MAC from DT 2c:e0:32:54:eb:a8`、`eth0` 有正确 MAC |
+| `net11` | `/init` 增加"延迟窗口之后再枚举一次网卡"（`net_dump_links("late")`） | `eth0` 存在，但 `carrier`/`speed` 读不到（接口还 down） |
+| `net12` | `/init` 先 `SIOCSIFFLAGS=IFF_UP` 再读链路 | `eth0: brought up`，但 **`carrier=0`** |
+| `net13` | **`-DCONFIG_ETHERNET_ALBANY=1`** | **`carrier=1`** ✅ |
+
+### 36.8 ★ 关键发现：这块板子的 PHY 是 **SoC 内部 PHY**
+
+厂商 HAL 的 MDIO 读有两条路径：
+
+```c
+#if defined(CONFIG_ETHERNET_ALBANY) && !defined(CONFIG_MSTAR_ARM_BD_FPGA)
+    phys_addr_t uRegBase = INTERNEL_PHY_REG_BASE;   /* 内部 PHY，寄存器直接映射 */
+    ...  *(u32*)(uRegBase + address*4) ...
+#else
+    ... 走 EMAC 自己的外部 MDIO 寄存器 ...
+#endif
+```
+
+`INTERNEL_PHY_REG_BASE = RIU_REG_BASE + ((REG_ALBANY0_BANK*0x100)<<1)` —— **PHY 在 SoC 内部**
+（代号 "Albany"），PHY 地址 0，寄存器直接内存映射，**不需要外部 MDIO/外部芯片**。
+
+我们原来没定义 `CONFIG_ETHERNET_ALBANY` ⟹ 走外部 MDIO ⟹ PHY 永不应答 ⟹ `carrier=0`。
+
+### 36.9 现在的状态
+
+| 项 | 状态 |
+|---|---|
+| `eth0` 注册 | ✅ |
+| MAC | ✅ `2c:e0:32:54:eb:a8`（DT 提供，与厂内核一致） |
+| `carrier` | ✅ **1**（网线插着，100 Mbps 内部 PHY） |
+| `speed` | 读不到（驱动的 ethtool 接口没填 `get_link_ksettings`，需要补） |
+| IP / ping | ⬜ 下一步：`/init` 配静态 IP（`SIOCSIFADDR`）后发 ICMP，验证收发 |
+
+### 36.10 下一步
+
+1. `/init`：`SIOCSIFADDR` 配 `192.168.10.61/24`，再发 ICMP echo 到网关（`192.168.10.1`），
+   用 `statistics/rx_bytes` 是否有回应作判据；
+2. 补驱动的 `get_link_ksettings`（或直接读 `MDev_EMAC_update_linkspeed` 的结果）把 speed/duplex 暴露出来；
+3. 成功后把 `net` 档并进基线（`--with-net` 的 config md5 已记在 `.meta`）。
