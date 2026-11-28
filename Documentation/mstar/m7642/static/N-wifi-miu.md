@@ -3136,3 +3136,53 @@ tools/host/bb-read.sh                   # 读介质黑匣子（boot 号 +1 才�
   目前靠 5 ms 轮询，功能可用。
 * `speed`/`duplex` 未通过 ethtool 暴露（`carrier` 已可用）。
 * 尚未接 DHCP / 上层协议栈测试（静态 IP + ICMP 已足够证明通路）。
+
+## 44. 2026-11-29 02:2x：**"运行末尾偶发挂死"已定位并修好**（不是驱动，是仪器）
+
+### 44.1 定位方法：把"内核死了"和"用户态/介质死了"切开
+
+对介质里每个 boot 取两类时间戳：`/init` 写的记录、以及 dmesg 行里的**内核时间**：
+
+```
+boot  user_last  kern_last
+ 168    60.4 s     53.6 s
+ 172    60.3 s     56.0 s        ← 挂死的发
+ 176    54.5 s     50.2 s        ← 正常返回的发
+```
+
+时间戳几乎一样 ⟹ 不是"某一发跑得更久"。**差别在最后写到哪里**：
+
+| boot | 最后一条记录 | 结论 |
+|---|---|---|
+| 172（挂死） | `emacreg[after-ping]`（60.3 s） | 之后**一条都没有** ⟹ 死在"最终转储"这一步 |
+| 176（正常） | `dmesg: 164 chunks written` + `tail: 80 lines`（54.5 s） | 转储完成，随后交接 |
+
+### 44.2 根因：`bb_dump_dmesg()` 逐条 `fsync` 的密集 eMMC 写
+
+每条介质记录的成本是 **pread 头(512 B) + 写 `/dev/kmsg` + pwrite(512 B) + fsync ≈ 30 ms**；
+65493 B 的 dmesg 切成 **164 条** ≈ **5 s 不间断的 eMMC 写**。这段时间里机器偶尔直接卡死
+（boots 168–175 连续 8 发都停在同一位置），而且 `/init` 里的 `wdt_disarm()` 还没执行。
+
+### 44.3 修法（两处，都在 `/init`）
+
+1. **批量模式**：转储期间 `bb_bulk=1` —— 不镜像 `/dev/kmsg`（顺带不再污染要抓的 ring），
+   逐条不 fsync，**末尾一次 fsync**；每 32 块留一条 `dmesg: N/164 chunks` 进度标记。
+2. **DRAM 先、介质后**：报告页（`REPORT_PA`）与 `LOG_PA` 先写好（不碰 eMMC），
+   这样即使转储再卡住，**判定信息已经落在内存里**，只会丢 dmesg 文本。
+
+实测（net65）：
+
+```
+40.397 dmesg: dumping 65493 bytes to the medium
+40.449 dmesg: 32/164 chunks
+40.457 dmesg: 160/164 chunks
+40.516 dmesg: 164 chunks written          ← 0.06 s（原来 ~5 s）
+44.789 tail: 80 lines
+```
+
+**两发连续正常返回**（boot 177 / 178，均 `RETURNED`，各 8 条 `icmp type 0`，`rx_b` 5957 / 7230）。
+
+### 44.4 顺带修掉的仓库卫生问题
+
+`git status` 里有 **538 个未跟踪的 `logs/*.log`**，把"树干净"这个单变量信号淹没了。
+已加 `.gitignore: logs/`，并把 `--with-net` 的 `INITRAMFS_SOURCE` 改动与 `init.c` 一起入库。
