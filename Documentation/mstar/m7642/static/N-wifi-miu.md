@@ -853,3 +853,23 @@ boot 49: 45.53s assoc: starting wpa_supplicant on wlan0    ← 之后一条都�
 2. **依赖硬件看门狗兜底**：bootargs 里已有 `m7642_wdg=60`；如果挂死发生在带中断的上下文，
    60 s 后会 panic → 交接 → 能读 DRAM 页。每发之前务必 `tvpower.sh status` 确认箱子干净
    （今晚有两次是"上一发的挂死"让下一发白跑）。
+
+### 16.6 `wf52`（wpa_supplicant 的 `-dd` 输出接进 `/dev/kmsg`）：又没起来
+
+```
+wf52: RETURNED +20s, 报告页空, 介质 newest boot 仍是 49（无新记录）
+```
+
+`+20 s` = Android 正常启动；`emmc1` 在同一时段反复 RAN ⟹ **盒子没问题，是 wifi 树的镜像
+这几发没有被启动了**（`wf49` 能进、`wf50/51/52` 不能，且 `wf50` 已经去掉过大二进制）。
+
+这条现象本身现在比 WiFi 的射频问题更优先，因为它让每一次实验都变成赌博。可疑点（下一会话按序查）：
+
+1. **镜像体积 × 分区状态**：wifi 镜像 17.9 MB / 11.3 MB，`emmc1` 6.9 MB；
+   都在 `kernel_size` 0x1400800 之内，但**没有核对过 mboot 从 recovery 分区读到 RAM 的那一段
+   是否真的一字不差**（`run-image.sh` 只校验槽前 4 MiB，`FAST=1` 时更少）。
+   ⟹ 下次先 `FAST=0` 跑一发 wifi 镜像，让整槽 32 MiB 都校验。
+2. **Android 会还原 recovery 槽**（`tvstate.sh` 里 `recovery slot head` 一直是厂方 `8575bff3`）：
+   如果还原发生在"我们刷完→重启"之间，mboot 载到的就是厂方 recovery（它进 Android，
+   于是 `+20 s` 无报告）。⟹ 刷完立刻 `dd` 回读槽头并比对 md5，再重启。
+3. `/init` 之前那条 `BB_STEP("assoc: starting ...")` 是"进没进 /init"的判据：现在为 0 条 ⟹ 没进。
