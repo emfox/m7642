@@ -1651,3 +1651,66 @@ initramfs：`initramfs-mt76`（含固件 `/lib/firmware/mediatek/mt7663*_rebb.bi
 2. **EHCI + QH 快照**：同样从 `/init` 读 `USBCMD`/`USBSTS`/`ASYNCLISTADDR`/`PORTSC`，
    以及 bulk QH 的 `hw_token`/`hw_qtd_next`/`hw_bufp[0]`。
 3. 若 1 判定"固件停"，再换 **linux-firmware 的 mt7663 固件**做对照（假设 C）。
+
+## 22. 2026-11-28 17:2x：厂商源码包到手后的静态核对（仍不动设备）
+
+包：`MT7663 USB WiFi驱动源码包（含适配海思3531的aarch64交叉编译Makefile）.zip`
+（3,698,480 B，sha256 `bcc17cf7…`）。**不入库**，解包留在
+`~/coding/m7642-build/ref/vendor-wifi/pkg/`（MTK 驱动是闭源转售件，授权不明，只作参考）。
+
+### 22.1 包里到底有什么（先纠正预期）
+
+| 内容 | 说明 |
+|---|---|
+| `MT766x_Wi-Fi_Driver_Guide_v2.8.pdf`（2.97 MB） | **配置参数手册**（2.1.x 逐项讲 `wifi_mt7663.cfg` 的每个字段）+ 上手流程（§3.3 看 FW/patch 版本、§4 `insmod` + `wpa_supplicant`）。**没有 MCU 协议/寄存器时序**——以后别再指望它 |
+| `wlan_driver_f06ba7a_original/` | **只有 13 个 .c + 95 个 .h**：`chips/common/fw_dl.c`、`chips/mt7663/mt7663.c`、`chips/connac/connac.c`、`common/wlan_lib.c` … —— **没有 USB 传输层（usb_main/usb_data）、没有 HAL 寄存器层（hal.c）** |
+| `FW/` | 2023 版固件（见 §22.4） |
+| `bt_driver/`、`wifi_mt7663.cfg`、`release_note_20230421.xlsx` | BT/配置/版本说明 |
+
+### 22.2 厂商的初始化握手（`chips/common/fw_dl.c`，源码实证）
+
+```
+wlanDownloadFW():
+  Check ready_bits(=0x…) ; 若"Wi-Fi 已开"→ 先 wlanPowerOffWifi() + nicpmWakeUpWiFi() + HAL_HIF_INIT()
+  HAL_ENABLE_FWDL(TRUE)
+    downloadPatch()        ← patch 下载（内有 patch 信号量仲裁）
+    downloadFirmware(N9)   ← N9 下载
+  HAL_ENABLE_FWDL(FALSE)   ← ★ 下载完把 FWDL 模式关掉
+
+wlanPatchIsDownloaded(): 最多 50 次 × (100 ms + 发 PATCH_SEMAPHORE_CONTROL + 等事件)
+wlanPatchSendComplete(): 发 INIT_CMD_ID_PATCH_FINISH（ucCheckCrc=0）
+ready bits: mt7663 用 WIFI_FUNC_NO_CR4_READY_BITS = BITS(0,1)（mt7668 是 BITS(0,2)）
+```
+
+### 22.3 我们树里已经有的 / 没有的
+
+| 项 | 状态 |
+|---|---|
+| patch 信号量 | ✅ 有：`mt7615/mcu.c:1289` "Failed to get patch semaphore"、`:1326` release |
+| patch + N9 下载、`start_firmware` | ✅ 有（实测 193 块全过、`ret=0`） |
+| "ready" 轮询 | ✅ 有，但**位置不同**：我们读 `MT_CONN_ON_MISC` 的 bit2（`MT_TOP_MISC2_FW_N9_RDY`），厂商读另一个函数的 bits[0:1] |
+| **`HAL_ENABLE_FWDL(FALSE)`——下载完关掉 FWDL 模式** | ❓ 我们树里只看到 FWDL **队列**（`MT_MCUQ_FWDL`），没有这个寄存器级的开/关 |
+| "Wi-Fi 已开则先断电重来" | ❌ 无（我们是判断 `FW_N9_RDY` 已置位就直接 `-EIO` 返回） |
+
+⟹ 新增两个可查的点（都不需要改协议）：
+* **H-D**：下载完是否要把 FWDL 模式位清掉（厂商明确做了，我们没找到对应代码）；
+* **H-E**：ready 位的寄存器/掩码是否用错了地方（两条路径都在"能过"的范围内，但语义可能不同）。
+
+### 22.4 固件：包里那份**不是**设备在跑的那份（重要的静态差异）
+
+| | 设备上（我们现在用的） | 包里（2023-04） |
+|---|---|---|
+| N9 | `…MT7663_E2_ASIC_ROM_RAM_**Mobile**-20211230093401`，445,800 B，md5 `4fdb777b…` | `…GEN4M_MT7663_**PC**-20230421163103`，**448,440 B**，md5 `d93b4d7b…` |
+| ROM patch | `…_e2_…` 278,558 B，md5 `05756a5a…` | `…_e2_…` 278,558 B，md5 `de0c93f3…` |
+
+* 两份**都是 e2 修订**，但**平台变体不同**（Mobile/E2 vs GEN4M/PC）、构建日期差两年多；
+* 2023 那份已按 mainline 命名备好：`~/coding/m7642-build/fw-mt7663-2023/mediatek/`
+  （`mt7663_n9_rebb.bin` / `mt7663pr2h_rebb.bin` / `mt7663_eeprom.bin`）；
+* ⚠ **变体不同**，不是"更新更好"那么简单：先用它做 A/B 有失败风险（可能根本不是这块 ASIC 的镜像），
+  优先度低于 §21.5 的只读探测。
+
+### 22.5 这一轮之后的优先顺序（都不需要动设备就能准备）
+
+1. **§21.5 的两条只读探测**（固件心跳 + EHCI/QH 快照）——仍是首选，能直接分开"固件停"与"QH 卡"；
+2. 若确认"固件停"：先试 **H-D（FWDL 模式位）**，再试 2023 固件 A/B；
+3. 仍不行：把 `mt7615` 的 N9 ready 判定按厂商语义核一遍（H-E）。
