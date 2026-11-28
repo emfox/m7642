@@ -40,12 +40,60 @@ PY
 # arithmetic then fails and silently falls back to a stale constant.
 KOFF=$(printf '%s\n' $DEFS | sed -n 's/^-DKIMAGE_OFFSET=//p' | head -1)
 KOFF=${KOFF:-0xffffffc05fd80000}
-SAVE_VA=${SAVE_VA:-0xffffffc08061a000}
-TABLE_VA=${TABLE_VA:-0xffffffc080601000}
+# SAVE/CHECKPOINT storage comes from real .bss symbols (m7642-handover.c).
+# They used to be hard-coded (0xffffffc08061a000 / 0xffffffc080601000) because
+# those happened to land in .bss at the time.  As the kernel grew they moved
+# into .init.data, i.e. into the built-in initramfs, and the stub's boot-time
+# save record destroyed 24 bytes of the gzip archive -> unpack_to_rootfs()
+# returned "junk within compressed archive" -> panic_show_mem() panicked from an
+# async work item in the first millisecond -> silent death with no /init and no
+# records (measured 2026-11-28 at VA 0xffffffc08061a610 / PA 0x208b9f96).
+resolve_sym(){
+	# System.map prints addresses without a 0x prefix; the arithmetic below
+	# needs one (a bare token is a python NameError, not a number).
+	a=$(awk -v s="$1" '$3 == s { print $1; exit }' "$SYSMAP")
+	[ -n "$a" ] && echo "0x$a"
+}
+SAVE_VA=${SAVE_VA:-$(resolve_sym m7642_handover_save)}
+TABLE_VA=${TABLE_VA:-$(resolve_sym m7642_handover_table)}
+[ -n "$SAVE_VA" ] || {
+	echo "ERROR: m7642_handover_save missing from $SYSMAP" >&2
+	echo "       (kernel needs arch/arm64/kernel/m7642-handover.c)" >&2
+	exit 1; }
+[ -n "$TABLE_VA" ] || {
+	echo "ERROR: m7642_handover_table missing from $SYSMAP" >&2; exit 1; }
 SAVE_PA=$(python3 -c "print(hex($SAVE_VA - $KOFF))")
 TABLE_PA=$(python3 -c "print(hex($TABLE_VA - $KOFF))")
 printf 'save %s->%s  table %s->%s  (KOFF=%s)\n' \
        $SAVE_VA $SAVE_PA $TABLE_VA $TABLE_PA $KOFF
+# Hard assertion: both blocks must be inside the image, in .bss, and must not
+# overlap the built-in initramfs.  This is the check whose absence cost a whole
+# afternoon of "the kernel dies before /init".
+python3 - "$SYSMAP" "$SAVE_VA" "$TABLE_VA" <<'PYCHK'
+import sys
+syms = {}
+for line in open(sys.argv[1]):
+    p = line.split()
+    if len(p) == 3:
+        syms[p[2]] = (int(p[0], 16), p[1])
+text = syms["_text"][0]
+end = syms["_end"][0]
+ir_s = syms.get("__initramfs_start", (0, ""))[0]
+ir_sz_sym = syms.get("m7642_initramfs_size_probe", (0, ""))[0]
+bad = 0
+for sym, name, va in (("m7642_handover_save", "save", int(sys.argv[2], 16)),
+                      ("m7642_handover_table", "table", int(sys.argv[3], 16))):
+    if syms.get(sym, (0, ""))[1] not in ("b", "B"):
+        print("ASSERT FAIL: %s is %r, not .bss" % (sym, syms.get(sym, (0, '?'))[1])); bad = 1
+    lo, hi = va, va + 0x1000
+    if not (text <= lo and hi <= end):
+        print("ASSERT FAIL: %s %#x..%#x outside the image" % (name, lo, hi)); bad = 1
+    if ir_s and ir_s <= lo < ir_s + 0x200000:
+        print("ASSERT FAIL: %s %#x overlaps __initramfs_start %#x" % (name, lo, ir_s)); bad = 1
+print("handover storage: save=%#x table=%#x  image=%#x..%#x  initramfs>=%#x"
+      % (int(sys.argv[2], 16), int(sys.argv[3], 16), text, end, ir_s))
+sys.exit(bad)
+PYCHK
 SYMDEFS=""
 i=0
 for spec in ${READOUT_SYMS:-}; do
