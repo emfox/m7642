@@ -5,6 +5,74 @@
 > 11-27 一天的**逐发实测记录**（每发的 env、命令、读数）在
 > [static/F-run-2026-11-27.md](static/F-run-2026-11-27.md) —— 出现"和文档不一致"时先去那里比。
 
+## ★ 2026-11-28 交接（先读这一节，下面全是历史）
+
+### 一句话
+
+**`emmc1` 基线仍然是好的（13:10 复验 RAN）。** 这一晚解决了两个目标、把第三个推到只剩一条
+内核配置问题：
+
+| 目标 | 状态 | 证据 |
+|---|---|---|
+| ext4 / 文件系统（目标 5） | ✅ **完成** | `bbf11`：`mount p26 rw` → 写 4 KiB → `fsync` → 读回 **diff=0** → unlink → 卸载 → 重挂；`static/L-ext4-path.md` §12 |
+| SMP 4 核（目标 3 的延伸） | ✅ **完成** | `smp2`：`PSCIv1.0 detected` + `CPU1/2/3 Booted` + `SMP: Total of 4 processors activated`；`static/M-smp-psci.md` §5 |
+| WiFi（目标 4） | 🟡 **驱动通了、关联没通** | `wf43`：`wlan0` 注册，MAC `b8:ab:62:09:23:7c`；`static/N-wifi-miu.md` |
+
+### WiFi 现在到底卡在哪（一句话）
+
+固件下载/启动、芯片初始化、`wlan0` 都好了；**但从"基线 + 只打开 `CONFIG_NET=y`"起，
+内核就进不了 `/init`**（8.2 MB，`wf62/63`；对照：同一时段基线 `emmc1` RAN）。配置 diff 只有
+92 项、全是网络栈自己的。**在继续二分 `CONFIG_NET` 之前，必须先跑 `wf64` 判定下面这条**——
+否则会把"仪器失效"误判成"内核挂了"。
+
+### 下一步就三发（顺序固定）
+
+1. **`wf64`（已构建好）**：基线 + `CONFIG_NET` + 新版 `/init`（开头往 **DRAM 报告页**写
+   `M764`/`ver=9`）。判据：
+
+   | 报告页 | 介质 | 结论 | 之后 |
+   |---|---|---|---|
+   | 有 `M764` | 无记录 | 内核活着、`/init` 跑了 ⟹ **eMMC 仪器通道坏了**（`bb_open`） | 修仪器，别再改内核 |
+   | 无 | 无记录 | 内核死在 `/init` 之前 ⟹ 才轮到 `CONFIG_NET` | 走第 2 步 |
+
+2. **二分 `CONFIG_NET`**：每次只加一项，判据仍只有一条（`/init` 有没有写第一条介质记录 /
+   报告页有没有 `M764`）：`NET` → `+NETDEVICES` → `+PACKET,UNIX` → `+WLAN,CFG80211,MAC80211`
+   → `+MT7663U` → `+INET`（要 IP 时才需要）。
+3. **关联**：内核能进 `/init` 后，`/init` 已经会 `mount p26`（`ext4,MS_RDONLY,"noload"`，**实测可挂**）
+   并执行 **`/mnt/local/tmp/wifi/wpa_supplicant`**（真 wpa_supplicant 2.11，静态；已推到
+   `/data/local/tmp/wifi/`，配置 `zzz_5G` / `zcbm2576`）。它的 `-dd` 输出接在 `/dev/kmsg` 上。
+
+### 这一晚新增的工具/事实（别重复造）
+
+* **介质黑匣子**：`/init` 逐步写 eMMC（`p12` blk 504/505/520..1543），`tools/host/bb-read.sh` 解码，
+  会直接指出"哪一步没有结果"。**读之前不要 `--clear`**（会重置 boot 号），并且**要在
+  `run-image.sh` 之后另开一条命令读**（读早了会看到上一发的数据 —— 这一晚误判过两次）。
+* **DRAM 启动标记**（`ver=9`）：`/init` 第一件事写报告页，用来区分"没进 `/init`"与"介质写失败"。
+* **`give_up()`**：可疑调用放子进程 + 超时，父进程把 dmesg 写介质再复位；配合 `m7642_wdg=60` 兜底。
+* **`tools/host/build-wpa.sh`**：交叉编译 libnl 3.9 + hostap 2.11（静态、`-Dnl80211`、只留 WPA2-PSK），
+  产物进 `/data`，内核保持最小。
+* **`m7642_no_miu_wait` / `m7642_no_has_tt` / `m7642_ehci_dbg` / `m7642_skip_del_wtbl`**：
+  四个已落地的开关（前三者都已 A/B 排除，最后一个是 WiFi 能起来的关键修复）。
+
+### 构建树怎么选（重要）
+
+| 树 | 用途 | 状态 |
+|---|---|---|
+| `kernel/linux-735-base` | **基线**（`emmc1`），`mk-config.sh --check` 必须过 | 好 |
+| `kernel/linux-735-fs` | 文件系统实验（`mk-config.sh --with-fs`：ext4+tmpfs+quota+关写缓存） | 好 |
+| `kernel/linux-735-wifi2` | **新的 WiFi 树**：`mk-config.sh --with-wifi` 现在从**基线**起 + 网络/无线链 | 用它，别再用 `linux-735-wifi` |
+| `kernel/linux-735-wifi` | 旧 wifi 树，反复改配置后不可靠 | 弃用 |
+
+`preflight.sh` 里 `linux-735-wifi` 的"effective config"哈希已经跟不上了 —— 用 `wifi2` 时
+要么把它加进 preflight 的对照表，要么临时用 `SKIP` 的等价手段（**不要盲刷**）。
+
+### 三条新的血账（都已写进 RULES §7）
+
+1. **读介质要晚一步**：`run-image.sh` 结束后再单独读；否则读到上一发的数据（两次误判由此而来）。
+2. **上一发的挂死会让下一发白跑**：每发之前 `tvpower.sh status` 必须是 `android: up`。
+3. **别为了"跑通工具"把 userspace 塞进 initramfs**：userspace 放 `/data`，内核保持小；
+   这一晚因为塞了 13 MB 二进制，浪费了四、五发在"镜像起不来"上。
+
 ## 〇、一句话现状
 
 **当前基线 = `emmc1`（eMMC 读写完整）。** 设备上 Android 正常；实验失败**一次断电即回 Android**（env 自愈）。
