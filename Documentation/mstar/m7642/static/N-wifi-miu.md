@@ -2049,3 +2049,58 @@ up: SIOCSIFFLAGS failed errno=110 ← 仍是 20 s 应答等待超时
 
 ⚠ 注意：这一步会**推翻 §26.5 的做法**（把 0xED 送去"非请求事件"）——两者是互斥的两种解释，
 现在证据支持"0xED = 扩展命令应答"，应改为按命令号匹配。
+
+## 28. ★★★ 2026-11-28 19:1x（wifi26/wifi27）：**`ip link set wlan0 up` 第一次成功**
+
+### 28.1 使能它的三个改动（缺一不可）
+
+| 改动 | 作用 |
+|---|---|
+| **`m7642_do_set_eeprom`（默认跳过 `mt7615_mcu_set_eeprom`）** | 那条 1540 字节的 eeprom 下发是"固件停摆"的起点，去掉后**所有 `send ret -110` 消失** |
+| **`0xED` 回到"应答"路径**（撤销 §26.5 的改动） | 这颗固件用 `eid=0xED` + 负载首 4 字节命令号来回应答，只有这样 `seq` 才能匹配上 |
+| **`m7642_skip_set_pm`（整条跳过 PM_STATE_CTRL，不再等 20 s）** | 它是整条序列里**唯一**固件从不回答的命令；之前 20 s 超时会把驱动状态搞乱 |
+
+### 28.2 `wifi26`：前两条扩展命令立刻完成，只卡 PM
+
+```
+0x3eed → evt eid=237 seq=12   ✓（毫秒级）
+0x47ed → evt eid=237 seq=13   ✓
+0x7ed  → Message 000007ed (seq 14) timeout   ✗ ← 唯一不回的命令
+```
+
+### 28.3 `wifi27`：整条初始化序列全部完成，`up` 成功
+
+```
+5.654 skipping PM_STATE_CTRL (band 0 state 0), firmware never answers it
+5.655 0x46ed send ret 0 → evt ✓
+5.665 0x4eed(76) ✓   5.709 0x45ed(260) ✓   5.716 0x2aed(20) ✓
+5.724 0x3eed ✓       5.765 0x27ed ×4 ✓      5.791 0x8ed(76) ✓   5.841 0x58ed(4) ✓
+5.849 up: wlan0 is UP                       ← ★ 历史第一次
+```
+之后继续正常工作到 15.2 s（0x8ed/0x58ed 循环，每次都有 `eid=237` 应答）。
+
+### 28.4 新的墙：`0x8ed` = `BSS_INFO_UPDATE`
+
+```
+15.214 0x8ed len 76  send ret 0        ← wpa_supplicant 起来后触发 BSS 配置
+       （20 s 无应答）
+35.821 0x8ed → send ret -110           ← 此后所有发送都失败（同 §24 的老模式）
+44.845 /init: scan: launching wscan
+```
+
+⟹ wpa_supplicant 一要求真正的 BSS 配置（`MCU_EXT_CMD(BSS_INFO_UPDATE)`），固件就停摆。
+
+**最可能的解释**：我们把 eeprom（校准数据）**没下发**（§28.1 的第一条）。
+
+固件没有校准数据，被要求配置 BSS/频道时可能直接断言（assert）或停摆。
+这正好和"跳过 eeprom 才能 `up`"形成一个两难，也指出了正确的下一步方向：
+
+### 28.5 下一步
+
+1. **查 efuse 读取是否真的成功了**：`mt7615_efuse_read()` 走寄存器（EP0）。若读回全 `0xff`，
+   `mt7615_check_eeprom()` 会失败 → `dev->flash_eeprom = true` → 我们手里的 eeprom 是**默认值**，
+   下发给固件当然会被拒绝/搞死。先确认这次到底读到了什么（把 eeprom 头 16 字节打出来）。
+2. 若 efuse 读成功 → 试**分块下发** eeprom（1540 字节一次可能超过固件 MCU 缓冲），
+   或改用 §22.4 的 2023 固件对照。
+3. 若 efuse 读失败 → 用**厂商的 `EEPROM_MT7663.bin`**（1536 字节，已在 initramfs）直接填
+   `dev->mt76.eeprom.data`，再下发——这样固件才拿到真实校准数据。
