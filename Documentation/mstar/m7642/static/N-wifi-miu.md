@@ -1478,3 +1478,35 @@ wifi8: rx urb status 日志 0 条
 * 读得到 ⟹ **只有 MCU 固件死了**，芯片/USB 还活着 ⟹ 去比对该固件版本与厂商 init 序列；
 * 读不到 ⟹ **整个芯片/USB 端点卡住** ⟹ 回到 §17 那条"bulk 不完成"，查 EHCI/PHY。
 并把 20.3 里"wpa_supplicant 之后硬挂"与"固件活着"的相关性再确认一次（wifi7/wifi8 都挂）。
+
+### 20.6 厂商参考在哪：**源码没有，二进制有**
+
+| 找过的地方 | 结果 |
+|---|---|
+| `~/coding/m7642-build/kernel/mstar-4.9`（厂商 4.9.118 树） | `drivers/net/wireless/mediatek/` 下**只有 mainline `mt7601u`**，**连 `mt76` 都没有** |
+| 有没有 4.19 树 | 没有；工程里只有 7.3.5（移植树）、4.9（厂商树，无 wifi）、`linux-main`、`linux-kernel/kbuild/linux-7.4-rc2` |
+| 设备上 | ✅ **有：`/vendor/lib/modules/wlan_mt76x3_usb.ko`**（2,553,664 B，md5 `16e01e74be40c4c2d6488fb2d28b0301`，vermagic `4.9.118+`，**stripped**，另有 `wlan_mt76x3_usb_prealloc.ko` 伴侣模块） |
+
+已拉存到 `~/coding/m7642-build/ref/vendor-wifi/wlan_mt76x3_usb.ko`（**不入库**，按 §…固件惯例）。
+它里面的固件名是模板拼的（`mt%x_patch_e%u_hdr.bin`、`%s%x.bin`），与我们放回 initramfs 的
+`mt7663_n9_rebb.bin` / `mt7663pr2h_rebb.bin` 对应关系吻合。
+
+**关键对照（同一颗芯片、同一份固件、同一台机器）**：
+
+```
+# Android 上（厂商驱动的内核）
+wlan_mt76x3_usb  1675264 0
+wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> ... link/ether b8:ab:62:09:23:7c
+```
+
+⟹ **硬件、固件、USB 全都没问题**；差别只在主机侧驱动（mainline mt76 7.3.5 对 4.9 的 MTK fork）。
+
+因此下一步有两条实在的路：
+1. **反汇编 `wlan_mt76x3_usb.ko`**，把我们这条路径（`mt7615_init_device` → `up`）对应的 MCU 命令序列
+   提取出来对比 —— 它就是这个固件"官方"的调用序列；重点看它在 `PROTECT_CTRL`(0x3e) /
+   `EFUSE_BUFFER_MODE`(0x21) 之后还发什么、以及是否发 `MAC_INIT_CTRL`(0x46)；
+2. 或者直接换策略：**先不管 mainline 的 `up` 路径**，把 4.9 时代 MTK fork 的 mt76 源码找出来
+   （MTK 的 `mt76x3` 有公开 drop），对照它对这个固件的 init 顺序。
+
+⚠ 无论走哪条，判据都已经现成：`wlan0 up` 之后 `mcu cmd 0x46ed send ret` 是不是 0、以及
+`statistics/` 里 RX 事件是否继续增长。
