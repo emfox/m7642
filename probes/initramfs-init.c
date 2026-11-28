@@ -5,6 +5,8 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <stdint.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -1555,6 +1557,172 @@ static void bb_dump_tail(size_t nbytes)
 }
 
 
+/* Compact link state for every interface; used after the deferred drivers have
+ * had time to probe (the ethernet one runs 20 s in). */
+static void net_dump_links(const char *when)
+{
+	DIR *d = opendir("/sys/class/net");
+	struct dirent *de;
+
+	if (!d) {
+		BB_DONE("links[%s]: /sys/class/net missing", when);
+		return;
+	}
+	while ((de = readdir(d)) != NULL) {
+		char p[128], mac[32] = "(none)", car[16] = "-", spd[16] = "-";
+		int f;
+
+		if (de->d_name[0] == '.')
+			continue;
+		snprintf(p, sizeof(p), "/sys/class/net/%s/address", de->d_name);
+		f = open(p, O_RDONLY);
+		if (f >= 0) {
+			if (read(f, mac, sizeof(mac) - 1) > 0)
+				mac[strcspn(mac, "\n")] = 0;
+			close(f);
+		}
+		snprintf(p, sizeof(p), "/sys/class/net/%s/carrier", de->d_name);
+		f = open(p, O_RDONLY);
+		if (f >= 0) {
+			if (read(f, car, sizeof(car) - 1) > 0)
+				car[strcspn(car, "\n")] = 0;
+			close(f);
+		}
+		snprintf(p, sizeof(p), "/sys/class/net/%s/speed", de->d_name);
+		f = open(p, O_RDONLY);
+		if (f >= 0) {
+			if (read(f, spd, sizeof(spd) - 1) > 0)
+				spd[strcspn(spd, "\n")] = 0;
+			close(f);
+		}
+		BB_DONE("links[%s]: %s mac=%s carrier=%s speed=%s",
+			when, de->d_name, mac, car, spd);
+	}
+	closedir(d);
+}
+
+/*
+ * Configure a static IPv4 address on eth0 and send one ICMP echo to the gateway.
+ * A reply proves the whole path at once: ARP out, frame TX, PHY/PHY-link, frame
+ * RX and the interrupt.  Everything is hand-rolled because the initramfs has no
+ * libc helpers beyond the syscalls.
+ */
+static void eth_ping(const char *ifname, const char *addr, const char *mask,
+		     const char *gw)
+{
+	int sk = socket(AF_INET, SOCK_DGRAM, 0);
+	struct ifreq ifr;
+	struct sockaddr_in sin;
+
+	if (sk < 0) {
+		BB_DONE("ip: no socket errno=%d", errno);
+		return;
+	}
+	memset(&ifr, 0, sizeof(ifr));
+	strncpy(ifr.ifr_name, ifname, IFNAMSIZ - 1);
+	sin.sin_family = AF_INET;
+	inet_aton(addr, &sin.sin_addr);
+	memcpy(&ifr.ifr_addr, &sin, sizeof(sin));
+	if (ioctl(sk, SIOCSIFADDR, &ifr) != 0)
+		BB_DONE("ip: SIOCSIFADDR failed errno=%d", errno);
+	else
+		BB_DONE("ip: %s address %s", ifname, addr);
+	inet_aton(mask, &sin.sin_addr);
+	memcpy(&ifr.ifr_addr, &sin, sizeof(sin));
+	if (ioctl(sk, SIOCSIFNETMASK, &ifr) != 0)
+		BB_DONE("ip: SIOCSIFNETMASK failed errno=%d", errno);
+	else
+		BB_DONE("ip: %s mask %s", ifname, mask);
+	close(sk);
+
+	/* ICMP echo through a raw socket: the kernel fills in the IP header. */
+	{
+		int r = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+		struct {
+			uint8_t type, code;
+			uint16_t csum, id, seq;
+			uint32_t magic;
+			uint8_t pad[32];
+		} __attribute__((packed)) pkt;
+		struct sockaddr_in to;
+		struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
+		uint8_t buf[256];
+		ssize_t n;
+
+		if (r < 0) {
+			BB_DONE("ping: raw socket failed errno=%d", errno);
+			return;
+		}
+		memset(&pkt, 0, sizeof(pkt));
+		pkt.type = 8;			/* echo request */
+		pkt.id = 0x7642;
+		pkt.seq = 1;
+		pkt.magic = 0x4d373634;		/* "M764" */
+		{
+			/* Byte-wise so the packed struct never needs 2-byte alignment. */
+			const uint8_t *b = (const uint8_t *)&pkt;
+			uint32_t sum = 0;
+			int i;
+
+			for (i = 0; i < (int)sizeof(pkt); i += 2)
+				sum += ((uint32_t)b[i] << 8) | b[i + 1];
+			while (sum >> 16)
+				sum = (sum & 0xffff) + (sum >> 16);
+			pkt.csum = (uint16_t)~sum;
+		}
+		memset(&to, 0, sizeof(to));
+		to.sin_family = AF_INET;
+		inet_aton(gw, &to.sin_addr);
+		n = sendto(r, &pkt, sizeof(pkt), 0, (struct sockaddr *)&to,
+			   sizeof(to));
+		BB_DONE("ping: sendto(%s) -> %d errno=%d", gw, (int)n, errno);
+		setsockopt(r, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+		n = recv(r, buf, sizeof(buf), 0);
+		if (n > 0) {
+			/* buf[0..19] is the IP header, then ICMP */
+			if ((size_t)n > 20 + 8)
+				BB_DONE("ping: reply %d bytes, icmp type %u",
+					(int)n, buf[20]);
+			else
+				BB_DONE("ping: short reply %d", (int)n);
+		} else {
+			BB_DONE("ping: no reply (%d, errno=%d)", (int)n, errno);
+		}
+		close(r);
+	}
+}
+
+/* One-line counter snapshot for an interface (proves whether frames moved). */
+static void eth_stats(const char *ifname, const char *when)
+{
+	static const char *const f[] = { "tx_packets", "rx_packets",
+					 "tx_bytes", "rx_bytes", "tx_errors", "rx_errors" };
+	unsigned long v[6] = { 0 };
+	int i;
+
+	for (i = 0; i < 6; i++) {
+		char p[128];
+		int fd;
+
+		snprintf(p, sizeof(p), "/sys/class/net/%s/statistics/%s",
+			 ifname, f[i]);
+		fd = open(p, O_RDONLY);
+		if (fd >= 0) {
+			char b[32];
+			ssize_t n = read(fd, b, sizeof(b) - 1);
+
+			if (n > 0) {
+				b[n] = 0;
+				v[i] = strtoul(b, NULL, 10);
+			}
+			close(fd);
+		}
+	}
+	BB_DONE("stats[%s]: tx_pkt=%lu rx_pkt=%lu tx_b=%lu rx_b=%lu tx_err=%lu rx_err=%lu",
+		when, v[0], v[1], v[2], v[3], v[4], v[5]);
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -2274,6 +2442,40 @@ int main(void)
 			bb_dump_tail(4000);
 		}
 	}
+	/* By now the deferred drivers (ethernet) have probed.  Bring the wired port
+	 * up first: carrier and speed are only meaningful on a running interface
+	 * (measured 2026-11-28, net11: eth0 present with the right MAC but both
+	 * files unreadable while it was still down). */
+	{
+		int sk = socket(AF_INET, SOCK_DGRAM, 0);
+		struct ifreq ifr;
+
+		memset(&ifr, 0, sizeof(ifr));
+		strncpy(ifr.ifr_name, "eth0", IFNAMSIZ - 1);
+		if (sk < 0) {
+			BB_DONE("eth0: no socket errno=%d", errno);
+		} else if (ioctl(sk, SIOCGIFFLAGS, &ifr) != 0) {
+			BB_DONE("eth0: absent (errno=%d)", errno);
+		} else {
+			ifr.ifr_flags |= IFF_UP | IFF_RUNNING;
+			if (ioctl(sk, SIOCSIFFLAGS, &ifr) != 0)
+				BB_DONE("eth0: up failed errno=%d", errno);
+			else
+				BB_DONE("eth0: brought up");
+			/* let the link come out of reset and the PHY finish autoneg */
+			usleep(3 * 1000 * 1000);
+		}
+		if (sk >= 0)
+			close(sk);
+	}
+
+	net_dump_links("late");
+	/* Physical link is up (carrier=1): prove the rest of the path with a ping. */
+	eth_stats("eth0", "before-ping");
+	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
+	eth_stats("eth0", "after-gw");
+	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.100");
+	eth_stats("eth0", "after-host");
 
 	bb_dump_dmesg();
 

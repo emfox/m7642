@@ -2552,3 +2552,41 @@ net: eth0 mac=00:00:00:00:00:00        ← ★ 网口出现了
    用 `statistics/rx_bytes` 是否有回应作判据；
 2. 补驱动的 `get_link_ksettings`（或直接读 `MDev_EMAC_update_linkspeed` 的结果）把 speed/duplex 暴露出来；
 3. 成功后把 `net` 档并进基线（`--with-net` 的 config md5 已记在 `.meta`）。
+
+### 36.11 net14–net15：IP 配上了、TX 通了，**RX 搬不到数据**（rx_bytes 恒为 0）
+
+`/init` 加了 `eth_ping()`（静态 IP `192.168.10.61/24` + 手写 ICMP echo）和 `eth_stats()`
+（发送前后的 `statistics/*` 快照）。`net15` 实测：
+
+```
+stats[before-ping]: tx_pkt=6   rx_pkt=10  tx_bytes=516   rx_bytes=0
+ping → 192.168.10.1    (44 B 发出) → 2 s 内无回应
+stats[after-gw]:    tx_pkt=9   rx_pkt=17  tx_bytes=642   rx_bytes=0
+ping → 192.168.10.100  (44 B 发出) → 无回应
+stats[after-host]:  tx_pkt=13  rx_pkt=29  tx_bytes=838   rx_bytes=0
+```
+
+结论（分层清楚）：
+
+| 层 | 状态 | 依据 |
+|---|---|---|
+| PHY 链路 | ✅ 100M 内部 PHY，`carrier=1` | net13/15 |
+| MAC 初始化 | ✅ `MDev_EMAC_init returned 0`、`register_netdev` | net9 |
+| **TX** | ✅ 帧真的出去了 | `tx_pkt` 6→13、`tx_bytes` 516→838 |
+| **RX** | ❌ **`rx_pkt` 在涨但 `rx_bytes` 恒为 0** | 25 秒、多次对比 |
+
+`rx_pkt` 增加而 `rx_bytes` 为 0 ⟹ 驱动在**取描述符**，但没有把**数据**交给协议栈
+（ARP 应答因此永远到不了）。最可能的三个原因，按顺序：
+
+1. **RX 描述符里的缓冲地址/长度不对**：厂商用 `RX_BUFFER_BASE = RAM_PA_BASE + RX_DESC_TABLE_SIZE`（我们这里是 `0x21100100`）拼出来的地址，
+   而 `RX_ZERO_COPY` 路径与 DMA 一致性的组合在主线可能需要 `dma_sync_single_for_cpu()`（厂商靠 `Chip_Inv_Cache_Range_VA_PA`，我们的 shim 里它是空函数）；
+2. **RX 中断没真正触发**：`rx_pkt` 可能来自驱动自己的轮询计数，得在 `MDev_EMAC_interrupt()` 里加一次性打点确认；
+3. **RX DMA 没被使能/没指向我们的描述符表**（`RBQP_BASE` 那一组寄存器）。
+
+### 36.12 下一步（RX 三选一，先做最便宜的）
+
+1. **在 RX 处理路径加一次性打点**：打印第一个描述符的 `status`/`len`/`buf_pa`，
+   以及"从描述符里读到的地址"——一眼能看出是"描述符没写"还是"数据地址错"；
+2. 把 cache 维护补上（`dma_sync_single_for_cpu` / `dma_sync_single_for_device`），
+   替换 shim 里那两个空函数；
+3. 确认 `RBQP_BASE`/`RX_DMA_EN` 是否按厂商值写入（可以对 `MDev_EMAC_HW_init` 加第二级 MARK）。
