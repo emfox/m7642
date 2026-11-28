@@ -2259,3 +2259,51 @@ PSK (set in config) - hexdump(len=32)          ← 日志到此为止，之后�
 2. 若与 eeprom/校准仍有关（我们跳过了下发），试把 eeprom **分块**下发（例如 512 B 一块），
    看固件是否能吃下（§29 里整块 1540 B 会让它停摆）；
 3. 保持 `m7642_wscan` 关闭：这个阶段会掩盖结果。
+
+## 32. 2026-11-28 20:3x（wifi44）：关联走到 `AUTHENTICATE`，**挂点在驱动处理该命令时**
+
+### 32.1 完整链路（239 行 wpa 日志为证）
+
+```
+53.612 wlan0: State: DISCONNECTED -> SCANNING
+55.544 Scan requested (ret=0)
+56.176 wlan0: Scan completed in 0.039172 seconds     ← 扫描 39 ms 就完成
+56.232 nl80211: Received scan results (5 BSSes)
+56.904 0: 68:dd:b7:0c:83:3b ssid='zzz' level=-27 freq=2412
+57.272 wlan0: selected BSS 68:dd:b7:0c:83:3b ssid='zzz'
+57.376 wlan0: Request association with 68:dd:b7:0c:83:3b
+57.844 Automatic auth_alg selection: 0x1
+59.568 wlan0: SME: Trying to authenticate with 68:dd:b7:0c:83:3b
+59.672 wlan0: State: SCANNING -> AUTHENTICATING
+60.196 nl80211: Authenticate (ifindex=3)
+60.352   * SSID=zzz                                  ← 日志最后一行，然后整机挂住
+```
+
+### 32.2 关键事实：**帧还没提交到 USB 就挂了**
+
+给 `mt76u_tx_kick()`（数据帧提交）与 `mt76u_complete_tx()`（完成）各加了前 40 次打印，
+而这一发里 **"tx submit"/"tx done" 一条都没有** ⟹ 挂死发生在
+`NL80211_CMD_AUTHENTICATE` → 驱动 `mt7615_*` 的**处理路径内**，在帧进入 USB 队列之前。
+
+这更正了上一轮"发送认证帧时挂"的说法：**不是发不出去，而是驱动在处理认证请求时就挂住了**。
+最可能的位置（按调用顺序）：
+
+1. `mt7615_mac_sta_add()` → `mt7615_mcu_add_sta()` → **`STA_REC_UPDATE`(0x25ed) 同步等待固件应答**；
+2. 若固件不回（我们已知它会在某些命令后停摆），这一等就是 20 s；
+3. 但**整机硬挂**说明更像是：在**原子上下文/自旋锁内**做了会睡眠的 MCU 等待，
+   或者 `mt76_connac_mcu_sta_update` 的循环里出现死锁。
+
+### 32.3 下一步（很窄，一次就能定）
+
+在 `mt7615_mac_sta_add()` 与 `mt7615_mcu_add_sta()` 的**入口各加一行** `pr_info`（带 `wcid`/`enable`），
+看认证请求走到哪一层；若停在 `STA_REC_UPDATE`，再在该命令的发送处前后加打印，
+区分"等应答"与"死锁"。**这些都是驱动侧 `pr_info`，不依赖介质日志**（RULES §7：probe/驱动上下文别用介质日志）。
+
+### 32.4 顺带确认的（都已实测）
+
+| 项 | 结果 |
+|---|---|
+| `up` | ✅ 5.86 s |
+| 扫描（2.4 GHz 单频） | ✅ 39 ms，5–11 个 BSS |
+| 选 AP / 组 RSN+PSK | ✅ 选中 `zzz`（−27 dBm） |
+| 认证（auth） | ❌ 驱动处理时硬挂 |
