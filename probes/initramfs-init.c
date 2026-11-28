@@ -1948,6 +1948,81 @@ static void emac_scan_frames(const char *when)
 }
 
 
+/*
+ * Hunt for the RX ring base register: scan a register window for a word that looks
+ * like a pointer into our descriptor region (bus form 0x0110_xxxx, CPU form
+ * 0x2110_xxxx) or exactly one of the values we programme.  The m7322 HAL's RBQP
+ * offset (0x18) reads back 0 on this chip, so the real one has to be found.
+ */
+static void emac_ptr_scan(const char *when, unsigned long base, unsigned long len)
+{
+	volatile uint32_t *r = map_pa(base & ~0xfffUL, len + 0x1000);
+	unsigned long off;
+	int hits = 0;
+
+	if (!r) {
+		BB_DONE("ptrscan[%s]: map %#lx failed errno=%d", when, base, errno);
+		return;
+	}
+	for (off = 0; off + 4 <= len; off += 4) {
+		uint32_t v = *(volatile uint32_t *)((volatile uint8_t *)r +
+						    ((base & 0xfffUL) + off));
+		if ((v >= 0x01100000UL && v < 0x01200000UL) ||
+		    (v >= 0x21100000UL && v < 0x21200000UL) ||
+		    v == 0x01100100UL || v == 0x21100100UL) {
+			BB_DONE("ptrscan[%s]: +%#lx = %#x", when, off, v);
+			if (++hits >= 12)
+				break;
+		}
+	}
+	BB_DONE("ptrscan[%s]: %d hits in %#lx..%#lx", when, hits, base, base + len);
+}
+
+
+/*
+ * Snapshot the MAC's own view: the ring pointer lives in the XIU32 window at
+ * 0x1F3A4200 + 0x30 (found by scanning, net49: 0x01100088 = descriptor #17).
+ * Print the pointer, that descriptor, and the first bytes of the matching buffer
+ * so we can see whether descriptor i really corresponds to buffer i.
+ */
+static void emac_ring_snapshot(const char *when)
+{
+	volatile uint32_t *x = map_pa(0x1f3a4000UL, 0x1000);
+	volatile uint32_t *d = map_pa(0x21100000UL, 0x1000);
+	unsigned long page = 0x21100000UL;
+	uint32_t ptr, idx, a, sz, len;
+	volatile uint8_t *fr;
+
+	if (!x || !d) {
+		BB_DONE("ring[%s]: map failed errno=%d", when, errno);
+		return;
+	}
+	ptr = *(volatile uint32_t *)((volatile uint8_t *)x + 0x230);
+	idx = ((ptr & ~7UL) - 0x1100000UL) / 8;
+	BB_DONE("ring[%s]: ptr=%#x idx=%u", when, ptr, idx);
+	if (idx >= 32) {
+		BB_DONE("ring[%s]: idx out of range", when);
+		return;
+	}
+	a = d[idx * 2];
+	sz = d[idx * 2 + 1];
+	len = sz & 0x7ffUL;
+	BB_DONE("ring[%s]: desc[%u] addr=%#x size=%#x len=%u", when, idx, a, sz, len);
+	{
+		volatile uint8_t *pagep = map_pa(page, 0x20000);
+
+		if (!pagep) {
+			BB_DONE("ring[%s]: buffer page map failed errno=%d", when, errno);
+			return;
+		}
+		fr = pagep + 0x100 + 0x800 * idx;
+		BB_DONE("ring[%s]: buf[%u] %02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%02x%02x",
+			when, idx, fr[0], fr[1], fr[2], fr[3], fr[4], fr[5],
+			fr[6], fr[7], fr[8], fr[9], fr[10], fr[11], fr[12], fr[13]);
+	}
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -2700,6 +2775,45 @@ int main(void)
 	net_dump_links("late");
 	/* Physical link is up (carrier=1): prove the rest of the path with a ping. */
 	dump_interrupts("late");
+	{
+		/* The driver parks (idx, len, first 6 bytes, ethertype) for its first 8
+		 * deliveries at 0x21100f80. */
+		volatile uint8_t *r = map_pa(0x21100000UL, 0x20000);
+		int k;
+
+		if (r) {
+			for (k = 0; k < 8; k++) {
+				volatile uint8_t *e = r + 0xF80 + k * 12;
+
+				if (!e[0] && !e[1] && !e[2])
+					continue;
+				BB_DONE("deliv[%d]: idx=%u len=%u %02x%02x%02x%02x%02x%02x et=%02x%02x",
+					k, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7],
+					e[8], e[9]);
+			}
+		}
+	}
+	{
+		volatile uint8_t *r = map_pa(0x21100000UL, 0x20000);
+
+		if (r) {
+			volatile uint8_t *f = r + 0xF90;
+			int k;
+
+			BB_DONE("icmpframe: len=%u", *(volatile uint32_t *)(r + 0xF88));
+			for (k = 0; k < 3; k++)
+				BB_DONE("icmpframe: %02x%02x%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x",
+					f[k*14+0], f[k*14+1], f[k*14+2], f[k*14+3],
+					f[k*14+4], f[k*14+5], f[k*14+6], f[k*14+7],
+					f[k*14+8], f[k*14+9], f[k*14+10], f[k*14+11],
+					f[k*14+12], f[k*14+13], f[k*14+14], f[k*14+15],
+					f[k*14+16], f[k*14+17], f[k*14+18], f[k*14+19],
+					f[k*14+20], f[k*14+21]);
+		}
+	}
+	emac_ring_snapshot("before-ping");
+	emac_ptr_scan("emac0", 0x1f204000UL, 0x2000UL);
+	emac_ptr_scan("xiu32", 0x1f3a4200UL, 0x1000UL);
 	emac_scan_frames("before-ping");
 	emac_irq_probe("before-ping");
 	emac_desc_probe("before-ping");
@@ -2716,6 +2830,12 @@ int main(void)
 	 * all), so this one only fails if ICMP itself is the problem. */
 	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
 	dump_proc("/proc/net/arp", "arp2", 6);
+	/* Did the ICMP reach the stack at all?  Icmp InEchos/OutEchos tell us whether
+	 * the frames are dropped before ICMP (InEchos 0) or the reply path fails. */
+	dump_proc("/proc/net/snmp", "snmp", 12);
+	/* Is our address actually installed in the IP layer? */
+	dump_proc("/proc/net/route", "route", 6);
+	dump_proc("/proc/net/fib_trie", "trie", 14);
 	bb_dump_tail(6000);
 	emac_desc_probe("after-ping");
 	emac_irq_probe("after-ping");
