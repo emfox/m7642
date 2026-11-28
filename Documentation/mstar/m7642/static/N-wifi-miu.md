@@ -1602,3 +1602,52 @@ ramoops.mem_size=0x40000 ramoops.console_size=0x40000
 
 配置：`mk-config.sh --with-fs --with-wifi --wifi-builtin`（md5 `051ed4ad`），
 initramfs：`initramfs-mt76`（含固件 `/lib/firmware/mediatek/mt7663*_rebb.bin`）。
+
+## 21. 2026-11-28 17:1x：**只做静态分析 + 检索**（不动设备）
+
+家里要看电视，这一轮不刷机、不跑镜像。目标是把 §20.9 的结论再削一遍，并给出下一发的落点。
+
+### 21.1 先修正 §20.9 里一个过强的说法
+
+`MT_CONN_ON_MISC` 的 `n9_rdy` 位是**"N9 镜像已载入"的锁存标志**（`__mt7663_load_firmware()`
+等它、之后就没人清它），`fw_state=3` 也可能是固件早期写下的值。所以那两次寄存器读**只能证明**：
+
+* **EP0（控制传输）在"bulk 全断"之后仍然可用** ✓ —— 这条是硬的；
+* 下载完成过 ✓；
+* **不能**证明"固件此刻还活着"。
+
+### 21.2 静态推理排掉一条：不是"主机 async 环被摘断"
+
+搜索到上游那类"摘 active QH 把调度弄坏"的问题
+（[EHCI: add a delay when unlinking an active QH](https://kunit.googlesource.com/linux/+/87d61912c23a746ee9a8a8d2fe17af217c87f761)），
+本树已有 IAA 全套机制（`ehci-q.c` 的 `start_iaa_cycle`/`end_iaa_cycle`/`iaa_in_progress`）。
+
+而且**静态上就能否掉这个假设**：EHCI 里**控制传输也走 async 环**，而我们的寄存器读
+（vendor control request）在 bulk 全断之后依然成功 ⟹ **async 环还在转** ⟹
+不是"IAA 坏掉、新 QH 进不去"。剩下的是**某条 QH 自己卡住**（bulk 端点 Ping/NAK 不前进）。
+
+### 21.3 本树里与我们猜测相关的三处代码状态
+
+| 位置 | 状态 |
+|---|---|
+| `ehci_mstar_drain_writes()`（我们加的：`qh_link_async` 后读回+`dma_wmb`） | 只在 `ehci->split_regs` 时生效；§12 已 A/B 排过，不是原因 |
+| `m7642_no_miu_wait`（关掉 MIU 写完成等待） | §11.2 `wf26` 已 A/B：**结果不变**，不是原因 |
+| `m7642_no_has_tt`（`hcd->has_tt=0`） | §11.5 `wf27` 已 A/B：**结果不变**，不是原因 |
+| mt7663 patch 信号量（BT/WiFi 共享 ROM patch） | 本树 `mt7615` USB 路径**没有**做信号量仲裁；上游 2026-10 才补（[patch](https://patchew.org/linux/20261026-rbrue-sheldon-upstreaming-mt7663s-v1-0-944b1f7e63a8@gmail.com/20261026-rbrue-sheldon-upstreaming-mt7663s-v1-2-944b1f7e63a8@gmail.com/)）。**本机没有 BT 驱动**，理论上无人争，但芯片的 BT 功能是否自行抢过 patch **未知** |
+
+### 21.4 现在剩下的假设（按证据强度排序）
+
+| # | 假设 | 支持 | 反对 | 一次能定死的观测 |
+|---|---|---|---|---|
+| A | **芯片的 bulk 端点死了**（固件不再服务 bulk），EP0 仍由硬件/ROM 应答 | bulk IN/OUT 同时全断；EP0 正常 | — | 读一个**由固件周期性更新**的寄存器/计数器：若冻结 ⟹ A 成立 |
+| B | 宿主的 bulk QH 卡在 Ping 状态 | §12 见过 `Ping State` | 需要"设备一直 NAK"才成立，和 A 是同一件事的两面 | 读该 QH 的 `hw_token`/`hw_qtd_next`（从 `/init` 经 `/dev/mem`） |
+| C | **固件与 mainline mt76 版本不匹配** | 上游 [mt7915e MCU timeout #690](https://github.com/openwrt/mt76/issues/690) 就是固件版本问题 | 我们用的 `mt7663*_rebb.bin` 与 linux-firmware 同名同源 | 换一份 linux-firmware 的 mt7663 固件做对照 |
+
+### 21.5 下一发（等电视空下来再做，都是只读观测）
+
+1. **固件心跳**：从 `/init` 在 `up` 失败后用 `/dev/mem` 读两个"应当随时间变化"的寄存器
+   （`MT_...` 的 TSF / MCU 计数器各读两次，间隔 200 ms）——
+   不变 ⟹ 假设 A（固件停）；变了 ⟹ 固件还在跑、问题在 QH（假设 B）。
+2. **EHCI + QH 快照**：同样从 `/init` 读 `USBCMD`/`USBSTS`/`ASYNCLISTADDR`/`PORTSC`，
+   以及 bulk QH 的 `hw_token`/`hw_qtd_next`/`hw_bufp[0]`。
+3. 若 1 判定"固件停"，再换 **linux-firmware 的 mt7663 固件**做对照（假设 C）。
