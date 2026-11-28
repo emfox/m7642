@@ -93,11 +93,11 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 | 3 | **bl1**：裸 7.3.5 + dmesg 通道（无 USB） | `m7642-bl1.img` | `618c4cda4059841b2d7d122f38001193` | `m7642-bl1` → `254c5bbd8`（旧分支） | `probes/configs/m7642-bl1.config`（归一 `b35b3268…`） | ✅ 2 跑通过 |
 | 4 | **bl2**：旧厂方 EHCI 栈，**MT7663 枚举**（历史基线，仅作回退） | `m7642-bl2.img` | `3ab444aaca0e67f966eb14d9a166bd92` | `m7642-bl2` → `254c5bbd8`（旧分支 `m7642-usb-mstar`，tag `vstack-20261126`） | `probes/configs/m7642-bl2.config`（归一 `1aaf0f59…`） | ✅ 3 跑通过 |
 | 5 | **emmc1**：**eMMC 读写完整**（MStar/mboot 分区解析器 + 26 个分区 + 4 KiB 写/fsync/读回，并且**介质侧由厂内核验证**），USB 栈沿用 up7（`0e8d:7663` 仍枚举） | `m7642-emmc1.img` | `1069b170a784cc6543eceb6b94f75a64` | `m7642-emmc1` → `1c777fb35` | `probes/configs/m7642-735-emmc.config`（md5 `9c5325f8…`） | ✅ 1 跑通过（RAN + 26 分区 + wtest diff=1 + 厂内核读到写入模式） |
-| 6 | **net64**：**有线以太网（MStar EMAC + SoC 内部 PHY）可以 ping 通**；`/init` 配 `192.168.10.61/24`，网关 `192.168.10.1` 与构建机 `192.168.10.100` 都回 ICMP Echo Reply；RX 用 5 ms 定时器驱动环（不依赖中断） | `m7642-net64.img` | `395dc80b7447e6e929807e6f6d25e362` | `afe895e31`（分支 `m7642-7.3.5`，树 `linux-735-net`） | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`；profile 由脚本生成，不单独归档文件） | ✅ 1 跑通过（boot 176：`icmp type 0` ×8、`rx_b` 7820→8906→10215） |
+| 6 | **net64**：**有线以太网（MStar EMAC + SoC 内部 PHY）可以 ping 通**；`/init` 配 `192.168.10.61/24`，网关 `192.168.10.1` 与构建机 `192.168.10.100` 都回 ICMP Echo Reply；RX 用 5 ms 定时器驱动环（不依赖中断） | `m7642-net64.img` | `395dc80b7447e6e929807e6f6d25e362` | `afe895e31`（分支 `m7642-usb-upstream`，树 `linux-735-net`） | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`；profile 由脚本生成，不单独归档文件） | ✅ 1 跑通过（boot 176：`icmp type 0` ×8、`rx_b` 7820→8906→10215） |
 | — | klog（历史，bl1 的前身） | `m7642-klog.img` | `1a26bcfeb433…` | 早于 USB 移植 | **未归档** | ✅ 当时 4/4 通过 |
 
 - 内核仓库：`~/coding/m7642-build/kernel/linux-git`
-  - **`m7642-usb-upstream`**（当前工作分支，base `m7642-7.3.5`）：5 个上游候选提交 + 4 个 bring-up 提交；
+  - **`m7642-usb-upstream`**（当前工作分支，base `m7642-usb-upstream`）：5 个上游候选提交 + 4 个 bring-up 提交；
   - `m7642-usb-mstar`（旧的整体厂方移植，22,645 行）：保留在 tag **`vstack-20261126`**，只作参照/回退。
 - 基线身份 = **(git tag, config 文件)** 这一对；代码进 git，配置不进 git。
 - 2026-11-27 05:32 收尾时把实验用的 9 个 `.ko` 移出 `initramfs/`（移到

@@ -25,7 +25,7 @@ initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差�
 | 项 | 值 |
 |---|---|
 | 镜像 | `out/m7642-net64.img` md5 `395dc80b7447e6e929807e6f6d25e362` |
-| 代码 | 树 `kernel/linux-735-net`，源 `kernel/linux-git` @ `afe895e31`（分支 `m7642-7.3.5`） |
+| 代码 | 树 `kernel/linux-735-net`，源 `kernel/linux-git` @ `afe895e31`（分支 `m7642-usb-upstream`） |
 | 配置 | `tools/host/mk-config.sh --with-net`（`.config` md5 `8e89616bf683e87662c73bc93f1bb196`） |
 | 判据 | 介质里 `ping: reply N bytes, icmp type 0`（网关与主机各一）+ `stats[…]: rx_b` 增长 |
 | 复现 | `build-image.sh linux-735-net net64` → `preflight.sh` → `run-image.sh net64` → `bb-read.sh` |
