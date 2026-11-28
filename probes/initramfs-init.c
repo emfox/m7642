@@ -1695,6 +1695,12 @@ int main(void)
 				close(sk);
 		}
 
+		/* Everything up to here is about to be put at risk: the first real
+		 * nl80211 action has wedged this box every time so far, and a wedged
+		 * USB controller takes the whole machine with it (no panic, so no
+		 * hand-over and no DRAM read-back).  Put the kernel log on the medium
+		 * first -- that is the only channel that survives the power cycle. */
+		bb_dump_dmesg();
 		BB_STEP("assoc: starting wpa_supplicant on wlan0");
 		sp = fork();
 		if (sp == 0) {

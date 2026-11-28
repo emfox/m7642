@@ -43,6 +43,12 @@ verify() {
 		for sym in MT7663U CFG80211 MAC80211; do
 			grep -qE "^CONFIG_$sym=[ym]$" "$OUT/.config" || { echo "  MISSING CONFIG_$sym" >&2; bad=1; }
 		done
+		if [ "${WIFI_BUILTIN:-0}" = 1 ]; then
+			for sym in MT7663U CFG80211 MAC80211 MT76_USB MT76_CONNAC_LIB \
+				   MT7615_COMMON MT7663_USB_SDIO_COMMON; do
+				grep -qx "CONFIG_$sym=y" "$OUT/.config" || { echo "  CONFIG_$sym is not built in" >&2; bad=1; }
+			done
+		fi
 		grep -qx "CONFIG_NET=y" "$OUT/.config" || { echo "  MISSING CONFIG_NET=y" >&2; bad=1; }
 		for kv in CONFIG_INET=y CONFIG_PACKET=y CONFIG_UNIX=y CONFIG_EXT4_FS=y \
 			  CONFIG_USB_EHCI_MSTAR=y CONFIG_PHY_MSTAR_M7642_USB2=y; do
@@ -57,6 +63,7 @@ for a in "$@"; do
 	[ "$a" = "--with-ext4" ] && WITH_EXT4=1
 	[ "$a" = "--with-fs" ] && WITH_FS=1
 	[ "$a" = "--with-wifi" ] && WITH_WIFI=1
+	[ "$a" = "--wifi-builtin" ] && WIFI_BUILTIN=1
 done
 [ "${1:-}" = "--with-ext4" ] && CFG=$ROOT/probes/configs/m7642-735-up1.config
 # --with-fs starts from the *baseline* config, so the result differs from
@@ -149,9 +156,17 @@ if [ "${WITH_WIFI:-0}" = 1 ]; then
 	# mt7663u probes and claims the dongle's interfaces at boot, so the
 	# usbfs bulk test cannot claim them (EBUSY) -- and the whole point of
 	# that test is to drive the endpoint without mt76 in the way.
+	# --wifi-builtin: link the whole stack in instead.  The initramfs carries no
+	# lib/modules (nothing ever put .ko files there), so a modular build would
+	# reach the association step with no driver at all.  Built-in also matches
+	# what the factory kernel does, so the dongle probes on its own.
 	for opt in CFG80211 MAC80211 MT76_USB MT76_CONNAC_LIB MT7615_COMMON \
 		   MT7663_USB_SDIO_COMMON MT7663U; do
-		$SRC/scripts/config --file "$OUT/.config" --module "$opt"
+		if [ "${WIFI_BUILTIN:-0}" = 1 ]; then
+			$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
+		else
+			$SRC/scripts/config --file "$OUT/.config" --module "$opt"
+		fi
 	done
 fi
 if [ "${WITH_FS:-0}" = 1 ]; then
