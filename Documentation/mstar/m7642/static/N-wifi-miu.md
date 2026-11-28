@@ -607,3 +607,25 @@ bits 10-11 = CERR 3、bit15 = IOC、bits 16-30 = 字节数（64 / 1024 / 1536 �
 设备上**没有** mt76 格式的 `mt7663pr2h.bin`（`/vendor/firmware/` 全是厂方格式），
 所以 `_rebb` 是被迫的选择。它**能下载、能启动**（`ret=0`），
 但之后 MCU 不应答——这条线索值得和"固件变体"一起记着。
+
+### 13.1 下一次插桩的确切位置（已定位，不用再找）
+
+`mt7615/usb.c:112` `mt7663u_probe()` 的顺序是：
+
+```
+usb_reset_device(udev)
+__mt76u_init(mdev, usb_intf, &bus_ops)
+mt76_rr(MT_HW_CHIPID) / MT_HW_REV                        ← control 读
+mt76_poll_msec(MT_CONN_ON_MISC, FW_PWR_ON, ..., 500)     ← 500 ms 轮询
+mt7663u_mcu_power_on(dev)                                ← 若上一步没等到
+...
+mt7615_register_device(mdev)  ←（在函数后半段）固件下载/启动都在这里面
+```
+
+`start_firmware ret=0` 之后卡住，就在 `mt7615_register_device()` 内部、固件启动之后的
+**第一个 MCU 命令**（`mt7615_mcu_set_eeprom` / `mt7615_eeprom_init` /
+`mt76_get_rate_power_limits` 一类）。所以下一发只需在
+`mt7615_register_device()` 里从 `mt7615_init_device()` 往后每一两步加一行 `pr_info`，
+或者更省：在 `mt76_mcu_send_msg()` 的返回处加一行（谁没回来就一目了然）。
+`m7642_bb_log()` 不要在这些路径上用 —— 它在 probe 上下文里会自己做 eMMC 写 + `fsync`，
+`wf32` 就是被它自己拖住 10 秒的（教训记在这里）。
