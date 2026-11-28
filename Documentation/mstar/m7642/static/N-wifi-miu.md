@@ -1510,3 +1510,41 @@ wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> ... link/ether b8:ab:62:09:23:7c
 
 ⚠ 无论走哪条，判据都已经现成：`wlan0 up` 之后 `mcu cmd 0x46ed send ret` 是不是 0、以及
 `statistics/` 里 RX 事件是否继续增长。
+
+### 20.7 厂商源码取不到；但**厂商二进制的初始化握手**给出了下一条线索
+
+尝试过（都不通）：
+* CSDN 资源页 → 下载站要登录 + 验证码墙；
+* 转载镜像（`mlqm.cn`）→ 只有正文，没有包；
+* GitHub 搜 `mt7663` 厂商驱动源码 → 没有；MTK 的厂商驱动是闭源的。
+
+顺带确认：CoreELEC 那边列出的厂方固件名与设备上完全一致
+（`WIFI_RAM_CODE_MT7663.bin` / `mt7663_patch_e2_hdr.bin` / `EEPROM_MT7663.bin`），
+说明我们放回 initramfs 的映射是对的。
+
+**已拉到的厂商模块**（`ref/vendor-wifi/wlan_mt76x3_usb.ko`，stripped）里能读出初始化流程的**判据**：
+
+```
+(INIT INFO) FW download Start / End
+(INIT INFO) Patch download start / end
+(INIT INFO) PATCH FINISH CMD send, waiting for RSP     ← 发出后等应答
+(INIT INFO) PATCH FINISH EVT success!!                 ← 等到一个"补丁完成"事件
+(INIT INFO) wlanDownloadFW:: Check ready_bits(=0x%x)   ← 再查 ready 位
+(INIT WARN)  Patch status check timeout!! / Wait patch semaphore response fail
+```
+
+⟹ **厂商驱动在下载完 patch 后会等一个 `PATCH FINISH` 事件并检查 ready 位**，握手不成功就
+`INIT ERROR`。mainline mt76 发完 `start_firmware`（cmd 0x2）就走了，**没有这个握手**。
+这正好能解释"固件初始化完几秒后停摆、之后所有 MCU 命令超时"。
+
+### 20.8 这一轮额外确认的两件事
+
+1. **RX 通道全程健康**：`mt76usb` 里记录每一次 RX 完成（不只看非零状态）——
+   `wifi9` 得到 17 次完成，`status 0`、`len 32/40`（真实 MCU 事件），**没有一次错误**，
+   之后不再有完成（正常的 pending URB）。⟹ 主机侧没问题，是**设备不再发包**。
+2. **同芯片在厂商驱动下 `wlan0` 是 `UP,LOWER_UP`**（Android 侧实测，MAC 相同）
+   ⟹ 硬件/固件/USB 都正常，差别只在主机驱动的初始化流程。
+
+**下一步（明确）**：把 `mt7615_mcu_init()` 的收尾对齐厂商流程 ——
+发完 `start_firmware` 后等 `PATCH FINISH` 事件（mt76 里对应的 MCU 事件/RX 处理），
+并按厂商的做法检查 ready 位；做完再据 §20.5 的判据（`up` 时 `0x7ed`/`0x46ed` 是否 `ret 0`）验证。
