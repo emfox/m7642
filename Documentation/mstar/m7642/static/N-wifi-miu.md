@@ -1872,3 +1872,38 @@ mt7663u 1-1:1.2: Message 000000ef (seq 1) timeout   ← ★ 几秒后 bulk 又�
 3. 若都不是：怀疑 **EHCI 周期调度/SOF 停摆**（设备 3 ms 无 SOF 会自行 suspend），
    这时要看的是 HC 的 FRINDEX 是否还在走 —— 但 §24.1 说明 `/dev/mem` 读不可信，
    得在内核侧用 `ehci_readl(ehci, &ehci->regs->frame_index)` 打点。
+
+## 25. 2026-11-28 18:1x：**"与厂商一致"优先**——把没结论的 A/B 开关收掉
+
+用户给的原则（已按此执行）：**行为尽量跟厂商一致，除非厂商实现有 bug。**
+
+### 25.1 收敛前后的偏离清单
+
+| 偏离项 | 之前 | 现在 | 依据 |
+|---|---|---|---|
+| MIU 写完成等待（`UHC+0x105` BIT4） | `m7642_no_miu_wait` 可关（**默认关=偏离**） | **删除开关，永远按厂商置位** | `wf26`(11-28) 与 `wifi19`(11-28，真固件+真 mt76 流量) 两次 A/B 结果完全相同 |
+| `hcd->has_tt` | `m7642_no_has_tt` 可关（默认=1，同厂商） | **删除两个开关（`m7642_has_tt` 本来就是死代码），固定 1** | `wf27` 两种取值结果相同 |
+| `PM_STATE_CTRL` 超时容忍 | `m7642_skip_set_pm` **默认开**（偏离 mainline 与厂商） | **默认关**，开关留着当逃生口 | 容忍并没有换来任何进展（`up` 仍失败） |
+| `RX_HDR_TRANS` | `m7642_skip_rx_hdr_trans` 默认关 | 不变（已默认关） | §20.2 证伪 |
+| `del_wtbl_all` 跳过 | `m7642_keep_del_wtbl` 默认跳过 | **保留**（厂商驱动根本不发这条命令，且这颗固件不应答） | §14.2 |
+| `ehci_mstar_drain_writes()` | 每次 `qh_link_async` 后读回 + `dma_wmb` | **保留**（厂商用 `Chip_Flush_Memory()` 做同一件事，我们用它替代） | ehci-q.c 注释 |
+| 纯诊断开关（`m7642_ehci_dbg`、`m7642_mmcdbg`、`m7642_bblog`、`m7642_beacon_ms`、`m7642_xiu*`、`m7642_wdg*`、`m7642_kwdt*`） | 默认全关或只读 | 不变 | 不改变行为 |
+
+### 25.2 `wifi20` 复核（收敛后行为不变）
+
+```
+5.826s up: bringing wlan0 up
+6.886s up: SIOCSIFFLAGS failed errno=110      ← 与收敛前同一条命令、同类错误
+```
+其余（userdata 挂载、wpa_supplicant 启动、wscan、net 枚举、dmesg 落盘 164 块）完全相同。
+⟹ **删掉的是漂移，不是行为**。
+
+### 25.3 现在树里的 bootargs（WiFi 实验版）
+
+```
+console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump
+m7642_init_sleep_ms=5000 m7642_xiu m7642_wdg=60 m7642_bblog=5000 m7642_beacon_ms=200
+panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000
+```
+
+（`base5` 合并基线用的是另一套：`m7642_init_sleep_ms=6000 m7642_fs_probe=9`，见 HANDOFF §二。）

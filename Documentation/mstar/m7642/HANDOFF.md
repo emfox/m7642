@@ -73,6 +73,13 @@ DTS 里加 `psci` 节点 + `enable-method = "psci"`，并**去掉 bootargs 里�
 ⚠ 这套参数的镜像**不要**再把 `maxcpus=1` 加回去验证"是不是 SMP"——16.x 那一整轮已经证过：
 1 核也死，问题不在核数。
 
+⚠ 树里的 `bootargs` 当前是 **WiFi 实验版**（`m7642_init_sleep_ms=5000` + `m7642_xiu/wdg`，
+见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §25.3）；`base5` 基线版是
+`m7642_init_sleep_ms=6000 m7642_fs_probe=9`（本节上表的镜像用的就是它）。
+
+**原则（2026-11-28 定）**：行为**尽量跟厂商一致**，除非厂商实现被证明有 bug。
+每个"我们和厂商不一样"的点都要么有 A/B 结论、要么有 bug 证据，否则一律改回厂商行为。
+
 ## 三、观测通道（四条，够用）
 
 | 通道 | 用途 | 怎么用 |
