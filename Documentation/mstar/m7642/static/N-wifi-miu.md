@@ -1423,14 +1423,14 @@ mt7663u 1-1:1.2: failed to load mediatek/mt7663pr2h_rebb.bin
 | `0x7ed`(len 32) | PM_STATE_CTRL（`up` 时） | ✗ 超时 -110 |
 | `0x46ed` | MAC_INIT_CTRL | ✗ 超时 -110 |
 
-跳过 `RX_HDR_TRANS`（`m7642_no_skip_rx_hdr_trans` 可关）后 **PM_STATE_CTRL 立刻通了**
-（`send ret 0`）⟹ 就是这条命令把固件搞死，和 `del_wtbl_all` 同一类。
-EAPOL 的 RX 头转换因此暂时缺失（4 次握手会用到），以后要用别的方式补。
+⚠ **这一条后来被证伪（见 §20.5）**：跳过 `RX_HDR_TRANS` 之后 RX 事件数和沉默时刻**完全不变**，
+所以它不是元凶。当时误以为"PM 通了"，其实 `send ret 0` 只是 **USB 发送成功**，不是固件应答。
 
 ### 20.3 第三道墙：`MAC_INIT_CTRL` 超时 + wpa_supplicant 硬挂（未解）
 
-* 跳过 `RX_HDR_TRANS` 后，`up` 卡在 `MAC_INIT_CTRL`（`0x46ed`）→ 仍是 `errno=110`，
-  而且 `up` 一共花了 **23 s**（PM 与 MAC_INIT 之间还有约 22 s 没有任何 MCU 输出，待查）；
+* `up` 卡在 `MAC_INIT_CTRL`（`0x46ed`）→ `errno=110`，`up` 一共花 **23 s**；
+  这 23 s = 一条 MCU 命令的等待窗口（`mt7615` 把 `mcu.timeout` 写死成 **20 s**，
+  `mt7615/usb.c` 里那句"给 5 s"其实被它覆盖了，是个死代码）；
 * 这一发（`wifi7`）在 `assoc: starting wpa_supplicant` 之后**硬挂**（227 s 不回来、要断电）；
   而 `wifi4/5/6`（固件早已沉默、`up` 2 s 就失败）都**不挂**。
   ⟹ "挂"与"固件活着 + 射频真的动起来"相关，正是历史上那个"第一次 RF 动作就挂"，
@@ -1451,3 +1451,30 @@ EAPOL 的 RX 头转换因此暂时缺失（4 次握手会用到），以后要�
 
 ⚠ 下一个要回答的问题：`MAC_INIT_CTRL` 为什么超时（超时值？命令内容？还是固件在
 `0x3eed` 之后就已经半死？），以及那 22 s 空白里驱动在干什么。
+
+### 20.5 更正 + 决定性的一刀：**不是某条命令，是设备自己停摆**
+
+| 观测 | wifi6（发 `RX_HDR_TRANS`） | wifi7（跳过它） |
+|---|---|---|
+| probe 期 MCU RX 事件数 | 12 | **12（一样）** |
+| 最后一个 RX 的时刻 | 3.951 s | **3.951 s（一样）** |
+| `up` 结果 | -110 | -110 |
+
+⟹ 与 `RX_HDR_TRANS` 无关。那个开关已改成**默认关**（`m7642_skip_rx_hdr_trans` 只在实验时开），
+文档里"跳过它 PM 就通了"的说法作废。
+
+接着在 `mt76/usb.c` 的 RX 完成回调里记录**非零 URB 状态**（原本 `-ECONNRESET/-ESHUTDOWN/
+-ENOENT/-EPROTO` 四种是**静默 return**，所以"RX 死了"和"固件死了"看起来一模一样）：
+
+```
+wifi8: rx urb status 日志 0 条
+```
+
+⟹ **主机侧 URB 全程没有错误**；`0x46ed` 连 **bulk OUT 都超时** ⟹ **设备侧停止响应**
+（固件停摆/芯片卡住），主机 USB 栈是好的。
+
+**下一步（明确）**：在 ~4 s 之后用 `mt76_rr()`（USB vendor 控制传输，不经 MCU）读一个寄存器，
+区分两件事：
+* 读得到 ⟹ **只有 MCU 固件死了**，芯片/USB 还活着 ⟹ 去比对该固件版本与厂商 init 序列；
+* 读不到 ⟹ **整个芯片/USB 端点卡住** ⟹ 回到 §17 那条"bulk 不完成"，查 EHCI/PHY。
+并把 20.3 里"wpa_supplicant 之后硬挂"与"固件活着"的相关性再确认一次（wifi7/wifi8 都挂）。
