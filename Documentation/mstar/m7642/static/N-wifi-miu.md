@@ -1243,3 +1243,29 @@ tools/host/bb-read.sh | head -6
 
 ⟹ 基线镜像必须同时带上这四组参数，并且**每次判读先 `grep 'Kernel command line'` 确认它们真的进了内核**
 （BASELINES.md 末尾那条纪律）。
+
+### 17.10 14:3x–14:4x：**1 核也死**，且死点其实很稳定；外加一次"读上一发"的自我更正
+
+| 镜像 | 配置/参数 | 结果 | 介质计数 | DRAM 日志止于 |
+|---|---|---|---|---|
+| `x4a` | 仅 `EXT4_FS`，4 核，默认 bootargs | NO RETURN 211 s | 不变 | — |
+| `x4b` | 同上 + `maxcpus=1` + `m7642_fs_probe=9` | RETURNED +20 s（= 死了被复位救回） | **不变** | 0.599 s |
+| `x4c` | 同上 + `initcall_debug` | RETURNED +20 s | **不变** | 2.336 s |
+
+**自我更正（重要）**：14:42 那次我读到 `userspace boot=57 / kernel boot=2`，一度以为"`/init` 跑了"。
+其实那是 **`bbl6` 第二发（14:12）**写的 —— 它跑通后我没再读介质，于是把上一发的数据当成了本发的。
+⟹ 判据只能这样用：**上机之前先 `bb-read.sh` 记下两个 boot 计数，跑完再看有没有 +1**。
+本节的 `不变` 都是这样核对的（`out/counters-before-x4c.txt`）。
+
+**新结论**：
+* **1 核也死** ⟹ 早期猝死不是 SMP 引起的，`maxcpus=1` 只是把它从"硬挂要断电"变成"复位可救 + 日志留在 DRAM"；
+* 加上 `initcall_debug` 后死点**几乎确定**：`base2i` 停在 2.36 s、`x4c` 停在 2.336 s，**都正好在
+  `initcall init_clocksource_sysfs … returned 0` 之后**，而最后几行是 `show_free_areas()`
+  那组 `Mem-Info/DMA free:/Normal free:/lowmem_reserve[]`（健康镜像 `bbl6` 里同样有，属正常）。
+  说明死点**不在某个正在运行的 initcall 内**，而是在两个 initcall 之间 —— 那里只有
+  `do_one_initcall()` 本身和它触发的**异步 workqueue**（分区扫描、mmc 的 disk 事件都在这一类里）。
+  这解释了为什么 `initcall_debug` 永远抓不到"calling X 没有 returned X"。
+* 由此`§17.6` 的判定法要修正一条：**下一步不是继续读 initcall，而是把异步 work 也堵住**
+  （`initcall_debug` 之外再加 `workqueue.disable_...`/或直接在 `mstar` 分区扫描里插介质记录），
+  或者反过来：**先证明"死点与分区扫描无关"**——把 `CONFIG_MSTAR_M7642_PARTITION` 关掉的对照镜像
+  跑一发（关掉它就没有分区节点，`/init` 会失败，但能回答"是不是解析器"）。
