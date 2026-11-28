@@ -1921,6 +1921,22 @@ static void emac_irq_probe(const char *when)
 		BB_DONE("emacreg[%s]: map failed errno=%d", when, errno);
 		return;
 	}
+	/*
+	 * Indexed addressing: MStar register N lives at byte 2N (the HAL does
+	 * "base + (reg << 1) - (reg & 1)").  The earlier raw-offset reads were
+	 * landing on the neighbouring register, which is why "IER" looked stuck.
+	 */
+	{
+		volatile uint8_t *b = (volatile uint8_t *)e;
+
+		BB_DONE("emacidx[%s]: RBQP=%04x ISR=%04x IER=%04x IMR=%04x INTCLR=%04x",
+			when,
+			*(volatile uint16_t *)(b + 2 * 0x18),
+			*(volatile uint16_t *)(b + 2 * 0x24),
+			*(volatile uint16_t *)(b + 2 * 0x28),
+			*(volatile uint16_t *)(b + 2 * 0x30),
+			*(volatile uint16_t *)(b + 2 * 0x2c));
+	}
 	BB_DONE("emacreg[%s]: ISR=%08x IER=%08x IMR=%08x RBQP=%08x",
 		when, e[0x24 / 4], e[0x28 / 4], e[0x30 / 4], e[0x18 / 4]);
 	/* Dump the whole low register block so we can see which offset actually holds
@@ -2106,6 +2122,45 @@ static void eth_udp(const char *dst, int port, const char *tag)
 			(int)n, n < 0 ? errno : 0);
 	}
 	close(s);
+}
+
+
+/*
+ * Which interrupt register is actually writable on this chip?
+ *
+ * The m7322 HAL says IER lives at 0x28, but writing the RX bits there changes
+ * nothing (read back 0x1fb8 forever, net66/net67).  Walk the low block and, for
+ * every 32-bit slot, save it, write 0xFFFF, read back, restore.  A slot that
+ * reads back 0xFFFF is writable -- that is where an enable mask can live.
+ */
+static void emac_regw_probe(const char *when)
+{
+	volatile uint8_t *e = map_pa(0x1f204000UL, 0x1000);
+	int idx;
+
+	if (!e) {
+		BB_DONE("regprobe[%s]: map failed errno=%d", when, errno);
+		return;
+	}
+	/*
+	 * MStar register blocks are indexed, not byte-addressed: the HAL computes
+	 * "base + (reg << 1) - (reg & 1)", i.e. register N lives at byte 2N.  Reading
+	 * raw offsets (the earlier mistake) lands on the neighbouring register, so
+	 * everything below goes through 2*index and 16-bit accesses.
+	 */
+	BB_DONE("regprobe[%s]: idx  @byte  old     write-ffff->rb", when);
+	for (idx = 0; idx <= 0x40; idx++) {
+		volatile uint16_t *r = (volatile uint16_t *)(e + 2 * idx);
+		uint16_t old = *r, rb;
+
+		*r = 0xffff;
+		rb = *r;
+		*r = old;
+		if (idx == 0x18 || idx == 0x24 || idx == 0x28 || idx == 0x30 ||
+		    idx == 0x34 || (rb == 0xffff))
+			BB_DONE("reg[%#04x] @%#04x %#06x -> %#06x%s", idx, 2 * idx,
+				old, rb, rb == 0xffff ? "  WRITABLE" : "");
+	}
 }
 
 
@@ -2920,6 +2975,17 @@ int main(void)
 					f[k*14+28], f[k*14+29]);
 		}
 	}
+	{
+		/* Driver parks its IER write test at 0x211fff80. */
+		volatile uint8_t *t = map_pa(0x211f0000UL, 0x10000);
+
+		if (t) {
+			volatile uint32_t *w = (volatile uint32_t *)(t + 0xFF80);
+
+			BB_DONE("paths: irq_entries=%u irq_rx=%u timer_rx=%u IER=%#x ISR=%#x",
+				w[0], w[1], w[2], w[3], w[4]);
+		}
+	}
 	emac_ring_snapshot("before-ping");
 	emac_ptr_scan("emac0", 0x1f204000UL, 0x2000UL);
 	emac_ptr_scan("xiu32", 0x1f3a4200UL, 0x1000UL);
@@ -2978,6 +3044,7 @@ int main(void)
 	void *repp = map_pa(REPORT_PA, 0x1000);
 	if (repp) { memcpy(repp, &r, sizeof(r)); msync(repp, 0x1000, MS_SYNC); }
 
+	emac_regw_probe("main");
 	bb_dump_dmesg();
 	/* After the full dump, not before: the full dump is ~164 records and it used
 	 * to overwrite the tail records that carry the interesting window prints
