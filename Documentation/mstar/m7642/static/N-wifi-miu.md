@@ -983,3 +983,32 @@ reboot recovery → 110 s 后 adb 不可达（整机停住），介质 newest bo
 顺带：这一晚 wifi 树的镜像"能不能起来"一直不稳定（6.9 MB 的 `emmc1` 次次 RAN，
 11–13 MB 的 wifi 镜像时好时坏），所以 C 这一发值得先做——它能把"体积/布局"这条彻底排除，
 否则后面所有射频实验都建在流沙上。
+
+### 16.12 小结：wifi 树现在的镜像**一律起不来**，而基线树一切正常
+
+| 镜像 | 树 | 配置要点 | Image | 结果 |
+|---|---|---|---|---|
+| `emmc1` | base | 基线 | 6.9 MB | RAN（多次） |
+| `bbl5` | base | 基线 + 同一份 `/init` | 7.2 MB | **进 `/init` 正常**（boot 54 有 59 条记录） |
+| `wf53/54/55` | wifi | 无 INET/PACKET | 11.3–11.9 MB | 进 `/init` |
+| `wf57` | wifi | INET+PACKET+UNIX | 13.0 MB | 不进行，硬挂 |
+| `wf58` | wifi | 仅 INET | 12.9 MB | 不进行 |
+| `wf59` | wifi | INET+PACKET+UNIX，initramfs 已清（去掉 modules/bulk-test） | 10.9 MB | 不进行 |
+| `wf60` | wifi | 仅 PACKET+UNIX（无 INET） | 9.8 MB | 不进行 |
+
+* **投送已用 md5 证明是对的**（§16.11）；
+* 同一份 `/init` 在 base 树上能进 `/init`（`bbl5`）⟹ 不是 `/init` 的代码；
+* wifi 树**从 `wf56` 起再没起过**，而 `wf53/54/55` 还是同一棵树 + 更早的配置。
+
+⟹ 最可能是**wifi 树本身被反复改配置后的增量编译搞脏了**（`olddefconfig` 来回翻 INET/PACKET，
+加上我中途换过 initramfs 内容）。**下一步先做一次干净重建**（`make clean` 或换新的 `O=` 目录），
+再用最小的 wifi 配置（`PACKET+UNIX+INET`，initramfs 里只有 `/init` 和 conf）跑一发；
+干净重建后若还是起不来，才回头怀疑具体选项。
+
+### 16.13 按你的意见定的方向（userspace 已上 eMMC）
+
+* 内核/initramfs **保持最小**：`/init` + `etc/wpa_supplicant.conf` 就够，二进制都在
+  `/data/local/tmp/wifi/`（已推好，`wpa_supplicant -v` 在 Android 上可执行）；
+* 内核只需要 `PACKET`（EAPOL）、`UNIX`（ctrl_iface）、`NETLINK`（nl80211）；
+  `INET` 只在要 **IP** 时才需要（关联不需要），可以最后再加；
+* 因此不再做"塞大二进制进 initramfs"这类体积实验。
