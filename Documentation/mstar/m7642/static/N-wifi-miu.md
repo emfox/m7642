@@ -1012,3 +1012,42 @@ reboot recovery → 110 s 后 adb 不可达（整机停住），介质 newest bo
 * 内核只需要 `PACKET`（EAPOL）、`UNIX`（ctrl_iface）、`NETLINK`（nl80211）；
   `INET` 只在要 **IP** 时才需要（关联不需要），可以最后再加；
 * 因此不再做"塞大二进制进 initramfs"这类体积实验。
+
+### 16.14 从基线出发也不行：**一旦打开网络/无线栈，内核就在 `/init` 之前停住**
+
+按"从上次基线出发"重做（`mk-config.sh --with-wifi` 现在从 `m7642-735-emmc.config` 起），
+并且在**全新构建目录** `linux-735-wifi2` 里完整编译（无增量脏状态）：
+
+```
+wf61: 基线 + NET + NETDEVICES + WIRELESS + WLAN + PACKET + UNIX + INET
+      + CFG80211 + MAC80211 + MT7663U + EXT4 + EHCI(基线已有)
+      Image 10.99 MB, md5 171df1cd…
+      → NO RETURN 263 s，介质零新记录（newest boot 仍 54）
+```
+
+对照（同一时段、同一份 `/init`）：
+
+| 配置 | 结果 |
+|---|---|
+| 基线（`CONFIG_NET` 关） | **RAN / 进 `/init`** |
+| 基线 + 网络+无线链 | **不进行，硬挂** |
+
+⟹ **不是树脏、也不是投送（md5 已证）**，而是"打开网络栈"这件事本身让这个移植的内核
+在 `/init` 之前停住。这也解释了此前 wifi 树上一连串"时好时坏"：真正相关的是**网络栈开没开**。
+
+### 16.15 下一发：把网络链拆成最小二分（每次只加一项）
+
+| # | 基线 + | 判据（介质里有没有 `/init` 的第一条记录） |
+|---|---|---|
+| 1 | 仅 `CONFIG_NET` | 是不是 NET 本身 |
+| 2 | + `NETDEVICES` | |
+| 3 | + `PACKET` + `UNIX` | EAPOL/ctrl_iface 需要的 |
+| 4 | + `WLAN`/`WIRELESS`/`CFG80211`/`MAC80211` | |
+| 5 | + `MT7663U` | |
+| 6 | + `INET` | 只在要 IP 时 |
+
+每一项都是一次 `scripts/config --enable` + `olddefconfig` + 完整构建（新目录只编一次，
+之后增量），判据只看 `/init` 有没有写第一条介质记录。
+
+在此之前，**不要把"WiFi 起不来"归因到射频或 wpa_supplicant**：连 `/init` 都进不去，
+根本还没走到驱动。

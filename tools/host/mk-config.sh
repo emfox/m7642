@@ -75,7 +75,11 @@ done
 # olddefconfig again.  The archived wifi config is the only base that has the
 # network stack; what it lost is the MStar partition parser (2026-11-28), and
 # verify() below now asserts that, so this cannot regress silently.
-[ "${1:-}" = "--with-wifi" ] && CFG=$ROOT/probes/configs/m7642-735-wifi.config
+# 2026-11-28: start from the *baseline* (emmc1) and add the network/wireless
+# chain here, instead of inheriting the archived wifi config -- that base had
+# drifted (no partition parser, then a series of config edits) and its images
+# stopped booting while the baseline kept booting.
+[ "${1:-}" = "--with-wifi" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
 
 if [ "${1:-}" = "--check" ]; then
 	echo "== verifying $OUT/.config"
@@ -118,9 +122,9 @@ if [ "${WITH_WIFI:-0}" = 1 ]; then
 	# Networking the way wpa_supplicant needs it: AF_INET for its control
 	# socket, AF_PACKET for EAPOL frames.  Without CONFIG_INET even
 	# socket(AF_INET) fails with EAFNOSUPPORT (measured 2026-11-28).
-	$SRC/scripts/config --file "$OUT/.config" --enable INET
-	$SRC/scripts/config --file "$OUT/.config" --enable PACKET
-	$SRC/scripts/config --file "$OUT/.config" --enable UNIX
+	for opt in NET NETDEVICES WIRELESS WLAN PACKET UNIX INET; do
+		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
+	done
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_MSTAR
 	$SRC/scripts/config --file "$OUT/.config" --enable PHY_MSTAR_M7642_USB2
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_HCD
