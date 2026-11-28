@@ -2209,3 +2209,53 @@ up: SIOCSIFFLAGS failed errno=110                            ← 仍然失败
 
 ⚠ 顺带记下：`0x8ed` 超时前那条已经 `send ret 0`，说明**固件是"收下但不再回"**，
 与 §24–§29 的模式一致。
+
+## 31. ★★★ 2026-11-28 20:2x（wifi38–wifi43）：**关联流程走到"发认证帧"**，`wpa` 日志终于取到
+
+### 31.1 为什么之前 `wpa` 的日志一条都没有（查了 4 发，值得记）
+
+| 试过 | 结果 |
+|---|---|
+| `/init` 把 wpa 的 stdout/stderr `dup2` 到 `/dev/kmsg` | 0 条（kmsg 通道被我们自己的调试打印刷掉） |
+| `dup2` 到文件 `/wpa.log` | **0 条** —— stdout 是普通文件时 stdio 是**块缓冲**，进程没退出就看不到 |
+| pty（`posix_openpt`） | `errno=2`：initramfs 里**没有 `/dev/ptmx`** |
+| 文件 + `SIGTERM` + `waitpid`（让 glibc 在退出时 flush） | 仍 0 条 |
+| **`-f /wpa.log`**（让 wpa 自己开日志文件） | ✅ **有内容了** |
+
+⟹ 这个 wpa 构建**默认把日志送 syslog**（initramfs 里没有 `/dev/log`，于是全丢）。
+**用 `-f <file>` 绕开**，再加上 `/init` 在 `SIGTERM`+`waitpid` 之后读文件 → 239 行日志落介质。
+
+另：`/init` 的 `wscan` 阶段（历史硬挂源）已用 `m7642_wscan` 关掉，默认不跑。
+
+### 31.2 现在 WiFi 走到哪一步（`wifi43`，239 行 wpa 日志为证）
+
+```
+wpa_supplicant v2.11 … Successfully initialized
+Initializing interface 'wlan0' driver 'nl80211'
+nl80211: Initialize interface wlan0 (driver: mt7663u)
+nl80211: Set mode ifindex 3 iftype 2 (STATION)
+nl80211: Subscribe to mgmt frames … Register frame type=…（20+ 条）
+wlan0: State: DISCONNECTED -> SCANNING
+nl80211: Scan frequency 2412 MHz
+Scan requested (ret=0) - scan timeout 10 seconds
+wlan0: Scan completed in 0.038041 seconds
+nl80211: Received scan results (11 BSSes)      ← ★ 扫描真的成功了
+wlan0: Considering connect request: selected: 68:dd:b7:0c:83:3b   ← 选中 zzz@2412
+wlan0: Request association with 68:dd:b7:0c:83:3b
+wlan0: RSN: using IEEE 802.11i/D9.0
+wlan0: WPA: using PTK CCMP / GTK CCMP / KEY_MGMT WPA-PSK
+PSK (set in config) - hexdump(len=32)          ← 日志到此为止，之后整机挂住
+```
+
+⟹ **已经做到**：`up` → nl80211 初始化 → 扫描成功（11 个 BSS）→ 选 AP → 组装 RSN/WPA IE 与 PSK
+⟹ **下一个墙**：**发送认证/关联帧时硬挂**（`auth` 帧是第一次真正走 TX 数据通路）。
+
+这与 §23.3 记的上游 issue #1015（MT7663U 固件 TX 队列 tail 指针冻结、EAPOL 发不出去）是同一族问题。
+
+### 31.3 下一步
+
+1. 在 `mt7615_tx`/`mt76u_tx` 的**数据帧**路径加"第一次发送"的一次性打印（状态、队列号、`wcid`），
+   确认是"发不出去"还是"发出去后固件不再 ACK"；
+2. 若与 eeprom/校准仍有关（我们跳过了下发），试把 eeprom **分块**下发（例如 512 B 一块），
+   看固件是否能吃下（§29 里整块 1540 B 会让它停摆）；
+3. 保持 `m7642_wscan` 关闭：这个阶段会掩盖结果。

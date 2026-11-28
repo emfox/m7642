@@ -2,6 +2,7 @@
  * the report page at 0x23081000 (offset 0x20), then SysRq-crash so the panic
  * probe hands over to the factory kernel.  Mirrors the 2026-11-25 05:23 image
  * (report ver=3) whose dmesg we read back on 2026-11-26. */
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -1431,6 +1432,86 @@ static int sysfs_write(const char *path, const char *val)
 }
 
 
+/* Read one '\n'-terminated line; returns length (0 at EOF). */
+static int readline_fd(int fd, char *buf, int cap)
+{
+	int n = 0;
+
+	while (n < cap - 1) {
+		char c;
+		ssize_t r = read(fd, &c, 1);
+
+		if (r <= 0)
+			break;
+		if (c == '\n')
+			break;
+		buf[n++] = c;
+	}
+	buf[n] = 0;
+	return n;
+}
+
+
+/*
+ * Give a child a pty for stdout/stderr.
+ *
+ * wpa_supplicant logs with printf(); when stdout is a plain file or a pipe the
+ * C library block-buffers it, so a short run leaves the log empty and we spent
+ * several rounds reading "0 lines".  With a tty it is line-buffered and the text
+ * is readable from the master as soon as it is written.
+ * Returns the master fd, or -1 (slave path in *slave when it succeeds).
+ */
+static int pty_open(char *slave, size_t n)
+{
+	int mfd = posix_openpt(O_RDWR | O_NOCTTY);
+	const char *sn;
+
+	if (mfd < 0)
+		return -1;
+	if (grantpt(mfd) != 0 || unlockpt(mfd) != 0) {
+		close(mfd);
+		return -1;
+	}
+	sn = ptsname(mfd);
+	if (!sn) {
+		close(mfd);
+		return -1;
+	}
+	snprintf(slave, n, "%s", sn);
+	return mfd;
+}
+
+/* Copy whatever the child wrote to the pty onto the medium, line by line. */
+static void dump_pty(int mfd, const char *tag, int max_lines)
+{
+	char buf[512], line[200];
+	int n, i = 0, li = 0, ll = 0;
+	int fl = fcntl(mfd, F_GETFL, 0);
+
+	if (mfd < 0)
+		return;
+	fcntl(mfd, F_SETFL, fl | O_NONBLOCK);
+	while (li < max_lines && (n = read(mfd, buf, sizeof(buf))) > 0) {
+		for (i = 0; i < n && li < max_lines; i++) {
+			if (buf[i] == '\n' || ll >= (int)sizeof(line) - 1) {
+				line[ll] = 0;
+				bb_log(BB_TAG_RESULT, "%s: %s", tag, line);
+				li++;
+				ll = 0;
+			} else if (buf[i] != '\r') {
+				line[ll++] = buf[i];
+			}
+		}
+	}
+	if (ll > 0 && li < max_lines) {
+		line[ll] = 0;
+		bb_log(BB_TAG_RESULT, "%s: %s", tag, line);
+		li++;
+	}
+	BB_DONE("%s: %d lines", tag, li);
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -1802,6 +1883,8 @@ int main(void)
 	 * report what the kernel/nl80211 says. */
 	{
 		pid_t sp;
+		int wmaster = -1;
+		char wslave[64] = "";
 
 		/* The tools live on /data (userdata), not in the initramfs: the
 		 * kernel image stays small, and the binaries are the same files
@@ -1841,19 +1924,39 @@ int main(void)
 
 		bb_dump_dmesg();
 		BB_STEP("assoc: starting wpa_supplicant on wlan0");
+		wmaster = pty_open(wslave, sizeof(wslave));
+		if (wmaster < 0)
+			BB_DONE("wpa: no pty errno=%d", errno);
 		sp = fork();
 		if (sp == 0) {
 			/* Send wpa_supplicant's own trace to the kernel log, not to a
 			 * file: if its first nl80211 call wedges the box, a file never
 			 * reaches the medium but the printk ring does (give_up() dumps
 			 * it, and the watchdog panics into the hand-over). */
-			int o = open("/dev/kmsg", O_WRONLY);
+			/* Plain file: wpa's stdout is block-buffered, so nothing is
+			 * readable while it runs -- it is flushed when the process exits,
+			 * and /init terminates it with SIGTERM and waits before reading. */
+			int o = open("/wpa.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
 			if (o >= 0) { dup2(o, 1); dup2(o, 2); close(o); }
 			execl("/mnt/local/tmp/wifi/wpa_supplicant",
 			      "wpa_supplicant", "-Dnl80211", "-iwlan0",
 			      "-c/mnt/local/tmp/wifi/wpa_supplicant.conf",
-			      "-dd", NULL);
+			      /* -f: this build logs to syslog otherwise, and the
+			       * initramfs has no /dev/log -- which is why the log
+			       * stayed empty while wpa itself was running fine. */
+			      "-f/wpa.log", "-dd", NULL);
+			/* If execve fails the child used to die silently, which cost
+			 * several rounds ("wpa never logs anything").  Say why. */
+			{
+				char m[96];
+				int l = snprintf(m, sizeof(m),
+						 "exec failed errno=%d (%s)\n",
+						 errno, strerror(errno));
+
+				if (l > 0)
+					write(2, m, l);
+			}
 			_exit(127);
 		}
 		if (sp > 0) {
@@ -1919,15 +2022,56 @@ int main(void)
 					}
 				}
 			}
-			kill(sp, SIGKILL);
+			{
+				int st = -1;
+				pid_t w = waitpid(sp, &st, WNOHANG);
+
+				BB_DONE("wpa: waitpid=%d exited=%d status=%#x",
+					(int)w, w == sp, w == sp ? st : 0);
+			}
+			/* Get wpa_supplicant's own view onto the medium: line by line, so a
+			 * truncated tail still tells us how far it got. */
+			}
+
+
+			/* SIGTERM, not SIGKILL: wpa exits through its eloop and glibc
+			 * flushes the block-buffered log on the way out. */
+			kill(sp, SIGTERM);
+			{
+				int st = -1;
+
+				if (waitpid(sp, &st, 0) == sp)
+					BB_DONE("wpa: exit status=%d", st);
+			}
+			{
+				int wf = open("/wpa.log", O_RDONLY);
+				char line[200];
+				int li = 0, ln = 0;
+
+				if (wf < 0) {
+					BB_DONE("wpa.log: absent errno=%d", errno);
+				} else {
+					while (li < 300 &&
+					       (ln = readline_fd(wf, line, sizeof(line))) > 0) {
+						bb_log(BB_TAG_RESULT, "wpa: %s", line);
+						li++;
+					}
+					close(wf);
+					BB_DONE("wpa.log: %d lines", li);
+				}
+
 		}
 	}
 
 	/* Run the nl80211 scanner and put its output on the medium.  A scan
 	 * touches the radio for the first time, so log before it and give up
 	 * through give_up(): if the trigger wedges the box, the parent still
-	 * gets the kernel log onto the medium and resets. */
-	{
+	 * gets the kernel log onto the medium and resets.
+	 *
+	 * Off unless m7642_wscan is on the command line: this stage is what
+	 * wedgeed the box on 2026-11-28 while wpa_supplicant's own scan was the
+	 * thing under test, and it hid the result. */
+	if (cmdline_has("m7642_wscan")) {
 		pid_t wp;
 
 		BB_STEP("scan: launching wscan on wlan0");
