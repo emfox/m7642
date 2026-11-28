@@ -1634,6 +1634,65 @@ int main(void)
 	if (sleep_ms > 0)
 		usleep(sleep_ms * 1000);
 
+	/* Run the nl80211 scanner and put its output on the medium.  A scan
+	 * touches the radio for the first time, so log before it and give up
+	 * through give_up(): if the trigger wedges the box, the parent still
+	 * gets the kernel log onto the medium and resets. */
+	{
+		pid_t wp;
+
+		BB_STEP("scan: launching wscan on wlan0");
+		wp = fork();
+
+		if (wp == 0) {
+			int o = open("/wscan.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+			if (o >= 0) { dup2(o, 1); dup2(o, 2); close(o); }
+			execl("/wscan", "wscan", "wlan0", NULL);
+			_exit(127);
+		}
+		if (wp > 0) {
+			int waited = 0;
+
+			while (waited < 50) {
+				int st;
+
+				if (waitpid(wp, &st, WNOHANG) == wp)
+					break;
+				usleep(500 * 1000);
+				waited++;
+			}
+			if (waited >= 50) {
+				BB_DONE("scan: wscan did not return in 25 s");
+				give_up("wscan", 25);
+			}
+		}
+		{
+			int lf = open("/wscan.log", O_RDONLY);
+			static char wb[4096];
+
+			if (lf >= 0) {
+				ssize_t wn = read(lf, wb, sizeof(wb) - 1);
+				char *q, *nl2;
+
+				close(lf);
+				if (wn > 0) {
+					wb[wn] = 0;
+					q = wb;
+					while (*q) {
+						nl2 = strchr(q, '\n');
+						if (nl2) *nl2 = 0;
+						BB_DONE("scan| %s", q);
+						if (!nl2) break;
+						q = nl2 + 1;
+					}
+				}
+			} else {
+				BB_DONE("scan| no output file");
+			}
+		}
+	}
+
 	/* Is the wireless interface there?  This is the "does WiFi work" check
 	 * that matters: the driver registers phy0 before the firmware loads, so
 	 * only the presence of wlan0 (and a MAC) after init_work has finished

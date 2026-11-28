@@ -723,3 +723,54 @@ cfg80211 用世界域）。initramfs 里没有这些，**内核侧已经完整**
 缺 MIU 冲刷 / MIU write-wait ECO / `has_tt` / QH-qTD 编程 / qTD buffer 填充 /
 地址二次换算 / usbfs 节点 / sysfs 解析 / printk ratelimiting / 固件缺失（`_rebb` 够用）/
 MCU 超时长度 —— **全部不是原因**；真正的原因只有一个：`WTBL_RESET_ALL` 无人应答。
+
+---
+
+## 15. 2026-11-28 10:0x：wlan0 有了，但**第一次动射频（up + scan）把整机挂死**
+
+凭据从 Android 取到了（现厂内核在用的那个网络）：
+
+```
+SSID  zzz_5G      PSK  zcbm2576
+BSSID 6e:dd:b7:0c:83:3c    freq 5180 (5 GHz ch36)    KeyMgmt WPA_PSK
+（来源 /data/misc/wifi/WifiConfigStore.xml）
+```
+
+工具链里没有 `wpa_supplicant`/`iw`（也没有 hostap/wpa 源码、sysroot 里没有 libnl/openssl），
+所以先用自己写的 `wscan`（纯 generic netlink，静态链接）做"能不能看见 AP"这一步。
+
+结果：
+
+* `wf44`：`wscan` 报 `no such interface wlan0` —— 因为 **wlan0 在 46.1 s 才出现**，
+  而扫描在 46.10 s 发起（`net:` 记录里 wlan0 是 46.23 s 打出来的），差 60 ms；
+* `wf45`：把 `if_nametoindex` 改成最多重试 30 s → **整机挂死**（NO RETURN 467 s，无新记录）。
+  也就是说：**把 wlan0 设为 IFF_UP 并触发扫描，会让整机停住**；
+* `wf46`（加了"扫描前先写介质 + give_up 兜底"）：同样 NO RETURN，**连那条 scan 记录都没落盘**
+  ⟹ 挂得比 `/init` 的第一次介质写还早，或者上一发的挂死让这一发没真正跑起来
+  （那一发的 `tvpower.sh status` 是 `not reachable`，说明箱子还挂在上一次）。
+
+### 下一步（明确）
+
+1. **先确认箱子是干净的**（`tvpower.sh status` → android up、uptime 小），再跑；
+   上一次就是"箱子还挂在上一次"导致 `wf46` 白跑。
+2. 把 `/init` 里"设 IFF_UP"这一步单独拆出来、**前后各写一条介质记录**，
+   并且把它放进子进程 + `give_up()`；这样即使 up 就挂，也能拿到"卡在 up"这一点。
+3. 如果确认是 IFF_UP 就挂：那是 mac80211 在 netdev up 时会做的第一件事
+   （`mt7615_start` → `mt7615_mcu_set_...`/RXC 配置），在 mt76 里加里程碑继续定位。
+'''
+git add -A Documentation probes && git -c user.email=emfox@localhost -c user.name=emfox commit -q -m "wifi: wlan0 registers with a MAC; first RF action (up+scan) wedges the box
+
+Credentials recovered from the running Android (/data/misc/wifi/WifiConfigStore.xml):
+zzz_5G / zcbm2576, BSSID 6e:dd:b7:0c:83:3c at 5180 MHz, WPA_PSK.
+
+No wpa_supplicant or iw anywhere in the toolchain (no sources either), so added
+a static nl80211 scanner (probes/wscan.c) to test the RF path by itself.  It
+found that wlan0 only appears at 46.1 s -- 60 ms after the first lookup -- and
+that bringing the interface up and triggering a scan hangs the whole box
+(wf45: no return, no new media record; wf46 did not even run because the box
+was still hung from wf45).
+
+Next, in order: make sure the box is clean before a run, then split the
+IFF_UP step out, log before and after it and run it under give_up() so the
+hang names itself, then follow mac80211's netdev-up path through mt7615_start
+with milestones." && M=$HOME/.local/bin/mihome-ctl; DID=2188570626; timeout 15 $M action --did "$DID" --siid 2 --aiid 1 >/dev/null 2>&1; sleep 10; timeout 15 $M action --did "$DID" --siid 2 --aiid 1 >/dev/null 2>&1; sleep 4; tools/host/tvpower.sh on 2>&1 | tail -1
