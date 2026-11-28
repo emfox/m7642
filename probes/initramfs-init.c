@@ -2164,6 +2164,117 @@ static void emac_regw_probe(const char *when)
 }
 
 
+/*
+ * Is the MAC a standard Cadence GEM?  Upstream macb decides with
+ * hw_is_gem(): read MACB_MID (0xFC) and check IDNUM = (id >> 16) & 0xfff >= 2.
+ * Our aperture may or may not double the byte offset (the HAL does reg<<1), so
+ * read both conventions and report both.
+ */
+static void emac_mid_probe(const char *when)
+{
+	volatile uint8_t *e = map_pa(0x1f204000UL, 0x1000);
+	uint32_t raw, dbl;
+	uint16_t lo, hi;
+
+	if (!e) {
+		BB_DONE("mid[%s]: map failed errno=%d", when, errno);
+		return;
+	}
+	raw = *(volatile uint32_t *)(e + 0xfc);
+	dbl = *(volatile uint32_t *)(e + 0x1f8);
+	lo = *(volatile uint16_t *)(e + 0x1f8);
+	hi = *(volatile uint16_t *)(e + 0x1fa);
+	BB_DONE("mid[%s]: @0xfc=%#x (idnum=%u rev=%#x)", when, raw,
+		(raw >> 16) & 0xfff, raw & 0xffff);
+	BB_DONE("mid[%s]: @0x1f8=%#x (idnum=%u rev=%#x) 16lo=%#x 16hi=%#x",
+		when, dbl, (dbl >> 16) & 0xfff, dbl & 0xffff, lo, hi);
+	BB_DONE("mid[%s]: ncr@0x00=%#x ncfgr@0x04=%#x ncfgr@0x08=%#x buff@0x1c=%#x buff@0x38=%#x",
+		when,
+		*(volatile uint32_t *)(e + 0x00), *(volatile uint32_t *)(e + 0x04),
+		*(volatile uint32_t *)(e + 0x08), *(volatile uint32_t *)(e + 0x1c),
+		*(volatile uint32_t *)(e + 0x38));
+}
+
+
+/*
+ * Why did macb not bind?  A driver stuck on -EPROBE_DEFER is silent, so ask the
+ * kernel directly: the deferred list plus the platform device's bound driver.
+ */
+static void macb_probe_state(const char *when)
+{
+	struct stat st;
+	int f;
+
+	if (stat("/sys/bus/platform/devices", &st) != 0) {
+		BB_DONE("macb[%s]: no sysfs platform devices", when);
+		return;
+	}
+	mkdir("/sys/kernel/debug", 0755);
+	if (mount("none", "/sys/kernel/debug", "debugfs", 0, NULL) != 0) {
+		/* already mounted is fine */
+	}
+	f = open("/sys/kernel/debug/devices_deferred", O_RDONLY);
+	BB_STEP("macb[%s]: deferred list:", when);
+	if (f >= 0) {
+		char b[512];
+		int n = read(f, b, sizeof(b) - 1);
+
+		close(f);
+		if (n > 0) {
+			char *p = b, *q;
+
+			b[n] = 0;
+			while (p && *p) {
+				q = strchr(p, '\n');
+				if (q) *q = 0;
+				BB_DONE("macb[%s]: deferred: %s", when, p);
+				p = q ? q + 1 : NULL;
+			}
+		} else {
+			BB_DONE("macb[%s]: deferred list empty", when);
+		}
+	} else {
+		BB_DONE("macb[%s]: cannot read devices_deferred errno=%d", when, errno);
+	}
+	/* what the kernel actually sees for this node */
+	{
+		static const char *const files[] = {
+			"/sys/bus/platform/devices/1f204000.ethernet/of_node/compatible",
+			"/sys/bus/platform/devices/1f204000.ethernet/modalias",
+		};
+		int k;
+
+		for (k = 0; k < 2; k++) {
+			int fd = open(files[k], O_RDONLY);
+			char b[256];
+
+			if (fd >= 0) {
+				int n = read(fd, b, sizeof(b) - 1);
+
+				close(fd);
+				if (n > 0) {
+					int j;
+
+					for (j = 0; j < n; j++)
+						if (b[j] == 0) b[j] = ' ';
+					b[n] = 0;
+					BB_DONE("macb[%s]: %s = %s", when,
+						k ? "modalias" : "compatible", b);
+				}
+			} else {
+				BB_DONE("macb[%s]: cannot read %s errno=%d", when,
+					files[k], errno);
+			}
+		}
+	}
+	/* and what the node itself looks like */
+	f = open("/sys/bus/platform/devices/1f204000.ethernet/driver/uevent", O_RDONLY);
+	BB_DONE("macb[%s]: 1f204000.ethernet driver=%s", when,
+		f >= 0 ? "BOUND" : "unbound");
+	if (f >= 0) close(f);
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -2990,6 +3101,8 @@ int main(void)
 	emac_ptr_scan("emac0", 0x1f204000UL, 0x2000UL);
 	emac_ptr_scan("xiu32", 0x1f3a4200UL, 0x1000UL);
 	emac_scan_frames("before-ping");
+	macb_probe_state("before-ping");
+	emac_mid_probe("before-ping");
 	emac_irq_probe("before-ping");
 	emac_desc_probe("before-ping");
 	/* The address has to exist before anything can be sent: the earlier UDP probe

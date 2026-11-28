@@ -46,6 +46,14 @@ verify() {
 			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (no ethernet)" >&2; bad=1; }
 		done
 	fi
+	if [ "${WITH_MACB:-0}" = 1 ]; then
+		for kv in CONFIG_NET=y CONFIG_INET=y CONFIG_NETDEVICES=y \
+			  CONFIG_MACB=y CONFIG_PHYLIB=y CONFIG_OF_MDIO=y; do
+			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (macb spike)" >&2; bad=1; }
+		done
+		grep -qx "# CONFIG_MSTAR_EMAC is not set" "$OUT/.config" || \
+			{ echo "  MSTAR_EMAC still on (would claim the node)" >&2; bad=1; }
+	fi
 	if [ "${WITH_WIFI:-0}" = 1 ]; then
 		for sym in MT7663U CFG80211 MAC80211; do
 			grep -qE "^CONFIG_$sym=[ym]$" "$OUT/.config" || { echo "  MISSING CONFIG_$sym" >&2; bad=1; }
@@ -71,6 +79,7 @@ for a in "$@"; do
 	[ "$a" = "--with-fs" ] && WITH_FS=1
 	[ "$a" = "--with-wifi" ] && WITH_WIFI=1
 	[ "$a" = "--with-net" ] && WITH_NET=1
+	[ "$a" = "--with-macb" ] && WITH_MACB=1
 	[ "$a" = "--wifi-builtin" ] && WIFI_BUILTIN=1
 done
 [ "${1:-}" = "--with-ext4" ] && CFG=$ROOT/probes/configs/m7642-735-up1.config
@@ -100,6 +109,11 @@ done
 # port is real: under the vendor kernel eth0 comes up at 100 Mbps with the cable
 # in (carrier=1, measured 2026-11-28), so this is a wiring job, not a port.
 [ "${1:-}" = "--with-net" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
+# --with-macb: the upstreaming spike.  The MAC turned out to be a Cadence GEM
+# (register table identical to drivers/net/ethernet/cadence/macb.h), so this
+# profile builds *upstream* macb plus a small m7642 glue instead of the ported
+# vendor driver.  MSTAR_EMAC must be off: both would claim the same node.
+[ "${1:-}" = "--with-macb" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
 
 if [ "${1:-}" = "--check" ]; then
 	echo "== verifying $OUT/.config"
@@ -138,6 +152,17 @@ if [ "${WITH_NET:-0}" = 1 ]; then
 	# The instrumented initramfs: it prints carrier/speed for every interface
 	# and takes the wpa/mcu switches on the command line.  The baseline image
 	# pointed at ~/coding/m7642-build/initramfs, which has neither.
+	$SRC/scripts/config --file "$OUT/.config" --set-str INITRAMFS_SOURCE \
+		"$HOME/coding/m7642-build/initramfs-mt76"
+fi
+
+if [ "${WITH_MACB:-0}" = 1 ]; then
+	for opt in NET NETDEVICES INET PACKET UNIX MDIO PHYLIB OF_MDIO PHYLINK MACB; do
+		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
+	done
+	# macb wants pclk/hclk; the DT supplies a fixed-clock for both.
+	$SRC/scripts/config --file "$OUT/.config" --enable COMMON_CLK
+	$SRC/scripts/config --file "$OUT/.config" --disable MSTAR_EMAC
 	$SRC/scripts/config --file "$OUT/.config" --set-str INITRAMFS_SOURCE \
 		"$HOME/coding/m7642-build/initramfs-mt76"
 fi
