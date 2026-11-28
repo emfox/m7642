@@ -1269,3 +1269,52 @@ tools/host/bb-read.sh | head -6
   （`initcall_debug` 之外再加 `workqueue.disable_...`/或直接在 `mstar` 分区扫描里插介质记录），
   或者反过来：**先证明"死点与分区扫描无关"**——把 `CONFIG_MSTAR_M7642_PARTITION` 关掉的对照镜像
   跑一发（关掉它就没有分区节点，`/init` 会失败，但能回答"是不是解析器"）。
+
+## 18. 2026-11-28 15:0x–15:2x：**根因链条找到了**——initramfs 在 DRAM 里被改坏
+
+### 18.1 怎么定位的（每一步都可复现）
+
+1. **`show_mem()` 是谁打的**：在 `mm/show_mem.c` 入口插 `dump_stack()`，栈是
+   `__show_mem ← do_populate_rootfs ← async_run_entry_fn` ⟹ 是 **initramfs 解包失败**。
+2. **错误文本是什么**：`init/initramfs.c` 的 `panic_show_mem` 是"先 `show_mem()` 再 `panic(fmt)`"，
+   所以错误串永远排在那一大串 Mem-Info **之后**，读回永远看不到。改成"先打错误、不 dump"：
+   ```
+   <0>[0.387063] M7642 INTRAMFS ERR: junk within compressed archive
+   ```
+3. **错误是谁报的**：`flush_buffer()`——解压出来的 cpio 流在某条 entry 之后出现了既不是
+   `070701` 也不是 NUL 的字节。
+4. **存档本身是好的吗**：镜像文件里 `__initramfs_start` 处是合法 gzip，能解出 1,772,544 B 的 cpio；
+   `__initramfs_size` 变量与真实流长度都是 **781429**，完全一致 ⟹ 文件没问题。
+5. **内存里呢**：在 `unpack_initramfs()` 入口算全量校验和 + 32 段分块校验和：
+   ```
+   内存  sum=f3e3b99ce685c56   head=1f8b08000000        ← 头是好的
+   文件  sum=6b11562b5fc6bbbd   head=1f8b08000000
+   chunk 0..3 与文件**逐段相同**，chunk 4 起没来得及打印就死了
+   ```
+   ⟹ **内核在 0.34 s 读到的存档，已经被别人写坏了。**
+
+### 18.2 它为什么必然死
+
+`unpack_to_rootfs()` 返回错误 → `panic_show_mem()` → 在 **async work** 里 `panic()`。
+那个时刻（0.34 s）交接所需的上下文还没就绪，trampoline 交接不成立 ⟹ 整机静默停/被复位，
+`/init` 根本没机会跑，介质与 boot 计数自然全都不动。**这就是"无声猝死"的全貌**。
+
+### 18.3 死点其实一直很一致（之前被 printk 开销骗了）
+
+去掉 `console=ttyS0` 与 `earlycon`（只留 `console=tty0`）后时间戳缩小 5–60 倍，
+才看清死点稳定落在 **`eMMC_PlatformInit()` 返回后、`eMMC_Identify()` 里**：
+
+```
+r7 （无串口控制台）: 0.0059 s  M7642 vendor static: emmc_test=0x405 (was 0xf4)   ← 到此为止
+x4g（有串口控制台）: 0.0310 s  同一行                                            ← 同一点
+```
+
+而基线镜像在同一点之后还会继续打印 `MMCDBG: clock_setting(0x0) ...` ⟹ **基线不死在这一点**。
+
+### 18.4 下一步（唯一剩下的问题）
+
+"谁在 0.34 s 之前写了 kernel image（PA ≈ `0x197d588..0x1A3C1FD`）"。
+方法：把 32 段校验和一次打完（每行 8 个，减少 printk），与文件对比定位到 24 KB 以内，
+再把那个 PA 段和 `eMMC_*` 的静态缓冲区 / DMA 描述符地址对齐比较。
+最可能的形状：**eMMC HAL 的一次写（寄存器基址或 DMA 目标算错）落进了内核镜像**，
+所以"改任何配置都可能死"——配置只改变被踩的区域和时机。
