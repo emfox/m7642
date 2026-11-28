@@ -1723,6 +1723,96 @@ static void eth_stats(const char *ifname, const char *when)
 }
 
 
+/*
+ * Look at the EMAC's RX descriptor ring through /dev/mem.
+ *
+ * net16 showed the MAC's own good-frame counter rising while MDev_EMAC_rx() never
+ * ran, so either the MAC never marks a descriptor done (RX DMA pointed elsewhere or
+ * disabled) or it does and the driver's read path is broken.  Descriptors live at
+ * PA 0x21100000 (RX_DESC_TABLE_SIZE = 32 * 8 bytes), the buffers at 0x21100100;
+ * bit 0 of .addr is EMAC_DESC_DONE.  This also self-tests /dev/mem: the first line
+ * says whether the mapping worked at all, so "no data" can never be misread.
+ */
+static void emac_desc_probe(const char *when)
+{
+	volatile uint32_t *d = map_pa(0x21100000UL, 0x1000);
+	int i, done = 0;
+
+	if (!d) {
+		BB_DONE("devmem[%s]: mmap 0x21100000 failed errno=%d", when, errno);
+		return;
+	}
+	BB_DONE("devmem[%s]: mapped 0x21100000 ok", when);
+	for (i = 0; i < 32; i++) {
+		uint32_t a = d[i * 2], sz = d[i * 2 + 1];
+
+		if (a & 1)
+			done++;
+		if (i < 6)
+			BB_DONE("desc[%d]: addr=%08x size=%08x done=%d",
+				i, a, sz, !!(a & 1));
+	}
+	BB_DONE("desc[%s]: %d/32 DONE set", when, done);
+
+	{
+		volatile uint8_t *b = map_pa(0x21100100UL, 0x1000);
+
+		if (!b) {
+			BB_DONE("devmem[%s]: rx buffer map failed errno=%d",
+				when, errno);
+			return;
+		}
+		BB_DONE("rxbuf[%s]: %02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x %02x%02x %02x%02x",
+			when, b[0], b[1], b[2], b[3], b[4], b[5],
+			b[6], b[7], b[8], b[9], b[10], b[11],
+			b[12], b[13], b[14], b[15]);
+	}
+}
+
+
+/*
+ * Dump /proc/interrupts: shows which Linux irq the emac actually got, whether the
+ * GIC line we expected (SPI 9 -> virq 41) exists, and how many times our handler
+ * fired.  net17 proved the MAC fills RX descriptors while nothing processes them,
+ * so the interrupt is the next suspect.
+ */
+static void dump_interrupts(const char *when)
+{
+	int f = open("/proc/interrupts", O_RDONLY);
+	char buf[1200];
+	ssize_t n;
+	int off = 0, lines = 0;
+
+	if (f < 0) {
+		BB_DONE("irqs[%s]: /proc/interrupts missing errno=%d", when, errno);
+		return;
+	}
+	n = read(f, buf, sizeof(buf) - 1);
+	close(f);
+	if (n <= 0) {
+		BB_DONE("irqs[%s]: empty", when);
+		return;
+	}
+	buf[n] = 0;
+	while (off < n && lines < 14) {
+		char *nl = strchr(buf + off, '\n');
+		int len = nl ? (int)(nl - (buf + off)) : (int)(n - off);
+
+		if (len > 110)
+			len = 110;
+		if (len > 0) {
+			buf[off + len] = 0;
+			bb_log(BB_TAG_RESULT, "irq[%s]: %s", when, buf + off);
+			lines++;
+		}
+		if (!nl)
+			break;
+		off = (int)(nl - buf) + 1;
+	}
+	BB_DONE("irqs[%s]: %d lines", when, lines);
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -2471,11 +2561,14 @@ int main(void)
 
 	net_dump_links("late");
 	/* Physical link is up (carrier=1): prove the rest of the path with a ping. */
+	dump_interrupts("late");
+	emac_desc_probe("before-ping");
 	eth_stats("eth0", "before-ping");
 	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.1");
 	eth_stats("eth0", "after-gw");
 	eth_ping("eth0", "192.168.10.61", "255.255.255.0", "192.168.10.100");
 	eth_stats("eth0", "after-host");
+	emac_desc_probe("after-ping");
 
 	bb_dump_dmesg();
 

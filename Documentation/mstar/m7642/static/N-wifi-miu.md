@@ -2633,3 +2633,63 @@ LocPtr->stats.rx_packets += MHal_EMAC_Read_OK();   /* MAC 硬件的"好帧计数
 | TX | ✅ 计数器与帧都出去了 |
 | 驱动 RX 交付 | ❌ 描述符环/中断 |
 | ping 通 | ⬜ 卡在上面这条 |
+
+## 37. 2026-11-28 22:4x（net17/net18）：RX DMA 在跑、**中断一次都没响**
+
+### 37.1 `/dev/mem` 自证 + 描述符直读（`net17`）
+
+`/init` 里加了 `emac_desc_probe()`：先报"映射成功/失败"，再直读 PA `0x21100000` 的 32 条描述符。
+
+```
+devmem[before-ping]: mapped 0x21100000 ok        ← /dev/mem 可用（CONFIG_DEVMEM=y、STRICT 关闭）
+desc[0]: addr=01100100 size=00000000 done=0
+desc[3]: addr=01101901 size=8037f04e done=1       ← DONE 已置位
+desc[before-ping]:  8/32 DONE set
+desc[after-ping]:  15/32 DONE set                 ← ping 期间又多了 7 条
+```
+
+`size & 0x7ff` = 78 / 100 / 679 —— 都是合理帧长 ⟹ **MAC 的 RX DMA 在正常工作、帧真的落进描述符**。
+
+### 37.2 `/proc/interrupts`（`net18`）：处理函数从未被调用
+
+```
+15:  0  0  0  0  GICv2  41 Level   eth0        ← GIC 线 41（= DT 的 SPI 9）✓，计数 0
+desc[before-ping]: 18/32 DONE set
+desc[after-ping]:  30/32 DONE set              ← 环快被填满了，没人取
+```
+
+⟹ 结论链完整：**PHY ✅ → MAC 收帧 ✅ → DMA 写描述符 ✅ → 中断 ❌ → 驱动不知道有帧 → `rx_bytes` 恒 0**。
+
+### 37.3 驱动侧核对（已排除"没写 IER"）
+
+`MDev_EMAC_open()`（`dev_open` 时被调用，我们的 `SIOCSIFFLAGS=IFF_UP` 确实走到它）里：
+
+```c
+MHal_EMAC_Write_IDR(EMAC_INT_ALL);          /* 清所有 pending */
+#ifndef RX_DELAY_INTERRUPT
+    uRegVal = EMAC_INT_RCOM | EMAC_INT_ENABLE;
+    MHal_EMAC_Write_IER(uRegVal);            /* RX complete 中断已使能 */
+#else
+    ...
+```
+
+而我们**没有**定义 `CONFIG_EMAC_RX_DELAY_INTERRUPT` ⟹ 走的是 RCOM 直通分支 ⟹ **IER 该使能的都使能了**。
+所以问题更可能在下面三者之一：
+
+1. **IMR（中断屏蔽寄存器）把它挡住了**——`ISR & ~IMR` 才是真正上报的源；
+2. **IRQ 线号不对**：我们按厂商 DTB 的 `emac_int = <0 9 4>` 用 SPI 9（virq 15 / GIC 41），
+   但厂商还有 `emac_man_int = <0 105 4>`，主 MAC 中断到底挂哪条需要实测确认；
+3. MAC 的 IRQ 输出没被使能（PHY 中断那侧还有 `MHal_EMAC_enable_phyirq()`）。
+
+### 37.4 下一步（很便宜，一次就能定性）
+
+用 `/init` 的 `/dev/mem` 直接读三个中断寄存器（EMAC 基址 `0x1F204000`）：
+
+| 寄存器 | 偏移 | 判据 |
+|---|---|---|
+| `ISR` | `0x24` | 有 RX-complete 位 ⟹ MAC 在拉中断线 |
+| `IER` | `0x28` | 应包含 RCOM 位（对照 `EMAC_INT_RCOM|EMAC_INT_ENABLE`） |
+| `IMR` | `0x30` | 若 RCOM 位被屏蔽 ⟹ **就是它**，在驱动里写 IMR 打开即可 |
+
+三种读数组合分别指向：屏蔽位没开（改驱动一行）/ IER 没写进去（open 没走到）/
+线号不对（改 DT 用 SPI 105 或厂商 `emac_int` 的真实值）。
