@@ -1051,3 +1051,32 @@ wf61: 基线 + NET + NETDEVICES + WIRELESS + WLAN + PACKET + UNIX + INET
 
 在此之前，**不要把"WiFi 起不来"归因到射频或 wpa_supplicant**：连 `/init` 都进不去，
 根本还没走到驱动。
+
+### 16.16 `CONFIG_NET` 是唯一触发点；下一步要分清"没进 `/init`"还是"进了但介质写失败"
+
+基线（13:10 复验 RAN）对比：
+
+| 配置 | Image | 结果 |
+|---|---|---|
+| 基线 | 6.9 MB | **RAN** |
+| 基线 + **仅 `CONFIG_NET=y`**（`wf62`） | 8.2 MB | 进不了 `/init` |
+| 同上 + 关掉 `NET_NS/IPV6/NETFILTER/XFRM/NET_SCHED/NET_CLS`（`wf63`） | 8.2 MB（**与 wf62 同一份配置**，这些项本来就没开） | 同样进不了 |
+
+配置 diff 只有 **92 项，全是网络栈自己的**（`CONFIG_NET`/`CONFIG_BPF`/`CONFIG_BQL`/`CONFIG_CPU_RMAP`…），
+没有任何内存/地址/回归项被改动 ⟹ 不是"配置被改坏"，就是"网络栈本身"。
+
+而且这些失败的发里 **连 `dmesg:` 记录都没有** —— 注意 `dmesg:` 那条也是 `/init` 用 `bb_log` 写的。
+所以现在有两种可能，必须先分开：
+
+* **A：内核根本没进 `/init`**（死在早期）；
+* **B：进了 `/init`，但 `bb_open()` 失败**（eMMC 分区没出现/写不进去），于是所有记录都没落盘。
+
+判别只需一行：**在 `/init` 的最开头**先往 **DRAM 报告页**（`0x23081000`）写 `magic` + `ver=9`。
+之后 `run-image.sh` 读报告页就能看到：
+
+| 报告页 | 介质 | 结论 |
+|---|---|---|
+| ver=9 有 | 无记录 | **B**：内核活着、`/init` 跑了，是介质通道（`bb_open`/eMMC）坏了 |
+| 无 | 无记录 | **A**：内核死在 `/init` 之前 |
+
+这一条必须在继续二分 `CONFIG_NET` 之前做，否则会把"仪器失效"当成"内核挂了"。
