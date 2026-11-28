@@ -411,3 +411,58 @@ IN  512   -> reap rc=-1 errno=11                   ← 永不完成
 
 这个实验不需要任何新代码路径（`mode 9` 的表改一下即可），
 而且它的三种结果**互斥且各自指向一个具体的代码位置**，是这条线上性价比最高的一发。
+
+---
+
+## 11. 2026-11-28 08:0x：边界再收窄，并拿到一条关键的对照事实
+
+### 11.1 尺寸/方向边界（`wf23`/`wf24`，usbfs 直打、每档等 2–3 s 再 reap）
+
+```
+IN  64    ✗（第一个就测，排除"被前一次失败毒化"）
+OUT 1024  ✓ (actual=1024)
+OUT 1536  ✗
+OUT 2048  ✗
+OUT 1024  ✗ ← 1536 失败之后，1024 也不再完成 ⟹ 一次失败会把端点/调度毒住
+IN  512   ✗
+```
+
+⟹ 边界在 **1024 与 1536 之间**；且**任何 IN 都不行**（64 B 也不行）。
+`mt7663u` 下载固件用的是 bulk OUT 的 4 KiB 块 ⟹ 正好撞在这条线上，
+所以它在 "override_addr ... option = 3" 之后就再无输出。
+
+### 11.2 排掉一条（`wf26`）：不是 MIU write-wait ECO
+
+把厂方的 `_USB_MIU_WRITE_WAIT_LAST_DONE_Z_PATCH`（`UHC+0x83*2-1` bit4）做成运行时开关
+`m7642_no_miu_wait` 并关掉：日志显示 `UHC+0x105 miu-wait 0x10 -> 0x0 (off)`，
+**结果一模一样**（IN 64 ✗、OUT 1024 ✓、1536 ✗）。⟹ 那条 ECO 不是原因。
+
+### 11.3 对照事实（厂商内核，Android 上直接读）
+
+```
+1-1  0781:5591     ← 一个 U 盘（SanDisk）
+3-1  0e8d:7663     ← 我们的 dongle，在 bus 3
+usb1..usb4         ← 厂商注册了 4 个 EHCI
+```
+
+* 厂商内核有 **4 个 EHCI 实例**，dongle 挂在那边的 **bus 3 / dev 2**；
+  我们的 DT 只描述了一个控制器，dongle 在我们这边枚举成 `1-1`（bus 1 / dev 2）。
+  ⟹ 板上的 UHC 实例不止一个，我们只驱动了其中一个（能力上够用，但**厂商的
+  PHY/ECO 配置可能是按实例分别做的**，值得核对）。
+* 同一个静态 `bulk-test` 二进制**可以直接在 Android 上跑**（`su -c /data/local/tmp/bt 9`），
+  已经能正确找到 `0e8d:7663`、枚举出全部 bulk 端点；
+  但接口被厂商的 WiFi 驱动（`wlan`）占着 ⟹ `claim` 返回 EBUSY。
+  **这条 A/B 只差"把 `wlan` 从 `3-1:1.2` unbind"**（脚本在 `tools/host` 未落盘，
+  注意 Android 是 SELinux permissive，sysfs 写会被 audit 记录但允许）。
+
+### 11.4 下一步（两条，按信息量排序）
+
+1. **先把 IN 修好**（IN 不通，WiFi 无论如何不可能工作）：
+   - 对照点：**控制传输的 IN 是好的**（枚举读到了 device descriptor / 字符串），
+     所以"HC 写不了 DRAM"这个假设不成立 ⟹ 差别在 **bulk QH 的 `hw_info1`/`hw_info2`**
+     （EPNUM、maxpacket、以及 HS 的 S/C-mask）与 **`has_tt`** 这两处；
+   - 一个立刻能试的开关：把 `hcd->has_tt = 1`（我们照厂方加的）**关掉**再看 IN ——
+     如果 `has_tt` 让驱动给 bulk QH 组了 split-transaction（TT），而本板并没有 TT，
+     IN 就会永远不完成。这是**一行**、且和"控制 IN 正常"完全自洽。
+2. OUT 的 1024/1536 边界留到 IN 通了之后再查（很可能同源：都是 bulk QH 的
+   `hw_info1/hw_info2` 配置问题，而不是"多包"本身）。
