@@ -2906,3 +2906,45 @@ MAC 从 DRAM 读到的是旧内容**。排队计数在涨、线上没有帧—�
 | RX DMA 写描述符 | ✅（`/dev/mem` 可见 DONE 与合理帧长） |
 | **RX 交付到协议栈** | ❌ 驱动的映射看不到描述符（§40.2） |
 | ping | ❌ 等上一行 |
+
+### 40.5 ★ net39–net40：canary 判决 + **线性映射让 RX 真正交付了**
+
+**canary 判决**（`net39`）：`/init` 往 PA `0x21100F00` 写 `0x4D373634` 并读回 ✓，
+而驱动经 `dma_alloc_coherent` 的 VA 读同一偏移得到 **0x0** ⟹ **两者不是同一物理页**。
+结论：`dma_alloc_coherent()` 返回的 dma_handle 在这块 SoC 上**不是 CPU 的物理地址**
+（DT 里很可能有 `dma-ranges` 平移），而驱动是用"物理地址 − MIU0_BUS_BASE"去编程 MAC 的。
+
+**改用线性映射页**（`__get_free_pages`，`virt_to_phys()` 取 PA）+ **显式缓存维护**
+（TX bounce buffer `dcache_clean_poc`；RX 描述符读前 `dcache_inval_poc`、写回后 `clean`；
+帧数据拷出前 `inval`）——这正是厂商原本的做法。`net40` 结果：
+
+```
+mstar-emac: descriptor region pa=0x21100000 va=0xffffff8021100000 (linear map)
+poll done=0/32 rx_b=2045 canary=0x0        ← 刚起来时
+poll done=0/32 rx_b=3563 canary=0x4d373634 ← 同一页 ✓
+poll done=0/32 rx_b=8459 canary=0x4d373634 ← ★ RX 在交付数据（8.4 KB）
+```
+
+⟹ **RX 路径通了**（`rx_bytes` 稳定增长，canary 证明映射一致）。
+
+### 40.6 还差的一点点：交付的帧里没有 ARP 应答
+
+同一发里 `arp` 表仍是 `0x0`（未解析）、ping 无回应。所以下一步是看**交付帧的以太网类型**：
+已在 `net41` 里加了 `arp=/ip=/other=` 三个计数器（打印在轮询行），用来判断：
+
+* `arp=0` ⟹ 我们的 ARP 应答**没被收到**（可能 MAC 的过滤/组播配置，或应答帧长度/FCS 处理不对）；
+* `arp>0` 但仍不解析 ⟹ 交上去的帧内容不对（多半是 **FCS 是否被去掉** 的问题：
+  我们现在按厂商注释「length includes FCS」减去 4 字节，若实际不含 FCS 就会截断 4 字节）。
+
+> `net41` 的介质镜像没读回来（`run-image.sh` 收尾那次读取没落文件），
+> 下一发重跑同样内容即可拿到 `arp=/ip=/other=`。
+
+### 40.7 有线状态（截至本轮结束）
+
+| 环节 | 状态 |
+|---|---|
+| PHY / 链路 / MAC / IP | ✅ |
+| **TX** | ✅ 修好（缓存冲刷），主机邻居表能学到我们 |
+| RX DMA + 描述符 | ✅ MAC 在写、描述符可见 |
+| **RX 交付到协议栈** | ✅ `rx_bytes` 稳定增长（net40） |
+| ARP 解析 / ping | ❌ 交付的帧里似乎没有 ARP 应答（待 net41 的计数确认） |
