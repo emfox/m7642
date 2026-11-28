@@ -1318,3 +1318,73 @@ x4g（有串口控制台）: 0.0310 s  同一行                                
 再把那个 PA 段和 `eMMC_*` 的静态缓冲区 / DMA 描述符地址对齐比较。
 最可能的形状：**eMMC HAL 的一次写（寄存器基址或 DMA 目标算错）落进了内核镜像**，
 所以"改任何配置都可能死"——配置只改变被踩的区域和时机。
+
+## 19. ✅ 2026-11-28 15:3x：**根因找到并修好** —— hand-over stub 把 initramfs 写坏了
+
+### 19.1 根因（一句话）
+
+`probes/handoff/build-postmmu.sh` 给 stub 的保存区用的是**写死的内核镜像虚拟地址**：
+
+```sh
+# SAVE_VA lives in the image's .bss ...      ← 这句假设早就过期了
+SAVE_VA=${SAVE_VA:-0xffffffc08061a000}
+TABLE_VA=${TABLE_VA:-0xffffffc080601000}
+```
+
+内核一变长，这两个地址就不再落在 `.bss`，而是落进 **`.init.data` —— 也就是内置 initramfs 中间**。
+stub 在**开机第一个检查点（`d0=save`）**就把 24 字节的保存记录
+（`"M764" "SAEV"` + 寄存器状态）写进去 ⟹ gzip 存档里 24 个字节被改
+（实测 **VA `0xffffffc08061a610` / PA `0x208b9f96`**）。
+
+### 19.2 为什么症状是"无声猝死"
+
+```
+存档被改 → unpack_to_rootfs() 解压出的 cpio 出现非 070701/非 NUL 字节
+        → 返回 "junk within compressed archive"
+        → panic_show_mem()：先 show_mem()，再 panic()
+        → 发生在 async work（kworker/u17:0，0.34 s）
+        → 那时 trampoline 交接还不成立 ⟹ 整机静默停/被复位
+        → /init 从未运行 ⟹ 介质无记录、DRAM 报告页无标记、boot 计数不动
+```
+
+这也是为什么它看起来"和配置有关"：**只跟镜像大小有关**——
+基线镜像的 `.init.data` 整段在 `0x61a000` 以下（不受影响），
+而任何"基线 + 一个子系统"的构建都会把 `.init.data` 推过那个地址。
+这解释了 16.x/17.x 里所有"时好时坏"和"改配置就死"。
+
+### 19.3 定位手段（都可复用）
+
+| 手段 | 做法 |
+|---|---|
+| 找 `show_mem()` 的调用者 | `mm/show_mem.c` 入口插 `dump_stack()` → 栈指向 `do_populate_rootfs` |
+| 让错误文本可见 | `panic_show_mem` 改成先 `pr_emerg` 错误再 panic（原来错误排在 Mem-Info 之后，永远读不到） |
+| 确认存档在内存里坏没坏 | 在 `postcore_initcall` 里算 32 段校验和 + **立刻 `m7642_logdump_flush()`**（box 1 ms 后就死，等不到信标 tick） |
+| 逐级二分到字节 | 32 段 → 4 KB → 512 B → 逐 32 字节 dump，和文件逐字节比对 |
+| 字节指纹 | 覆盖内容里出现 `4d 37 36 34`＝"M764"、`53 41 45 56`＝"SAEV" ⟹ stub 的保存记录 |
+
+### 19.4 修法
+
+* 新增 `arch/arm64/kernel/m7642-handover.c`：`.bss` 里 4 KiB 对齐的两个块
+  `m7642_handover_save` / `m7642_handover_table`（`__used`，内核永不触碰）。
+* `build-postmmu.sh` 从 **System.map 解析**这两个符号，并**硬断言**：存在、类型是 `b/B`（.bss）、
+  在 `[_text,_end]` 内、不与 `__initramfs_start` 重叠；缺一即**拒绝构建**。
+* 顺手修掉一个静默回退：System.map 不带 `0x` 前缀，原来 `SAVE_PA=$(python3 -c hex($SAVE_VA-$KOFF))`
+  会抛 `NameError` 然后落到 `${KOFF:-…}`/陈旧常量，这正是旧地址能活这么久的原因。
+
+### 19.5 验证（`base5`，1080p 那台机器，两次）
+
+配置 `mk-config.sh --with-fs`（md5 `65369358`：EXT4/TMPFS/QUOTA/QFMT_V2/QUOTA_TREE/M7642_DISABLE_CACHE）
+＋ bootargs：`console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump
+m7642_init_sleep_ms=6000 m7642_bblog=5000 m7642_beacon_ms=200 m7642_fs_probe=9 panic=10 ramoops…`
+（**无 `maxcpus=1`** ⟹ 4 核）
+
+| 判据 | 结果 |
+|---|---|
+| 4 核 | `psci: PSCIv1.0 detected`、`CPU1/2/3: Booted secondary processor`、`SMP: Total of 4 processors activated` |
+| eMMC 读阶梯 | 15/15 全 ok（512 B…64 KiB 读、512 B…8 KiB 写） |
+| ext4 | `sb magic 53ef`、`mount userdata(rw)` rc=0、写 4096 B、`fsync` rc=0、读回 **`diff=0`**、unlink、umount、**重挂成功** |
+| 记录 | 内核黑匣子 boot 5→6→7；`/init` boot 60→61→62；dmesg 164 chunks 落介质 |
+| 可复现 | 两次运行（+98 s / +104 s）结论一致 |
+
+日志：`~/coding/m7642/logs/run-base5-153759.log`、`run-base5b-154023.log`；
+镜像 `out/m7642-base5.img`（md5 `5f23c31bde75601bc83ddf49ed40ea91`）。

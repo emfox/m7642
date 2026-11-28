@@ -2,21 +2,21 @@
 
 > 动手前必读：**[RULES.md](RULES.md)**（唯一规则文件，§7 是血账）。
 > 本文只写**结论 + 下一步命令**；过程与实测记录在各自的专项文档里，见文末索引。
-> 最后更新：2026-11-28（下午：WiFi 那节被推翻，见 §二）。**未完成/未测/待整理的完整清单在 [TODO.md](TODO.md)。**
+> 最后更新：2026-11-28（傍晚：早期猝死已定位并修好，见 §二）。**未完成/未测/待整理的完整清单在 [TODO.md](TODO.md)。**
 
 ## 〇、一句话
 
-**基线 `emmc1` 可用（eMMC 读写完整）；ext4 文件级读写、4 核 SMP 均已打通；
-WiFi 驱动层通了（`wlan0` + MAC），只差关联。但当前挡路的是另一件事：
-凡是"基线 + 任何东西"的镜像都会在 `/init` 之前无声猝死（§二）。**
+**合并基线 `base5` 已成立：eMMC + ext4（rw 挂载/写/fsync/读回一致/重挂）+ 4 核 SMP 同时在跑，
+两次验证一致（§二）。** 那个"基线 + 任何东西就无声猝死"的绊脚石是 hand-over stub 踩坏
+initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差关联。
 
 | 目标 | 状态 | 详见 |
 |---|---|---|
 | 1 零风险扫描 | ✅ | 11 个分区全 ext4；厂 DTB 已提取 |
 | 2 长时运行 | ⬜ 未做 | 观测通道已就绪（见 §三） |
 | 3 reboot | ✅ | `arch/arm64/kernel/m7642-restart.c`（AEON_SW_RESET） |
-| 4 网络 / WiFi | 🟡 驱动通、关联未通；且**早期猝死未解**（§二） | [static/N-wifi-miu.md](static/N-wifi-miu.md) §17 |
-| 5 ext4 / 根文件系统 | ✅ | [static/L-ext4-path.md](static/L-ext4-path.md) |
+| 4 网络 / WiFi | 🟡 驱动通、关联未通（早期猝死已修，§二） | [static/N-wifi-miu.md](static/N-wifi-miu.md) §19 |
+| 5 ext4 / 根文件系统 | ✅ **已并入合并基线 base5** | [static/L-ext4-path.md](static/L-ext4-path.md) |
 | — 多核（SMP） | ✅ 4 核 | [static/M-smp-psci.md](static/M-smp-psci.md) |
 
 ## 〇·补、基线 `emmc1`
@@ -49,46 +49,29 @@ DTS 里加 `psci` 节点 + `enable-method = "psci"`，并**去掉 bootargs 里�
 `b8:ab:62:09:23:7c`。**关键修复**：`mt7615_init_work` 里的 `mt76_connac_mcu_del_wtbl_all()`
 这颗固件不回，跳过它（`m7642_skip_del_wtbl`，默认开）。见 N 文 §13–14。
 
-## 二、★ 当前唯一开放项：镜像在 `/init` 之前**无声猝死**（不是 WiFi 问题）
+## 二、★ 已解决的"早期无声猝死"（2026-11-28 下午）
 
-**现象**（2026-11-28 下午实测，见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §17）：
-基线与"基线 + 任何东西"的镜像行为完全不同 ——
+**根因**：`probes/handoff/build-postmmu.sh` 给 hand-over stub 的保存区用**写死的镜像 VA**
+（`0xffffffc08061a000` / `0xffffffc080601000`，原意是 `.bss`）。内核长到一定程度后它们落进
+**`.init.data`＝内置 initramfs 中间**，stub 在开机第一个检查点写入 24 字节保存记录
+（`"M764" "SAEV"`，实测 VA `0xffffffc08061a610` / PA `0x208b9f96`）⟹ gzip 存档被改
+⟹ `unpack_to_rootfs()` 返回 `junk within compressed archive` ⟹ async work 里
+`panic_show_mem()` panic，交接不成立 ⟹ **/init 从未运行**，介质/DRAM/boot 计数全都不动。
 
-| 镜像 | 配置 | 结果 |
-|---|---|---|
-| `bbl6` ×2 | 基线 | **完整跑通**（内核侧 20 条记录 + `/init` boot 56 全步骤） |
-| `net1`/`net1s`/`net1i` | 基线 + `CONFIG_NET` | 0.15–2.1 s 猝死 |
-| `base2`/`base2i`/`base3` | 基线 + EXT4 全配方 | 0.14–2.4 s 猝死 |
-| `base4` | 同上，**全新空树完整编译** | NO RETURN 215 s |
-| `x4a` | **只加 `CONFIG_EXT4_FS`**（6 项） | NO RETURN 211 s |
+**为什么看着像"配置问题"**：只跟**镜像大小**有关 —— 基线镜像不受影响，"基线＋任何子系统"都被推过那个地址。
 
-**已排除的**：
-* 不是某个配置项 —— 两个坏配置与基线的 diff 分别是 75 项 / 24 项，**交集为空**；
-* 不是投送（整槽 md5 校验通过）、不是"树脏"（`base4` 全新建树照样死）；
-* **光把 ext4 编进来（`x4a`，6 项）就会死**，而基线配置 2/2 跑通；
-* 不是 bootargs（`base3` 换回 08:22 之前的参数照样死）；
-* 不是 panic 路径（`0x230a0000` 从未写入；**全程无 panic/BUG/oops**）。
+**修法**：`arch/arm64/kernel/m7642-handover.c` 提供 `.bss` 里的真符号，`build-postmmu.sh`
+从 System.map 解析并**硬断言**（存在、`b/B`、在镜像内、不压 initramfs，缺一拒绝构建）。
+详见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §19。
 
-**现在的仪器（都实测过，别再重建）**：
-| 通道 | 开关 | 判读 |
-|---|---|---|
-| 内核侧黑匣子（**不依赖 `/init`**） | `m7642_bblog=5000`（默认已开） | `bb-read.sh` 的 `kernel header: boot=N` 变了才算这一发到了 `late_initcall` |
-| DRAM 信标 | `m7642_beacon_ms=200`（默认已开） | 报告页 `ver=4` + 日志页；200 ms 一次，死点收窄到 200 ms |
-| `/init` 黑匣子 | 自动 | `userspace header: boot=N` |
-| 硬挂兜底 | `m7642_wdg=60` | 60 s 无用户态就 panic 交接（**真·总线硬挂时它不咬**，只能断电） |
+**新的合并基线 `base5`（eMMC + ext4 + 4 核）实测 2/2**：
+`SMP: Total of 4 processors activated`；ext4 `sb magic 53ef`、rw 挂载 / 写 4096 B / fsync /
+读回 `diff=0` / unlink / 重挂全部 rc=0；内核黑匣子与 `/init` 黑匣子都逐发 +1。
+镜像 `out/m7642-base5.img`（md5 `5f23c31bde75601bc83ddf49ed40ea91`），
+配置 `mk-config.sh --with-fs`（md5 `65369358`）。
 
-**下一发（按顺序）**：
-1. **体积/边界对照**：基线配置 + 只加体积、不加 initcall（例如 `__initconst` 大表），
-   Image 做到 ≈7.8 MB。死 ⟹ 装载边界问题（查 `0x1400000` 装载区与 DTS 保留区）；活 ⟹ 体积排除。
-2. 用**判定法**做二分：候选镜像一律
-   `maxcpus=1 initcall_debug m7642_beacon_ms=200 m7642_bblog=5000`。
-   1 核把它变成"复位可救 + DRAM 日志保留"，`last calling X` 无配对 `returned X` 即凶手。
-3. 顺序按"碰硬件的程度"：`dma_atomic_pool_init` → `ramoops` → `irq_sysfs` →
-   **eMMC 分区扫描** → 才是网络栈。
-
-**不要再做**：`CONFIG_NET` 逐项二分（前提已被证伪）、靠 DRAM 页判"内核有没有跑"
-（硬挂必被断电清掉）、把 `wf62/63/64` 再跑一遍（它们连早期标记都不带）。
-
+⚠ 这套参数的镜像**不要**再把 `maxcpus=1` 加回去验证"是不是 SMP"——16.x 那一整轮已经证过：
+1 核也死，问题不在核数。
 
 ## 三、观测通道（四条，够用）
 
