@@ -1730,3 +1730,23 @@ ready bits: mt7663 用 WIFI_FUNC_NO_CR4_READY_BITS = BITS(0,1)（mt7668 是 BITS
 ⟹ 这个包的真实价值是：**v2.8 配置手册**、**2023 版固件（另一变体）**、
 以及 `chips/common/fw_dl.c` + `include/nic_init_cmd_event.h` 这几份能读的源码；
 **它不能替代** §21.5 的只读探测，也解释不了 bulk 为什么断。
+
+### 22.7 这份材料的参考价值评估（结论）
+
+**中等偏低：补了 3 项，最关键的缺口没补。**
+
+| 我们的缺口 | 这份材料 |
+|---|---|
+| **bulk IN/OUT 为什么断**（当前唯一阻塞） | ❌ **完全没有**。包里无 `os/linux/usb_main.c`/`usb_data.c`（USB 传输层）、无 `hal.c`（寄存器层）；`chips/mt7663/mt7663.c` 只有 PCIe 寄存器表、PSE/PLE 页配额和 dump 助手 |
+| MCU 初始化序列可直接对照 | ⚠ 只能对概念：`fw_dl.c` 用的是**旧一代 INIT_CMD/EVENT（CID/seq）**，我们是 CONNAC ext 命令（`0x..ed`）；两套不同代 |
+| ready 判定是否用错 | ✅ 给了对照：厂商 7663 用 `WIFI_FUNC_NO_CR4_READY_BITS = BITS(0,1)`，我们读 `MT_CONN_ON_MISC` bit2 |
+| 下载后是否要关 FWDL 模式 | ✅ 厂商有 `HAL_ENABLE_FWDL(TRUE/FALSE)`；**我们树里完全没有**（grep 干净）。但 `halEnableFWDownload()` 的实现在缺失的 `hal.c` 里 ⟹ 看不到碰哪个寄存器，只能当"待查线索" |
+| patch 信号量 | ➖ 我们本来就有（`mt7615/mcu.c:1289/1326`），不算补 |
+| 固件 | ✅ 多了一份 2023-04 的**另一变体**（GEN4M/PC）可做 A/B；变体不同，风险自负 |
+| 配置手册 v2.8 | ➖ 价值低：是 `wifi_mt7663.cfg` 字段字典 + `insmod`/`wpa_supplicant` 上手；我们用 mainline + 真 wpa_supplicant，参数不适用（只有 §3.3"怎么看 FW/patch 版本"可留作参考） |
+
+**净结论**：它把"厂商源码能告诉我们 bulk 为什么断"这条希望**关掉了**（USB/HIF 层没给），
+换来 3 条可验证线索（H-D FWDL 位、H-E ready 掩码、2023 固件 A/B）。
+
+**若还想从厂商侧追**，真正缺的是 `os/linux/usb_main.c`、`usb_data.c`、`hal.c`/`hif_usb.c`
+（USB/HIF 数据通路）——可以向卖家确认是否有完整 MTK SDK；否则按 §21.5 自己测更划算。
