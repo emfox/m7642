@@ -873,3 +873,37 @@ wf52: RETURNED +20s, 报告页空, 介质 newest boot 仍是 49（无新记录�
    如果还原发生在"我们刷完→重启"之间，mboot 载到的就是厂方 recovery（它进 Android，
    于是 `+20 s` 无报告）。⟹ 刷完立刻 `dd` 回读槽头并比对 md5，再重启。
 3. `/init` 之前那条 `BB_STEP("assoc: starting ...")` 是"进没进 /init"的判据：现在为 0 条 ⟹ 没进。
+
+### 16.7 按"userspace 放 /data"改造完成；仍未进 `/init`，怀疑**投送**而不是镜像
+
+改造（`wf53`）：
+
+* `wpa_supplicant` / `wpa_cli` / `wscan` / `wpa_supplicant.conf` 用 `adb push` 放到
+  **`/data/local/tmp/wifi/`**（静态二进制，`wpa_supplicant -v` 在 Android 上也能跑：`v2.11`）；
+* initramfs 里**删掉**这些大文件（Image 17.9 MB → **11.3 MB**）；
+* `/init` 的 assoc 段：先 `mount("/dev/mmcblk0p26","/mnt","ext4",0,NULL)`，成功后
+  `execl("/mnt/local/tmp/wifi/wpa_supplicant", ... -c/mnt/local/tmp/wifi/wpa_supplicant.conf -dd)`，
+  并把它的输出重定向到 `/dev/kmsg`（挂死时 printk 环还能被 `give_up()` 落盘）。
+
+结果：`wf53` 仍然 **NO RETURN 310 s、介质无新记录**（newest boot 仍 49）。
+
+关键观察（这一发之后立刻做的检查）：
+
+```
+设备上 recovery 槽 md5 : 7c2f467b…
+本地 wf53 镜像     md5 : 11c988eb…
+本地 emmc1 镜像    md5 : 1069b170…
+```
+
+槽里的内容**两者都不是** —— 与"Android 会还原 recovery 槽"一致。所以现在的判据必须
+**在重启之前**读槽：
+
+```sh
+# 刷完立刻（不要 reboot 先）
+adb shell "su -c '/vendor/bin/busybox dd if=/dev/block/by-name/recovery bs=1M count=32 2>/dev/null | md5sum'"
+# 与本地 md5 一致 → 投送没问题，问题在镜像/内核
+# 不一致           → 投送坏了（MBoot 读的是厂方 recovery，于是 +20 s 进 Android）
+```
+
+下一会话第一件事就是这条对照，它能把"到底谁没起来"一次分清；
+之后才是回到 wpa_supplicant 第一次 nl80211 调用就挂死那个真问题上。
