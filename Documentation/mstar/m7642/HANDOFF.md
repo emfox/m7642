@@ -20,6 +20,8 @@ initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差�
 | 5 ext4 / 根文件系统 | ✅ **已并入合并基线 base5** | [static/L-ext4-path.md](static/L-ext4-path.md) |
 | — 多核（SMP） | ✅ 4 核 | [static/M-smp-psci.md](static/M-smp-psci.md) |
 
+> 上游化路线已决定：**走 `macb` glue（B）**，判据与三步验证见 [UPSTREAM.md](UPSTREAM.md)。
+
 ## 〇·补二、基线 `net75`（有线以太网，RX 纯中断）
 
 | 项 | 值 |
