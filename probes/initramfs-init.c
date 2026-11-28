@@ -1383,6 +1383,54 @@ static int usb_reenum(void)
 }
 
 
+/* One-line USB power state, read from sysfs (no driver involvement). */
+static void usb_power(const char *tag)
+{
+	static const char *const f[] = {
+		"/sys/bus/usb/devices/1-1/power/runtime_status",
+		"/sys/bus/usb/devices/1-1/power/control",
+		"/sys/bus/usb/devices/1-1/power/autosuspend_delay_ms",
+	};
+	char v[3][32];
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		int fd = open(f[i], O_RDONLY);
+		ssize_t n = -1;
+
+		v[i][0] = 0;
+		if (fd >= 0) {
+			n = read(fd, v[i], sizeof(v[i]) - 1);
+			close(fd);
+			if (n > 0) {
+				v[i][n] = 0;
+				if (strchr(v[i], '\n'))
+					*strchr(v[i], '\n') = 0;
+			}
+		}
+		if (n <= 0)
+			snprintf(v[i], sizeof(v[i]), "(none)");
+	}
+	BB_DONE("usb[%s]: status=%s control=%s delay=%s", tag,
+		v[0], v[1], v[2]);
+}
+
+/* Write a one-shot value to a sysfs file; returns 0 on success. */
+static int sysfs_write(const char *path, const char *val)
+{
+	int fd = open(path, O_WRONLY);
+
+	if (fd < 0)
+		return -1;
+	if (write(fd, val, strlen(val)) != (ssize_t)strlen(val)) {
+		close(fd);
+		return -1;
+	}
+	close(fd);
+	return 0;
+}
+
+
 int main(void)
 {
 	static struct report r;
@@ -1790,7 +1838,6 @@ int main(void)
 			if (sk >= 0)
 				close(sk);
 		}
-
 
 		bb_dump_dmesg();
 		BB_STEP("assoc: starting wpa_supplicant on wlan0");
