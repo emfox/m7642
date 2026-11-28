@@ -15,7 +15,7 @@ initramfs 造成的，已修好。WiFi 驱动层通（`wlan0` + MAC），只差�
 | 1 零风险扫描 | ✅ | 11 个分区全 ext4；厂 DTB 已提取 |
 | 2 长时运行 | ⬜ 未做 | 观测通道已就绪（见 §三） |
 | 3 reboot | ✅ | `arch/arm64/kernel/m7642-restart.c`（AEON_SW_RESET） |
-| 4 网络 / WiFi | 🟡 **`up` ✅、扫描 ✅（39 ms/5–11 BSS）、数据帧 TX ✅；认证阶段 MCU 端点被毒住**（§N 28–35） | [static/N-wifi-miu.md](static/N-wifi-miu.md) §35 |
+| 4 网络 | ✅ **有线（RJ45）ping 通**：`192.168.10.61/24` ↔ 网关/主机 ICMP 回应（N 文 §43）；WiFi 暂停在认证阶段 | [static/N-wifi-miu.md](static/N-wifi-miu.md) §43 |
 | 5 ext4 / 根文件系统 | ✅ **已并入合并基线 base5** | [static/L-ext4-path.md](static/L-ext4-path.md) |
 | — 多核（SMP） | ✅ 4 核 | [static/M-smp-psci.md](static/M-smp-psci.md) |
 
