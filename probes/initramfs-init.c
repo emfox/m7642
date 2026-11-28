@@ -1634,6 +1634,44 @@ int main(void)
 	if (sleep_ms > 0)
 		usleep(sleep_ms * 1000);
 
+	/* Is the wireless interface there?  This is the "does WiFi work" check
+	 * that matters: the driver registers phy0 before the firmware loads, so
+	 * only the presence of wlan0 (and a MAC) after init_work has finished
+	 * means the chip came up. */
+	{
+		DIR *nd = opendir("/sys/class/net");
+
+		if (!nd) {
+			BB_DONE("net: /sys/class/net missing errno=%d", errno);
+		} else {
+			struct dirent *ne;
+
+			while ((ne = readdir(nd)) != NULL) {
+				char p2[128], mac[32];
+				int mf = -1;
+				ssize_t mn = -1;
+
+				if (ne->d_name[0] == '.')
+					continue;
+				snprintf(p2, sizeof(p2), "/sys/class/net/%s/address",
+					 ne->d_name);
+				mf = open(p2, O_RDONLY);
+				if (mf >= 0) {
+					mn = read(mf, mac, sizeof(mac) - 1);
+					close(mf);
+					if (mn > 0) {
+						mac[mn] = 0;
+						if (strchr(mac, '\n'))
+							*strchr(mac, '\n') = 0;
+					}
+				}
+				BB_DONE("net: %s mac=%s", ne->d_name,
+					mn > 0 ? mac : "(none)");
+			}
+			closedir(nd);
+		}
+	}
+
 	/* Always put the kernel log on the medium, not only inside a probe:
 	 * the interesting part of a WiFi round (mt7663u probing, firmware
 	 * loading, a hang) happens without any probe switch on the command

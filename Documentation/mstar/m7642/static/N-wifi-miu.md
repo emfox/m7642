@@ -672,3 +672,54 @@ mt7615_register_device(mdev)  ←（在函数后半段）固件下载/启动都�
   （primary 仍是缺的那个，回退到同一个 `_rebb`）。
 ⟹ 下一步要么搞到 mt76 格式的 `mt7663pr2h.bin`（非 rebb），
 要么绕开 WTBL 更新（`mt7615_mac_wtbl_update` 的调用点）验证后面的流程能不能走通。
+
+---
+
+## 14. ✅ 2026-11-28 09:3x：**MT7663 起来了，wlan0 有 MAC**
+
+### 14.1 定位到具体调用（`dump_stack()`，`wf40`）
+
+```
+Workqueue: phy0 mt7663u_init_work
+ mt76_mcu_skb_send_and_get_msg
+ mt76_mcu_send_and_get_msg
+ mt76_connac_mcu_del_wtbl_all      ← 就是这条没人应答
+ mt7615_init_work
+ mt7663u_init_work
+```
+
+`0x32ed` = `MCU_EXT_CMD_WTBL_UPDATE` 的 **WTBL_RESET_ALL**：
+固件下载/启动都成功后，`mt7615_init_work` 第一步要清空整张 WTBL，而这颗固件**不回**它，
+`mt76_mcu_send_msg` 重试轮次用尽返回 `-110`，`mt7615_init_work` 于是中途放弃，
+**wlan0 永远不会出现**。
+
+### 14.2 修法：跳过这条（`m7642_skip_del_wtbl`，默认开）
+
+固件刚启动时 WTBL 本来就是空的 ⟹ 清零是空操作。`mt7615/init.c`：
+
+```c
+if (!m7642_skip_del_wtbl)
+	mt76_connac_mcu_del_wtbl_all(&dev->mt76);
+```
+保留 `m7642_keep_del_wtbl` 命令行开关可恢复原行为。
+
+### 14.3 结果（`wf43`，介质记录）
+
+```
+net: lo    mac=00:00:00:00:00:00
+net: wlan0 mac=b8:ab:62:09:23:7c
+```
+
+`mt7615_init_work` 跑完（最后一条 MCU 是 `0x47ed` RX_HDR_TRANS，之后正常收尾），
+**wlan0 注册成功、MAC 从芯片 EEPROM 读出** ⟹ 固件下载 → 启动 → 初始化 → 上层的整条链通了。
+
+### 14.4 还差什么（不是驱动问题）
+
+关联/上网需要 userspace：`wpa_supplicant` + `iw`/`hostapd`、regdb（`regulatory.db` 缺失会让
+cfg80211 用世界域）。initramfs 里没有这些，**内核侧已经完整**。
+
+### 14.5 这一晚排除掉的一长串（都记在上面各节）
+
+缺 MIU 冲刷 / MIU write-wait ECO / `has_tt` / QH-qTD 编程 / qTD buffer 填充 /
+地址二次换算 / usbfs 节点 / sysfs 解析 / printk ratelimiting / 固件缺失（`_rebb` 够用）/
+MCU 超时长度 —— **全部不是原因**；真正的原因只有一个：`WTBL_RESET_ALL` 无人应答。
