@@ -96,6 +96,12 @@ $SRC/scripts/config --file "$OUT/.config" --set-val MMC_BLOCK_MINORS 32
 # baseline is no longer reproducible from its archived config.  Pass
 # --with-ext4 for file-level experiments.
 if [ "${WITH_EXT4:-0}" = 1 ]; then
+	# Networking the way wpa_supplicant needs it: AF_INET for its own control
+	# socket, AF_PACKET for EAPOL frames.  Without CONFIG_INET even
+	# socket(AF_INET) fails with EAFNOSUPPORT (measured 2026-11-28).
+	$SRC/scripts/config --file "$OUT/.config" --enable INET
+	$SRC/scripts/config --file "$OUT/.config" --enable PACKET
+	$SRC/scripts/config --file "$OUT/.config" --enable UNIX
 	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
 fi
 # --with-fs: the two filesystems the mount experiments need, and nothing else.
@@ -110,6 +116,10 @@ if [ "${WITH_WIFI:-0}" = 1 ]; then
 	# dmesg shows no "ehci-mstar ... EHCI Host Controller" and the dongle
 	# never enumerates, which is indistinguishable from "the bulk test is
 	# broken" (that is exactly how 2026-11-28's wf1..wf8 went).
+	# ext4, read-only: the WiFi userspace (wpa_supplicant) lives on /data and
+	# is mounted read-only with noload, so no journal replay and no quota
+	# support is needed.
+	$SRC/scripts/config --file "$OUT/.config" --enable EXT4_FS
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_MSTAR
 	$SRC/scripts/config --file "$OUT/.config" --enable PHY_MSTAR_M7642_USB2
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_HCD

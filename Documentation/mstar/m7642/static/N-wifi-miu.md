@@ -907,3 +907,26 @@ adb shell "su -c '/vendor/bin/busybox dd if=/dev/block/by-name/recovery bs=1M co
 
 下一会话第一件事就是这条对照，它能把"到底谁没起来"一次分清；
 之后才是回到 wpa_supplicant 第一次 nl80211 调用就挂死那个真问题上。
+
+### 16.8 又一条确凿的缺口：wifi 配置里**没有 CONFIG_INET**
+
+`wf55` 的记录（`wf54` 已证明 `/data` 读挂成功）：
+
+```
+45.55 assoc: mounting userdata for the tools
+45.67 assoc: userdata mounted          ← ext4 ro+noload 挂上了
+45.73 up: bringing wlan0 up
+45.79 up: cannot query wlan0 errno=97  ← EAFNOSUPPORT：socket(AF_INET) 就失败
+45.85 assoc: starting wpa_supplicant on wlan0   ← 之后整机停住
+```
+
+⟹ wifi 配置里 `CONFIG_INET` / `CONFIG_PACKET` 都不在（wpa_supplicant 要 AF_INET 建控制 socket、
+AF_PACKET 收发 EAPOL）。所以它一启动就处在"没有网络栈"的环境里。
+
+`wf56` 试图在 `--with-wifi` 里 `--enable INET/PACKET/UNIX`，但生成的 `.config` 里仍没有
+（md5 没变：`81e4e1b4`），说明这几项被 `olddefconfig` 又关掉了 —— 下一步要看清
+（大概率是 `INET` 依赖的某项在这份 base 里是关的，`mk-config.sh` 里该按依赖顺序补全，
+并把 `CONFIG_INET=y CONFIG_PACKET=y` 写进 `verify()` 断言，别再静默丢）。
+
+**这条比射频挂死更基础**：没有 INET/PACKET，wpa_supplicant 不可能完成关联，
+而且它"启动即整机停住"可能就是在这种缺件状态下走到的坏路径。
