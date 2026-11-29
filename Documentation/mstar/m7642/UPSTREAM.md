@@ -8076,3 +8076,39 @@ halTxUSBSendCmd
 * 若**从来没有成功过** ⟹ ep0 通路一开始就不对 ✗
 
 这个记录只需一次刷机/推模块 ✓ 而且能直接回答"从哪一刻开始不答" ✓
+
+## 136. 2026-11-30 05:0x：把 Debian arm64 用户空间放到 /data/root（新任务线）
+
+### 136.1 已完成
+
+| 步骤 | 结果 |
+|---|---|
+| eMMC 分区 | ✅ `mmcblk0p26` 25 GB，内核正确解析（私有分区表，未改动） |
+| 文件系统 | ✅ **ext4**（魔数 `53 ef`） |
+| 内核缺项 | ✗ `CONFIG_EXT4_FS` 未编、缺 `CONFIG_QUOTA`/`QFMT_V2`（该 fs 带 quota）→ **均已启用** ✓ |
+| **挂载 /data** | ✅ `24.6G 已用 5.3G 可用 19.2G` |
+| Debian rootfs | ✅ `mmdebstrap --arch=arm64 --variant=minbase`（190 MB） |
+| 传输坑 | ✗ mmdebstrap 的 tar 是 **GNU sparse**，busybox tar 解不了 → 在主机用 GNU tar 重打为普通 tar ✓ |
+| 板子下载 | ✗ busybox wget 会提前结束 → 用 `wget -c` 循环续传直到字节数一致 ✓ |
+| 解包 + chroot | ✅ `CHROOT_OK`、`debian_version 12.15`、`dpkg --print-architecture = arm64` |
+| 时钟 | ✗ 板子时间是 1970 → `date -u -s` 设对后 apt 正常 ✓ |
+| 工具链 | ⏳ `apt-get install build-essential` 进行中（≈250 MB，~0.8 MB/s） |
+
+### 136.2 `/init` 的切换已就位（`wifi110`）
+
+```c
+mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);
+mount("/data/root", "/newroot", NULL, MS_BIND, NULL);   /* 只挂子目录，不动其它数据 */
+execl("/bin/busybox","busybox","switch_root","/newroot","/sbin/init",NULL);
+```
+
+**门槛**：需要 `/data/root/sbin/init` 存在 ✗ 而 minbase 没有 init 系统 ✗
+⟹ 已准备一个最小 init（`debian-arm64/overlay/sbin/init`）：挂 proc/sys/dev，
+在 **TCP 2323/2324** 上开 `nc -l -e /bin/sh` 循环 ✓ —— 这样切过去就有**真正的 Debian shell** ✓
+
+### 136.3 剩余步骤
+
+1. 等 `build-essential` 装完（另需 `bash`、`netcat-openbsd` 供 init 用）
+2. 把 overlay 的 `/sbin/init` 放到 `/data/root/sbin/init` ✓
+3. 重启 → `/init` 自动切进 Debian → 2323/2324 上是 **Debian 的 shell**（有 apt/gcc/make）✓
+4. 之后 WiFi 调试就可以用 gcc/iptables/iw 这些真正的工具 ✓
