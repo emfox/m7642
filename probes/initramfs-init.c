@@ -705,6 +705,45 @@ static void bb_log(uint32_t tag, const char *fmt, ...)
  */
 #define BB_TEXT_MAX	400	/* keeps "%d/%d " prefix inside text[480] */
 
+/*
+ * Reduce the dump to the lines that matter for the NIC work.
+ *
+ * On this board the kernel log is dominated by the eMMC driver's own tracing
+ * (hundreds of "MMCDBG: __mmc_switch" lines), which pushed the driver messages we
+ * actually need out of the ring and burnt ~90 records per probe.  Keeping only the
+ * network-related lines makes one record say everything about the probe.
+ */
+static int keep_line(const char *l)
+{
+	static const char *const pat[] = {
+		"macb", "ethernet", "eth0", "deferred", "mstar:", "pclk",
+		"phylink", "mii", "probe", "dmamask", "DMA mask", "irq",
+	};
+	unsigned int i;
+
+	for (i = 0; i < sizeof(pat) / sizeof(pat[0]); i++)
+		if (strstr(l, pat[i]))
+			return 1;
+	return 0;
+}
+
+static long filter_dmesg(char *buf, long n)
+{
+	char *src = buf, *dst = buf, *end = buf + n;
+
+	while (src < end) {
+		char *nl = memchr(src, '\n', (size_t)(end - src));
+		long len = nl ? (long)(nl - src) + 1 : (long)(end - src);
+
+		if (keep_line(src)) {
+			memmove(dst, src, (size_t)len);
+			dst += len;
+		}
+		src += len;
+	}
+	return (long)(dst - buf);
+}
+
 static void bb_dump_dmesg(void)
 {
 	static char buf[LOG_MAX];
@@ -716,7 +755,8 @@ static void bb_dump_dmesg(void)
 		BB_DONE("dmesg: nothing to dump (%ld)", n);
 		return;
 	}
-	BB_STEP("dmesg: dumping %ld bytes to the medium", n);
+	n = filter_dmesg(buf, n);
+	BB_STEP("dmesg: dumping %ld filtered bytes to the medium", n);
 	bb_bulk = 1;
 	for (off = 0; off < n; off += BB_TEXT_MAX) {
 		char line[BB_TEXT_MAX + 24];
@@ -2336,7 +2376,7 @@ static void macb_probe_state(const char *when)
  */
 static void macb_stage_report(void)
 {
-	volatile uint32_t *p = map_pa(0x2308f000UL, 0x1000);
+	volatile uint32_t *p = map_pa(0x230b0000UL, 0x1000);
 
 	if (!p) {
 		BB_DONE("stage: map failed errno=%d", errno);
@@ -2345,11 +2385,8 @@ static void macb_stage_report(void)
 	if (p[0] == 0x4d37364dU) {
 		BB_DONE("stage: previous macb probe died at stage %#x (%u writes)",
 			p[1], p[2]);
-		p[0] = 0;	/* let the next boot probe again */
-		/* DRAM is mapped write-back here: without the flush the clear stays in
-		 * cache and is lost across the reset, which then gates every later boot
-		 * (macb12/macb13). */
-		msync((void *)p, 0x1000, MS_SYNC);
+		/* Left in place on purpose: the driver's parity gate flips the counter
+		 * itself (kernel writes to DRAM persist, userspace ones do not). */
 	} else {
 		BB_DONE("stage: no breadcrumb (previous probe did not die)");
 	}
