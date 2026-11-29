@@ -2346,6 +2346,10 @@ static void macb_stage_report(void)
 		BB_DONE("stage: previous macb probe died at stage %#x (%u writes)",
 			p[1], p[2]);
 		p[0] = 0;	/* let the next boot probe again */
+		/* DRAM is mapped write-back here: without the flush the clear stays in
+		 * cache and is lost across the reset, which then gates every later boot
+		 * (macb12/macb13). */
+		msync((void *)p, 0x1000, MS_SYNC);
 	} else {
 		BB_DONE("stage: no breadcrumb (previous probe did not die)");
 	}
