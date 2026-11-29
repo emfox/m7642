@@ -4564,3 +4564,45 @@ mstar: EHCI PORTSC0=0x20
 ### 102.4 方法论
 
 在"读回值与被测对象行为矛盾"时，**先怀疑测量工具**，而不是被测对象。这轮正是如此。
+
+## 103. 2026-11-30 00:1x：矛盾的原因找到了 —— `ehci_readl()` 会把偏移**加倍**
+
+### 103.1 代码证据
+
+`drivers/usb/host/ehci.h`：
+
+```c
+	unsigned	split_regs:1; /* 32-bit registers in 16-bit halves */
+	unsigned	mstar_uhc:1; /* MStar UHC: no gap after the async base */
+```
+
+`drivers/usb/host/ehci-mstar.c` 文件头注释：
+
+> ... **twice the register offset**（split-registers）...
+
+⟹ 在这套硬件上，**所有** `ehci_readl()/ehci_writel()` 都会把偏移×2 再访问。
+
+### 103.2 为什么我的读数自相矛盾
+
+我用的是 `ehci_readl(ehci, &ehci->regs->port_status[0])` ⟹ 实际访问 `0x44 × 2 = 0x88` ✗
+不一定是真正的 PORTSC（在 split 映射下，只有部分寄存器遵循 ×2 规则；
+`CONFIGFLAG`/`PORTSC` 很可能**不**遵循）。
+
+于是读到 `CONFIGFLAG=0`、`PORTSC.PP=0/CCS=0`，而设备明明在跑 ✓ 矛盾由此而来。
+
+### 103.3 正确的测量方式
+
+用**裸读**而不是 `ehci_readl()`：
+
+```c
+	pr_err("mstar: PORTSC0 raw=%#x doubled=%#x\n",
+	       readl(hcd->regs + 0x44), readl(hcd->regs + 0x88));
+```
+
+同时打印 `CAPLENGTH`/`HCIVERSION`（`ehci->caps` 起 2 字节 / 2 字节）确认基准正确。
+把两处偏移都读出来对比，就能判定 split 规则到底适用于哪些寄存器。
+
+### 103.4 这一步的意义
+
+在"USB 栈是否与厂方一致"的对照里，**先确认自己能读对寄存器**是前提。
+本节把"读回探针"的可信度问题解决了，下一轮才能真正开始对比。
