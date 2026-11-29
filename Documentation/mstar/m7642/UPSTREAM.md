@@ -6980,3 +6980,38 @@ printf 'wget -O /lib/modules/7.3.5+/mt7615-common.ko http://<host>:8099/mt7615-c
 
 **结论**：先修通道（§124.23 的文件式命令 + 结果），再谈推送/刷机的取舍。
 在通道可用之前，任何方式都拿不到反馈 ✗
+
+### 126.4 自测脚本卡在 `ifconfig wlan0 up`，`timeout` 没能杀掉它
+
+`/out` 只到：
+
+```
+== start
+== down rc=0
+```
+
+⟹ `timeout 40 ifconfig wlan0 up` **没有在 40 秒后生效** ✗
+原因：busybox `timeout` 默认发 **SIGTERM**，而 `ifconfig` 卡在不可中断的内核等待里会忽略它 ✗
+
+**修法**：用 `timeout -s KILL`（SIGKILL 无法忽略）✓
+
+```sh
+timeout -s KILL 40 ifconfig wlan0 up
+```
+
+### 126.5 更根本的：`ifconfig wlan0 up` 为什么会卡这么久
+
+它最终返回 `ETIMEDOUT`（§125.5），说明 `mt7615_start()` 里某条 MCU 命令**等满了超时预算** ✗
+—— 而现在 `wifi101` 的脚本会把 **dmesg 里所有 `mstar:` 行**一起写进 `/out` ✓
+只要脚本能跑过 `up`（用 `timeout -s KILL` ✓），就能一次看到**具体是哪条命令** ✗
+
+### 126.6 下次（两条命令，不刷机）
+
+```bash
+# 推脚本（含 timeout -s KILL）
+{ echo 'cat > /etc/wifi-test.sh <<"XEOF"'; cat etc/wifi-test.sh; echo XEOF; } | nc -q 20 <tv> 2323
+# 跑它并读结果
+printf '/etc/wifi-test.sh; cat /out\n' | nc -q 60 <tv> 2323
+```
+
+**注意**：模块与脚本都可以推（§126.1），只有内核/`init` 才需要刷机 ✓
