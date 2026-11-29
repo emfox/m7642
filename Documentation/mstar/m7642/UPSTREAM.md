@@ -7350,3 +7350,51 @@ mt7663u: vendor request req:63 off:9830 failed:-110   （重复多次）
    一次修改即可让全部寄存器访问恢复正常 ✓
 
 **这是今晚找到的最有价值的一块拼图。**
+
+### 130.5 时间也对上了：每次寄存器访问 = 10 次重试 × 300 ms = 3 秒
+
+`drivers/net/wireless/mediatek/mt76/usb.c`：
+
+```c
+#define MT_VEND_REQ_MAX_RETRY	10
+#define MT_VEND_REQ_TOUT_MS	300
+...
+	for (i = 0; i < MT_VEND_REQ_MAX_RETRY; i++) {
+		ret = usb_control_msg(..., MT_VEND_REQ_TOUT_MS);
+		if (ret == len) break;
+	}
+```
+
+⟹ **每次 `mt76_rr()`/`mt76_wr()` 失败要耗 10 × 300 ms = 3 秒** ✗
+⟹ 与 `/out` 里 3.2 秒的间隔**完全吻合** ✓✓
+⟹ `mt7615_start()` 里有几十次寄存器访问 ⟹ **几分钟都跑不完** ✗ ⟹ `up` 必然超时 ✓
+
+### 130.6 于是问题收敛为一个
+
+**为什么 ep0 控制传输会被 NAK/超时？**
+
+| 候选 | 说明 |
+|---|---|
+| A. `wIndex`/`wValue` 与厂方不同 | 厂方也用 `usb_control_msg`，参数可能不同 ✗ |
+| B. 设备处于"不服务 ep0"的状态 | 例如固件忙/挂起/进入 D 状态 ✗ |
+| C. ep0 也需要像 bulk 那样先复位 | 我们只在 bulk 失败时 clear_halt，从未碰 ep0 ✗ |
+
+**下一步（可验证）**：
+1. 反汇编厂方的寄存器读写函数（`mtk_usb_rr`/`mtk_usb_wr` 一类），提取
+   `bmRequestType / bRequest / wValue / wIndex` 四个参数 ✓
+2. 与 `mt76u_vendor_request()` 的调用点对照（`MT_VEND_DEV_MODE`、`MT_VEND_MULTI_READ` 等宏）✓
+3. 若参数相同 ⟹ 属 B/C，试在探测时 `usb_clear_halt(udev, usb_rcvctrlpipe(udev, 0))` ✓
+
+### 130.7 今晚的定位链（完整）
+
+```
+端点 halt（已修 ✓ 异步有序发送）
+  → 固件下载（已修 ✓ FW_SCATTER 走 ep4）
+  → up 挂死（已修 ✓ flush_work 有界）
+  → worker 卡死（已修 ✓ usb_unlink_urb）
+  → down 恢复正常 ✓（本轮确认）
+  → 剩：up 挂 = ep0 控制传输全部超时 ✗（每次 3 s × 几十次）
+     └─ 根因候选：参数不同 / 设备不服务 ep0 / ep0 需复位
+```
+
+**范围已经缩到"ep0 控制传输"这一层** ✓
