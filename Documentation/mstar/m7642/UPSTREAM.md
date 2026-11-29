@@ -4484,3 +4484,35 @@ mstar: EHCI PORTSC0=0x20
 | 传输无异常 | ❌ |
 | 不需要 clear_halt | ❌ |
 | 对照手段 | ✅ dump→asm 已用；寄存器读回**已跑通**（快照点待调整） |
+
+### 101.5 快照点再后移：`usb_add_hcd()` 之后仍然太早
+
+```
+mstar: EHCI after add cmd=0x10005 sts=0x0 intr=0x37 fr=0x58 cfg=0x0 ports=1
+mstar: EHCI PORTSC0=0x20
+```
+
+| 寄存器 | 值 | 含义 |
+|---|---|---|
+| `USBCMD` | `0x10005` | RS=1（运行中 ✓）、FLS、ITC |
+| `USBSTS` | `0x0` | 无 halt、无错误 ✓ |
+| `USBINTR` | `0x37` | 标准中断位（USB/ERR/PORT_CHANGE/HSE/FLR） ✓ |
+| `FRINDEX` | `0x58` | 帧索引在走 ✓ |
+| `CONFIGFLAG` | `0x0` | 端口尚未路由 |
+| `PORTSC0` | `0x20` | 只有 OCC；**PP=0、CCS=0** ⟹ 未上电、未检测到设备 |
+
+⟹ **端口上电与设备检测是异步的**（hub 线程在 `usb_add_hcd()` 之后才做），
+所以在 probe 里取快照**始终太早**。设备最终确实枚举（mt7663u 绑定成功），
+说明后面这些位会被置起来。
+
+### 101.6 正确的快照点
+
+放到 **`mt7663u_probe()`**（dongle 已绑定、端口已使能）里，用 `usb_get_hcd`/`udev->bus->...`
+读回 EHCI 寄存器；或在我们的内核里加一个 `late_initcall` 级的延迟打印（`msleep(3000)` 后读）。
+这样才能看到"设备在跑、传输在进行"的真实寄存器状态，与厂方 Android 对比才有意义。
+
+### 101.7 本阶段小结
+
+* dump→asm 对照：`urb_enqueue`、`hub_control` 均无平台 quirk ✅
+* 寄存器读回探针：**已能工作**，但快照点需要移到"设备已枚举之后" ⏳
+* 端点 halt 仍在（靠 clear_halt 兜底 10/10）⟹ 判据未达成
