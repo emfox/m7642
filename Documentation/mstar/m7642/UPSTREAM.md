@@ -6558,3 +6558,26 @@ END
 1. 让 `mt7615_hw_scan()` 真正走这条 legacy 路径（现在它只是 `start()` 里的一次探针）；
 2. 观察 `scan done` 事件 / `wpa_cli scan_results` 是否有 AP；
 3. 若命令被接受却无结果，则补 §121 里空着的字段。
+
+### 124.6 真实扫描仍然不行（预期）
+
+```
+wpa_supplicant -B -D nl80211 -i wlan0 -c /tmp/d.conf   → Started ✓
+wpa_cli -i wlan0 scan        → 无输出（卡住）
+wpa_cli -i wlan0 status      → Failed to connect to non-global ctrl_ifname: wlan0
+```
+
+⟹ 控制 socket 路径对不上（supplicant 用 `/var/run/wpa_supplicant/wlan0`），
+而且**真实扫描走的是 mt76 原来的 UNI `hw_scan_req`**（那条固件不认 ✗），
+所以 `scan` 会一直挂着 ✓
+
+### 124.7 下一步（清晰、单点）
+
+把 `mt7615_hw_scan()` 改成发**我们已验证被接受的 legacy 1188 字节请求**：
+
+1. 把 `mt7615_start()` 里那段探针代码提取成 `mt7615_mcu_scan_legacy(dev)`；
+2. 在 `mt7615_hw_scan()` 里调用它（替代 `mt76_connac_mcu_hw_scan`）；
+3. 填 `nchan = 13`、信道 1–13；
+4. 观察是否出现 `scan done` 事件与 BSS。
+
+这是"发正确的内容"真正落地到扫描路径的一步，也是今晚所有工作汇合的点。
