@@ -1912,3 +1912,57 @@ MODULE_FIRMWARE(MT7663_ROM_PATCH);                            /* mt7615/usb.c:27
 * `send ret != 0` ⟹ USB bulk OUT 在下载之后失败（端点 stall/复位问题）；
 * `send ret == 0` 但无响应 ⟹ 固件首条命令没被处理（供电/时钟/复位时序，或需要 vendor 特定的
   `mt7663pr2h` 加载顺序）。
+
+## 51. 2026-11-29 18:5x：**模块化 + 推送**工作流打通（不再需要刷机做驱动/固件实验）
+
+### 51.1 工作流（已实测）
+
+1. `K=… mk-config.sh --with-net --with-wifi-mod` ⟹ `CONFIG_MODULES=y` +
+   `CFG80211/MAC80211/MT76_USB/MT7615_COMMON/MT7663U = m`；
+2. `make modules` 产出 19 个 `.ko`（wifi 相关 8 个，共 ~1.9 MB），已放进 initramfs
+   的 `lib/modules/7.3.5+/`；
+3. 板上用 shell 手动装栈（顺序很关键）：
+
+```
+/tmp/libgf128hash.ko /tmp/libarc4.ko /tmp/libaes.ko
+crypto_skcipher aead ctr ccm sha256 ecb   (+ gcm aes)
+cfg80211 mac80211 mt76 mt76-usb mt76-connac-lib
+mt7615-common mt7663-usb-sdio-common mt7663u
+```
+
+装完 `lsmod` 20 个模块、`/sys/class/net` 出现 **wlan0** ✓
+
+4. **新的 `.ko` 或固件可以直接推过去**（不需要刷机）：
+
+```bash
+# 板上：nc -l -p 2326 > /lib/firmware/mediatek/xxx.bin
+# 主机：nc 192.168.10.61 2326 < xxx.bin
+```
+
+5. 换固件/换 eeprom 的实验流程：`rmmod` 整栈 → 替换文件 → `insmod` 整栈（约 10 秒一轮）。
+
+### 51.2 两个坑（都已在工具里修掉）
+
+| 坑 | 现象 | 修法 |
+|---|---|---|
+| `__setup`/`early_param` 不能用在模块里 | `make modules` 报 "invalid storage class" | 我们的调试钩子用 `#ifndef MODULE` 包起来（`m7642_skip_sku_en` 等 7 处） |
+| 改动 `=y` → `=m` 后旧目标文件残留 | `modpost: symbol … exported twice` | 删掉 `net/mac80211`、`net/wireless`、`drivers/net/wireless/mediatek` 与 `vmlinux*` 后重建 |
+
+### 51.3 固件/eeprom 组合矩阵（全部在板上用 rmmod/insmod 做的）
+
+| n9/pr2h | eeprom | `wlan0 up` | MCU 失败点 |
+|---|---|---|---|
+| 厂方（445800/278558） | 无 | `Connection timed out`（20 s） | 全部命令沉默 |
+| 官方（335072/77824） | 无 | `Input/output error` | `0x10`（seq 4）超时 |
+| 官方 | 官方 3265 B | `Input/output error` | `0x10` 超时 |
+| 官方 | **厂方 1536 B** | `Input/output error` | **`0xef`（seq 1）超时** ⟹ 失败点变了 |
+
+MAC 地址会随 eeprom 变化（`B8:AB:62:09:23:7C` ↔ `00:0C:43:26:60:00`）⟹ **eeprom 文件确实被采用** ✓
+
+### 51.4 结论与下一步
+
+* 工具链/工作流已就绪：**驱动和固件都能在线换**，刷机只剩"改内核/init"时才需要；
+* 卡点仍是 **MCU 命令得不到响应**（不同固件/eeprom 组合下失败的命令不同：`0x10` / `0xef`），
+  说明固件被加载后 **N9 没有真正进入运行态**；
+* 下一步优先：用 `mt76` 的 debugfs（需要 `CONFIG_DEBUG_FS`，下发改内核时加上）读 `fw_state`，
+  或者把 `mt7615_mcu_fw_log_2_host`/`MCU_CMD(FW_SCATTER)` 的返回值打出来，确认固件启动的最后一步。

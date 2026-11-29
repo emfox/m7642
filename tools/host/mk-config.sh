@@ -70,6 +70,11 @@ verify() {
 			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (no USB host controller, no dongle)" >&2; bad=1; }
 		done
 	fi
+	# Compress the built-in initramfs: the hand-over stub copies the kernel to
+	# 0x20280000 and the factory kernel occupies that region up to 0x21554a00, so an
+	# uncompressed initramfs (busybox + wpa_supplicant are ~6 MB) pushes the image
+	# past the limit and the box then simply does not boot.
+	$SRC/scripts/config --file "$OUT/.config" --enable INITRAMFS_COMPRESSION_GZIP
 	grep -q '^CONFIG_INITRAMFS_SOURCE="' "$OUT/.config" || { echo "  MISSING CONFIG_INITRAMFS_SOURCE" >&2; bad=1; }
 	return $bad
 }
@@ -81,6 +86,7 @@ for a in "$@"; do
 	[ "$a" = "--with-net" ] && WITH_NET=1
 	[ "$a" = "--with-macb" ] && WITH_MACB=1
 	[ "$a" = "--wifi-builtin" ] && WIFI_BUILTIN=1
+	[ "$a" = "--with-wifi-mod" ] && WIFI_MOD=1
 done
 [ "${1:-}" = "--with-ext4" ] && CFG=$ROOT/probes/configs/m7642-735-up1.config
 # --with-fs starts from the *baseline* config, so the result differs from
@@ -220,7 +226,11 @@ if [ "${WITH_WIFI:-0}" = 1 ]; then
 		if [ "${WIFI_BUILTIN:-0}" = 1 ]; then
 			$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
 		else
+			# Modules on purpose: with =y the firmware is loaded during probe and every
+			# experiment needs a new flash.  As a module we rmmod/insmod over the
+			# resident shell and can push new .ko/.bin without touching the flash.
 			$SRC/scripts/config --file "$OUT/.config" --module "$opt"
+			$SRC/scripts/config --file "$OUT/.config" --disable "${opt}__BUILTIN"
 		fi
 	done
 fi
@@ -250,3 +260,16 @@ echo "== verifying"
 verify || { echo "ABORT: the generated config is not usable" >&2; exit 1; }
 echo "   OK  md5=$(md5sum "$OUT/.config" | cut -d' ' -f1)"
 echo "   note: this is the config to archive next to the image (.meta records it)"
+
+# --with-wifi-mod: force the whole wifi stack to be modular.  This has to run after
+# every other block (they use --enable), otherwise a later --enable turns the symbols
+# back into =y -- which is what makes the firmware load during probe and forces a
+# reflash for every experiment.
+if [ "${WIFI_MOD:-0}" = 1 ]; then
+	$SRC/scripts/config --file "$OUT/.config" --enable MODULES
+	$SRC/scripts/config --file "$OUT/.config" --enable MODULE_UNLOAD
+	for opt in CFG80211 MAC80211 MT76_USB MT76_CONNAC_LIB MT7615_COMMON \
+		   MT7663_USB_SDIO_COMMON MT7663U; do
+		$SRC/scripts/config --file "$OUT/.config" --module "$opt"
+	done
+fi
