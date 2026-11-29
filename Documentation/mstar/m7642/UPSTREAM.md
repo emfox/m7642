@@ -5377,3 +5377,37 @@ strings … | grep -c "one-off HIF"   → 1
 
 * 多次出现"改了但看不到效果"，根因分三类：**改动没编进模块**、**模块没进镜像**、
   **日志没被捕获**。今后每次改动都要先确认这三层，再解释现象。
+
+### 114.14 观测问题已修好（重要基础改进）
+
+`init.c` 里新增：加载脚本 fork 之后，再 fork 一个子进程 `sleep(12); dmesg > /tmp/wifi-load.txt`。
+
+**注意：`init.c` 不会随 `build-image.sh` 自动编译**（`initramfs-mt76/init` 是手工编的二进制）。
+必须显式：
+
+```bash
+export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH
+cd ~/coding/m7642-build/initramfs-mt76
+aarch64-buildroot-linux-gnu-gcc -static -O2 -o init init.c   # ← 关键，易漏
+```
+
+`wifi77` 验证：
+
+```
+grep -c "N9 Firmware" /tmp/wifi-load.txt   → 1     ← 捕获成功 ✓
+grep -c "one-off HIF" /tmp/wifi-load.txt   → 0     ← 打印仍没执行
+```
+
+⟹ **观测手段现在可信** ✓ 而 `mt7663u_probe()` 末尾（`mt7663_usb_sdio_register_device()`
+之后，第 217 行，已确认在正确函数内）的那段代码**确实没有执行** ✗
+
+### 114.15 下一轮唯一要查的
+
+`mt7663u_probe()` 在第 217 行之后没有打印，只有两种可能：
+
+1. `mt7663_usb_sdio_register_device()` 返回非 0 ⟹ `goto error`（但 `wlan0` 又存在，矛盾）；
+2. **刷进去的镜像里模块是旧的**（这次没有像 §114.11 那样解包验证 wifi77）。
+
+**下一步**：先解包 `m7642-wifi77.img` 验证模块，再决定。若模块是新的，
+就在 `mt7663u_probe()` 入口、`register_device` 之前、`error:` 标签处各加一条打印，
+把路径钉死。
