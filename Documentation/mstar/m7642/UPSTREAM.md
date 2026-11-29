@@ -7485,3 +7485,35 @@ sleep 60; printf 'cat /out\n' | nc -q 12 <tv> 2323
 
 **未完成**
 * 验证 1000 ms 修复 · 扫描出 BSS · 关联 · DHCP · ping
+
+### 130.14 重要：重刷 `wifi102` 会把 `mt76-usb.ko` 恢复成旧的 300 ms 版本
+
+`wifi102` 构建于 `1000 ms` 修复**之前** ✗ ⟹ 重刷后板上又是旧模块 ⟹
+**下次必须先把 `mt76-usb.ko` 重新推一遍**，再重载 ✓
+
+### 130.15 下次开工（完整、按顺序，约 6 分钟）
+
+```bash
+# 1) 确认 shell（2323 或 2324）
+# 2) 起 HTTP 服务器
+cd ~/coding/m7642-build/kmods && setsid -f python3 -m http.server 8099
+# 3) 推 1000 ms 版 mt76-usb.ko（板上现为旧的）
+printf 'wget -q -O /lib/modules/7.3.5+/mt76-usb.ko http://192.168.10.100:8099/mt76-usb.ko; echo W=$?\n' | nc -q 20 <tv> 2323
+# 4) 重载（依赖反序卸、正序装）
+printf 'rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common; rmmod mt76_usb\n' | nc -q 20 <tv> 2323
+printf 'insmod /lib/modules/7.3.5+/mt76-usb.ko; insmod /lib/modules/7.3.5+/mt7615-common.ko; insmod /lib/modules/7.3.5+/mt7663_usb_sdio_common.ko; insmod /lib/modules/7.3.5+/mt7663u.ko\n' | nc -q 30 <tv> 2323
+# 5) 自测 + 读结果
+printf '/etc/wifi-test.sh >/dev/null 2>&1 &\n' | nc -q 12 <tv> 2323
+sleep 60; printf 'cat /out\n' | nc -q 12 <tv> 2323
+```
+
+**判据**：
+* `/out` 里 **没有** `vendor request ... failed:-110` ⟹ 1000 ms 修复生效 ✓
+* `== up rc=0` ⟹ `up` 能在 40 s 内完成 ✓
+* `results:` 段出现 AP ⟹ 扫描成功 ✓
+
+### 130.16 若 1000 ms 仍不够
+
+厂方可能用的是"**长超时 + 单次**"，而我们是"短超时 + 10 次重试" ✗
+可以再对照 `mtk_usb_vendor_request` 的**重试次数**（它循环里是否有 retry），
+以及 `w3 = 0xffffffc0`（-64）那个参数字段（可能是 `wIndex` 的掩码）✗
