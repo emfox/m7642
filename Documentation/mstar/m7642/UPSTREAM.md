@@ -769,3 +769,45 @@ glue 现在会打印 `delay_status`，下一发即可证实 bit15 是否就是"�
 
 handler 里"读 0x108 → 若有帧就排 `macb_rx()`"这一钩子（约 15 行）还没写；
 写完 B′ 的功能补丁约 **200 行代码**，即可提交评审。
+
+## 24. 2026-11-29 12:3x：消融把死点钉在 **`macb_init_dflt()` 内部**
+
+### 24.1 消融实验（一次性、可复现）
+
+| 镜像 | 改动 | 结果 |
+|---|---|---|
+| macb52 | 无 `clk_init` ⟹ probe 在**时钟检查**就失败，从未到 init_dflt | ✅ 启动 |
+| macb55 | `clk_init` 存在但**不挂** ⟹ 同上 | ✅ 启动 |
+| macb54/62/63/64 | `clk_init` 挂上 ⟹ 走到 `macb_init_dflt()` | ❌ 挂 |
+| **macb64** | **在 `macb_init_dflt()` 之后立即 `return -ENODEV`**（切掉 mii/phylink/register_netdev/open） | ❌ **仍挂** |
+| macb63 | 再去掉 DMA 窗口写 | ❌ 仍挂 |
+
+⟹ **死点在 `macb_init_dflt()` 内部**，与 mii/phylink/open/环形分配、与 DMA 窗口写都无关。
+
+### 24.2 静态排查 init_dflt 里的硬件访问（全部已钳位）
+
+| 调用 | 偏移 | 我们的处理 |
+|---|---|---|
+| `gem_readl(bp, DCFG6)` | **0x294** | 不在白名单 ⟹ 返回 0（不触总线） |
+| `gem_readl(bp, DCFG8)` | 0x29c | 同上 |
+| `gem_readl(bp, DCFG10)` | 0x2a4 | 同上 |
+| `gem_readl(bp, DCFG2)` | 0x284 | 同上 |
+| `gem_writel_n(bp, ETHT, SCRT2_ETHT, …)` | 0x6e0 起 | 不在白名单 ⟹ 丢弃 |
+| `macb_or_gem_writel(bp, USRIO, …)` | 0xc0 | 被 `bp->usrio` 保护（我们没设）⟹ 不写 |
+| `macb_writel(bp, NCFGR, …)` | 0x04 | ✅ 合法（厂方同义） |
+
+也就是说：**init_dflt 里已经没有任何会真正触到总线的非法访问了**，可它仍然挂。
+剩下的候选（都需要下一轮用更细的手段验证）：
+
+1. `devm_request_irq()` 在 init_dflt 里注册我们的 handler；若此时 MAC 已有挂起中断
+   （例如 INTC 门在上一次启动时被留在打开状态、或 MAC 复位后 IER 非 0），
+   handler 会在**环形尚未分配**（环在 open 才分配）时跑 `macb_rx()` ⟹ 空指针；
+2. `netif_napi_add()`/`netif_napi_add_tx()` 与后续 NAPI 调度的时序；
+3. `macb_configure_caps()` 里对 `bp->caps` 的推导（我们 caps=0，走纯 MACB 分支）。
+
+### 24.3 下一轮的做法（继续静态 + 单点消融）
+
+* **先静态**确认"INTC 门是否会跨启动保持打开"（看 `mstar_pci`/INTC 复位值，或读上一次启动留下的
+  掩码值）——若是，就在 glue 里**先显式关掉** SPI 9 的屏蔽位、等 open 后再打开；
+* 若确认不是，就在 `macb_init_dflt()` 内**逐段**插标记（已有 0x41/0x42/0x43），
+  这次只跑一发，用内核侧记录看停在哪一段。
