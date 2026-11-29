@@ -979,3 +979,28 @@ RX 缓冲还是 `virt_to_phys(skb) - 0x20000000`，而环变成 vmalloc 非缓�
 按 1→4 全做完后，判据仍然是老的三条：
 `macb`/`mstar` 侧 `eth0` 起来 → `/init` 配 192.168.10.61/24 → ping 192.168.10.1 与 .100 收到
 `icmp type 0` 且 `rx_b` 增长，**两跑一致**。任何一条不满足就不算完成。
+
+## 29. DMA 改造进度：第 1+2 步已落地（DT 已验证，硬件待验）
+
+### 29.1 已实现
+
+1. **DT**：emac 被包进 `emac-dma-window`（`simple-bus`），
+   `dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>` —— 就是厂商的 `MIU0_BUS_BASE`。
+   **已用 `dtc -I dtb -O dts` 反编译确认**节点真的进了 DTB ✓
+2. **驱动**：环 + TX bounce 改用 `dma_alloc_coherent()`，并把 handle 换回物理空间
+   （`handle + MIU0_BUS_BASE`），于是所有既有的
+   `bus = VA - RAM_VA_PA_OFFSET`、`- MIU0_BUS_BASE` 表达式**一行都不用改**，区域变成非缓存。
+
+### 29.2 尚未实现（第 3、4 步）
+
+* `dma_map_single()` 取代 `__virt_to_phys(skb->data) - MSTAR_MIU0_BUS_BASE`（RX/TX 的 skb 缓冲）；
+* `dma_sync_single_*` 取代 `Chip_Flush_Cache_Range`/`Chip_Flush_Memory_Range`，并删掉
+  `& 0x0FFFFFFF` 这类 28 位掩码。
+
+### 29.3 验证状态（诚实记录）
+
+* net94（本次改动）两发都挂在**早期 eMMC**，没有新记录 ⟹ **未验证**；
+* net93（同驱动、旧分配器）已确认 `icmp=yes rx_b=9359 carrier=1` ⟹ 基线可用。
+
+下一轮：先跑满两次拿到干净结果；若 net94 仍不 ping，就按 §28.1 的三种地址概念逐项核对
+（重点：RX 描述符里的 skb 地址是否仍与 MAC 的总线约定一致）。
