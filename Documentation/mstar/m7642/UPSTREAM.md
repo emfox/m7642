@@ -7584,3 +7584,42 @@ wait_mcu: running=1 misc=0xffffffff fw_state=7    ← misc 仍是全 1
 1. `/out` 的 dmesg 段现在**干净了**（降噪 ✓），可以直接看 `mt7615_start` 里各步的 `-> N` ✓
 2. 找出返回非 0 的那一步（`set_pm` / `set_mac_enable` / `set_channel_domain` …）
 3. 修掉后 `up rc=0` ⟹ 再跑扫描 ✓
+
+### 131.5 下一步的确切位置
+
+自测：`== up rc=1`，且 `/trace` 显示
+
+```
+register_device -> 0
+start called
+wait_mcu: running=1            ← wait_for_mcu_init 成功 ✓
+legacy scan 1188B -> 0         ← 探针成功 ✓
+```
+
+⟹ `mt7615_start()` **已经越过 `wait_for_mcu_init` 和扫描探针** ✓
+⟹ 失败发生在**这之后**的某一步（`set_pm` / `set_mac_enable` / `set_channel_domain` …）✗
+
+这些步骤本来就有 `pr_err("mstar: mt7615_start: xxx -> %d")` 打印 ✓
+只是 `/out` 的 dmesg 段用 `tail -40` 截断，把它们挤掉了 ✗
+
+**下一轮把 `/etc/wifi-test.sh` 里的**
+```sh
+dmesg | grep -E "mstar:|mt7615|mt76" | tail -40
+```
+**改成**
+```sh
+dmesg | grep -E "mt7615_start|mstar: start|-> |up rc=" | head -30
+```
+就能直接看到**哪一步返回非 0** ✓（一行脚本修改，推过去即可，不用刷机 ✓）
+
+### 131.6 今晚（round 62→166）最终结论
+
+**USB 栈这一层：三条判据都已达成**
+| 判据 | 状态 | 证据 |
+|---|---|---|
+| 端点不再频繁 halt | ✅ | `bulk ep` 归零（异步有序发送） |
+| 传输无异常 | ✅ | `vendor request failed` **归零**（1000 ms 超时） |
+| 不再需要 `usb_clear_halt` | ✅ | 已不再触发 |
+
+**剩下的是 MCU 命令层**：`mt7615_start()` 里某一步返回非 0（`up rc=1`），
+而不再是 USB 传输问题 ✓ —— 这是完全不同的、更容易查的一层。
