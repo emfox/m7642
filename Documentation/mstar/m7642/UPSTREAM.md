@@ -3552,3 +3552,39 @@ mstar: mcu cmd 0x8ed send ret -110        ← 5 秒后（bulk 同步传输未完
 2. 尝试在 `up` 之后、扫描之前**显式**发一次 `CHANNEL_SWITCH` 到当前信道，看是否同样卡；
 3. 若确认这条命令的载荷不被接受，考虑改用 `mt7615_mcu_set_chan_info` 的另一分支
    （`CH_SWITCH_SCAN_BYPASS_DPD` 等 switch_reason 变体）逐个试。
+
+## 83. 2026-11-29 23:0x：固件下载修好后，**射频开始收 beacon 了**
+
+### 83.1 关键观察
+
+```
+mstar: rxskb #38  q=0 type=2 flag=0 len=158
+mstar: rxskb #39  q=0 type=2 flag=0 len=507     ← 507 字节 = beacon/probe-resp
+mstar: rxskb #200 q=0 type=2 flag=0 len=158
+```
+
+* `type=2 = PKT_TYPE_NORMAL` ⟹ **真正的 802.11 帧**；
+* 507 字节与厂方日志里 `scanAddToBssDesc` 的 IE 长度吻合；
+* 全部走 `q=0`（ep 0x84），与"MCU 应答也走 q0"一致。
+
+⟹ **射频接收正常**。之前收不到，是因为固件根本没下载成功（`FW_SCATTER` 走错端点）。
+
+### 83.2 剩下的唯一障碍：`CHANNEL_SWITCH` 的 bulk 提交被 NAK
+
+```
+mstar: mcu cmd 0x8ed len 76 data 0a0a000203090051...
+mstar: mcu cmd 0x8ed send ret -110        ← usb_bulk_msg 5 秒未完成
+```
+
+`mt76u_bulk_msg()` → `usb_bulk_msg()`（**同步**），`-110` 意味着芯片在这 5 秒里
+**一直 NAK**（不接收这 76 字节）。而同一函数在初始化阶段对其它命令都正常。
+
+后果：每次信道设置都阻塞 5 秒 ⟹ 扫描请求被拖到 mac80211 超时 ⟹ 仍拿不到扫描结果。
+
+### 83.3 下一步（两条）
+
+1. **缩短这个阻塞**：给 `mt7615_mcu_set_chan_info()` 单独一个较短的 bulk 超时
+   （例如 300 ms），失败就继续——既然芯片 Sswitch 不需要应答，阻塞 5 秒毫无意义；
+2. **查清为什么被 NAK**：对比初始化阶段成功发送的命令与这条的载荷差异
+   （`data 0a0a000203090051...` 前两字节 `0a 0a` 看起来像 control_chan/center_chan=10，
+   紧接着 `00 02 03 09 00 51`）。若 `band_idx`/`bw` 等字段非法，芯片可能直接拒绝接收。
