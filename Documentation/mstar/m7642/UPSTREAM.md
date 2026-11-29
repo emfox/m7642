@@ -6675,3 +6675,48 @@ wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan
 下一步要查的是 **`mt7615_add_interface()` / `mt7615_start()` 里的接口注册路径**
 （例如 `mt7615_mcu_add_bss_info`、`mt7615_mac_wtbl_update` 那些在 `start` 之后才跑的初始化），
 用 `/trace` 记录它们各自返回值，找出哪一步失败 ✓
+
+### 124.13 找到 supplicant 挂不上的真正原因：**配置文件不存在**
+
+```
+wpa_supplicant -D nl80211 -i wlan0 -c /tmp/d.conf -dd
+→ Initializing interface 'wlan0' … ctrl_interface 'N/A'      ← 注意 N/A
+→ Failed to open config file '/tmp/d.conf', error: No such file or directory
+→ Failed to read or parse configuration '/tmp/d.conf'
+→ Failed to add interface wlan0
+```
+
+⟹ 因为 `-c` 指向的文件不存在，`ctrl_interface` 变成 `N/A` ⟹ **不创建控制 socket** ⟹
+`wpa_cli` 一律报 "non-global ctrl_ifname" ✓ **完全解释通了** ✗
+
+而 `wlan0` 本身是**正常注册的**：
+
+```
+ls /sys/class/net/wlan0/ → … phy80211 wireless …
+cat /sys/class/net/wlan0/phy80211/name → phy0
+```
+
+⟹ §124.12 里"nl80211 接口初始化失败"的判断是**错的** ✗ 接口是好的，只是配置没写成功 ✗
+
+### 124.14 正确的配置文件（已生成并验证）
+
+```
+ctrl_interface=/var/run/wpa_supplicant
+network={
+ ssid="zzz"
+ psk="zcbm2576"
+}
+```
+
+注意：之前用 `echo ... >> /tmp/d.conf` 分多条命令写，连接中途断掉就会写出半个文件 ✗
+用**一条 `printf` 一次写完**最稳 ✓
+
+### 124.15 下一步（很接近了）
+
+```bash
+printf 'mkdir -p /var/run/wpa_supplicant; wpa_supplicant -B -D nl80211 -i wlan0 -c /tmp/d.conf\n' | nc -q 15 <tv> 2324
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan\n' | nc -q 25 <tv> 2324
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 15 <tv> 2324
+```
+
+`hw_scan` 已经走 legacy 1188 字节请求（`wifi99`）✓，所以这次 `scan` **应该**能得到结果 ✓
