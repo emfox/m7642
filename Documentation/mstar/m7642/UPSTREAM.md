@@ -6944,3 +6944,39 @@ if (!running) {
 * `dump2asm.py`：厂方反汇编对照 ✓
 
 这套机制让"观测"不再是瓶颈 —— 这是今晚最重要的基础设施产出。
+
+## 126. 2026-11-30 07:0x：**不该每次刷机** —— 模块和脚本都可以推
+
+用户的意见（对）：为什么每改一点就刷？不能把文件推过去吗？
+
+### 126.1 哪些必须刷、哪些可以推
+
+| 改动类型 | 是否必须刷机 | 推送方式 |
+|---|---|---|
+| **内核 Image**（驱动内置部分、`ehci-mstar`、PHY） | **是** ✗ | — |
+| **`/init`**（initramfs 里的可执行文件） | **是** ✗ | — |
+| **`/lib/modules/*.ko`**（mt7615-common、mt7663u、mt76-usb…） | **否** ✓ | 推到 `/lib/modules/7.3.5+/`，然后 `rmmod`/`insmod` ✓ |
+| **`/etc/*.sh`** 脚本 | **否** ✓ | 用 `cat > file <<EOF` 经 shell 写入 ✓ |
+
+今晚大量改动其实是**模块**（`mt7615-common.ko`、`mt7663u.ko`）和**脚本**，
+本来完全不需要刷机 ✗ —— 这是我的流程错误。
+
+### 126.2 推送的具体做法（已验证可用的思路）
+
+```bash
+# 脚本：heredoc 经 shell 写入
+{ echo 'cat > /etc/wifi-test.sh <<"XEOF"'; cat wifi-test.sh; echo XEOF; } | nc -q 20 <tv> 2323
+# 模块：起 HTTP 服务器，板上 wget 到 /lib/modules，再 insmod
+(cd ~/coding/m7642-build/kmods && setsid -f python3 -m http.server 8099)
+printf 'wget -O /lib/modules/7.3.5+/mt7615-common.ko http://<host>:8099/mt7615-common.ko && rmmod mt7615_common; insmod ...\n' | nc -q 30 <tv> 2323
+```
+
+（项目里 `kmods` 服务器和 `load-wifi.sh` 的 `M7642_KMOD_SRV` 就是为此准备的 ✓）
+
+### 126.3 但现在的实际阻塞不是"要不要刷"
+
+是**shell 本身不响应** ✗ —— 刚才尝试用 heredoc 推脚本，`nc` 连上后依然零输出 ✗
+所以连"推"这条路也走不通 ✗
+
+**结论**：先修通道（§124.23 的文件式命令 + 结果），再谈推送/刷机的取舍。
+在通道可用之前，任何方式都拿不到反馈 ✗
