@@ -3106,3 +3106,51 @@ if (!chandef->chan) {
    （例如显式把 `chandef` 设成 2.4GHz 信道 1，再调 `mt7615_mcu_set_chan_info`）；
 2. 若 `up` 成功 ⟹ 迭代速度大幅提升，再回到扫描（`hw_scan req` 的 `n_channels` 探针已就位）；
 3. 本轮最后一次 reload 尝试后板子失联（oops 或复位），恢复用 `reboot`/IR 均可。
+
+## 73. 2026-11-29 22:2x：改走正确方向 —— **重载时复位 USB 设备**，而不是"接管固件"
+
+### 73.1 用户指出的问题（采纳）
+
+> 一个正常的模块不可能"必须开机加载才正常"。
+
+完全正确。之前"接管已运行固件"的做法是**绕过**问题：跳过硬件初始化后，`mt7615_start`
+必然踩到 NULL（实测 oops 在 `mt7615_start+0x88`，NULL+0x30）。
+
+### 73.2 正确做法
+
+厂方驱动里有 **`mtk_usb_reset_resume`** 符号 ⟹ 厂方在恢复/重载时是**复位 USB 设备**，
+让芯片回到干净状态，再走正常的 power-on + 固件下载流程。
+
+因此在 `mt7663u_probe()` 里加：
+
+```c
+if (mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_PWR_ON,
+                   FW_STATE_PWR_ON << 1, 100)) {
+        pr_err("mstar: dongle already powered, resetting USB device\n");
+        usb_reset_device(udev);
+        msleep(200);
+}
+```
+
+之后再走原来的 `mt7663u_mcu_power_on()` + `__mt7663_load_firmware()`，
+即"重载 = 一次干净的冷启动"。
+
+已发布：`mt7663u.ko = 77028a09…`（`~/coding/m7642-build/kmods/`）。
+
+### 73.3 其他保留的修复（都是真问题）
+
+| 修复 | 说明 |
+|---|---|
+| `PM_STATE_CTRL` fire-and-forget | `up` 不再卡 20 s |
+| `CHANNEL_SWITCH` fire-and-forget | 信道能真正切过去（扫描的前提） |
+| `RESTART_DL_REQ` fire-and-forget | reload 不再因等应答而中止 |
+| `FW_PWR_ON` 轮询 500 ms→3 s 且非致命 | 冷启动"时好时坏"的候选原因 |
+| `mt7615_mcu_set_chan_info` 的 NULL chandef 保护 | 避免 oops |
+| `adopt_fw` 开关（默认 **关**） | 实验用，"接管"路径会崩 |
+
+### 73.4 下一步
+
+1. 板子恢复后热 reload（`rmmod`/`insmod`），确认日志出现 `dongle already powered, resetting USB device`，
+   随后 `mt7663u_mcu_power_on` / 固件下载是否真正成功、`wait_for_mcu_init: running=1`、`ifconfig wlan0 up` 是否 `UP=0`；
+2. 若 `usb_reset_device()` 在 probe 上下文里不可用（可能死锁），改到 disconnect 或 workqueue 里做；
+3. reload 稳定后再回到扫描验证（`hw_scan req` / `n_channels` 探针已就位）。
