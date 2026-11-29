@@ -7097,3 +7097,37 @@ static void mt7615_stop(struct ieee80211_hw *hw, bool suspend)
 3. 若确认 `mac_work` 卡住，再看它内部调用（`mt7615_mac_work` → `mt7615_mcu_*` / `mt76_tx_status_*`）✗
 
 这个办法不需要猜，也不需要刷机（模块可以推 ✓）。
+
+### 127.7 `mac_work` 已加追踪，模块已备好推送（不刷机）
+
+`mt7615/mac.c`：
+
+```c
+void mt7615_mac_work(struct work_struct *work)
+{
+	m7642_mt("mac_work enter\n");
+	...
+	m7642_mt("mac_work exit\n");
+}
+```
+
+（`m7642_mt()` 写 ramfs `/trace` ✓）
+
+新模块已拷到 **`~/coding/m7642-build/kmods/mt7615-common.ko`** ✓
+
+### 127.8 推送并重载（下次照做，**不需要刷机**）
+
+```bash
+# 1) 起 HTTP 服务器（托管 kmods）
+cd ~/coding/m7642-build/kmods && setsid -f python3 -m http.server 8099
+# 2) 板上取模块（顺序：先卸依赖，再卸本体）
+printf 'wget -O /lib/modules/7.3.5+/mt7615-common.ko http://192.168.10.100:8099/mt7615-common.ko\n' | nc -q 20 <tv> 2323
+printf 'rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common\n' | nc -q 20 <tv> 2323
+printf 'insmod /lib/modules/7.3.5+/mt7615-common.ko; insmod /lib/modules/7.3.5+/mt7663_usb_sdio_common.ko; insmod /lib/modules/7.3.5+/mt7663u.ko\n' | nc -q 30 <tv> 2323
+# 3) 跑自测并取结果
+printf '/etc/wifi-test.sh >/dev/null 2>&1 &\n' | nc -q 12 <tv> 2323
+sleep 70; printf 'cat /out\n' | nc -q 12 <tv> 2323
+```
+
+**注意**：`rmmod` 顺序必须是依赖的反序（`mt7663u` → `mt7663_usb_sdio_common` → `mt7615_common`）✗
+否则会报 "Module is in use" ✓
