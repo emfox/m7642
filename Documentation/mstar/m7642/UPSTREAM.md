@@ -6643,3 +6643,35 @@ printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 20 <
 * `init.c` 必须手工编译；`init` 现在每条 shell 会话有 60 s 超时
 * `wpa_cli` 需 `-p /var/run/wpa_supplicant`
 * 每次改动先确认四层：模块编译 → 镜像 → init 重编 → 追踪是否真的写出
+
+### 124.11 本轮验证：链路证据齐全，但 supplicant 挂不上
+
+```
+cat /sys/class/net/wlan0/flags   → 0x1002        （IFF_UP ✓）
+cat /trace
+  enter
+  register_device -> 0
+  start called
+  wait_mcu: running=1 misc=0xffffffff fw_state=7
+  legacy scan 1188B -> 0                          （扫描请求被接受 ✓）
+```
+
+但：
+
+```
+ls -la /var/run/wpa_supplicant/  → total 0（空目录）
+wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan
+  → Failed to connect to non-global ctrl_ifname: wlan0
+```
+
+⟹ **supplicant 没有创建控制 socket** ⟹ 它在 `nl80211` 驱动接口初始化后**退出了** ✗
+（与此前一次日志 `wlan0: Failed to initialize driver interface` 一致）
+
+### 124.12 结论：下一层障碍是 `nl80211` 接口初始化
+
+`wlan0` 能 up、MCU 在跑、扫描请求被接受，但 **cfg80211/nl80211 的接口初始化失败**，
+导致 supplicant 无法 attach、`wpa_cli` 无 socket ✗
+
+下一步要查的是 **`mt7615_add_interface()` / `mt7615_start()` 里的接口注册路径**
+（例如 `mt7615_mcu_add_bss_info`、`mt7615_mac_wtbl_update` 那些在 `start` 之后才跑的初始化），
+用 `/trace` 记录它们各自返回值，找出哪一步失败 ✓
