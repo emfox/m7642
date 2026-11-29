@@ -7398,3 +7398,49 @@ mt7663u: vendor request req:63 off:9830 failed:-110   （重复多次）
 ```
 
 **范围已经缩到"ep0 控制传输"这一层** ✓
+
+### 130.8 **找到具体差异：厂方控制传输超时是 1000 ms，mt76 是 300 ms**
+
+厂方 `mtk_usb_vendor_request` 反汇编：
+
+```asm
+9e3f4:  mov w8,  #0x3e8        ; 1000 ms（第一个 usb_control_msg 的超时）
+9e420:  bl  usb_control_msg
+9e448:  mov w10, #0x3e8        ; 1000 ms（第二个调用点）
+9e474:  bl  usb_control_msg
+```
+
+mt76：
+
+```c
+#define MT_VEND_REQ_TOUT_MS	300      /* ← 比厂方短 3.3 倍 ✗ */
+#define MT_VEND_REQ_MAX_RETRY	10
+```
+
+⟹ **已改为 1000 ms（对齐厂方）** ✓：
+
+```c
+#define MT_VEND_REQ_TOUT_MS	1000
+```
+
+模块已重编：`~/coding/m7642-build/kmods/mt76-usb.ko`（35640 字节）✓
+
+### 130.9 为什么这条很可能就是答案
+
+* 每次控制传输**恰好**在 300 ms 处失败 ⟹ 不是被拒（STALL 会立刻返回 ✗），
+  而是**设备还没来得及应答**就被 host 放弃 ✓✓
+* 厂方用 1000 ms ⟹ 同一块硬件在厂方驱动下能正常读写寄存器 ✓
+* 若确实是超时太短，改完后 **ep0 立刻恢复**、`up` 秒级完成、`misc` 不再是 `0xffffffff` ✓
+
+### 130.10 验证（不刷机）
+
+```bash
+cd ~/coding/m7642-build/kmods && setsid -f python3 -m http.server 8099
+printf 'wget -q -O /lib/modules/7.3.5+/mt76-usb.ko http://192.168.10.100:8099/mt76-usb.ko\n' | nc -q 20 <tv> 2323
+printf 'rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common; rmmod mt76_usb\n' | nc -q 20 <tv> 2323
+printf 'insmod /lib/modules/7.3.5+/mt76-usb.ko; insmod /lib/modules/7.3.5+/mt7615-common.ko; insmod /lib/modules/7.3.5+/mt7663_usb_sdio_common.ko; insmod /lib/modules/7.3.5+/mt7663u.ko\n' | nc -q 30 <tv> 2323
+printf '/etc/wifi-test.sh >/dev/null 2>&1 &\n' | nc -q 12 <tv> 2323
+sleep 60; printf 'cat /out\n' | nc -q 12 <tv> 2323
+```
+
+**判据**：`vendor request ... failed:-110` 消失、`== up rc=0`、`results:` 有 BSS ✓
