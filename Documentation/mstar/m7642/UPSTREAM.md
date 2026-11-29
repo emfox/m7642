@@ -4951,3 +4951,24 @@ MSTAR_CHIRP       0x80      ← chirp（高速握手）
 2. 厂方：Android 下 `probeRW.ko` 读同一窗口；
 3. 两份 diff，重点看 chirp/squelch/disconnect 相关位；
 4. 再把 `0x48` 端口寄存器的差异与 PHY 状态关联起来判断。
+
+### 111.5 我方 PHY 窗口（已抓，`wifi71`）
+
+```
+mstar: phy 0x00: 0x00000001 0x00002c84 0x00003060 0x00003040
+mstar: phy 0x10: 0x0000852e 0x00008040 0x000000c0 0x00008040
+mstar: phy 0x20: 0x00000040 0x000000ff 0x0000600b 0x00000000
+mstar: phy 0x30: 0x000023cc 0x00000000 0x00000000 0x00000000
+```
+
+窗口地址 `0x1f022900`，取的是 `usb_add_hcd()` 之后 3 秒（设备已绑定）。
+
+### 111.6 待做：厂方同一窗口
+
+板子当前跑我们的内核；下一次 IR 断电回 Android 后，用同一工具读：
+
+```
+insmod /data/local/tmp/probeRW.ko addr=0x1f022900 len=0x100 op=r
+```
+
+两份逐行 diff ⟹ 得到 PHY 层的差异清单（重点看 `0x80` 的 chirp、`0x0e` 的 squelch 相关位）。
