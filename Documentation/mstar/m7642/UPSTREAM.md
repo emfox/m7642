@@ -1253,3 +1253,46 @@ tools/host/bb-read.sh
 | B′ 补丁 | ✅ 静态完整 | ~187 行代码，含 RX 判据/单帧 TX/双光圈/DMA 窗口/时钟 |
 | B′ probe | ✅ 走到 `macb_mii_init` | 上面那段日志 |
 | B′ eth0 / ping | ❌ | 无消融镜像 ≈ 全部死在早期 eMMC |
+
+## 36. 上游提交清单（B′ 的最小补丁集，按代码统计）
+
+### 36.1 总量（`m7642-net75-lan-baseline..HEAD`，仅 `drivers/net/ethernet/cadence/`）
+
+```
+累计新增 493 行
+  调试脚手架   41 行   ← m7642_stage / m7642_bb_log / bblog_ready / 报告页镜像 / pr_err 追踪
+  功能（含注释） 452 行
+  功能纯代码   209 行
+```
+
+### 36.2 要提交的部分（按文件）
+
+| 文件 | 内容 | 归属 |
+|---|---|---|
+| `macb.h` | `macb_config.quirks` + `macb.quirks` 字段；`MACB_QUIRK_{RX_NO_SOF,TX_SINGLE_FRAME,RX_DELAY}` | **提交** |
+| `macb_main.c` | `m7642_readl/m7642_writel`（XIU32 `<0x100`、XIU16 `≥0x100`）、`m7642_hi_implemented()` 白名单、`m7642_write_ignored()`（0x1c/0x4c8/0x4d4/0xc0）、`m7642_set_dma_window()`、`m7642_clk_init()`（NULL 时钟）、`m7642_unmask_intc()`（INTC 解屏蔽）、`m7642_xmit_single()`（TAR/TCR）、RX 判据 quirk、delay 中断钩子、`m7642_config` + of_match 条目 | **提交** |
+| `arch/arm64/boot/dts/.../m7642-tcl-65s535d.dts` | `emac-dma-window`（`dma-ranges 0x20000000`）、`ethernet@1f3a4200` 节点、`fixed-link` | **提交**（DTS 单独一 patch） |
+
+### 36.3 必须在提交前删除的脚手架
+
+| 名字 | 用途 | 处理 |
+|---|---|---|
+| `m7642_stage()` / `m7642_stage_page()` / `m7642_stage_seen()` | DRAM 段标记 | 删 |
+| `m7642_cmdline_has("m7642_macb")` | 试验开关 | 删 |
+| `m7642_bblog_ready()` 与 `-EPROBE_DEFER` 门 | 等黑匣子就绪 | 删 |
+| `pr_err("mstar: …")` 追踪 | 本轮调试 | 删 |
+| `m7642_bringup_stage()` 调用 | 报告页镜像 | 删 |
+
+### 36.4 重新生成统计
+
+```bash
+cd ~/coding/m7642-build/kernel/linux-git
+git diff --stat m7642-net75-lan-baseline..HEAD -- drivers/net/ethernet/cadence/
+```
+
+### 36.5 观测通道近况（供下一轮参考）
+
+* 网络 adb 必须用仓库自带的二进制：`tools/tv/adb/platform-tools/adb`（系统 `adb` 不会自动连
+  `192.168.10.61:5555`）；设备重启后常掉线，需要重新 `adb connect`。
+* `/dev/mem` 读取段标记页（`0x230b0000`）这条路**尚未确认可用**：两次尝试都因设备掉线中断，
+  没能看到 `dd` 的真实报错。若可用，它将是唯一不依赖 eMMC 的观测通道。
