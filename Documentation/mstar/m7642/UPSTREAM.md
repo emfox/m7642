@@ -2982,3 +2982,32 @@ wifi-load: fetched mt7615-common (differs from image)
    `mt7615_mcu_init()` 末尾设置），在那个函数里逐步打点，找出"哪一步没完成"；
 2. 或直接把 `wait_for_mcu_init` 的等待放宽/跳过，看 `up` 之后 MCU 是否其实可用；
 3. 稳定后再验证扫描（`hw_scan req` 探针已在 `mt76-connac-lib.ko` 里，会打印 `n_channels`）。
+
+### 70.5 为什么热 reload 一定失败：`mt7615_mcu_init()` 根本没被调用
+
+加了 `mt7615_mcu_init()` 每步探针（`drv_pmctrl` / `load_firmware` / `MCU_RUNNING set` / `fw_log_2_host`）
+以及 `mt7615_wait_for_mcu_init()` 的位状态打印后，热 reload 的结果是：
+
+```
+mstar: wait_for_mcu_init: running=0
+mstar: wait_for_mcu_init: running=0
+（没有任何 "mstar: mcu_init: ..." 行）
+```
+
+⟹ **固件初始化那段代码一次都没跑**。原因是 USB probe 里若检测到芯片已处于 PWR_ON
+（`mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_PWR_ON, ...)` 成功），
+驱动会设置 `MT76_STATE_POWER_OFF` 并**跳过**下载/初始化流程，于是
+`MT76_STATE_MCU_RUNNING` 永远不置位 ⟹ `mt7615_start()` 第一句 `wait_for_mcu_init()` 就返回 false ⟹ `UP=1`。
+
+⟹ **结论：模块重载这条路本质不可用；必须冷启动**（断电或 `reboot`）。
+
+### 70.6 当前两条稳定结论
+
+| 操作 | 结果 |
+|---|---|
+| 冷启动（reboot）+ 镜像内模块 | 有时 `UP=0`（成功过 2 次），有时 `UP=1`（`mcu init never completed`） |
+| 热 reload（rmmod/insmod） | **必然 `UP=1`**，因为 `mcu_init` 不跑 |
+
+⟹ 下一轮要么：
+1. 查冷启动时 `mcu_init` 偶尔不完成的原因（探针已在模块里，冷启动一次就能看到卡在哪一步）；
+2. 或让 USB probe 在"芯片已通电"时也跑一遍 `mt7615_mcu_init()`（热 reload 才可用，迭代会快很多）。
