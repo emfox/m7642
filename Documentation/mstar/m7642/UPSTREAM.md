@@ -1296,3 +1296,56 @@ git diff --stat m7642-net75-lan-baseline..HEAD -- drivers/net/ethernet/cadence/
   `192.168.10.61:5555`）；设备重启后常掉线，需要重新 `adb connect`。
 * `/dev/mem` 读取段标记页（`0x230b0000`）这条路**尚未确认可用**：两次尝试都因设备掉线中断，
   没能看到 `dd` 的真实报错。若可用，它将是唯一不依赖 eMMC 的观测通道。
+
+## 37. 2026-11-29 14:5x：自审发现的问题 + 两条流程事实
+
+### 37.1 DRAM 观测通道：`/dev/mem` **不存在**
+
+```
+shell@…:/ $ ls -l /dev/mem
+/dev/mem: No such file or directory
+```
+
+⟹ 挂死后读段标记页（`0x230b0000`）只剩 `probeRW.ko` 一条路，而它不稳定。
+**这意味着"无消融镜像挂死"这类问题目前没有廉价观测手段**，必须先把通道搞定，
+否则只能在"改一行 → 跑一发"的低信噪比里打转。
+
+### 37.2 TX 单帧路径的静态自审问题（已修）
+
+原实现用裸名字：
+
+```c
+macb_writel(bp, TAR, (u32)dma);
+macb_writel(bp, TCR, skb->len);
+```
+
+`macb.h` 里只有 `MACB_TAR`/`MACB_TCR`（标注 "AT91RM9200 only"），arm64 树上没有裸
+`TAR`/`TCR` 的定义；虽然编译器接受了（解析到某处，机制未查明），但依赖这种解析在上游
+是不可接受的。现改为显式走 XIU32 光圈：
+
+```c
+writel_relaxed((u32)dma,  bp->regs + (M7642_TAR_REG << 1));
+writel_relaxed(skb->len,  bp->regs + (M7642_TCR_REG << 1));
+```
+
+### 37.3 流程事实一：构建**会**重编，但**编译错误在日志里不可见**
+
+* 注入 `#error deliberate-build-check` → `build-image.sh` 返回 **2** ⟹ 确实重新编译了 ✓
+* 但日志里只有 `make: *** [Makefile:248：__sub-make] 错误 2`，**看不到编译器的错误文本** ✗
+
+⟹ 我之前"用 `grep error build-*.log` 判断编译是否通过"的做法**不可靠**；
+唯一可信的是**直接编目标文件**（`make … drivers/.../macb_main.o`）并看它自己的输出。
+
+### 37.4 流程事实二：macb90（无消融）两发仍挂
+
+与 §35 一致：全量 probe 的镜像仍然几乎都是早期猝死。**在观测通道解决前，B′ 的
+`eth0/ping` 验收无法推进**。
+
+### 37.5 下一轮的唯一优先级
+
+把"挂死后读 DRAM"这条通道做通，按可行性排序：
+
+1. 让**我们自己的内核**在挂死前把关键状态写进 **ramoops**（DT 已配 `0x41940000`，
+   Android 的 pstore 能读）——这是不依赖 adb 的通道；
+2. 修 `probeRW.ko` 的加载/输出问题（先 `rmmod`、确认 `insmod` 返回值、看 `dmesg`）；
+3. 若都不行，退回"带消融的镜像"继续把 probe 之后的代码逐段验证，接受无法观测全量 probe。
