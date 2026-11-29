@@ -4021,3 +4021,40 @@ operstate → down
 * 三个实验开关：`no_ack` / `no_wait` / `adopt_fw`，默认全部关闭（即上游行为）；
 * `UP=0` 稳定可达（上游语义下 21 s，`no_wait=1` 时 0 s）；
 * 扫描仍不可用（同一现象）。
+
+## 93. 2026-11-29 23:4x：厂方命令走"入队 + 工作线程"，mainline 在调用者上下文直接发
+
+### 93.1 反汇编证据
+
+```
+wlanSendSetQueryCmd:
+   bl  cmdBufAllocateCmdInfo
+   bl  nicIncreaseCmdSeqNum
+   bl  memcpy                     ← 填命令缓冲（seq/payload）
+   str w21, [x19, #80]            ← 设置命令参数
+   bl  kalEnqueueCommand          ← ★ 命令只是入队
+   bl  kalSetEvent                ← ★ 唤醒工作线程，由它真正发 USB
+```
+
+⟹ 厂方**所有 MCU 命令都经过一个队列 + 单一工作线程**发送；
+mainline（mt76）是**在调用者上下文里同步调用 `usb_bulk_msg()`**。
+
+### 93.2 这解释了"几条之后就不收"
+
+`up` 之后，MCU 命令会来自**多个上下文**：`mac_work`（周期）、`scan` worker、supplicant 的
+nl80211 请求……虽然 `mt76_mcu_skb_send_and_get_msg()` 有 `dev->mcu.mutex` 串行化，
+但：
+* 每次发送完成后**立即**等待应答（或按开关不等），
+* 厂方则是"入队后立刻返回"，由 worker **连续**发送并按序处理应答；
+
+两者对芯片的**时序/节奏**完全不同。芯片可能在"命令-应答"节奏被打断若干次后进入
+不再接受 bulk 传输的状态（这与实测"3~7 条之后停止"吻合）。
+
+### 93.3 下一步：把发送改成"单线程连续发"
+
+在 mt76 里模拟厂方结构的最小改动：
+* 让 `mt7663u_mcu_send_message()` 只把 skb 放进一个链表并 `schedule_work()`，
+* 由一个 work 依次调用 `usb_bulk_msg`（不再在调用者上下文里发）；
+* 应答仍由 RX 路径匹配（`mt76_mcu_rx_event`）。
+
+这是本轮最重要的新线索：**问题可能不在"发什么"，而在"谁发、什么节奏发"**。
