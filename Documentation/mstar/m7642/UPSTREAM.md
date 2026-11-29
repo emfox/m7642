@@ -7759,3 +7759,45 @@ printf 'grep "rr 0x9830" /out\n' | nc -q 12 <tv> 2323
 | 扫描/关联/DHCP/ping | ⏳ 卡在上述 |
 
 **下一步只需要一次"加栈回溯 + 推模块 + 看一行输出"** ✓
+
+## 133. 2026-11-30 09:3x：**1000 ms 超时是错的** —— 设备根本不答，加长只让失败更慢
+
+### 133.1 实测（`wifi103`，1000 ms 已编进镜像）
+
+```
+== up rc=137（40 s 被杀）
+[ 60.5] vendor request req:63 off:1140 failed:-110
+[ 80.8] vendor request req:63 off:22f0 failed:-110
+[ 91.1] vendor request req:66 off:22f0 failed:-110
+[101.3] vendor request req:63 off:22f0 failed:-110
+```
+
+**间隔 ≈ 10 秒** = `10 × MT_VEND_REQ_MAX_RETRY × 1000 ms` ✓
+（改之前是 3 秒 = 10 × 300 ms ✓）
+
+⟹ **1000 ms 确实生效了，但失败依旧** ✗ 只是每次失败从 3 秒变成 10 秒 ✗
+
+### 133.2 结论
+
+**超时不是限制因素** ✗ 设备对这些控制请求**根本不回应** ✗
+⟹ 已回退为 300 ms（减小每次失败的代价 ✓）
+
+失败的偏移：`0x1140 / 0x22f0 / 0x9830` —— 都不是命名寄存器 ✓
+
+### 133.3 下一步方向（换思路）
+
+既然"等久一点"无效，问题在**请求本身** ✗ 需要对照厂方 `mtk_usb_vendor_request` 的：
+
+| 参数 | 我们（mt76） | 厂方（待确认） |
+|---|---|---|
+| `bmRequestType` | `USB_DIR_IN \| USB_TYPE_VENDOR` 等 | ? |
+| `bRequest` | `req`（0x3f 读 / 0x42 写）| ? |
+| `wValue` | `val` | ? |
+| `wIndex` | `offset`（**直接放寄存器地址**）| ? |
+
+**最可疑：`wIndex`** —— 厂方反汇编里出现过 `w3 = 0xffffffc0`（-64）这种值 ✗
+很可能它做了 `wIndex = addr & ~0x3f` + `wValue = ...` 的分段编码 ✗
+而不是像 mt76 那样把完整地址塞进 `wIndex` ✗
+
+**下次直接把 `mtk_usb_vendor_request` 的四个参数从反汇编里逐条读出来** ✓
+这是个纯静态工作，不需要板子 ✗
