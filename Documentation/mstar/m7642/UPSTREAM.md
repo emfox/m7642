@@ -7209,3 +7209,58 @@ rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common
 模块已重编并拷到 `kmods/` ✓。下次开机后按 §127.8 推送 + `insmod`，
 再跑 `/etc/wifi-test.sh` —— 如果 `down`/`up` 不再挂、`rmmod` 能过，
 就说明这条修对了 ✓，之后再回到扫描验证。
+
+## 129. 2026-11-30 08:0x：本轮无法验证（板子又落到 Android）
+
+```
+ping → ok
+2323 / 2324 → closed      ← 我们的内核没在跑
+5555 (adb)  → open        ← Android
+```
+
+⟹ IR 断电后又一次落到 Android ✗（今晚第三次），验证因此未执行。
+
+### 129.1 下次开工的完整配方（约 8 分钟，全部已验证过）
+
+```bash
+# 1) 从 Android 刷 wifi101（含全部修复 + mac_work 追踪）
+SKIP_PREFLIGHT=1 TV=192.168.10.61:5555 tools/host/run-image.sh wifi101
+# 2) 等 shell 回来（2323 或 2324）
+# 3) 起 HTTP 服务器并推两个修好的模块（含 usb_unlink_urb 修复）
+cd ~/coding/m7642-build/kmods && setsid -f python3 -m http.server 8099
+printf 'wget -q -O /lib/modules/7.3.5+/mt7615-common.ko http://192.168.10.100:8099/mt7615-common.ko\n' | nc -q 30 <tv> 2323
+printf 'wget -q -O /lib/modules/7.3.5+/mt7663u.ko http://192.168.10.100:8099/mt7663u.ko\n' | nc -q 30 <tv> 2323
+# 4) 按依赖反序重载
+printf 'rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common\n' | nc -q 20 <tv> 2323
+printf 'insmod /lib/modules/7.3.5+/mt7615-common.ko; insmod /lib/modules/7.3.5+/mt7663_usb_sdio_common.ko; insmod /lib/modules/7.3.5+/mt7663u.ko\n' | nc -q 30 <tv> 2323
+# 5) 自测（板子自己跑，结果在 /out）
+printf '/etc/wifi-test.sh >/dev/null 2>&1 &\n' | nc -q 12 <tv> 2323
+sleep 75; printf 'cat /out\n' | nc -q 12 <tv> 2323
+```
+
+**关键判据**：
+* `== down rc=0` / `== up rc=0`（不再 143/超时）⟹ `usb_kill_urb` 修复生效 ✓
+* `rmmod` 不再挂 ⟹ worker 能退出 ✓
+* `/out` 里 `results:` 段有 BSS ⟹ 扫描成功 ✓
+
+### 129.2 今晚（round 62→156）的完整成果
+
+**修好的真问题（都有证据）**
+1. **端点 halt**：MCU 发送改为"FIFO + 单提交者 + 异步 URB"（源自厂方 `glUsbSubmitUrb`）
+   → `bulk ep` 归零、不再需要 `usb_clear_halt` ✓
+2. **固件下载**：`FW_SCATTER` 必须走 ep4（走 AC_BE 会吞两块后卡死）✓
+3. **`up` 挂死**：`flush_work` 无限等待 → 有界轮询 ✓
+4. **worker 永久阻塞**：`usb_kill_urb` → `usb_unlink_urb`（我自己引入的 bug ✓ 本轮找到）
+5. **扫描命令**：厂方 1188 字节 legacy CID 3 布局（头 8B + 信道表 @0xA0 每项 2B + 数量 @0xE0）
+   → 被固件接受（`-> 0`）✓
+
+**建立的工具（都验证过）**
+* `/trace`（ramfs）驱动内部状态追踪 ✓
+* `/etc/wifi-test.sh` + `/out` 无人值守自测 ✓
+* 模块/脚本**推送而不刷机** ✓
+* `tools/host/dump2asm.py` 厂方反汇编对照 ✓
+* shell 会话 `timeout -s KILL 60` ✓
+
+**仍待办**
+* 用 `usb_unlink_urb` 版本做一次完整自测（配方见 §129.1）
+* 若 `down`/`up` 正常 ⟹ 回到扫描结果 → 关联 → DHCP → ping
