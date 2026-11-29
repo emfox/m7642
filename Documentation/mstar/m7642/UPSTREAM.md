@@ -2366,3 +2366,35 @@ IN : ep_84(84) ep_85(85)
    命中就转给 `mt76_mcu_rx_event`——这样无论芯片把回复放在 0x84 还是 0x85 都能收到；
 3. 或者反过来：把 `MT_EP_IN_CMD_RESP` 保留在 0x85，但**同时**在 0x84 的收包路径做上述转发，
    双保险。
+
+## 61. 2026-11-29 20:1x：**MCU 一直在正常应答**（seq 全部匹配），问题在"加载之后就不答了"
+
+### 61.1 新探针（`mt7615_mcu_parse_response` 里，分类前）
+
+```c
+pr_info("mstar: mcu rsp cmd=%#x want_seq=%d got_seq=%d eid=%u ext=%u len=%u\n", …);
+```
+
+这条之前缺失，导致"没有应答"和"应答了但 seq 不匹配"在日志里**看起来一样**。
+
+### 61.2 冷加载阶段：9 条命令，**全部正确应答**
+
+```
+mstar: mcu rsp cmd=0xef  want_seq=1  got_seq=1  eid=239 len=28
+mstar: mcu rsp cmd=0x10  want_seq=2  got_seq=2  eid=4   len=28
+mstar: mcu rsp cmd=0x1   want_seq=3  got_seq=3  eid=1   len=28
+mstar: mcu rsp cmd=0x1   want_seq=10 got_seq=10 eid=1   len=28
+mstar: mcu rsp cmd=0x2   want_seq=14 got_seq=14 eid=1   len=28
+mstar: mcu rsp cmd=0x3eed want_seq=15 got_seq=15 eid=237  len=36
+```
+
+⟹ 固件健康、USB 收发正常、seq 匹配逻辑正常。**之前多轮"MCU 不应答"的判断部分是被探针缺失误导的**。
+
+### 61.3 但 `wlan0 up` 仍失败，且之后再无任何应答
+
+`UP-1`，且 dmesg 里此后再无 `mstar: mcu rsp` ⟹ 芯片在**加载完成后**就不再应答任何命令。
+
+结合 §58 的厂方日志（厂方 probe 一次成功、之后 scan/AIS 全正常），差异在于
+**加载完成到业务命令之间**这一步：mainline 在 `mt7615_load_*` 之后会调
+`mt7615_mcu_fw_log_2_host(dev, 0)`，然后进入 `mt7615_init_hardware` 里的一串 MCU 命令。
+下一步就是把这段（`0xef`→之后）逐条打出来，找出**第一条得不到应答的命令**。
