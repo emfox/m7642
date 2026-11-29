@@ -37,3 +37,4 @@ probes/handoff/tramp-entries.env
 
 # run logs (hundreds of files per session; keep git status meaningful)
 logs/
+run/
