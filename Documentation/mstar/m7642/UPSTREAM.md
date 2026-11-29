@@ -539,12 +539,20 @@ desc[..]: 14/32 DONE → 32/32 DONE           ← 环在填
 "环被填满后为什么没人取"：`m7642_simple_rx` 是从 IRQ handler 调的，若 `IER` 的 RX 位没打开
 （本机 IER 读回 0），handler 只在 `delay & 0x8000` 时收包 —— 这在 coherent 版里可能不再触发。
 
-### 18.3 配置档没生效（待查）
+### 18.3 更正：那发记录来自 `net88`，不是 `macb50`
 
-`macb50` 是用 `mk-config.sh --with-macb` 建的，但跑起来是 `mstar-emac:` 的日志、且
-`/sys/bus/platform/devices/ethernet@1f204000 driver=unbound` ⟹ **独立驱动仍在内核里**绑走了 eth0。
-说明 `--with-macb` 的 `--disable MSTAR_EMAC` 没落到 .config（或 `verify()` 没拦住）。
-下一轮先确认 `.config` 里 `# CONFIG_MSTAR_EMAC is not set` 与 `CONFIG_MACB=y` 并重跑 verify。
+boot 237 的日志里有 `mstar-emac:` ⟹ 它是**独立驱动**的镜像。核对 `.config`：
+
+```
+CONFIG_MACB=y
+# CONFIG_MSTAR_EMAC is not set
+```
+
+配置档是**对的**，所以 `macb50` 的两次运行**没有产生任何记录**（与之前 macb 镜像的早死同款）；
+boot 237 实际是 **`net88`（coherent 独立驱动）** 成功启动的那一发 —— 也就是说 §18.2 的
+"能收不交付" 是 **coherent 版独立驱动** 的现象，不是 macb 的。
+
+⟹ 下一轮要做的仍是：修 macb 镜像的早死（eMMC 偶发），才能验证那 59 行补丁。
 
 ### 18.4 下一轮
 
