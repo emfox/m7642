@@ -2236,6 +2236,58 @@ static void macb_probe_state(const char *when)
 	} else {
 		BB_DONE("macb[%s]: cannot read devices_deferred errno=%d", when, errno);
 	}
+	/* Which platform devices exist, and does ours carry an of_node? */
+	{
+		DIR *dp = opendir("/sys/bus/platform/devices");
+		struct dirent *de;
+		int shown = 0;
+
+		if (dp) {
+			while ((de = readdir(dp)) && shown < 40) {
+				if (de->d_name[0] == '.')
+					continue;
+				if (strstr(de->d_name, "ethernet") ||
+				    strstr(de->d_name, "macb") ||
+				    strstr(de->d_name, "1f204000")) {
+					BB_DONE("macb[%s]: dev %s", when, de->d_name);
+					shown++;
+				}
+			}
+			closedir(dp);
+		}
+		if (!shown)
+			BB_DONE("macb[%s]: no ethernet-ish platform device at all", when);
+	}
+	{
+		static const char *const ue[] = {
+			"/sys/bus/platform/devices/1f204000.ethernet/uevent",
+			"/sys/bus/platform/devices/1f204000.ethernet/of_node/name",
+		};
+		int k;
+
+		for (k = 0; k < 2; k++) {
+			int fd = open(ue[k], O_RDONLY);
+			char b[512];
+
+			if (fd >= 0) {
+				int n = read(fd, b, sizeof(b) - 1);
+
+				close(fd);
+				if (n > 0) {
+					int j;
+
+					for (j = 0; j < n; j++)
+						if (b[j] == 0 || b[j] == '\n') b[j] = ' ';
+					b[n] = 0;
+					BB_DONE("macb[%s]: %s: %s", when,
+						k ? "of_node/name" : "uevent", b);
+				}
+			} else {
+				BB_DONE("macb[%s]: %s errno=%d", when,
+					k ? "of_node/name" : "uevent", errno);
+			}
+		}
+	}
 	/* what the kernel actually sees for this node */
 	{
 		static const char *const files[] = {
@@ -2272,6 +2324,31 @@ static void macb_probe_state(const char *when)
 	BB_DONE("macb[%s]: 1f204000.ethernet driver=%s", when,
 		f >= 0 ? "BOUND" : "unbound");
 	if (f >= 0) close(f);
+}
+
+
+/*
+ * Probe-stage breadcrumbs left by the macb glue in DRAM (0x2308f000): [0] magic,
+ * [1] last stage reached, [2] write count.  A crashed boot never reaches /init,
+ * so the *next* boot is the one that reports it (the gate in the driver stays
+ * closed while the magic is set).  Clear the magic afterwards so the boot after
+ * that tries the probe again.
+ */
+static void macb_stage_report(void)
+{
+	volatile uint32_t *p = map_pa(0x2308f000UL, 0x1000);
+
+	if (!p) {
+		BB_DONE("stage: map failed errno=%d", errno);
+		return;
+	}
+	if (p[0] == 0x4d37364dU) {
+		BB_DONE("stage: previous macb probe died at stage %#x (%u writes)",
+			p[1], p[2]);
+		p[0] = 0;	/* let the next boot probe again */
+	} else {
+		BB_DONE("stage: no breadcrumb (previous probe did not die)");
+	}
 }
 
 
@@ -2989,6 +3066,7 @@ int main(void)
 	{
 		int k;
 
+	macb_stage_report();
 		/* 3 x 4 s, not 7: the ethernet probe lands 20 s after boot (i.e. ~21 s),
 		 * and the ping plus its prints have to happen well before the run's
 		 * end-of-run hang (~59 s) or they never reach the medium (net21..net23). */
@@ -3011,6 +3089,17 @@ int main(void)
 			BB_DONE("eth0: no socket errno=%d", errno);
 		} else if (ioctl(sk, SIOCGIFFLAGS, &ifr) != 0) {
 			BB_DONE("eth0: absent (errno=%d)", errno);
+			/*
+			 * No interface: dump the kernel log *now*.  macb's probe message (or
+			 * the reason it never ran) lives in the first 20 s of dmesg and gets
+			 * pushed out by our own records within a second or two, so waiting
+			 * for the final dump loses exactly the line we need.  Then skip the
+			 * rest of the ethernet work and hand over, which also makes each
+			 * iteration ~30 s instead of ~60 s.
+			 */
+			bb_dump_dmesg();
+			bb_dump_tail(8000);
+			goto handover;
 		} else {
 			ifr.ifr_flags |= IFF_UP | IFF_RUNNING;
 			if (ioctl(sk, SIOCSIFFLAGS, &ifr) != 0)
@@ -3143,6 +3232,7 @@ int main(void)
 	 * and LOG_PA cost no eMMC at all, so fill them *before* risking the burst --
 	 * then a wedge in the dump can no longer lose the verdict, only the dmesg.
 	 */
+handover:
 	memset(&r, 0, sizeof(r));
 	r.magic = 0x4d373634;	/* "M764" */
 	r.ver = reset_probe_done ? 5 : 3;
@@ -3164,8 +3254,16 @@ int main(void)
 	 * (measured 2026-11-28, net21/net22). */
 	bb_dump_tail(8000);
 
-	/* Hand over cleanly: our own watchdog must not fire under Android. */
-	wdt_disarm();
+	/*
+	 * Do NOT disarm the watchdog here.
+	 *
+	 * sw_reset() (AEON) is the clean hand-over, but it sometimes does not take,
+	 * and then the box just sits in our kernel: that is every "NO RETURN" in the
+	 * macb1..macb5 runs.  With the watchdog still armed (m7642_wdg=60) a failed
+	 * reset turns into a reboot 60 s later instead of a manual power cycle.  A
+	 * successful reset clears the watchdog anyway, so nothing leaks into Android.
+	 */
+	bb_log(BB_TAG_STEP, "handover: sw_reset now, watchdog left armed as fallback");
 
 	/*
 	 * Optional: put the same dump where an AEON reset cannot lose it, and use
