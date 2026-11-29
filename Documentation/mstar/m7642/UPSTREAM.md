@@ -502,3 +502,53 @@ RBNA!!!! read:0, desc=0x…                    ← MAC 报"缓冲不可用"
 2. 若 `rx_pkt` 仍为 0，则说明还有一处地址换算没改（重点查 `MDev_EMAC_RX_DESC_Init_memcpy`
    里 `(u8*)RAM_VA_PA_OFFSET + RX_BUFFER_BASE` 这类写法在 coherent VA 下是否仍等价）；
 3. 完成 C 第 2 项后再动 C 第 3 项与 B′。
+
+## 18. 2026-11-29 11:1x–11:3x：B′ 的补丁只有 **59 行**（修正 §13 的估计），C 的 coherent 版能收但交付仍断
+
+### 18.1 ★ B′ 实际规模：59 增 / 3 删（原估 300–500）
+
+§13 里我把"RX wrap 在 ctrl、帧长掩码不同"也当成了必须改的差异，**这两条是错的**：
+
+* macb 的 `MACB_BIT(RX_WRAP)` **本来就写在 `desc->addr`**（`gem_init_rings`/`macb_init_rings`），
+  与本机硬件一致；
+* 帧长用的是 `bp->rx_frm_len_mask`，**纯 MACB 模式下就是 0x7FF**，也一致。
+
+真正的差异只有两条，都塞进 `macb_config->quirks`：
+
+| 补丁 | 位置 | 行数 |
+|---|---|---|
+| `MACB_QUIRK_RX_NO_SOF`：跳过 `ctrl` bit14(SOF) 的判据 | `gem_rx` + `macb_rx`（3 处条件） | 6 |
+| `MACB_QUIRK_TX_SINGLE_FRAME`：用 TAR/TCR 单帧替代 TX 环 | 新增 `m7642_xmit_single()` + `macb_start_xmit` 分流 | 45 |
+| 配置/字段管道（`macb_config.quirks`、`macb.quirks`、`m7642_config`） | `macb.h` | 8 |
+
+合计 **59 插入 / 3 删除**（`macb.h` 12 行、`macb_main.c` 50 行），提交 `2889d5ae1`。
+**这已经把"上游不可能接受"的判断推翻了一大半**：两个 quirk 是可选字段，默认不影响其它平台。
+
+### 18.2 C 的 coherent 版：MAC 在收，但交付仍是 0
+
+`macb50` 那发（实际跑起来的是**独立驱动**，配置档没切过去——见 §18.3）：
+
+```
+mstar-emac: coherent region va=0xffffffc080d95000 bus=0x21100000 (1024 KiB)
+eth0: brought up  carrier=1  mac=2c:e0:32:54:eb:a8
+stats: tx_pkt=17  rx_pkt=70  rx_b=0        ← MAC 收到 70 帧，但栈一帧都没拿到
+desc[..]: 14/32 DONE → 32/32 DONE           ← 环在填
+```
+
+⟹ **地址对了**（RX 硬件计数器开始涨，之前是 0），但交付仍为 0。下一个要查的点是
+"环被填满后为什么没人取"：`m7642_simple_rx` 是从 IRQ handler 调的，若 `IER` 的 RX 位没打开
+（本机 IER 读回 0），handler 只在 `delay & 0x8000` 时收包 —— 这在 coherent 版里可能不再触发。
+
+### 18.3 配置档没生效（待查）
+
+`macb50` 是用 `mk-config.sh --with-macb` 建的，但跑起来是 `mstar-emac:` 的日志、且
+`/sys/bus/platform/devices/ethernet@1f204000 driver=unbound` ⟹ **独立驱动仍在内核里**绑走了 eth0。
+说明 `--with-macb` 的 `--disable MSTAR_EMAC` 没落到 .config（或 `verify()` 没拦住）。
+下一轮先确认 `.config` 里 `# CONFIG_MSTAR_EMAC is not set` 与 `CONFIG_MACB=y` 并重跑 verify。
+
+### 18.4 下一轮
+
+1. 修 `--with-macb` 的配置（§18.3），让 macb 真正成为唯一的 EMAC 驱动；
+2. 用 59 行的 B′ 补丁跑一发：判据 = `macb` probe 成功、`eth0` 出现、`icmp type 0`；
+3. C 侧继续查 §18.2 的"能收不交付"（重点：IER 的 RX 位在本机读回 0，是否需要像厂商那样
+   用 delay-interrupt 或轮询兜底）。
