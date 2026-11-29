@@ -648,3 +648,49 @@ tick …/1 … tick …/6                                        ← 约 30 s
    就是编程 MAC 的问题；
 2. 给 `macb_init_dflt()` 里的每一步加段标记（0x41/0x42/0x43 已在），定位到具体那一句；
 3. 若定位到具体寄存器，按厂商驱动的**位掩码**写（不要整值覆盖）。
+
+## 21. 2026-11-29 12:0x：静态清查（按用户要求：先静态、再实测）
+
+### 21.1 macb 在 init 路径上写的寄存器 vs 厂方用过的那 63 个
+
+| 偏移 | macb 认为 | 厂方叫什么 | 我们配置下会写吗 |
+|---|---|---|---|
+| 0x00 | NCR | `REG_ETH_CTL` | ✅ 写（一致） |
+| 0x04 | NCFGR | `REG_ETH_CFG` | ✅ 写（一致） |
+| 0x14 | TSR | `REG_ETH_TSR` | ✅ 写（clear-on-write，一致） |
+| 0x18 | RBQP | `REG_ETH_RBQP` | ✅ 写（一致） |
+| **0x1c** | **TBQP（TX 环基址）** | **`REG_ETH_BUFF`（接收缓冲配置）** | ⚠ **语义冲突** |
+| 0x20 | RSR | `REG_ETH_RSR` | ✅ |
+| 0x28/0x2c | IER/IDR | `REG_ETH_IER/IDR` | ✅ |
+| 0x44 | PBUFRXCUT | `REG_WOL_ETH_MAC_ADDR_HI` | ⚠ 语义不同，但可写 |
+| 0x98–0xa4 | SA1B/SA1T/SA2B/SA2T | `REG_ETH_SA1L/SA1H/SA2L/SA2H` | ✅ 一致（MAC 地址） |
+| 0x4c8/0x4d4 | TBQPH/RBQPH | **厂方从未使用** | ❌ 被 `macb_dma64()` 保护（我们没设 `MACB_CAPS_DMA_64B`）⟹ 不写 |
+| 0xc0 | USRIO | **厂方从未使用** | ❌ 被 `bp->usrio` 保护（我们没设）⟹ 不写 |
+
+**结论**：不存在"写到未实现寄存器"的情况；唯一真实冲突是 **0x1c**。
+已在 glue 的写访问器里拦掉 `0x1c`/`0x4c8`/`0x4d4`/`0xc0`（提交见下），并写明理由。
+
+### 21.2 顺带澄清的两个静态问题
+
+* `macb_init_buffers()`（写 RBQP/TBQP）**不在 probe 里调用**，只在 `macb_open()`/`macb_resume()`；
+  ⟹ 之前"~30 s 挂死"的时间点正好对应 `/init` 把 eth0 UP → `macb_open`。
+* `macb_mdc_clk_div()` 在 `bp->pclk == NULL` 时 `clk_get_rate(NULL)` 返回 0 → 取 DIV8，
+  **没有除零**；RX 缓冲按 MTU 算出来 ≥1536 B，也够以太网帧。
+
+### 21.3 实测（per 用户要求：静态做完才测）
+
+`macb58` = 写过滤 + `clk_init` 挂上后跑一发：**仍挂**（`NO RETURN`，无新记录）。
+但这几发的挂死点已被证明是**偶发 eMMC**（同一镜像其它发能到 `late_initcall`），
+所以"macb_open 是否还会锁死"这个问题**仍未被干净地回答**。
+
+### 21.4 下一轮的静态清单（继续，不猜）
+
+逐个对照 **厂方的 open 序列**（`MDev_EMAC_open` → `MDev_EMAC_init` → 环形初始化 →
+`MHal_EMAC_Write_...`）与 **macb 的 `macb_open`**（`macb_alloc_rings` → `macb_init_rings` →
+`macb_init_buffers` → `macb_reset_hw` → `macb_set_rx_mode`/`macb_set_hwaddr` →
+`phylink_start` → `macb_mac_config`/`macb_mac_link_up`），把**每一条写**列成两列对照表，
+差异即为候选。重点看：
+
+1. 厂方在 ring 初始化后是否还写了 `REG_ETH_BUFF`(0x1c)、`RX_BUFFER_BASE` 之类我们没写的；
+2. 厂方的 `IER` 值（我们读回 0）与 macb 的 `macb_mac_link_up` 里 `IER` 写入值；
+3. 厂方是否在 open 里操作 `RE/CLRSTAT` 之外的 NCR 位。
