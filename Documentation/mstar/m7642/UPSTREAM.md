@@ -2276,3 +2276,24 @@ wlanProbe: probe success                                          ← 34.567s
    石沉大海——这与"发送成功、永无响应"的病征**高度吻合**。
    ⟹ 下一步优先验证：mainline 的 MCU 命令到底走 EP4 还是 EP5（`MT_EP_OUT_*` 定义），
    若是 EP5，就强制改用 EP4 试一次。
+
+### 58.4 由此得到的补丁（已编译，**尚未在板上验证**）
+
+`mt76u_set_endpoints()` 里把 `MT_EP_IN_CMD_RESP` 指向与 `MT_EP_IN_PKT_RX` 相同的端点：
+
+```c
+usb->in_ep[MT_EP_IN_CMD_RESP] = usb->in_ep[MT_EP_IN_PKT_RX];
+pr_err("mstar: usb eps in0=%#x in1=%#x (forced) out0=%#x\n", ...);
+```
+
+依据：厂方日志 `asicUsbEventEpDetected: Get ucEp5Disable = 1` ⟹ 这颗模组的第二个 bulk-IN
+端点（0x85）不可用，而 mt76 恰好把 MCU 响应队列绑在 0x85 上 ⟹ 命令永远等不到回话。
+
+模块已 `make modules` 通过（`mt76-usb.ko`），**验证被中断**：最后一次刷机时板子失联
+（`SKIP_PREFLIGHT=1` 是因为云端 `tvstate` 不可达，设备本身用 adb 已证实在线）。
+
+### 58.5 地址变化的副作用（记录）
+
+`svc wifi disable` + `rmmod wlan_mt76x3_usb` 会把默认路由从 WiFi(10.60) 切到 LAN(10.61)，
+于是 adb 目标从 `192.168.10.60:5555` 变成 `192.168.10.61:5555`。
+`tools/host/tvsh.sh` 已改为 `TV=${TV:-192.168.10.60:5555}`，可用 `TV=…` 覆盖。
