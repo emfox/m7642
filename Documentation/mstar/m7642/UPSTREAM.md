@@ -139,3 +139,53 @@ ncr@0x00=0  IMR=0x1fff  RBQP=0                ← MAC 完全没被初始化
 * `/init` 收尾时**不要 disarm 看门狗**：`sw_reset()` 不成功时它就是唯一兜底（本轮之前所有
   `NO RETURN` 都是因为提前 disarm）；
 * DRAM 里写的"跨复位记号"**不可靠**（复位会丢缓存行），别拿它做门控；要跨复位传信息就用介质。
+
+## 10. Spike 进度 3（2026-11-29 08:2x–08:5x，macb20–macb27）
+
+### 10.1 ★ 总线锁死的真因：**访问器不该把偏移乘 2**
+
+| 版本 | 访问器 | 结果 |
+|---|---|---|
+| macb6–macb23 | 16 位半字写到 `2*offset` | **每次 probe 都把总线锁死**（看门狗都不响，必须断电） |
+| macb24 起 | 16 位半字写到 `offset` / `offset+2`（恒等） | 内核**存活**，probe 变成**干净失败** |
+
+原因：厂商 HAL 的 `(reg << 1)` 是因为**它的调用者传的是 16 位寄存器序号**；macb 传的是**字节偏移**，
+再乘 2 就把写操作打到了未实现的地址上。这条 A/B 是这一轮的关键收获。
+
+### 10.2 闸门为什么不生效（macb21/macb22）
+
+`m7642_cmdline_has()` 原先读 `of_chosen` —— probe 阶段它**还没被填充**，于是把空串缓存下来、
+开关永远判为关。改用 `saved_command_line` 后立刻正常（日志里能看到
+`mstar: INTC SPI 9 unmasked (0xffff -> 0xfdff)`）。
+
+### 10.3 现在的失败点：内部 PHY 不在 MDIO 上
+
+```
+macb: mdiobus_register -> -5
+macb 1f204000.ethernet: probe with driver macb failed with error -5
+```
+
+`of_mdiobus_register()` 失败的原因不是 compatible（补了 `ethernet-phy-ieee802.3-c22` 也一样）：
+**Albany 内部 PHY 根本不走 MAC 的 MAN/MDIO**，厂商驱动是用 RIU bank 寄存器访问它的
+（这就是 `-DCONFIG_ETHERNET_ALBANY=1` 的来历）。
+
+* 试过 DT 改 `fixed-link { speed = <100>; full-duplex; }`：probe 跳过了 MDIO，但**又锁死总线**
+  ⟹ 下一次要二分的是 `macb_init()` / phylink 的**寄存器编程**（写出去了哪些偏移、哪一个会锁死）。
+
+### 10.4 工具与观测手段（本轮新增）
+
+| 手段 | 用途 |
+|---|---|
+| `tools/host/peek-pa.sh <pa> [len]` | 崩溃后经厂内核 `probeRW.ko` 读 DRAM（示例：`0x2308f000` 段标记页、`0x23081000` 报告页） |
+| 段标记（DRAM 0x2308f000） | `0x11` clk_init 后、`0x12` 访问器装好、`0x13` hwaddr、`0x15` mii_init 前、`0x17` register_netdev 前、`0x18` 成功 |
+| `/init` 的 early dmesg dump | `eth0` 缺失时立刻转储，避免 macb 的报错被我们自己的日志冲掉 |
+| 门控 `m7642_macb=1` | 只在 cmdline 允许时才 probe（现在默认开启） |
+
+> 注意：DRAM 段标记**撑不过 Android 启动**（会被复用/清零），所以崩溃后要在**同一轮**里用
+> `peek-pa.sh` 读；否则只能靠下一发 `/init` 的 `stage:` 报告（但那要求下一发能活到 `/init`）。
+
+### 10.5 下一轮的直接动作
+
+1. 在 `macb_init()` / `macb_reset_hw()` / phylink 的 `mac_config` 前后加段标记，二分出**哪个写**锁死总线；
+2. 若锁死来自 `NCFGR` 的 `CLK`/速度位，就把那些位按厂商值写（厂商有 `MDev_EMAC_...` 的固定配置）；
+3. PHY 侧二选一：给 Albany 写一个最小 phylib 驱动（读 RIU bank），或先用 fixed-link 把 MAC 跑通再补。
