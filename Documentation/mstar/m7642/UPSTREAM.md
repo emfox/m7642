@@ -3588,3 +3588,60 @@ mstar: mcu cmd 0x8ed send ret -110        ← usb_bulk_msg 5 秒未完成
 2. **查清为什么被 NAK**：对比初始化阶段成功发送的命令与这条的载荷差异
    （`data 0a0a000203090051...` 前两字节 `0a 0a` 看起来像 control_chan/center_chan=10，
    紧接着 `00 02 03 09 00 51`）。若 `band_idx`/`bw` 等字段非法，芯片可能直接拒绝接收。
+
+## 84. 2026-11-29 23:0x：短超时无效；`CHANNEL_SWITCH` 仍被 NAK（145 次），载荷字段存疑
+
+### 84.1 实测
+
+把 `CHANNEL_SWITCH` 的 bulk 预算降到 300 ms 后：
+
+```
+UP=0
+wpa_state=SCANNING
+operstate=down
+rx_packets=0
+dmesg | grep -c 0x8ed → 145
+```
+
+⟹ 只是"失败得更快"，芯片依旧不接收这 76 字节。
+
+### 84.2 载荷逐字段解读
+
+`mt7615_mcu_set_chan_info()` 的请求结构（76 字节）与实测载荷：
+
+```
+control_chan   = 0x0a      (10)
+center_chan    = 0x0a      (10)
+bw             = 0x00
+tx_streams     = 0x02
+rx_streams_mask= 0x03
+switch_reason  = 0x09      ← ★ 可疑
+band_idx       = 0x00
+...
+```
+
+`switch_reason = 0x09`。厂方/驱动里的取值是 `CH_SWITCH_NORMAL` / `CH_SWITCH_SCAN_BYPASS_DPD` /
+`CH_SWITCH_DFS` 等，若是 9 这个值不被这颗固件接受，芯片可能**直接从 USB 层拒收**
+（表现为持续 NAK）——这与"其它命令都正常、只有这条不通"完全吻合。
+
+### 84.3 下一轮唯一要试的事
+
+在 `mt7615_mcu_set_chan_info()` 里，把 `switch_reason` 强制成 `CH_SWITCH_NORMAL`（不判
+`offchannel`/DFS/monitor 分支），再测扫描。一行改动：
+
+```c
+	req.switch_reason = CH_SWITCH_NORMAL;   /* 实验：其余分支先全部绕过 */
+```
+
+若这样能发出并被接受，就说明是 `switch_reason` 的取值问题，再逐个分支回溯。
+
+### 84.4 至此的完整结论（WiFi 从完全不通到"只差信道设置"）
+
+| 环节 | 状态 | 关键修复 |
+|---|---|---|
+| 端点映射 | ✅ | 端点表排序（0x04..0x09） |
+| 固件下载 | ✅ | `FW_SCATTER` 必须走 ep4 |
+| `wlan0 up` | ✅ | PM_STATE_CTRL fire-and-forget |
+| 射频收 beacon | ✅ | 固件真正跑起来后自然可用（507 字节帧） |
+| 信道设置 | ❌ | `CHANNEL_SWITCH` 被 NAK，`switch_reason=0x09` 可疑 |
+| 扫描 / 关联 / 地址 / ping | ⏳ | 全部依赖上一行 |
