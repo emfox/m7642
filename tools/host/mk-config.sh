@@ -146,6 +146,9 @@ if [ "${WITH_NET:-0}" = 1 ]; then
 	# Plain IPv4 networking plus the vendor EMAC driver.  MII is needed because
 	# the vendor driver keeps its own MII bus (MDev_EMAC_mdio_read/write) instead
 	# of using phylib; PHYLIB itself is not required.
+	# COMPAT lets the kernel run the AArch32 binaries that ship in Android
+	# (/vendor/bin/busybox is a 32-bit ARM ELF, and without CONFIG_COMPAT exec()
+	# fails with ENOEXEC -- which is exactly the "exit status 127" we chased).
 	for opt in NET NETDEVICES INET PACKET UNIX MII MSTAR_EMAC; do
 		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
 	done
