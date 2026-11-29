@@ -3236,3 +3236,35 @@ mstar: firmware load failed (-5), retrying once
 
 当前更重要的是**扫描能不能出 AP**（`CHANNEL_SWITCH` 修好之后还没在"`UP=0` 的冷启动"上验证过），
 所以建议先 B 验证业务问题，再回头做 A 优化迭代效率。
+
+## 76. 2026-11-29 22:5x：路线 A 的第一步 —— 崩溃指令已定位
+
+### 76.1 反汇编 `mt7615_start`
+
+```
+1fe0: bl   mt7615_dev_running
+1fe4: and  w25, w0, #1
+1fe8: tbnz w0, #0, 2088          ← running 就跳过下面这段
+1fec: ldr  x3, [x19, #27464]     ← x19 = dev；取 dev+27464 处的指针
+1ff0: mov  w2, #0
+1ff4: mov  w1, #0
+      (下一条 ldr x3, [x3, #0x30] ← oops 的 Code: f9401863)
+```
+
+崩溃 `mt7615_start+0x88` = **`0x1ffc`**，正是 `!running` 分支里调用
+`mt7615_mcu_set_pm`/`mt76_connac_mcu_set_pm` 的那一句；`dev+27464` 取出的指针为 NULL，
+再加 0x30 解引用 ⟹ oops（`NULL+0x30`）。
+
+### 76.2 说明
+
+* 这个分支只在**接管路径**下被走到（冷启动时 `running` 通常已置位，或走完整初始化）；
+* `dev+27464` 指向的结构在接管路径里没有被初始化 —— 具体是 `mcu_ops` 还是某个 phy 指针，
+  最省事的确认方法是：在 `mt7615_start()` 里 `set_pm` 之前打印
+  `dev->mt76.mcu_ops`、`dev->mt76.phys[0]`、`dev->mt76.phy.chandef.chan` 三个指针。
+
+### 76.3 下一轮（A 路线）
+
+1. 加上述三行打印（`mt7615-common.ko`，热重载已不可用 ⟹ 需要 `reboot`）；
+2. 冷启动一次，若 `running` 分支进入（即不走 set_pm），说明该路径本身正常；
+3. 再试 `adopt_fw=1` 的重载，看是哪个指针为 NULL，随后在接管分支里补初始化
+   （例如从 `dev->mt76.phys[0]` 恢复，或直接在接管时调用 `mt7615_mac_init`/`mt7615_phy_init`）。
