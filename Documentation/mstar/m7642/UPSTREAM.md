@@ -7062,3 +7062,38 @@ out:
 
 `start()` 里 `if (!mt7615_wait_for_mcu_init(dev)) return -EIO;` 这行**在 acquire 之前** ✓ 没问题；
 但 `mt7615_wait_for_mcu_init()` 内部若自己取了锁又没放，就会造成后续全挂 ✗ —— 需要核实。
+
+### 127.5 审查结果：锁是配对的，挂点在 `cancel_*_sync`
+
+`mt7615_stop()`：
+
+```c
+static void mt7615_stop(struct ieee80211_hw *hw, bool suspend)
+{
+	cancel_delayed_work_sync(&phy->mt76->mac_work);   /* ★ 可能永久等待 */
+	cancel_work_sync(&phy->roc_work);
+	cancel_delayed_work_sync(&dev->pm.ps_work);
+	cancel_work_sync(&dev->pm.wake_work);
+	mt76_connac_free_pending_tx_skbs(&dev->pm, NULL);
+	mt7615_mutex_acquire(dev);                        /* 到这里才取锁 */
+	...
+	mt7615_mutex_release(dev);                        /* ✓ 配对 */
+}
+```
+
+* `stop` 里**没有提前 return**，`acquire`/`release` 配对 ✓ ⟹ **不是锁泄漏** ✗
+* 但它在取锁**之前**调用了 4 个 `cancel_*_sync()` ⟹
+  **若 `mac_work`（或 `ps_work`/`wake_work`）卡在某处不返回，`cancel_*_sync` 就会永远等** ✗✓
+
+`mt7615_start()` 里同样有 `flush_work(&dev->mcu_work)`（我们已改成有界 ✓）。
+
+⟹ **两者都卡在"等一个 worker 结束"** ✗
+⟹ 根因是某个 worker（最可能是 `mac_work`）**卡在某条 MCU 命令里不返回** ✗
+
+### 127.6 下一步：找出卡住的 worker
+
+1. 在 `mt7615_mac_work()` 入口/出口各写一行 `/trace` ✓ —— 一眼就能看出它是不是没返回；
+2. 同样给 `dev->pm.ps_work`、`dev->pm.wake_work` 加；
+3. 若确认 `mac_work` 卡住，再看它内部调用（`mt7615_mac_work` → `mt7615_mcu_*` / `mt76_tx_status_*`）✗
+
+这个办法不需要猜，也不需要刷机（模块可以推 ✓）。
