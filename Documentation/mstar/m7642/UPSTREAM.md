@@ -1046,3 +1046,44 @@ RX 缓冲还是 `virt_to_phys(skb) - 0x20000000`，而环变成 vmalloc 非缓�
 | 上游形态（驱动零绝地址） | ✅ eMMC 驱动 4 处 `__va(0x…)` → 0，改为 bring-up 模块 API |
 | DMA API | ❌ **未完成**（见 §30.2 的两个假设） |
 | ping 验收 | ✅ net93：`icmp type 0`、`rx_b=9359` 增长、`carrier=1` |
+
+## 31. 2026-11-29 13:4x：两个 DMA 假设被静态排除；观测工具已修好
+
+### 31.1 假设 1（DMA 窗口越界）——**静态排除**
+
+```c
+#ifdef YMY_MAC_MEMORY_PROTECT
+    MHal_EMAC_Write_Protect(alloRAM_PA_BASE - MIU0_BUS_BASE, alloRAM_SIZE);
+#endif
+```
+
+`YMY_MAC_MEMORY_PROTECT` **未定义** ⟹ 这个窗口**根本不设**（厂方本构建里也是关的），
+所以"coherent 分配落到窗口外"不成立。§22.1 里"macb 必须编程窗口"的说法也要相应收敛为
+"**厂方在本构建里并未编程窗口**，因此窗口不是 macb 不通的原因"。
+
+### 31.2 假设 2（非缓存别名破坏簿记）——**静态不支持**
+
+全仓所有换算都是同一模式：`X + RAM_VA_PA_OFFSET`（PA→VA）与
+`VA - RAM_VA_PA_OFFSET - MIU0_BUS_BASE`（VA→bus）。换成 `dma_alloc_coherent` 后
+`RAM_VA_PA_OFFSET = VA - (handle + MIU0_BUS_BASE)` 仍让两式成立，没有"假设线性别名"的代码。
+
+⟹ **coherent 分配导致镜像起不来（9:0）至今没有静态解释**，保留"未解释、已撤回"的结论，
+不再盲试；下次动它之前必须先拿到一次带 `handle`、`RAM_VA_PA_OFFSET`、`RX_DESC_BASE` 打印的
+启动日志（工具已就绪，见 31.3）。
+
+### 31.3 观测工具：`/init` 的 dmesg 过滤（已落地）
+
+`initramfs-mt76/init.c` 新增 `filter_dmesg()`：只保留含
+`macb/ethernet/eth0/deferred/mstar:/pclk/phylink/mii/probe/irq` 的行，dump 前先过滤。
+`init` 是**预编译二进制**，必须用
+`aarch64-buildroot-linux-gnu-gcc -O2 -static -o init init.c` 重新编译（这一条以前没写下来，
+导致过滤一直没生效）。
+
+### 31.4 B′ 现状
+
+* 修掉递归后 macb 镜像**稳定启动**（boot 260、261、262 连续三发）✓
+* `eth0` 仍然 `absent (errno=19)`；过滤后的日志里**没有** `macb ... probe` 行，说明 macb
+  连 `dev_info` 都没打出来就被挡在更早的地方（很可能仍在 `macb_clk_init` 之前的
+  `of`/`dma` 准备阶段）。
+* 下一步：在 `macb_probe()` 开头用 `pr_err`（不是 `dev_info`，避免被日志级别过滤）打一条
+  带 `pdev->dev.of_node` 名字的线，一发即可判定 probe 是否真正进入。
