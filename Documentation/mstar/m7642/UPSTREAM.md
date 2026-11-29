@@ -2885,3 +2885,48 @@ pr_info_ratelimited("mstar: rx ok len=%u freq=%u band=%u scanning=%d\n",
 
 * 若 `scanning=0` 且帧长 507 ⟹ **候选 1** 成立：扫描窗口早关，需要看 `mt7615_mcu_scan_event` 的触发条件；
 * 若 `scanning=1` 且 `freq` 正确 ⟹ **候选 2**：查 `status` 的标志位与 mac80211 的过滤条件。
+
+## 69. 2026-11-29 21:3x：**根因确定 —— 固件从不回报 SCAN_DONE，扫描被 mac80211 超时放弃**
+
+### 69.1 决定性证据
+
+`wifi32` 里加了两个探针（`mt7615_mcu_scan_event` 入口 + `fill_rx` 成功处打印 `scanning` 位）：
+
+```
+[50.374] mstar: rx ok len=432 scanning=0
+[50.377] mstar: rx ok len=430 scanning=0
+[50.383] mstar: rx ok len=389 scanning=0
+
+dmesg | grep -oE "mcu evt eid=[0-9]+" | sort | uniq -c
+     14 mcu evt eid=237        ← 命令应答
+      7 mcu evt eid=1          ← 事件
+      2 mcu evt eid=4
+dmesg | grep -c "scan done event"  →  0     ← ★ 一次都没有
+```
+
+⟹ **顺序是**：驱动发扫描请求（`0x8ed`）→ 固件**不回 SCAN_DONE** → mac80211 等超时后放弃
+（所以 `Received scan results (0 BSSes)`）→ 之后 beacon 才到（`scanning=0`），全部被忽略。
+
+### 69.2 这解释了此前所有的"怪现象"
+
+| 现象 | 解释 |
+|---|---|
+| 扫描"瞬间完成"、0 BSS | mac80211 的扫描超时 |
+| `0x8ed` 有时 `send ret 0`、有时 `-110` | 请求发出去了，但固件不处理/不回 |
+| beacon 收到了却不进扫描结果 | 到达时 `scanning=0`，已过窗口 |
+| 厂方驱动同硬件正常 | 厂方用的**扫描请求格式（V2，1188 字节）与命令集**不同 |
+
+### 69.3 下一步（两条路，都明确）
+
+1. **改用 uni 命令集**：mainline 在 offload 固件下会切到 `uni_update_ops`（`MCU_UNI_CMD(SCAN_REQ)`）。
+   之前试 offload 固件时 `UP=1`，但那次可能是固件组合/顺序问题，值得再单独排查——
+   若 uni 扫描能被这颗 E2 固件接受，问题即解。
+2. **实现厂方 V2 扫描请求布局**：反汇编 `scnSendScanReqV2` 的 1188 字节结构（字段偏移/通道数组），
+   在 `mt76_connac_mcu_hw_scan()` 里按该布局填充。
+
+### 69.4 已确认可用的部分（不需要再动）
+
+* 驱动加载、固件启动、`wlan0 up`（PM 改 fire-and-forget 后 `UP=0 took=0s`）；
+* USB 收包：beacon 级帧（389–507 字节）能收到并解析通过；
+* eeprom 生效（MAC 随 eeprom 变化）；
+* 一旦扫描能"完成"，后面的 `wpa_supplicant → udhcpc → ping` 都是标准流程。
