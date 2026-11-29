@@ -2568,3 +2568,25 @@ udhcpc: broadcasting discover ×N          ← 因此拿不到地址
 1. 该 AP 的 beacon 带 **FT/PSK**（802.11r）标志，试试在 network 块里加 `ieee80211w=0`、或显式 `scan_ssid=1`；
 2. 用 `wpa_cli -i wlan0 scan_results` 里 `zzz` 那一行的 BSSID，手工 `wpa_cli bssid`/`set_network` 指定，排除"选错 BSSID"；
 3. 若仍 SCANNING，检查 `dmesg | grep -i assoc` 是否有鉴权帧发出。
+
+### 64.4 指定 BSSID 也无效 —— 说明不是"选错 BSS"，而在 supplicant↔驱动的关联路径
+
+用 `/tmp/w3.conf`（`scan_ssid=1` + `bssid=68:dd:b7:0c:83:3b`，最强那个 -28dBm）重试：
+
+```
+wpa_state=SCANNING        ← 依旧，且没有进入 AUTHENTICATING
+```
+
+配合已知事实：`wpa_cli scan_results` **能列出** `zzz`（说明 supplicant 的 BSS 列表里有它），
+但 network 块指定后仍停在 SCANNING ⟹ 矛盾点在**关联动作没有被发起/没有生效**，
+即 cfg80211 → 驱动 → 芯片 这一段（`auth`/`assoc` 的 nl80211 命令）没有走通。
+
+另外日志里反复出现 `nl80211: kernel reports: Match already configured`，是 sched-scan
+的匹配配置，属正常但说明扫描在反复重配。
+
+下一步建议（按性价比）：
+1. 打开内核侧 `CFG80211` 调试（`CONFIG_CFG80211_DEBUGFS` 未开则用 `pr_info` 在
+   `mt7615_mac_...`/`mt7615_sta_...` 的 auth/assoc 回调处打点），确认 supplicant 的
+   `NL80211_CMD_AUTHENTICATE` 是否到达驱动；
+2. 若到了但芯片没发出去，则回到 MCU 侧：auth 前需要 `MT7615_WTBL`/`BSS_INFO` 等下发表项，
+   这些命令正是我们只验证过"有应答"、没验证"真的生效"的那一批。
