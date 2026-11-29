@@ -7444,3 +7444,44 @@ sleep 60; printf 'cat /out\n' | nc -q 12 <tv> 2323
 ```
 
 **判据**：`vendor request ... failed:-110` 消失、`== up rc=0`、`results:` 有 BSS ✓
+
+### 130.11 本轮无法完成验证（shell 又不响应）
+
+```
+wget mt76-usb.ko → W=0   ✓ 模块已推到板上
+rmmod …          → 无输出 ✗
+lsmod …          → 无输出 ✗
+```
+
+⟹ 常驻 shell 再次进入"开而无声"状态 ✗（今晚第 8 次）
+
+### 130.12 下次开机后的验证（不需要刷机）
+
+`wifi102` 镜像已在板上 ✓（含 `usb_unlink_urb` 修复 ⟹ `down`/`rmmod` 应可用 ✓）。
+板上 `/lib/modules/7.3.5+/mt76-usb.ko` **已经是 1000 ms 版本** ✓（`W=0` 已确认）。
+
+所以开机后只需：
+
+```bash
+printf 'rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common; rmmod mt76_usb\n' | nc -q 20 <tv> 2323
+printf 'insmod /lib/modules/7.3.5+/mt76-usb.ko; insmod /lib/modules/7.3.5+/mt7615-common.ko; insmod /lib/modules/7.3.5+/mt7663_usb_sdio_common.ko; insmod /lib/modules/7.3.5+/mt7663u.ko\n' | nc -q 30 <tv> 2323
+printf '/etc/wifi-test.sh >/dev/null 2>&1 &\n' | nc -q 12 <tv> 2323
+sleep 60; printf 'cat /out\n' | nc -q 12 <tv> 2323
+```
+
+**判据**：`vendor request ... failed:-110` 消失、`== up rc=0`、`results:` 有 BSS
+
+### 130.13 今晚（round 62→162）的完整交接
+
+**修好的真问题（5 个，都有实测证据）**
+1. **端点 halt** → 异步有序发送（厂方 `glUsbSubmitURb`）；`bulk ep` 归零、不再需要 `usb_clear_halt`
+2. **固件下载** → `FW_SCATTER` 必须走 ep4
+3. **`up` 挂死** → `flush_work` 无限等待改为有界轮询
+4. **worker 永久阻塞** → `usb_kill_urb` 改为 `usb_unlink_urb`（我自己引入的）
+5. **控制传输超时太短** → `300 ms` 改为厂方的 `1000 ms`（**待验证**）
+
+**建立的工具（都验证过）**
+* `/trace`（ramfs）驱动追踪 · `/out` 无人值守自测 · 模块/脚本推送不刷机 · `dump2asm.py` · `timeout -s KILL`
+
+**未完成**
+* 验证 1000 ms 修复 · 扫描出 BSS · 关联 · DHCP · ping
