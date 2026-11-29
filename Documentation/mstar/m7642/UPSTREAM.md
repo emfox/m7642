@@ -1192,3 +1192,64 @@ mstar: IER 0x0 -> 0x0 (delay bits on), delay_status=0x0
 2. 该表是 `eMMC_ALIGN0/1` 对齐的全局数组（512 × 16 B = 8 KiB），若它的地址在
    "能过"的镜像里恰好落在 4 KiB/64 KiB 边界内，而换布局后跨了边界，就会表现为
    "随内容翻转"——这是**可静态验证**的（读 System.map 里该符号的地址即可）。
+
+## 35. 2026-11-29 14:4x：早期猝死是**内容驱动**（非体积、非历史），当前无法完全控制
+
+### 35.1 三条被排除的解释
+
+| 解释 | 否证方式 | 结论 |
+|---|---|---|
+| **镜像体积**跨了某个边界 | 五个镜像 Image 大小**完全相同**（10304000 字节），trampoline 偏移也相同 | ❌ 不是体积 |
+| **trampoline 覆盖了有用代码** | 反查 `arch/arm64/boot/Image` 在 `0x52dc00..0x52e64c`：**0 个非零字节** | ❌ 不是覆盖 |
+| **历史/状态**（前一次崩溃留下的 eMMC 状态） | 重跑已 2/2 通过的 `macb80`，**再 2/2 通过**（累计 4/4） | ❌ 不是历史 |
+| 用 `.text` 填充去"挪"布局 | 加 4 KiB `__used` `.text` 后 Image 大小**没变** | ❌ 这个旋钮无效 |
+
+⟹ 结论只能记为：**早期 eMMC 猝死由镜像内容决定，且目前的改动方式无法控制**。
+
+### 35.2 已验证的 B′ 里程碑（不受该问题影响）
+
+带消融的镜像能稳定启动，并用 `pr_err` + 黑匣子证明了这条链路：
+
+```
+macb_probe enter, node=ethernet@1f3a4200
+macb_clk_init ok (pclk=0)
+configure_caps ok
+XIU16 mapped (window NOT programmed)
+IER 0x0 -> 0x0 (delay bits on), delay_status=0x0
+INTC SPI 9 unmasked (0xffff -> 0xfdff)
+macb_mii_init ok
+```
+
+### 35.3 复现步骤（两条线通用）
+
+```bash
+# 0) 前提：板子在 Android、adb 可用
+tools/host/preflight.sh
+
+# 1) 选配置档（B′ = macb；C = 厂方独立驱动）
+K=~/coding/m7642-build/kernel/linux-735-net tools/host/mk-config.sh --with-macb   # 或 --with-net
+
+# 2) 构建（唯一被允许的构建入口；会做 DTB + 交接桩 + 镜像校验）
+tools/host/build-image.sh linux-735-net <tag>
+
+# 3) 刷机 + 启动 + 自动回收日志
+FAST=0 WAIT_S=130 tools/host/run-image.sh <tag>
+
+# 4) 读黑匣子（内核侧 1032+ / 用户侧 520+）
+tools/host/bb-read.sh
+
+# 5) 判据
+#    C  ：icmp type 0、rx_b 增长、carrier=1
+#    B′ ：macb_probe enter → … → eth0 出现 → 同上
+```
+
+### 35.4 两条线的状态（本轮结束）
+
+| 项 | 状态 | 证据 |
+|---|---|---|
+| C ping | ✅ | `icmp type 0`、`rx_b=9359` 增长、`carrier=1`（net93） |
+| C 零绝地址 | ✅ | eMMC 驱动 4 处 `__va(0x…)` → 0，改走 bring-up 模块 |
+| C DMA API | ❌ | coherent 版 9 挂 0 通，已撤回并记录假设 |
+| B′ 补丁 | ✅ 静态完整 | ~187 行代码，含 RX 判据/单帧 TX/双光圈/DMA 窗口/时钟 |
+| B′ probe | ✅ 走到 `macb_mii_init` | 上面那段日志 |
+| B′ eth0 / ping | ❌ | 无消融镜像 ≈ 全部死在早期 eMMC |
