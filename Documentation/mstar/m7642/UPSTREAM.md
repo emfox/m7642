@@ -1087,3 +1087,37 @@ RX 缓冲还是 `virt_to_phys(skb) - 0x20000000`，而环变成 vmalloc 非缓�
   `of`/`dma` 准备阶段）。
 * 下一步：在 `macb_probe()` 开头用 `pr_err`（不是 `dev_info`，避免被日志级别过滤）打一条
   带 `pdev->dev.of_node` 名字的线，一发即可判定 probe 是否真正进入。
+
+## 32. ★ 2026-11-29 14:0x：macb **真的 probe 起来了**，死点后移到 init_dflt 之后
+
+### 32.1 三个把 macb 彻底堵死的静态原因（都已修）
+
+| # | 原因 | 证据 |
+|---|---|---|
+| 1 | DT 的 emac 节点是 `compatible = "mstar-emac"`（厂方驱动串），而本配置 `CONFIG_MSTAR_EMAC` 关闭 ⟹ **谁都不绑定**，`macb_probe` 从未被调用 | 加了 `pr_err` 后一次都没打印；改回 `mstar,m7642-emac` 后立刻打印 |
+| 2 | 奇偶门：段标记页跨断电保留，旧的 "died at stage 0x13" 让**每次启动都拒绝 probe** | 日志 `previous probe died at stage 0x13 ... gated for this boot` |
+| 3 | `m7642_macb=1` 的 cmdline 门：从 layout-test 检出的基线 DT 里**没有这个 token** | 日志 `probe gated (add m7642_macb=1 to allow)` |
+
+前两个是我自己的脚手架（第 17 轮检错 DT、第 9 轮的门），第 3 个是 DT 被覆盖的连带后果。
+**教训**：脚手架越多，越容易把"驱动没绑定"误判成"驱动挂了"。
+
+### 32.2 现在的实际进度（macb80 实测，两发一致）
+
+```
+mstar: macb_probe enter, node=ethernet@1f3a4200
+mstar: macb_clk_init ok (pclk=0)
+mstar: configure_caps ok
+mstar: XIU16 mapped (window NOT programmed)
+mstar: ablation -- probe stops after macb_init_dflt      ← 消融点（现已删除）
+```
+
+⟹ **`macb_probe` 进入、时钟通过、caps 通过、`macb_init_dflt()` 完成**。
+这是 B′ 第一次走到这么远（此前所有镜像都死在更早的位置）。
+
+### 32.3 死点已后移
+
+删掉消融点后（macb81）**两发都挂** ⟹ 失败在 `macb_init_dflt()` **之后**：
+`macb_mii_init()`/`phylink_create()`（fixed-link）/`register_netdev()`，或 `/init`
+把 eth0 UP 时进入的 `macb_open()`。
+
+下一轮：在 `macb_mii_init()` 之后再放一个消融点，同样只跑一发，继续二分。
