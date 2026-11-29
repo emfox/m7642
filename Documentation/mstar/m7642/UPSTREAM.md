@@ -8000,3 +8000,47 @@ Kernel 5.15.181 aarch64, OpenWrt 23.05-SNAPSHOT
 * 同固件在 OpenWrt 工作（issue #1015）：<https://github.com/openwrt/mt76/issues/1015>
 * efuse 0x600 修复：<https://github.com/torvalds/linux/commit/e12b2e99b8799f26432528934edc8677888ad72f>
 * `-EPROTO` 时的日志抑制补丁：<https://patchew.org/linux/1E6ABDEA91ADAB1A+20241218090833.140045-1-wangyuli@uniontech.com/>
+
+### 135.6 厂方的寄存器读与 mt76 **参数完全一致**
+
+厂方 `kalDevRegRead`（`0x9fe…`）：
+
+```asm
+9fef4: lsr  w26, w22, #16        ; wValue  = addr >> 16
+9ff10: mov  w7,  #0x4            ; wLength = 4
+9ff1c: mov  w3,  #0x63           ; bRequest     = 0x63  (READ_EXT)
+9ff20: mov  w2,  #0xffffffc0     ; bmRequestType= 0xc0  (IN|VENDOR)
+9ff2c: bl   mtk_usb_vendor_request
+```
+
+mt76（`___mt76u_rr`）：
+
+```c
+__mt76u_vendor_request(dev, MT_VEND_READ_EXT /*0x63*/,
+		       USB_DIR_IN | USB_TYPE_VENDOR /*0xc0*/,
+		       addr >> 16, addr, usb->data, 4);
+```
+
+⟹ **`bRequest` / `bmRequestType` / `wValue` / `wLength` 全部相同** ✓✓
+⟹ **请求编码不是问题** ✗
+
+### 135.7 于是结论收敛（终于）
+
+失败的 `READ_EXT`/`WRITE_EXT` 与厂方**逐字节相同** ✗ 但设备不答 ✗
+再加上"同一固件在 OpenWrt 上工作正常" ✓ ⟹ 差异只能在：
+
+| 候选 | 说明 | 如何验证 |
+|---|---|---|
+| **A. 我们这块板的 USB 栈行为** | 控制传输的 setup 包/时序/超时 | **usbmon 对比**（最直接） |
+| B. 设备状态 | 该寄存器所属模块未上电 | 查读它的时机 ✗ |
+| C. 枚举细节 | alt setting / `bConfigurationValue` / `wMaxPacketSize` | `lsusb -v` 对比 |
+
+**A 是唯一能"看见"的** ✓ 而 usbmon 已在 `wifi106` 里编好 ✓（自测脚本会自己抓 ✓）
+
+### 135.8 本轮（B 路线）的净收获
+
+1. 失败请求的身份确认：`MT_VEND_READ_EXT(0x63)` / `MT_VEND_WRITE_EXT(0x66)` ✓
+2. 参数与厂方**逐字节相同** ⟹ 排除"编码错误" ✗
+3. 同固件在 OpenWrt 上可工作 ⟹ 排除"协议不兼容" ✗
+4. `MT7663_EEPROM_SIZE = 1536` 已在树里 ⟹ 排除"efuse 尺寸" ✗
+5. 剩下只有**平台 USB 栈/枚举** ⟹ **usbmon 对比**是唯一有决定性的下一步 ✓
