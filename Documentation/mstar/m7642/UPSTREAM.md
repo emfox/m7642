@@ -7702,3 +7702,60 @@ u32 mt76_rr(struct mt76_dev *dev, u32 offset)
 * 1000 ms 修复**部分有效**：失败偏移从 6~7 个减到 **1 个**（`0x9830`）✓
 * 剩下的这个读**不是**固定的命名寄存器 ⟹ 需要栈回溯定位调用者 ✓
 * USB 栈判据：端点 halt ✅、`clear_halt` 不再需要 ✅、传输仅剩这一个读 ⚠️
+
+### 132.9 栈回溯该加在哪
+
+`mt76_rr()` 是宏：
+
+```c
+/* mt76.h:1196 */
+#define mt76_rr(dev, ...)  (dev)->mt76.bus->rr(&((dev)->mt76), __VA_ARGS__)
+```
+
+USB 设备上 `bus->rr` = **`mt76u_rr()`**（`drivers/net/wireless/mediatek/mt76/usb.c`）✓
+
+所以加在这里：
+
+```c
+u32 mt76u_rr(struct mt76_dev *dev, u32 addr)
+{
+	u32 ret;
+
+	if (addr == 0x9830) {
+		pr_err("mstar: rr 0x9830 from %pS\n", __builtin_return_address(0));
+	}
+	ret = mt76u_rr_raw(dev, addr);
+	trace_reg_rr(dev, addr, ret);
+	return ret;
+}
+```
+
+（只在该地址打印 ✓ 不会刷屏 ✓；`%pS` 直接给出调用者符号 ✓）
+
+### 132.10 下次执行（推 `mt76-usb.ko` 即可，不刷机）
+
+```bash
+# 改 usb.c 的 mt76u_rr()，重编 modules，拷到 kmods/
+cd ~/coding/m7642-build/kmods && setsid -f python3 -m http.server 8099
+printf 'wget -q -O /lib/modules/7.3.5+/mt76-usb.ko http://192.168.10.100:8099/mt76-usb.ko\n' | nc -q 20 <tv> 2323
+printf 'rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common; rmmod mt76_usb\n' | nc -q 20 <tv> 2323
+printf 'insmod /lib/modules/7.3.5+/mt76-usb.ko; insmod ...mt7615-common.ko; insmod ...mt7663_usb_sdio_common.ko; insmod ...mt7663u.ko\n' | nc -q 30 <tv> 2323
+printf '/etc/wifi-test.sh >/dev/null 2>&1 &\n' | nc -q 12 <tv> 2323; sleep 60
+printf 'grep "rr 0x9830" /out\n' | nc -q 12 <tv> 2323
+```
+
+⟹ 得到调用者符号后，就能判断它是"WF 未上电"还是"某个 efuse 读" ✗
+
+### 132.11 今晚（round 62→169）状态定格
+
+| 层 | 状态 |
+|---|---|
+| 端点 halt | ✅ 解决 |
+| 固件下载 | ✅ 解决 |
+| `up` 挂死 | ✅ 解决 |
+| worker 永久阻塞 | ✅ 解决 |
+| 控制传输超时（大部分） | ✅ 解决（1000 ms） |
+| **剩余** | ⚠️ 一个计算出的地址 `0x9830` 读失败（约 3 s 一次） |
+| 扫描/关联/DHCP/ping | ⏳ 卡在上述 |
+
+**下一步只需要一次"加栈回溯 + 推模块 + 看一行输出"** ✓
