@@ -2838,3 +2838,50 @@ pr_info("mstar: rxevt len=%u %*phN\n", skb->len,
 
 * 若开头是 `0x??` 的 MCU/事件头 → 说明是事件而不是 802.11 帧，继续查事件类型；
 * 若是 802.11 帧头（`80 00`/`50 00` 之类）→ 那就是 beacon，问题在它为何没被算进扫描结果。
+
+## 68. 2026-11-29 21:3x：beacon 确实收到了，但没被算进扫描结果
+
+### 68.1 关键更正（枚举值）
+
+`mt76_connac.h` 的枚举是：
+
+```
+PKT_TYPE_TXS=0, PKT_TYPE_TXRXV=1, PKT_TYPE_NORMAL=2, ...
+PKT_TYPE_RX_EVENT=7, PKT_TYPE_NORMAL_MCU=8
+```
+
+所以之前的观察要重新解读：
+
+| 打印 | 真实含义 |
+|---|---|
+| `rxskb type=2 len=507` | ✅ **PKT_TYPE_NORMAL —— 真正的 802.11 帧（507 字节，beacon 大小）** |
+| `rxskb type=7 len=36` | ✅ PKT_TYPE_RX_EVENT —— MCU 事件 |
+| `fill_rx rejected` 无输出 | ✅ `mt7615_mac_fill_rx` **接受**了这些帧 |
+
+⟹ **beacon 收到了、解析通过了**，但 mac80211 侧 `BSS: last_scan_res_used=0/0`。
+
+### 68.2 本轮排除的两个假设
+
+| 假设 | 证据 | 结论 |
+|---|---|---|
+| RXD 里 `chfreq=0` ⟹ `freq=0` 被 mac80211 丢弃 | 加了 `chfreq==0` 的打印与回退（`wifi31`），运行时 **`chfreq=0` 计数 = 0** | ❌ 不成立 |
+| `is_connac2()` 对 MT7663 误判 ⟹ 扫描驻留时间 0 | `is_connac2()` 只匹配 `0x7961/7922/7920/7902` | ❌ 不成立 |
+
+### 68.3 剩下的两个候选（都指向"扫描窗口"）
+
+1. **帧是在扫描窗口之外到达的**：驱动/firmware 提前结束了扫描（`mt7615_mcu_scan_event` 收到某个事件就
+   `ieee80211_scan_completed`），beacon 随后才到 ⟹ mac80211 不作为扫描结果 ✓ 与"扫描瞬间完成、0 个 BSS"吻合；
+2. **`status` 里缺标志**（例如 `RX_FLAG_...`/`band` 不匹配），mac80211 收到帧但不计入扫描。
+
+### 68.4 下一步（一次构建 + 一次刷机，取证到位）
+
+在 `mt7615_mac_fill_rx` 成功返回前打印一行：
+
+```c
+pr_info_ratelimited("mstar: rx ok len=%u freq=%u band=%u scanning=%d\n",
+                    skb->len, status->freq, status->band,
+                    test_bit(MT76_HW_SCANNING, &mphy->state));
+```
+
+* 若 `scanning=0` 且帧长 507 ⟹ **候选 1** 成立：扫描窗口早关，需要看 `mt7615_mcu_scan_event` 的触发条件；
+* 若 `scanning=1` 且 `freq` 正确 ⟹ **候选 2**：查 `status` 的标志位与 mac80211 的过滤条件。
