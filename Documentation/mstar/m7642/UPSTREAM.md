@@ -449,3 +449,56 @@ RX 环（`RBQP` 0x18）与 Cadence **一致** ✓，但 **TX 环是另一套寄�
 3. 早死本身需要抓证据：现在没有任何 dmesg（报告页读不到、黑匣子没记录），下一步应在
    `m7642_stage`/early_initcall 级别加"最早的心跳"（例如在 `start_kernel` 之后立刻写一条介质记录），
    才能区分"死在 8 ms eMMC"与"死在别处"。
+
+## 17. 2026-11-29 10:5x–11:1x：三个决定性发现（C 路线）
+
+### 17.1 `dma_alloc_coherent` 在这条总线上返回的是**恒等地址**
+
+`net85` 的实测日志：
+
+```
+mstar-emac: coherent region va=0xffffffc080d95000 bus=0x21100000 (1024 KiB)
+Mstar_emac: alloRAM_PA_BASE = 0x41100000     ← 我加了 MIU0_BUS_BASE，错了
+Mstar_emac: RX_DESC_BASE   = 0x41100000
+stats: tx_pkt=17 rx_pkt=0 rx_b=0             ← RX 全灭，MAC 硬件计数器都是 0
+RBNA!!!! read:0, desc=0x…                    ← MAC 报"缓冲不可用"
+```
+
+**原因**：standalone 驱动用的是**厂商 DTS**，emac 的父总线**没有 `dma-ranges`**，所以 DMA API 认为
+`handle == PA`（恒等）。厂商代码里的 `- MIU0_BUS_BASE` 才是把它变成 MAC 总线地址的那一步。
+
+⟹ 正确写法：`alloRAM_PA_BASE = handle;`（**不要**再加 `MIU0_BUS_BASE`）。
+这与 macb 分支不同：那边我在 DT 里加了带 `dma-ranges` 的 bus 节点，handle 会**自动**减去 0x20000000。
+
+### 17.2 "镜像起不来"的锅不在 trampoline，而在 **eMMC 不稳**
+
+| 镜像 | trampoline 偏移 | 结果 |
+|---|---|---|
+| net84 | 0x515c00（全零区，**手动指定**） | ❌ 挂 |
+| net85 | 0x515c00（`mk-multi.sh` 算出来的**同一个值**） | ✅ 启动 |
+
+⟹ 偏移无罪；同一偏移一次挂一次通，是**偶发**。真正的偶发源是 eMMC。
+
+### 17.3 把 `reg_emmc_test` 写成厂方值 **0x35** 会把 eMMC 弄坏
+
+`net86` 的报告页回读是 **2307 行 `eMMC_FCIE_DumpDebugBus()`** 的调试总线 dump，
+介质完全写不进去（/init 的记录一条都没落）。**已回退**为原来的"置 BIT0、清 BIT6|BIT7"，
+并在代码里写明这次的教训（不要照抄厂商整值）。
+
+### 17.4 现在的状态
+
+| 项 | 状态 |
+|---|---|
+| 基线 `net75` | ✅ 刚复跑通过（boot 235） |
+| C 第 1 项（XIU32） | ✅ 无需改代码（`XIU32_MODE` 本来打开） |
+| C 第 2 项（DMA API） | 🟡 代码写好（`2a69735bd` + 身份地址修正），**待验证**：net87 两次挂起，尚未拿到"coherent + ping 通"的一发 |
+| C 第 3 项（删冗余） | ⬜ 未开始 |
+| B′（macb 数据面补丁） | ⬜ 清单已在 §13/§14，未动手 |
+
+### 17.5 下一轮
+
+1. 重跑 `net87`（coherent + 可靠 eMMC）直到拿到一发正常的：判据 = `coherent region` 行出现 +
+   `rx_pkt` 增长 + `icmp type 0`；
+2. 若 `rx_pkt` 仍为 0，则说明还有一处地址换算没改（重点查 `MDev_EMAC_RX_DESC_Init_memcpy`
+   里 `(u8*)RAM_VA_PA_OFFSET + RX_BUFFER_BASE` 这类写法在 coherent VA 下是否仍等价）；
+3. 完成 C 第 2 项后再动 C 第 3 项与 B′。
