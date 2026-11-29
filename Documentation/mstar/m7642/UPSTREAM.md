@@ -7517,3 +7517,31 @@ sleep 60; printf 'cat /out\n' | nc -q 12 <tv> 2323
 厂方可能用的是"**长超时 + 单次**"，而我们是"短超时 + 10 次重试" ✗
 可以再对照 `mtk_usb_vendor_request` 的**重试次数**（它循环里是否有 retry），
 以及 `w3 = 0xffffffc0`（-64）那个参数字段（可能是 `wIndex` 的掩码）✗
+
+### 130.17 本轮数据不可判读：被自己的调试打印刷屏
+
+`/out` 里 `== dmesg:` 段全是：
+
+```
+mstar: rxq bytes main=6336 mcu=0
+mstar: rxq bytes main=6337 mcu=0
+...（每 1-2 ms 一条）
+```
+
+⟹ 我早先加的 RX 计数打印**每 64 次就输出一条**，把真正要看的东西
+（`vendor request ... failed:-110`）挤出了 `tail -40` 窗口 ✗
+
+而且可见的 `wait_mcu: running=1 misc=0xffffffff` 说明
+**寄存器读仍返回全 1** ✗ ⟹ 1000 ms 改动**很可能没生效**（或模块没真正重载 ✗，`R=16` EBUSY）
+
+### 130.18 两个必须做的修正（都很小）
+
+1. **降噪**：`mstar: rxq` 只在头几次打印（已在 `mt76/usb.c` 改好 ✓）
+2. **验证模块确实重载了**：`cat /sys/module/mt76_usb/version` 或比对
+   `modinfo` / `lsmod` 的 size，确认 1000 ms 版本在内存里 ✓
+
+### 130.19 判据（下次）
+
+* `/out` 的 dmesg 段**没有** `vendor request ... failed:-110` ⟹ 生效 ✓
+* `misc=` 不再是 `0xffffffff` ⟹ 寄存器读通了 ✓
+* `== up rc=0` ⟹ `up` 40 s 内完成 ✓
