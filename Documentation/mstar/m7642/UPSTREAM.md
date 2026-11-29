@@ -3416,3 +3416,50 @@ TARGET_ADDRESS_LEN_REQ ⚠️ 偶发 1 s bulk 超时 → 整个 mcu_init 失败
 ```
 
 下一轮优先：给这条命令加重试（`mt7615_load_patch` 里），这是"抖动"最可能的消除办法。
+
+## 80. 2026-11-29 22:4x：给下载首包加重试（已进镜像），结果未取到
+
+### 80.1 改动
+
+`mt76_connac_mcu_init_download()`（`TARGET_ADDRESS_LEN_REQ` / `PATCH_START_REQ` 的发送处）
+加重试 3 次、间隔 100 ms，并打印每try的返回值：
+
+```c
+for (i = 0; i < 3; i++) {
+        ret = mt76_mcu_send_msg(dev, cmd, &req, sizeof(req), true);
+        if (!ret) return 0;
+        pr_err("mstar: init_download cmd %#x try %d -> %d\n", cmd, i + 1, ret);
+        msleep(100);
+}
+```
+
+已打进 `wifi44` 并刷入，但**板子随后失联，未能取到 `/tmp/boot-late.txt` 的结果**。
+
+### 80.2 本轮完整状态（截至最后一个可读的 boot）
+
+| 环节 | 状态 | 证据 |
+|---|---|---|
+| 驱动加载（20 模块） | ✅ | `wifi-load: done: 20 modules` |
+| 固件下载启动 | ✅ | `Parsing tailer Region: 3`、`override_addr = 0x00118000` |
+| **端点表** | ✅ 已修 | `usb eps in=0x4/0x5 out=0x4..0x9`，`-110` 47→1 |
+| `TARGET_ADDRESS_LEN_REQ` | ⚠️ 偶发 1 s 超时 | `Message 00000001 (seq 7) timeout` |
+| `wlan0 up` | 视上一步而定 | 成功过多次（`UP=0`） |
+| 扫描 | ❌ 未验证到出 AP | `CHANNEL_SWITCH` 曾 79 次 `-110`（端点修复前的数据） |
+
+### 80.3 下一轮的第一件事
+
+板子恢复后（IR 断电 → Android → 刷 `wifi44`）：
+
+```sh
+grep -E "init_download|wait_for_mcu|Message 0" /tmp/boot-late.txt | tail -6
+```
+
+* 若出现 `init_download cmd 0x1 try 2 -> 0` ⟹ 重试奏效、初始化继续；
+* 若三次全失败 ⟹ 说明这条命令本身不被接受（下一步查它是否需要 `PATCH_SEM_CONTROL` 先拿信号量）。
+
+### 80.4 基础设施现状（对本项目长期有用）
+
+* `/tmp/boot-dmesg.txt` + `/tmp/boot-late.txt`：启动日志落盘，解决了"环形缓冲只有 8 秒"的根本问题；
+* 启动时 HTTP 取模块默认**关闭**（需 `/etc/m7642-fetch-kmods` 标记），镜像成为唯一来源；
+* 两个 shell（2323/2324）+ 看门狗喂狗，可长时间停留；
+* 文档 §50–§80 完整记录了所有弯路与结论。
