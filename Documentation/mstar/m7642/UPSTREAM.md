@@ -694,3 +694,41 @@ tick …/1 … tick …/6                                        ← 约 30 s
 1. 厂方在 ring 初始化后是否还写了 `REG_ETH_BUFF`(0x1c)、`RX_BUFFER_BASE` 之类我们没写的；
 2. 厂方的 `IER` 值（我们读回 0）与 macb 的 `macb_mac_link_up` 里 `IER` 写入值；
 3. 厂方是否在 open 里操作 `RE/CLRSTAT` 之外的 NCR 位。
+
+## 22. 2026-11-29 12:0x：静态对照抓到**两个 macb 缺失的必做步骤**
+
+### 22.1 ★ MAC 只在自己被授权的 DMA 地址窗口内工作（macb 从不编程它）
+
+厂方 `MDev_EMAC_MemInit()` 调用 `MHal_EMAC_Write_Protect(start, len)`，后者写三个寄存器：
+
+```c
+0x11c: bits[31:16] = (start+len) >> 4 的低 16 位
+0x120: bits[31:16] = start >> 4 的低 16 位 ; bits[15:0] = (start+len)>>4 的高位
+0x124: bits[15:0]  = start >> 4 的高位
+```
+
+也就是说：**MAC 的 DMA 只允许落在 [start, start+len] 内**。macb 完全不写这三个寄存器 ⟹
+窗口保持 `[0,0]` ⟹ **除了地址 0，任何 DMA 都被拒** ⟹ 描述符再正确、RX 判据再对，数据面也不可能工作。
+
+已在 glue 里补上：`m7642_set_dma_window(0, 0x0fffffff)`（覆盖全部 DMA 可达内存；
+本机总线地址 = 物理地址 − 0x20000000，远在这个范围内）。
+
+### 22.2 ★ ≥0x100 的寄存器走**另一个光圈**（XIU16），不是 XIU32
+
+厂方 `MHal_EMAC_ReadReg32()`：
+
+```c
+#ifdef XIU32_MODE
+    if (xoffset < 0x100) return XIU32(xoffset);   /* 0x1f3a4200，base + off*2，单 32 位 */
+    else                 return XIU16(xoffset);   /* 0x1f204000，两个 32 位字，间隔 4 字节 */
+#endif
+```
+
+所以我们之前"把所有 ≥0x100 的访问钳位掉"是**错的**——恰好把 DMA 窗口这些必需寄存器跳过了。
+现在 glue 同时映射两个光圈：<0x100 用 XIU32，≥0x100 用 XIU16。
+
+### 22.3 这一轮的性质：纯静态
+
+两条结论都来自读厂方代码（`Write_Protect`、`ReadReg32` 的分支），**没有靠硬件试错**。
+实测只跑了一发 `macb60`：仍 `NO RETURN`（那几发的挂死点仍是偶发 eMMC），所以**未验证**。
+下一轮继续静态对照（§21.4 列的三项），把 open 序列的差异补完，再集中实测。
