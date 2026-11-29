@@ -2196,3 +2196,38 @@ kalFirmwareImageMapping
 
 下一步就用 `aarch64-objdump -d` 看 `wlanPatchSendComplete` / `kalFirmwareImageMapping`
 的**分段大小、`PATCH_FINISH` 写法、以及 n9 之后的 `CONN_ON` 顺序**，与我们 mainline 的实现比对。
+
+## 57. 2026-11-29 19:3x：上下文压缩后重新校准（现状 + 静态分析入口）
+
+### 57.1 现状（重新核对过）
+
+* initramfs 固件 = **厂方三件套**（`mt7663_n9_rebb.bin` / `mt7663pr2h_rebb.bin` / `mt7663_eeprom.bin`）；
+* `lib/modules/7.3.5+/` 里 **19 个 `.ko`**；最新镜像 `out/m7642-wifi20.img`；
+* git 干净，HEAD `5a1d8ef`；
+* 卡点不变：固件能加载（控制器复位后打印 `N9 Firmware Version: 7663mp1827`），
+  但 `wlan0 up` 时第一条 MCU 命令 20 s 超时 ⟹ `mcu init never completed`。
+
+### 57.2 静态分析入口（可直接往下走的符号）
+
+厂方 `wlan_mt76x3_usb.ko` 里与固件下载相关的符号（已导出到 `vendor-drv/symbols.txt`）：
+
+```
+wlanDownloadFW              wlanDownloadBufferBin
+wlanConnacDownloadBufferBin wlanConnacFormatDownload
+asicEnableFWDownload        halEnableFWDownload
+wlanPatchSendComplete       kalFirmwareImageMapping
+halVerifyChipID             wlanPatchIsDownloaded
+```
+
+已确认 `wlanPatchSendComplete` 会分配 **0x44 = 68 字节**的命令缓冲（即 PATCH_FINISH 的报文长度）。
+下一步：`objdump -d --disassemble=wlanConnacDownloadBufferBin`（以及 `wlanDownloadFW`）里找
+**分段大小常量**（0x800/0x1000 之类）与循环结构，和 mainline `mt7615_load_patch` 的
+`__mt76_mcu_send_firmware` 分段逐段比对。
+
+命令模板：
+
+```bash
+cd ~/coding/m7642-build/vendor-drv
+export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH
+aarch64-buildroot-linux-gnu-objdump -d --disassemble=wlanConnacDownloadBufferBin wlan_mt76x3_usb.ko
+```
