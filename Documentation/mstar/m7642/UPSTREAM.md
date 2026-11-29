@@ -1479,3 +1479,38 @@ eth0: present, left DOWN on purpose (m7642_nonet=1)
    （`sh`/`telnetd`/`dd`/`nc`…）。注意 Android 的 adbd 仍然不现实（bionic 动态链接 +
    property service + SELinux），busybox 才是现实目标。
 3. busybox 静态二进制（若能从设备 pull 下来）放进 initramfs，作为第 1 条的增强。
+
+## 41. 验收对照（goal 第 30 轮收尾）
+
+### 41.1 B′（macb 路线）
+
+| 验收项 | 状态 | 证据 |
+|---|---|---|
+| macb 能 probe | ✅ **达成** | `macb_probe enter → clk_init ok → configure_caps ok → XIU16 mapped → INTC unmasked → macb_init_dflt 完成 → macb_mii_init ok → register_netdev -> 0`（macb92，boot 287） |
+| eth0 出现 | ✅ **达成** | `eth0: Cadence MACB rev 0x0 at 0x1f3a4200 irq 13 (2c:e0:32:54:eb:a8)` |
+| eth0 起来 + ping 通 | ❌ **未达成** | `macb92` 用 `m7642_nonet=1` 把接口留在 DOWN 才启动；一旦 UP 就挂死（macb93/95/96 全部 NO RETURN），且死点在 `macb_open()` 里 **`macb_alloc()` 之前** |
+| 最小补丁集 + 行数 | ✅ **达成** | §36：功能 452 行（纯代码 209），脚手架 41 行待删；文件/函数清单齐备 |
+| 结论与复现步骤入文档 | ✅ **达成** | §13/§14/§22/§23/§27/§32/§35/§36/§38/§39/§40 + §35.3 的命令序列 |
+
+### 41.2 C（收紧独立驱动）
+
+| 验收项 | 状态 | 证据 |
+|---|---|---|
+| 寄存器改 XIU32 单窗口 32 位 | ✅ 达成（**无需改代码**） | `XIU32_MODE` 无条件开启，厂方 HAL 本就按 `base + off*2` 访问 |
+| 改用 DMA API | ❌ **未达成** | coherent 版 **9 挂 0 通**（net88/90/91/94），已撤回；两个假设（窗口越界、别名簿记）均被静态排除，原因未明（§30） |
+| 删除未用分支 | ✅ 部分 | −71/+2 行（RX 轮询兜底）；ethtool 等 17 个 handler 待处理（§25） |
+| 保持 ping 通 | ✅ 达成 | net93：`icmp type 0`、`rx_b=9359` 增长、`carrier=1` |
+| 两跑一致 | ✅ 达成 | net92（2/2 启动）、net93（2/2 启动 + ping） |
+| 驱动零绝地址（上游前提） | ✅ 达成 | eMMC 驱动 4 处 `__va(0x…)` → 0，绝地址集中在 `m7642-bringup.c` + `CONFIG_M7642_BRINGUP`（§27/§36） |
+
+### 41.3 阻塞点（三条，互为因果）
+
+1. **镜像级早期 eMMC 猝死**：约一半新镜像死在 8.5 ms，**与内容相关**（体积/覆盖/历史三种解释已排除，§35）；
+2. **`macb_open()` 卡死**：进入后、`macb_alloc()` 返回前就挂（§38），与第 1 条叠加后无法用"无消融镜像"验证；
+3. **没有观测手段**：本机无串口、无 `/dev/mem`、断电后 DRAM 丢失、eMMC 介质在 `late_initcall` 之前不可用（§37/§40）。
+
+### 41.4 下一步（按性价比）
+
+1. 把**驻留 TCP shell**（`m7642_shell=1`，`init.c` 已实现、`tools/host/net-shell.sh` 已就绪）实测通过 —— 它能把"刷一次跑一发"变成"在线调"；
+2. shell 可用后，直接在板上看 `macb_open()` 卡在哪一句（`dmesg` + 读寄存器），不必再消融二分；
+3. 之后回头处理 DMA API（C 线）与 `macb_open`/`dma_alloc_coherent` 的共同嫌疑：**两条线都卡在 `dma_alloc_coherent` 上**，这很可能是同一个平台级问题。
