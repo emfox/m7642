@@ -1514,3 +1514,34 @@ eth0: present, left DOWN on purpose (m7642_nonet=1)
 1. 把**驻留 TCP shell**（`m7642_shell=1`，`init.c` 已实现、`tools/host/net-shell.sh` 已就绪）实测通过 —— 它能把"刷一次跑一发"变成"在线调"；
 2. shell 可用后，直接在板上看 `macb_open()` 卡在哪一句（`dmesg` + 读寄存器），不必再消融二分；
 3. 之后回头处理 DMA API（C 线）与 `macb_open`/`dma_alloc_coherent` 的共同嫌疑：**两条线都卡在 `dma_alloc_coherent` 上**，这很可能是同一个平台级问题。
+
+## 42. 2026-11-29 15:4x：驻留 TCP shell 的现状（可控、但还没接通）
+
+### 42.1 已实现
+
+`init.c` 里的 `m7642_shell=1`：
+
+* `/init` 在 `handover:` 标签处 `fork()` 一个守护进程，子进程配置 eth0 并在 **tcp/2323**
+  上服务 `dmesg / cat / ls / w / ifconfig / reboot / exit`；父进程 `waitpid` 等它，
+  于是内核**驻留**不交接，shell 里敲 `reboot` 才继续原来的交接流程；
+* 不带这个 token 时行为与 `net93` 完全一致（已验证能 ping）；
+* 主机侧 `tools/host/net-shell.sh 'dmesg'` 一行即可执行。
+
+### 42.2 实测三连（同一源码，只改 shell 的挂接方式）
+
+| 变体 | 结果 | 说明 |
+|---|---|---|
+| 控制组（同一 init 二进制、**不带** token） | ✅ RETURNED，`eth0 address 192.168.10.61`、`icmp type 0` | init 二进制本身没问题 |
+| 阻塞式（在标签处 `accept()` 阻塞） | ❌ 介质无任何记录 | 记录是在标签**之后**才写的，阻塞把日志也挡掉了 |
+| `fork` + 父进程继续 | ✅ RETURNED，但 2323 是 **Connection refused** | 交接把 shell 子进程带走了；但注意"refused"证明**当时 IP 是通的** |
+| `fork` + 父进程 `waitpid` | ❌ 2323 "No route to host" | 驻留时 eth0 没有可用 IP |
+
+### 42.3 结论与下一步（一条，明确）
+
+**驻留模式下 eth0 没有 IP** —— 而"fork+父进程继续"那次证明交接前 IP 是通的。
+所以差别在 **`/init` 里配 IP 的代码路径与 `handover:` 标签的先后**：
+驻留时我们在标签处就停下，而配 IP 的代码似乎在标签之后（或被 `goto handover` 跳过）。
+
+下一步只需一件事：**在 `sh_wait_eth0()` 里把四个 ioctl 的返回值写成记录**（`bb_log`），
+一发就能看到是 `SIOCSIFADDR`、`SIOCSIFNETMASK` 还是 `SIOCSIFFLAGS` 失败；
+如果都成功却仍无 IP，那就是驱动在驻留路径下没有被 open（`IFF_UP` 没生效）。

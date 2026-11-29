@@ -2393,6 +2393,260 @@ static void macb_stage_report(void)
 }
 
 
+/*
+ * Resident debug shell over TCP.
+ *
+ * Why it exists: every experiment so far needed a reflash, a boot, a crash and a
+ * power cycle, and the interesting state was gone by the time anything could be
+ * read.  With m7642_shell=1 in the command line this kernel stays resident instead
+ * of handing over, brings eth0 up as usual, and then serves a small command
+ * interpreter on TCP port 2323.  Everything here is self-contained: no busybox, no
+ * Android binaries (those are bionic-linked and /system is not even mounted).
+ *
+ * Commands: help, dmesg, cat <path>, ls <dir>, w <path> <value>, ifconfig,
+ *           reboot (leave the shell and continue with the normal hand-over), exit.
+ */
+#define SHELL_PORT 2323
+#define SHELL_LINE 512
+
+static int sh_send(int fd, const char *s, size_t n)
+{
+	while (n) {
+		ssize_t w = write(fd, s, n);
+		if (w <= 0) return -1;
+		s += w; n -= (size_t)w;
+	}
+	return 0;
+}
+
+static int sh_puts(int fd, const char *s) { return sh_send(fd, s, strlen(s)); }
+
+static int sh_printf(int fd, const char *fmt, ...)
+{
+	char b[1024];
+	va_list ap; int n;
+	va_start(ap, fmt);
+	n = vsnprintf(b, sizeof(b), fmt, ap);
+	va_end(ap);
+	if (n < 0) return -1;
+	if ((size_t)n >= sizeof(b)) n = (int)sizeof(b) - 1;
+	return sh_send(fd, b, (size_t)n);
+}
+
+static void sh_cmd_dmesg(int fd)
+{
+	static char b[65536];
+	long n = syscall(SYS_syslog, 3 /* READ_ALL */, b, sizeof(b) - 1);
+	if (n <= 0) { sh_puts(fd, "dmesg: empty\n"); return; }
+	b[n] = 0;
+	sh_send(fd, b, (size_t)n);
+}
+
+static void sh_cmd_cat(int fd, const char *path)
+{
+	char b[4096]; int f = open(path, O_RDONLY); ssize_t n;
+	if (f < 0) { sh_printf(fd, "cat: %s: errno=%d\n", path, errno); return; }
+	while ((n = read(f, b, sizeof(b))) > 0)
+		if (sh_send(fd, b, (size_t)n) < 0) break;
+	close(f);
+}
+
+static void sh_cmd_ls(int fd, const char *dir)
+{
+	DIR *d = opendir(dir); struct dirent *de; int n = 0;
+	if (!d) { sh_printf(fd, "ls: %s: errno=%d\n", dir, errno); return; }
+	while ((de = readdir(d))) {
+		sh_printf(fd, "%-28s%s\n", de->d_name,
+			  de->d_type == DT_DIR ? "/" : "");
+		if (++n > 400) { sh_puts(fd, "...\n"); break; }
+	}
+	closedir(d);
+}
+
+static void sh_cmd_write(int fd, char *arg)
+{
+	char *val = strchr(arg, ' ');
+	int f;
+	if (!val) { sh_puts(fd, "usage: w <path> <value>\n"); return; }
+	*val++ = 0;
+	f = open(arg, O_WRONLY | O_TRUNC);
+	if (f < 0) { sh_printf(fd, "w: %s: errno=%d\n", arg, errno); return; }
+	if (write(f, val, strlen(val)) < 0)
+		sh_printf(fd, "w: errno=%d\n", errno);
+	else
+		sh_printf(fd, "ok: %s <- %s\n", arg, val);
+	close(f);
+}
+
+static void sh_cmd_ifconfig(int fd)
+{
+	struct ifreq ifr; int sk = socket(AF_INET, SOCK_DGRAM, 0);
+	if (sk < 0) { sh_printf(fd, "socket: errno=%d\n", errno); return; }
+	memset(&ifr, 0, sizeof(ifr));
+	strncpy(ifr.ifr_name, "eth0", IFNAMSIZ - 1);
+	if (ioctl(sk, SIOCGIFADDR, &ifr) == 0)
+		sh_printf(fd, "eth0 addr %s\n",
+			  inet_ntoa(((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr));
+	if (ioctl(sk, SIOCGIFNETMASK, &ifr) == 0)
+		sh_printf(fd, "eth0 mask %s\n",
+			  inet_ntoa(((struct sockaddr_in *)&ifr.ifr_netmask)->sin_addr));
+	if (ioctl(sk, SIOCGIFMTU, &ifr) == 0) sh_printf(fd, "eth0 mtu %d\n", ifr.ifr_mtu);
+	if (ioctl(sk, SIOCGIFFLAGS, &ifr) == 0) sh_printf(fd, "eth0 flags %#x\n", ifr.ifr_flags);
+	close(sk);
+}
+
+/* Returns 1 to keep serving, 0 when the client asked to leave the shell. */
+static int sh_line(int fd, char *line)
+{
+	char *arg = strchr(line, ' ');
+	if (arg) *arg++ = 0;
+
+	if (!strcmp(line, "help")) {
+		sh_puts(fd, "dmesg | cat <path> | ls <dir> | w <path> <value>\n"
+			    "ifconfig | reboot | exit\n");
+	} else if (!strcmp(line, "dmesg")) {
+		sh_cmd_dmesg(fd);
+	} else if (!strcmp(line, "cat") && arg) {
+		sh_cmd_cat(fd, arg);
+	} else if (!strcmp(line, "ls")) {
+		sh_cmd_ls(fd, (arg && *arg) ? arg : "/");
+	} else if (!strcmp(line, "w") && arg) {
+		sh_cmd_write(fd, arg);
+	} else if (!strcmp(line, "ifconfig")) {
+		sh_cmd_ifconfig(fd);
+	} else if (!strcmp(line, "reboot")) {
+		sh_puts(fd, "leaving the shell: continuing with the hand-over\n");
+		return 0;
+	} else if (!strcmp(line, "exit")) {
+		return 0;
+	} else if (*line) {
+		sh_printf(fd, "unknown: %s (try help)\n", line);
+	}
+	return 1;
+}
+
+static void sh_session(int fd)
+{
+	char line[SHELL_LINE]; size_t n = 0; char c;
+	sh_printf(fd, "m7642 shell ready (pid %d). try help\n", (int)getpid());
+	for (;;) {
+		ssize_t r = read(fd, &c, 1);
+		if (r <= 0) return;
+		if (c == '\r') continue;
+		if (c != '\n') {
+			if (n < sizeof(line) - 1) line[n++] = c;
+			continue;
+		}
+		line[n] = 0; n = 0;
+		if (!sh_line(fd, line)) return;
+	}
+}
+
+static int net_shell_serve(void)
+{
+	int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+	struct sockaddr_in a;
+	if (s < 0) { kmsg("m7642: shell: socket errno=%d", errno); return -1; }
+	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+	memset(&a, 0, sizeof(a));
+	a.sin_family = AF_INET;
+	a.sin_port = htons(SHELL_PORT);
+	a.sin_addr.s_addr = htonl(INADDR_ANY);
+	if (bind(s, (struct sockaddr *)&a, sizeof(a)) < 0 ||
+	    listen(s, 4) < 0) {
+		kmsg("m7642: shell: bind/listen errno=%d", errno);
+		close(s);
+		return -1;
+	}
+	kmsg("m7642: shell listening on tcp/%d -- nc 192.168.10.61 %d", SHELL_PORT, SHELL_PORT);
+	for (;;) {
+		int fd = accept(s, NULL, NULL);
+		pid_t p;
+		if (fd < 0) continue;
+		p = fork();
+		if (p == 0) {
+			close(s);
+			sh_session(fd);
+			close(fd);
+			_exit(0);
+		}
+		close(fd);
+	}
+}
+
+
+
+/* Bring eth0 up from inside the shell itself, so the debug shell does not depend
+ * on where the rest of /init decides to jump.  Retries until the driver has
+ * registered the interface (probe runs asynchronously). */
+static int sh_wait_eth0(int tries)
+{
+	struct ifreq ifr; int sk, i;
+	for (i = 0; i < tries; i++) {
+		sk = socket(AF_INET, SOCK_DGRAM, 0);
+		if (sk < 0) return -1;
+		memset(&ifr, 0, sizeof(ifr));
+		strncpy(ifr.ifr_name, "eth0", IFNAMSIZ - 1);
+		if (ioctl(sk, SIOCGIFFLAGS, &ifr) == 0) {
+			struct sockaddr_in *a = (struct sockaddr_in *)&ifr.ifr_addr;
+			ifr.ifr_addr = *(struct sockaddr *)a;
+			a->sin_family = AF_INET;
+			inet_aton("192.168.10.61", &a->sin_addr);
+			ioctl(sk, SIOCSIFADDR, &ifr);
+			inet_aton("255.255.255.0", &a->sin_addr);
+			ioctl(sk, SIOCSIFNETMASK, &ifr);
+			ioctl(sk, SIOCGIFFLAGS, &ifr);
+			ifr.ifr_flags |= IFF_UP | IFF_RUNNING;
+			ioctl(sk, SIOCSIFFLAGS, &ifr);
+			close(sk);
+			return 0;
+		}
+		close(sk);
+		usleep(500 * 1000);
+	}
+	return -1;
+}
+
+/*
+ * Start the debug shell as a background daemon: the parent returns immediately so
+ * /init keeps going (records, probe work, hand-over), the child waits for eth0,
+ * configures it and serves TCP commands forever.  Blocking here instead was a
+ * mistake: /init never got as far as its own logging, which is why the shell-mode
+ * images looked like they had not booted at all.
+ */
+static void sh_early(void)
+{
+	pid_t p;
+
+	if (!cmdline_has("m7642_shell=1"))
+		return;
+	p = fork();
+	if (p > 0) {
+		/*
+		 * Shell mode: stay resident and wait for the shell to finish, because the
+		 * hand-over destroys this kernel (and the shell with it).  Typing "reboot"
+		 * in the shell ends it and the normal hand-over continues.  If the fork
+		 * failed, fall through and behave exactly like a normal boot.
+		 */
+		int st;
+		kmsg("m7642: shell daemon pid %d -- waiting for it (\"reboot\" in the shell continues the boot)", (int)p);
+		while (waitpid(p, &st, 0) > 0)
+			;
+		return;
+	}
+	if (p < 0)
+		return;
+
+	kmsg("m7642: shell daemon: waiting for eth0");
+	if (sh_wait_eth0(120) < 0) {
+		kmsg("m7642: shell: eth0 never appeared");
+		_exit(1);
+	}
+	kmsg("m7642: shell: eth0 configured, serving tcp/%d", SHELL_PORT);
+	net_shell_serve();
+	_exit(0);
+}
+
 int main(void)
 {
 	static struct report r;
@@ -3141,6 +3395,17 @@ int main(void)
 			bb_dump_dmesg();
 			bb_dump_tail(8000);
 			goto handover;
+		} else if (cmdline_has("m7642_nonet=1")) {
+			/*
+			 * Experiment switch: the interface exists but is left DOWN, so the
+			 * driver's ndo_open() (ring allocation, RBQP/TBQP programming, MAC
+			 * enable) never runs.  Booting with this but hanging without it means
+			 * the hang is in the open path, not in probe.
+			 */
+			BB_DONE("eth0: present, left DOWN on purpose (m7642_nonet=1)");
+			bb_dump_dmesg();
+			bb_dump_tail(8000);
+			goto handover;
 		} else {
 			ifr.ifr_flags |= IFF_UP | IFF_RUNNING;
 			if (ioctl(sk, SIOCSIFFLAGS, &ifr) != 0)
@@ -3273,7 +3538,9 @@ int main(void)
 	 * and LOG_PA cost no eMMC at all, so fill them *before* risking the burst --
 	 * then a wedge in the dump can no longer lose the verdict, only the dmesg.
 	 */
+
 handover:
+	sh_early();
 	memset(&r, 0, sizeof(r));
 	r.magic = 0x4d373634;	/* "M764" */
 	r.ver = reset_probe_done ? 5 : 3;
