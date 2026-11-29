@@ -80,7 +80,16 @@ IMG=$(md5sum "$SRC" | cut -d' ' -f1); SZ=$(stat -c %s "$SRC")
 log "== $TAG md5=$IMG size=$SZ"
 
 adb_reset
-have || { log "device not on Android -> recovering"; recover || { log "ABORT: cannot reach Android"; exit 1; }; }
+# adb over Wi-Fi drops for a second or two now and then; a single false negative used
+# to send us into the recovery path, which then spun for minutes doing nothing.  Give
+# the check five chances before believing it, and say what actually happened.
+for i in 1 2 3 4 5; do
+	have && break
+	log "  android check $i/5 failed, retrying"
+	sleep 4
+	adb_reset
+done
+have || { log "device not on Android after 5 checks -> recovering"; recover || { log "ABORT: cannot reach Android"; exit 1; }; }
 log "android up"
 
 # 1) push, verified by size first then md5 (adb push fails silently)
