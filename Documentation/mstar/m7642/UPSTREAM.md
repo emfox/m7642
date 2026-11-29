@@ -4826,3 +4826,48 @@ writel(before, hcd->regs + 0x20);              /* 复原 */
 * 若裸写也读不回 ⟹ 该偏移不是真正的 USBCMD（映射判断有误），需要重新定位
 
 这一步能把"写路径是否正确"和"ASE 是否被清"彻底分开。
+
+## 109. 2026-11-30 00:5x：**寄存器偏移正确、写入有效 —— 问题是 ASE 从未被置起**
+
+### 109.1 判别实验（裸写-读回）
+
+```c
+u32 b = readl(hcd->regs + 0x20);
+writel(b | 0x20, hcd->regs + 0x20);
+pr_err("mstar: ase test before=%#x after=%#x\n", b, readl(hcd->regs + 0x20));
+writel(b, hcd->regs + 0x20);
+```
+
+实测：
+
+```
+mstar: ase test before=0x5 after=0x25
+```
+
+⟹ **`0x20` 确实是 USBCMD**（裸偏移对）、**写入能生效并保持**（`0x5 → 0x25`）✓
+
+### 109.2 由此排除与确定
+
+| 判断 | 依据 |
+|---|---|
+| 上次 `ehci_readl` 读到的 `0x20`/`0x08` 等值**是对的** | 与裸读一致 |
+| `split_regs` 的 ×2 **不影响 USBCMD**（否则 `CMD_RUN` 也写不进去，而我们看到 RS=1）| 实测 |
+| **问题：我们的驱动从未把 ASE 置起来** | 传输进行中 USBCMD 仍是 `0x5` |
+
+### 109.3 与厂方的对比（更新）
+
+| 偏移 | 厂方 | 我们 | 差异 |
+|---|---|---|---|
+| `0x20` USBCMD | `0x0b31`（RS+PSE+ASE+ITC+FLF）| `0x05`（RS+FLS0）| **PSE/ASE 未使能**；ITC/FLF 也不同 |
+| `0x28` USBSTS | `0xe000` | `0x08` | 厂商私有位 |
+| `0x48` 端口 | `0x9000` | `0x2000` | 含 PP 位差异 |
+
+### 109.4 下一步
+
+标准 EHCI 在 `ehci_link_qh()`（第一个 bulk URB 入队）里置 `CMD_ASE`；
+我们这里没置 ⟹ 查两处：
+1. `ehci_urb_enqueue()` 是否走到了 `ehci_link_qh()`（mt76 的 bulk URB 走 `usb_submit_urb` ✓ 应该走）；
+2. 我们的 glue 是否有地方把 `CMD_ASE` 又清掉了（例如 `ehci_run()` 被重复调用、或 suspend/resume 路径）。
+
+最直接的验证：在**提交 bulk URB 之后**立刻读 USBCMD，若仍是 `0x5`，
+就在 glue 里显式补一次 `CMD_ASE`（并记录原因），看端点 halt 是否随之消失。
