@@ -3154,3 +3154,51 @@ if (mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_PWR_ON,
    随后 `mt7663u_mcu_power_on` / 固件下载是否真正成功、`wait_for_mcu_init: running=1`、`ifconfig wlan0 up` 是否 `UP=0`；
 2. 若 `usb_reset_device()` 在 probe 上下文里不可用（可能死锁），改到 disconnect 或 workqueue 里做；
 3. reload 稳定后再回到扫描验证（`hw_scan req` / `n_channels` 探针已就位）。
+
+## 74. 2026-11-29 22:3x：**热 reload 成功过一次**；失败点定位到芯片固件状态未被清除
+
+### 74.1 成功的那一次
+
+```
+mstar: mt7663u_mcu_init enter, power_off=0
+mstar: dongle already powered, resetting USB device
+mstar: mt7663u_mcu_init enter, power_off=1
+UP=0                                   ← ★ 热 reload 后 wlan0 up 成功
+```
+
+⟹ "重载时复位 USB 设备"这条路**方向正确、能成功**（这是第一次让热 reload 跑到 `UP=0`）。
+
+### 74.2 但多半会失败，原因已定位
+
+失败时：
+
+```
+mstar: dongle already powered, resetting USB device
+mstar: firmware load failed (-5), retrying once
+mstar: wait_for_mcu_init: running=0
+```
+
+`-5 = -EIO` 来自 `__mt7663_load_firmware()` 的开头：
+
+```c
+ret = mt76_get_field(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_N9_RDY);
+if (ret) {
+        dev_dbg(dev->mt76.dev, "Firmware is already download\n");
+        return -EIO;                 /* 芯片里还跑着固件 ⟹ 拒绝重载 */
+}
+```
+
+**`usb_reset_device()` 只复位 USB 接口，不清除芯片内部的固件/ROM 状态**，所以 N9_RDY 仍为 1。
+
+### 74.3 正确做法（下一轮）
+
+需要在重载时做**芯片级复位**，让 N9_RDY 清零：
+1. `mt7615_mcu_restart()`（已改 fire-and-forget）之后，**轮询 N9_RDY 变 0**，而不是轮询 FW_PWR_ON；
+2. 或走厂方路径（`mtk_usb_reset_resume` + `wlanPatchIsDownloaded` 判断），
+   在芯片确实复位后再 `mt7663u_mcu_power_on()` + 下载；
+3. 轮询超时给足（≥5 s），并在失败时明确打印 N9_RDY/FW_STATE 的实际值（现有代码只 dev_dbg）。
+
+### 74.4 其他已确认的修复（保留）
+
+PM / CHANNEL_SWITCH / RESTART 三处 fire-and-forget、`FW_PWR_ON` 轮询放宽、NULL chandef 保护、
+`adopt_fw` 开关默认关。
