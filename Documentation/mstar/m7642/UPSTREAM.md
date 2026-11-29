@@ -6146,3 +6146,41 @@ printf 'cat /tmp/probe-trace; echo MARK' | nc -q 12 2324 → 连 MARK 都没有 
 增加**超时**（`timeout 30 nc -l ...`），避免一个卡住的命令拖死整个 shell ✓
 
 这样后续调试才不会被环境反复打断。
+
+### 120.24 shell 超时保护已加入（`wifi88`）
+
+`/init` 的 supervisor 改为：
+
+```c
+	snprintf(cmd, sizeof(cmd),
+		 "/bin/busybox timeout 60 /bin/busybox nc -l -p %s -e /bin/sh", port);
+```
+
+⟹ 任何卡住的命令最多占住 60 秒就会被杀掉、循环重启 ✓
+（`init` 手工重编后 `wifi88` 已刷入，`strings init | grep "timeout 60"` 命中 ✓）
+
+**但**：刷入后 `cat /tmp/probe-trace` 仍然没有输出 ✗
+⟹ 说明问题不只在"命令卡住"，shell 的输出通路本身也不可靠（可能 `nc -e` 的
+stdout 在某些情况下不刷新）。
+
+### 120.25 建议的下一步（工具层，优先于 WiFi）
+
+1. 放弃 `nc -e /bin/sh` 这种交互式 shell，改成**单命令模式**：
+   `/init` 里跑一个循环，从 `/tmp/cmd` 读一条命令执行、把输出写 `/tmp/out`；
+   主机侧用 HTTP（kmods 服务器已有）或 adb 传命令、取结果 ✓
+   —— 这条路今晚已有基础设施（HTTP 服务器 + `wget`），比 `nc -e` 稳得多；
+2. 或者直接用 **adb**（板子起 Android 时可用；我们的内核里没有 adb ✗）。
+
+### 120.26 今晚最终交接
+
+| 项 | 状态 |
+|---|---|
+| USB 栈（端点 halt / clear_halt） | ✅ 已解决 |
+| 固件下载 / `wlan0 up` / 射频收包 | ✅ |
+| `CHANNEL_SWITCH (0x8ed)` | ❌ 固件不认，需绕开 |
+| 扫描命令命名空间 | 🔍 厂方 legacy CID 3 vs 我们 UNI 0x16 |
+| `legacy scan(cid3) -> N` | ❌ **未取到**（shell 输出不可靠） |
+| shell 超时保护 | ✅ 已加入 `wifi88` |
+
+**下次开工建议**：先把 shell 换成"文件命令 + 文件结果"模式（§120.25），
+再取那个决定性数据。否则每次都要和 shell 搏斗。
