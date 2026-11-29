@@ -2162,3 +2162,11 @@ ifconfig: SIOCSIFFLAGS: Connection timed out      ← 20 s MCU 超时
 `python3 -m http.server 8099 &` 若在子 shell 里启动，命令结束就被回收，板上 `wget` 会一直挂着。
 应当 `(cd <dir> && setsid python3 -m http.server 8099 >/dev/null 2>&1 &)`，并用
 `curl -sI http://127.0.0.1:8099/<file>` 先在主机侧确认可访问。
+
+### 55.5 offload 风味固件的尝试（本轮，未取到结果）
+
+已把 `mt7663pr2h.bin`(441688) 与 `mt7663_n9_v3.bin`(28672) 推到板上 `/lib/firmware/mediatek/`
+（mainline 支持两种风味，`prefer_offload_fw` 默认优先 offload）。随后
+`rmmod` 整栈 + `ehci-mstar` unbind/rebind + `insmod` 整栈的尝试让板子失联（会话无响应），
+**该组合尚未取到 dmesg**。下一步先恢复板子（IR 断电重启），再单独确认：
+复位+reload 后 `dmesg | grep "N9 Firmware"` 是否显示 offload 版本，以及 `Message 0x…` 是否仍出现。
