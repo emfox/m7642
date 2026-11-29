@@ -7300,3 +7300,53 @@ sleep 90; printf 'cat /out\n' | nc -q 12 192.168.10.61 2323
 判据：
 * `== down rc=0` / `== up rc=0` ⟹ `usb_kill_urb` 修复生效 ✓
 * `/out` 的 `results:` 有 BSS ⟹ 扫描成功 ✓
+
+## 130. 2026-11-30 08:3x：**真正的根因：USB 控制传输（vendor request）全部超时**
+
+### 130.1 自测输出（`wifi102`，修复已内置）
+
+```
+== down rc=0                                  ← ✓ unlink 修复让 down 正常了
+Killed
+== up rc=137                                  ← up 被 40 s 超时杀掉 ✗
+== flags: 0x1002                              ← 但接口确实 up 了 ✓
+== trace:
+enter / register_device -> 0 / start called
+wait_mcu: running=1 misc=0xffffffff fw_state=7
+legacy scan 1188B -> 0                        ← 扫描命令被接受 ✓
+== dmesg:
+mstar: rxq bytes main=6346 mcu=0              ← 接收正常（6346 次）✓
+mt7663u: Message 00003eed (seq 7) timeout     ← SET_RX_PATH 超时 ✗
+mt7663u: vendor request req:63 off:22f0 failed:-110    ← ★★★
+mt7663u: vendor request req:66 off:22f0 failed:-110
+mt7663u: vendor request req:63 off:234c failed:-110
+mt7663u: vendor request req:66 off:20fc failed:-110
+mt7663u: vendor request req:66 off:2010 failed:-110
+mt7663u: vendor request req:63 off:1140 failed:-110
+mt7663u: vendor request req:63 off:9830 failed:-110   （重复多次）
+```
+
+### 130.2 解读
+
+* `req 63 (0x3f)` = **vendor 读**，`req 66 (0x42)` = **vendor 写** ⟹ 这是 mt76 的
+  `mt76_rr()/mt76_wr()` 走 **USB 控制传输（ep0）** 的实现
+* 它们**全部 `-110`（超时）**，每次耗时 3.2 s，反复重试 ✗
+* ⟹ **寄存器访问整体不通** ✗
+* 这**完美解释**了 `misc=0xffffffff`（读失败返回全 1）✓✓
+* 也解释了为什么 `up` 永远跑不完（几十次 3.2 s 超时）✗
+
+### 130.3 这是比之前所有假设更根本的一层
+
+之前一直在查"MCU 命令为什么不被接受"，但**底层控制传输本身就不通** ✗
+`rxq main=6346` 说明**bulk 传输是好的** ✓ ⟹ 只有 **ep0 控制传输**出问题 ✗
+
+### 130.4 下一步（方向明确）
+
+1. 查 mt76 的 vendor request 实现（`mt76u_vendor_request()`）与厂方的对应实现差异
+   —— 尤其是 **request type / wIndex / wValue** 的取值 ✓
+2. 厂方用 `usb_control_msg` 的哪些参数？反汇编 `halTxUSBSendCmd` 之外的
+   `mtk_usb_rr`/`mtk_usb_wr` 类函数，看 `bmRequestType/bRequest/wValue/wIndex` ✓
+3. 若参数不同（例如本机要求 `wIndex = 0x0` 而 mt76 传了 `MT_VEND_REQ_...`），
+   一次修改即可让全部寄存器访问恢复正常 ✓
+
+**这是今晚找到的最有价值的一块拼图。**
