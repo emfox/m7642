@@ -1869,3 +1869,46 @@ mstar: mt7615_start: set_pm -> -110
   也可用 `mt76_usb.m7642_mcu_dbg=1` 从命令行在 probe 期就打开；
 * `ifconfig wlan0 up` 最坏情况是**阻塞 20 s** 后返回 `-ETIMEDOUT`，机器不会死 ⟹ 可以放心在
   一个会话里跑、另一个会话观察。
+
+## 50. 2026-11-29 18:3x：固件provenance搞清了——厂方文件与 mainline 格式不同
+
+### 50.1 主线**是**支持 MT7663 的（这点已确认，不是我们移植的）
+
+```c
+#define MT7663_ROM_PATCH    "mediatek/mt7663pr2h_rebb.bin"   /* mt7615/mt7615.h:51 */
+#define MT7663_FIRMWARE_N9  "mediatek/mt7663_n9_rebb.bin"    /* :52 */
+MODULE_FIRMWARE(MT7663_ROM_PATCH);                            /* mt7615/usb.c:272 */
+```
+
+`mt7615/usb.c` 里有 `mt7663u_rr/wr/rmw/copy` ⟹ MT7663 是作为 **mt7615 的 USB 子驱动**支持的；
+我们只是 `--with-wifi` 打开 `CONFIG_MT7663U/MT76_USB`，`wlan0` 就出来了。
+
+**我们真正在做的是平台层**：`ehci-mstar`、USB PHY/上电时序、`usb_dma_pool`（0x23400000, no-map）、
+固件供给 —— 这些上游都没有。
+
+### 50.2 固件来源对不上（关键）
+
+| 文件 | 官方 linux-firmware | 我们原来那份 | 厂方 /vendor/firmware |
+|---|---|---|---|
+| n9 补丁 | 335072 B `a438b960…` | 445800 B `4fdb777b…` | — |
+| pr2h 补丁 | 77824 B `5e4d2f8a…` | 278558 B `05756a5a…` | — |
+| eeprom | 3265 B | **1536 B `74eb2ca8…`** | **`EEPROM_MT7663.bin` 1536 B** |
+
+厂方 eeprom 正好 1536 B ⟹ **我们原来那三件套是厂方（MTK 私有驱动）的固件**，不是 mainline 要的格式。
+
+### 50.3 两种固件的表现（实测）
+
+| 固件 | `wlan0 up` 结果 | MCU |
+|---|---|---|
+| 厂方那套（原） | `Connection timed out`（20 s 后） | 下载成功、`fw_state=3`，随后**所有命令沉默** |
+| 官方那套 | `Input/output error`（立即） | **首条命令 `0x10` 就超时** ⟹ `mcu init never completed` |
+
+⟹ 厂方固件给 mainline 是"格式糊过去、跑不起来"；官方固件才是对的方向，但还有别的问题。
+
+### 50.4 下一步
+
+用官方固件（`wifi13`/`wifi14`）时，查 `0x10` 这条命令的 `send ret`：
+
+* `send ret != 0` ⟹ USB bulk OUT 在下载之后失败（端点 stall/复位问题）；
+* `send ret == 0` 但无响应 ⟹ 固件首条命令没被处理（供电/时钟/复位时序，或需要 vendor 特定的
+  `mt7663pr2h` 加载顺序）。
