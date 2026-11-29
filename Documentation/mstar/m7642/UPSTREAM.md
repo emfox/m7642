@@ -6379,3 +6379,32 @@ cat /tmp/probe-trace →  enter / register_device -> 0 / (没有 legacy scan 行
 3. 用文件追踪记录每次启动的 `misc`/`fw_state`/`running` 值，找出失败时的差异。
 
 这才是有意义的下一个目标 —— 因为它决定了后面所有验证能不能做。
+
+### 122.11 又一个观测陷阱：`wlan0` 已经是 UP，`start` 的追踪却不见了
+
+```
+ls /sys/class/net/            →  eth0 lo sit0 wlan0
+cat /sys/class/net/wlan0/flags →  0x1002      ← IFF_UP|IFF_BROADCAST|IFF_MULTICAST
+```
+
+⟹ **接口已经是 UP 状态** ✓ 说明 `mt7615_start()` **确实跑过**（否则不会 UP）✓
+但 `/tmp/probe-trace` 里没有 `wait_mcu:` 那一行 ✗
+
+**最可能的解释**：`start` 在**启动过程中**就被调用了（不是我的 `ifconfig` 触发的），
+而那时 `/tmp` 可能还不存在 / 或追踪写入失败 ✗
+
+### 122.12 结论
+
+这一晚我反复在"验证手段"上栽跟头，这里又是一个：
+**接口状态（UP）证明代码跑了，但追踪文件没记下来** ✗
+
+下一次要做的不是继续加追踪，而是**先解决"启动期就没有 /tmp"的问题**：
+* 把追踪写到 **initramfs 根（ramfs，一直存在）**，例如 `/trace`，而不是 `/tmp` ✓
+* 或让 `/init` 在挂载 `/tmp` 之后再加载 wifi 模块（顺序调整）✓
+
+### 122.13 今晚到此的确定结论（不受上述影响）
+
+1. **USB 栈已解决**：端点不再 halt、不再需要 `usb_clear_halt`（异步有序发送）✓
+2. **固件下载可用**：`FW_SCATTER` 走 ep4 ✓
+3. **厂方 1188 字节 legacy CID 3 扫描请求被固件接受**（`-> 0`）✓
+4. 剩余障碍：MCU 初始化的间歇性失败 + 追踪落盘时机 ✗
