@@ -3293,3 +3293,48 @@ mstar: firmware load failed (-5), retrying once
 1. 把当前的三个探针（`start()` 里的 `mcu_ops/phys0/chandef` 指针、`adopt_fw=1` 默认）
    **打进镜像**刷一次，直接看接管路径里哪个指针为 NULL；
 2. 目标不变：先让 `UP=0` 稳定，再验证扫描（`hw_scan req` 的 `n_channels`）。
+
+## 78. 2026-11-29 22:3x：**启动日志可读了**（关键基础设施）；`UP=0` 已达成；`CHANNEL_SWITCH` 仍在 USB 层失败
+
+### 78.1 基础设施：`/init` 现在把启动日志落盘
+
+环形缓冲只有 ~8 秒，之前所有 boot 期 trace 都被冲掉，导致反复靠猜。现在 `/init` 在 shell 模式下：
+
+```sh
+dmesg > /tmp/boot-dmesg.txt      # 早期快照
+sleep 25; dmesg > /tmp/boot-late.txt   # 覆盖 WiFi 加载/probe 之后
+```
+
+实测 `/tmp/boot-late.txt`（125 KB）里能看到完整过程：
+
+```
+wifi-load: done: 20 modules
+mt7663u 1-1:1.2: Parsing tailer Region: 3
+mt7663u 1-1:1.2: override_addr = 0x00118000, option = 3
+mstar: mcu rsp cmd=0x3eed want_seq=12 got_seq=12 eid=237      ← 初始化期间 MCU 全程应答
+```
+
+（那些 `Workqueue: phy0 mt7663u_init_work` 是我们自己 `dump_stack()` 探针的输出，不是警告。）
+
+### 78.2 本次冷启动：`ifconfig wlan0 up` → **`UP=0`** ✅
+
+### 78.3 但扫描仍然不通，且失败层次变了
+
+```
+ps | grep -c wpa_supplicant   → 1        （supplicant 在跑）
+dmesg | grep -c "mcu cmd 0x8ed" → 79     （CHANNEL_SWITCH 被反复发送）
+mstar: mcu cmd 0x8ed send ret -110       （★ 提交阶段就是 -110）
+mstar: mcu cmd 0x8ed len 76 data a1a100020309005100000...
+```
+
+注意：我们已经把 `mt7615_mcu_set_chan_info()` 改成 `wait_resp=false`，所以这里的 `-110`
+**不是"等应答超时"，而是 `mcu_skb_send_msg`（USB 提交）本身返回 -ETIMEDOUT**。
+
+⟹ 下一层的怀疑对象变成 **USB 提交路径**：`mt76u_tx_queue_skb` 里 `usb_submit_urb()` 返回 -110，
+说明端点/URB 状态不对（例如 EP 在 reset 后处于 halt，或我们的端点映射把命令发到了错误的 EP）。
+
+### 78.4 下一步
+
+1. 在 `mt76u_tx_queue_skb` 里打印 `usb_submit_urb()` 的返回值与管道号（`usb_pipeendpoint(urb->pipe)`）；
+2. 若确认是 EP halt，则需要在初始化后 `usb_clear_halt()`；
+3. 同时打印 `out_ep[]` 全部 6 个端点号，核对命令端点是否被映射到 0x08（之前见过 `out0=0x8`）。
