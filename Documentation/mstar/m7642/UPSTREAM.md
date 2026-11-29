@@ -7131,3 +7131,36 @@ sleep 70; printf 'cat /out\n' | nc -q 12 <tv> 2323
 
 **注意**：`rmmod` 顺序必须是依赖的反序（`mt7663u` → `mt7663_usb_sdio_common` → `mt7615_common`）✗
 否则会报 "Module is in use" ✓
+
+### 127.9 推送成功，但 `rmmod` 挂住 —— 这本身就是证据
+
+**推送验证通过** ✓
+
+```
+wget -q -O /lib/modules/7.3.5+/mt7615-common.ko http://192.168.10.100:8099/mt7615-common.ko
+→ WGET=0
+→ -rw-rw-r-- 123592 /lib/modules/7.3.5+/mt7615-common.ko    （与编译产物一致 ✓）
+```
+
+**但重载失败**：
+
+```
+rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common
+→ 无输出（挂住）
+```
+
+⟹ `rmmod` **挂住** ⟹ 模块的某个 worker 卡住，内核不肯卸载 ✗
+—— 这与 §127.5 的判断**完全一致**：**有一个 worker 卡住了** ✓✓
+
+### 127.10 这轮的确切收获
+
+1. **模块推送流程成立** ✓（HTTP + wget，不刷机，几十秒完成）
+2. `rmmod` 挂住 = "有 worker 卡住" 的**独立证据** ✓（不需要 `/trace` 也能证明）
+3. 但要定位**是哪个** worker，需要在**干净启动**后加追踪观察（因为现在模块卸不掉 ✓）
+
+### 127.11 下次开工（明确三步）
+
+1. IR 断电 → 若落到 Android 则刷 `wifi101`（含全部修复 + `mac_work` 追踪 ✗ 需要重刷以包含新模块）
+   —— 或用 §127.8 的推送流程：**开机后先推模块再 `insmod`**（新启动没有旧模块占用 ✓）
+2. `printf 'cat /trace\n' | nc -q 10 <tv> 2323` —— 看 `mac_work enter` 是否有对应的 `exit`
+3. 若没 exit ⟹ 在 `mac_work` 内部逐段加追踪，找出卡在哪条 MCU 命令
