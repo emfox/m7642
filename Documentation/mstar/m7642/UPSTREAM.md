@@ -103,3 +103,39 @@ ncr@0x00=0  IMR=0x1fff  RBQP=0                ← MAC 完全没被初始化
 
 > 注：`macb1`–`macb3` 三发都以 `NO RETURN` 结束（机器挂住，需断电恢复），但介质里 `/init` 的记录完整，
 > 结论可用。恢复流程照 `RULES.md` §6。
+
+## 9. Spike 进度 2（2026-11-29 07:2x–08:2x，macb1–macb19）
+
+### 9.1 已解决：probe 根本不跑
+
+| # | 问题 | 判据 | 修法 |
+|---|---|---|---|
+| 1 | 节点没有 `reg` | sysfs 里设备名是 `ethernet@1f204000`（没有总线 ID），macb 拿不到 IORESOURCE_MEM | 加 `reg` |
+| 2 | `reg` 只写了 2 个 cell | 设备名变成 `1f20400000001000.ethernet`（父总线 64 位寻址） | `reg = <0x0 0x1f204000 0x0 0x1000>` |
+| 3 | 缺 `clocks` | macb 的 `pclk/hclk` 是必需的 | 根节点加 `fixed-clock`（放进 `soc` 里不会被 populate） |
+| 4 | DMA 地址语义 | `dma-ranges` 的 0x20000000 正是厂商的 `MIU0_BUS_BASE`：**总线地址 = PA − 0x20000000** | 把 emac 节点放进带 `dma-ranges` 的 bus 节点（照抄 USB 窗口的做法） |
+
+修完 1–4 之后 **macb 真的开始 probe 了**。
+
+### 9.2 当前卡点：probe 把总线锁死
+
+* 探针（DRAM 段标记页 0x2308f000）最后记录的是 **偏移 0x194 = `GEM_RXLENGTHCNT`（GEM 统计块）**；
+* 访问器已把 ≥0x100 的偏移**钳位**（不真正访问），所以死点在"取统计值"之后，
+  更可能是统计/PHY/`register_netdev` 路径，而不是那一次读；
+* `hw_is_gem()` 用 **raw readl** 读 `MACB_MID`，绕过平台访问器 ⟹ 只能在 probe 里清
+  `MACB_CAPS_MACB_IS_GEM`（已做），但锁死依旧；
+* 锁死是**总线级**的：连看门狗都不响（`NO RETURN` 需断电恢复），说明不是 oops。
+
+### 9.3 下一步（下一轮直接照做）
+
+1. 在 `macb_probe` 里**逐段**放段标记（mii_init 前后、`register_netdev` 前后），
+   段标记写 DRAM 且**只在成功路径**写，配合"死机后看门狗重启→下一发 /init 报段号"；
+2. 若确认死在统计路径：临时摘掉 `.ndo_get_stats64`/统计读取（MACB 模式下应当只读 0x00–0x40）；
+3. 若确认死在 PHY：直接给 `mii_bus` 用最小实现（我们已知内部 PHY 在 MDIO addr 0，
+   厂商驱动用 `MDev_EMAC_mdio_read/write` 走同一 MAN 寄存器）。
+
+### 9.4 顺带的两条工程结论（已写进 RULES 候选）
+
+* `/init` 收尾时**不要 disarm 看门狗**：`sw_reset()` 不成功时它就是唯一兜底（本轮之前所有
+  `NO RETURN` 都是因为提前 disarm）；
+* DRAM 里写的"跨复位记号"**不可靠**（复位会丢缓存行），别拿它做门控；要跨复位传信息就用介质。
