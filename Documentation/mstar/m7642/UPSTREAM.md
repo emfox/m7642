@@ -6184,3 +6184,42 @@ stdout 在某些情况下不刷新）。
 
 **下次开工建议**：先把 shell 换成"文件命令 + 文件结果"模式（§120.25），
 再取那个决定性数据。否则每次都要和 shell 搏斗。
+
+### 120.27 shell 其实是好的；真正的问题是 **`ifconfig wlan0 up` 会挂住**
+
+验证：
+
+```
+printf 'echo test123; ls /tmp | head -3' | nc -q 10 2323
+→ test123 / boot-dmesg.txt / boot-late.txt / probe-trace      ✓ shell 完全正常
+printf 'cat /tmp/probe-trace; echo END' | nc -q 10 2323
+→ enter / register_device -> 0 / END                          ✓ 读文件正常
+```
+
+而：
+
+```
+printf 'ifconfig wlan0 up; echo UP=$?' | nc -q 50 2323   → 无输出（命令没返回）
+printf 'ifconfig wlan0 up &' ...                          → 后台跑，40 秒后仍未打印探针
+```
+
+⟹ **`ifconfig wlan0 up` 现在会长时间阻塞（>50 s），`mt7615_start()` 里的探针因此没跑到** ✗
+
+### 120.28 很可能是异步有序发送带来的副作用
+
+`m7642_ord_worker()` 里每条 URB 都 `wait_for_completion_timeout(..., 1*HZ)`，
+而 `up` 期间会发几十条命令 + 其中 `0x8ed` 每次都超时 1 秒 ⟹ **累计几十秒** ✗
+之前同步 `usb_bulk_msg` 时 `0x8ed` 也是 1 秒超时，但那时 `clear_halt` 重试让流程更快失败 ✓
+
+**修法**：把 `0x8ed` 的等待预算降到 100–200 ms（它本来就不该等），
+或对 `CHANNEL_SWITCH` 直接**跳过发送**（固件不认它，发了也没用）。
+
+### 120.29 下一轮第一件事
+
+```c
+/* mt7615_mcu_set_chan_info() 或发送前 */
+if (cmd == MCU_EXT_CMD(CHANNEL_SWITCH))
+	return 0;      /* 固件不支持这条命令，跳过，避免每次阻塞 */
+```
+
+这样 `up` 应该能在几秒内完成，探针也就能跑到了 ✓
