@@ -7015,3 +7015,50 @@ printf '/etc/wifi-test.sh; cat /out\n' | nc -q 60 <tv> 2323
 ```
 
 **注意**：模块与脚本都可以推（§126.1），只有内核/`init` 才需要刷机 ✓
+
+## 127. 2026-11-30 07:2x：**`stop` 也挂住** —— 不只是 `start`
+
+### 127.1 自测结果（脚本已推到板上运行，未刷机 ✓）
+
+```
+== start
+Terminated
+Terminated
+== down rc=143            ← ifconfig wlan0 down 被 SIGKILL 杀掉（20 秒未完成）
+== ctrl:                  ← 空：supplicant 没创建 socket
+Failed to connect to non-global ctrl_ifname: wlan0
+== scan rc=255
+```
+
+### 127.2 结论
+
+* **`ifconfig wlan0 down` 也挂住** ✗（20 秒没返回，被 `-s KILL` 杀掉）
+* ⟹ 不只是 `mt7615_start()`，**`mt7615_stop()` 同样阻塞** ✗
+* `wlan0` 因此处于坏状态 ⟹ supplicant 无法 attach ⟹ 扫描全失败 ✗
+
+### 127.3 这指向"共享资源死锁"
+
+`start` 与 `stop` 都挂 ⟹ 不是某条 MCU 命令的问题，而是**两者共享的某个东西**卡住了：
+
+| 候选 | 说明 |
+|---|---|
+| `dev->mt76.mutex` / `mt7615_mutex_acquire()` | 若某处获取后没释放（例如早退路径漏了 `mt7615_mutex_release`），后续一切都会挂 ✗ |
+| `dev->mcu_work` | 我们的有界轮询不再等它，但**它可能仍在跑**并持有锁 ✗ |
+| `mt76_worker` | `mt76_worker_disable/enable` 若配对失败会挂 ✗ |
+
+**最可疑**：`mt7615_mutex_acquire()` —— 之前为了调试加过若干 `goto out` / 提前 `return`，
+有可能漏掉 `mt7615_mutex_release()` ✓✓
+
+### 127.4 下一步（一次代码审查即可）
+
+审查 `mt7615_start()` / `mt7615_stop()` 里**每一条 `return` / `goto out`** 是否都经过
+`mt7615_mutex_release(dev)`：
+
+```c
+out:
+	mt7615_mutex_release(dev);
+	return ret;
+```
+
+`start()` 里 `if (!mt7615_wait_for_mcu_init(dev)) return -EIO;` 这行**在 acquire 之前** ✓ 没问题；
+但 `mt7615_wait_for_mcu_init()` 内部若自己取了锁又没放，就会造成后续全挂 ✗ —— 需要核实。
