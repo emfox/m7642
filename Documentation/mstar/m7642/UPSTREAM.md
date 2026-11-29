@@ -1827,3 +1827,45 @@ ifconfig: SIOCSIFFLAGS: Connection timed out
 
 * 前者 ⟹ mt76u 的初始化顺序/alt-setting 问题；
 * 后者 ⟹ `ehci-mstar` 对这个设备的高速 IN 处理有问题（对照厂方 `CONFIG_USB_EHCI_MSTAR` 实现）。
+
+## 49. 2026-11-29 18:2x：RX URB 其实是通的；卡点是"设备不回 PM_STATE"
+
+### 49.1 修正上一节的判断
+
+把 URB 跟踪改成**命令行开关**（`mt76_usb.m7642_mcu_dbg=1`）后，probe 期就能看到：
+
+```
+m7642: rx urb #5 status 0 len 32
+...
+m7642: rx urb #10 status 0 len 40
+m7642: mcu rx len 36 head 240000e000...
+```
+
+⟹ **USB IN 通路正常**，固件下载与最初几条 MCU 命令（`0x2`、`0x3eed`、`0x47ed`）都有收发。
+§48 里"0 个 RX URB"是因为参数是在那些完成事件**之后**才打开的，判断错误，特此更正。
+
+### 49.2 真正的卡点
+
+```
+[  111.58] mt7663u 1-1:1.2: Message 000007ed (seq 14) timeout
+mstar: mt7615_start: set_pm -> -110
+```
+
+`wlan0 up` 期间**没有任何 RX URB 完成** ⟹ 设备对 `0x7ed`（`MCU_EXT_CMD(PM_STATE)`）这条命令
+干脆不回应，而它在下载期是通的。
+
+### 49.3 两个可查的方向
+
+1. **固件不匹配**：我们 initramfs 里的 `mt7663_n9_rebb.bin` / `mt7663pr2h_rebb.bin` / `mt7663_eeprom.bin`
+   是从别处取的；这台机器的厂方内核用的是 Android 分区里那一份。若版本不匹配，MCU 可能
+   "部分命令能跑、PM_STATE 不认" ⟹ **先用 adb 把 Android 的固件拉下来比对 md5/大小，换成同一份**。
+2. **debugfs 缺失**：`mount -t debugfs` 报 `No such device` ⟹ 内核没编 `CONFIG_DEBUG_FS`，
+   而 mt76 的内部状态（`fw_state`、MCU 队列统计）都在 debugfs 里 ⟹ 下一发把 `DEBUG_FS` 打开。
+
+### 49.4 会话与流程（本轮已稳定）
+
+* 双 shell `tcp/2323` + `tcp/2324`，各自 respawn；
+* `echo 1 > /sys/module/mt76_usb/parameters/m7642_mcu_dbg` 可**在线**开关 URB 跟踪，
+  也可用 `mt76_usb.m7642_mcu_dbg=1` 从命令行在 probe 期就打开；
+* `ifconfig wlan0 up` 最坏情况是**阻塞 20 s** 后返回 `-ETIMEDOUT`，机器不会死 ⟹ 可以放心在
+  一个会话里跑、另一个会话观察。
