@@ -4298,3 +4298,48 @@ static DEFINE_MUTEX(m7642_usb_tx_lock);   /* 覆盖 bulk 发送 + halt 恢复 */
 1. 加 `m7642_usb_tx_lock`，把 `usb_bulk_msg` + `usb_clear_halt` 一起锁住；
 2. 观察 halt 频率是否下降、`operstate` 是否终于变 up；
 3. 若仍不行，再回到"扫描请求格式"。
+
+## 100. 2026-11-30 00:1x：**阶段目标调整** —— 先把 USB 栈理清，与厂内核严格一致
+
+用户定的阶段目标：暂不追"扫描/关联"，**先把 USB 栈本身做对，行为与厂内核一致**。
+
+### 100.1 手上已有的对照材料
+
+`artifacts/disasm/` 里早已有厂方 EHCI 驱动的**内存 dump**：
+
+```
+ehci_hub_control.txt       (253 行 dump)
+ehci_hub_status_data.txt
+vendor-ehci_urb_enqueue.txt (191 行 dump)
+ehci_probe.asm
+```
+
+新增工具 `tools/host/dump2asm.py`：把 dump 转成二进制再反汇编（ARM64）。
+
+### 100.2 第一项对照结果：`urb_enqueue`
+
+```
+tools/host/dump2asm.py artifacts/disasm/vendor-ehci_urb_enqueue.txt \
+                       artifacts/disasm/vendor-ehci_urb_enqueue.asm
+→ 3000 bytes, 757 行汇编, 47 处调用
+```
+
+检查其中的寄存器写入偏移：`124/128/120/96/88/92/412/416…` —— 全部是 **QH/qTD 结构体字段偏移**，
+**没有任何额外的 EHCI 寄存器访问** ⟹ 与 mainline `ehci_urb_enqueue()` 的行为应当一致 ✓
+
+### 100.3 待对照清单（按重要性）
+
+| 项 | 材料 | 状态 |
+|---|---|---|
+| `urb_enqueue` | vendor dump 已转换 | ✅ 无额外寄存器操作 |
+| `hub_control`（端口复位/电源） | `ehci_hub_control.txt` | ⏳ 待转换对照 |
+| `hub_status_data`（端口变更） | 已有 `.asm` | ⏳ 待读 |
+| `probe`（初始化寄存器序列） | `ehci_probe.asm` | ⏳ 待读 |
+| PHY 驱动行为 | `phy-mstar-m7642-usb2.c` vs 厂方 | ⏳ 无厂方源码，只能靠 dump |
+| DMA pool / `setup_local_mem` | 我们的实现 | ⏳ 待查 |
+
+### 100.4 下一步
+
+1. 转换并读 `ehci_hub_control`，逐项比对端口复位/电源/使能位；
+2. 读 `ehci_probe.asm`，核对初始化时写入的寄存器序列；
+3. 把差异整理成清单，逐条在我们驱动里补齐/加 quirk。
