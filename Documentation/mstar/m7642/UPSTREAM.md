@@ -1121,3 +1121,37 @@ mstar: ablation -- probe stops after macb_init_dflt      ← 消融点（现已�
 把 eth0 UP 时进入的 `macb_open()`。
 
 下一轮：在 `macb_mii_init()` 之后再放一个消融点，同样只跑一发，继续二分。
+
+## 33. 2026-11-29 14:1x–14:2x：消融二分 —— 死点在 `macb_mii_init()` 之后
+
+### 33.1 三段消融（每段一发，段标记页与黑匣子一致）
+
+| 消融位置 | 结果 | 说明 |
+|---|---|---|
+| `macb_init_dflt()` 之后 | ✅ 启动（macb80） | probe 走到 init_dflt 完成 |
+| `macb_mii_init()` 之后 | ✅ 启动（macb82），日志有 `macb_mii_init ok` | 又前进一段 |
+| **完全不加消融** | ❌ 挂（macb81、macb83，各两发） | 死点在这一段之后 |
+
+⟹ 已经走通：`clk_init` → `configure_caps` → XIU16 映射 → INTC 解屏蔽 → `macb_init_dflt()`
+→ `macb_mii_init()`。剩下 `macb_mii_init()` 到 `/init` 之间只有 **`register_netdev()`** 和
+周围几行。
+
+### 33.2 为什么判断不是 `macb_open()`
+
+挂死的镜像**一条记录都没有**（`/init` 完全没跑）⟹ 死在 `/init` 之前，
+而 `macb_open()` 是 `/init` 把 eth0 UP 时才触发的 ⟹ 暂时排除它。
+
+### 33.3 探针顺带证实的两件事
+
+```
+mstar: IER 0x0 -> 0x0 (delay bits on), delay_status=0x0
+```
+
+* 经 XIU16 路（≥0x100）读 **0x108**（delay 状态）**没有锁总线**，返回 0 ✓
+* `IER`(0x28) 读回 0 是**预期**的：此时 MAC 还没使能（`mac_link_up` 才写 IER）
+
+### 33.4 下一轮
+
+在 `register_netdev()` **之后**再加一个消融点（一发即可判定）：
+* 若启动 ⟹ 死点确实在 `register_netdev()` 内部；
+* 若仍挂 ⟹ 死点在 `macb_open()`，此时 `macb_open()` 里已布好四条 `pr_err`，能直接看停在哪。
