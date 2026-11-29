@@ -2156,3 +2156,9 @@ ifconfig: SIOCSIFFLAGS: Connection timed out      ← 20 s MCU 超时
 在 `mt7615_init_hardware`/`mt7615_mcu_init` 的每一步打点（模块热更新即可），
 看清"哪条命令是最后一次得到响应的"，然后与厂方驱动 `wlan_mt76x3_usb.ko` 的
 反汇编流程比对（该 .ko 已存在 `~/coding/m7642-build/vendor-drv/`）。
+
+### 55.4 补充：HTTP 服务的正确起法
+
+`python3 -m http.server 8099 &` 若在子 shell 里启动，命令结束就被回收，板上 `wget` 会一直挂着。
+应当 `(cd <dir> && setsid python3 -m http.server 8099 >/dev/null 2>&1 &)`，并用
+`curl -sI http://127.0.0.1:8099/<file>` 先在主机侧确认可访问。
