@@ -3011,3 +3011,38 @@ mstar: wait_for_mcu_init: running=0
 ⟹ 下一轮要么：
 1. 查冷启动时 `mcu_init` 偶尔不完成的原因（探针已在模块里，冷启动一次就能看到卡在哪一步）；
 2. 或让 USB probe 在"芯片已通电"时也跑一遍 `mt7615_mcu_init()`（热 reload 才可用，迭代会快很多）。
+
+## 71. 2026-11-29 22:0x：三处 "fire-and-forget" 修复 + 热 reload 仍卡在 init work
+
+### 71.1 三处同类问题（固件只收不回，驱动却等）
+
+| 命令 | 位置 | 后果 | 状态 |
+|---|---|---|---|
+| `PM_STATE_CTRL (0x7ed)` | `mt76_connac_mcu_set_pm` | `up` 卡 20 s 后失败 | ✅ 已改 `wait_resp=false` |
+| `CHANNEL_SWITCH (0x8ed)` | `mt7615_mcu_set_chan_info` | **信道从未切过去** ⟹ 扫不到 beacon | ✅ 已改 `wait_resp=false` |
+| `RESTART_DL_REQ` | `mt7615_mcu_restart` | 热 reload 时 `mcu init` 直接失败 | ✅ 已改 `wait_resp=false` |
+
+另外把 `mt7663u_mcu_init` 里"等芯片清除 FW_PWR_ON 位"的 500 ms 放宽到 3 s 并改成非致命
+（这条在冷启动也会走，是"时好时坏"的候选原因）。
+
+### 71.2 但热 reload 仍不行
+
+`rmmod`/`insmod` 后：
+
+```
+mstar: wait_for_mcu_init: running=0
+（没有 "mstar: mcu_init: ..." 行，也没有 "FW_PWR_ON still set"）
+```
+
+⟹ `mt7663u_init_work` → `mt7663u_mcu_init()` 这段**没有执行到**（否则至少会打印上面两类之一）。
+可能原因：`ieee80211_queue_work(hw, &dev->mcu_work)` 在 reload 时没有被调度，或
+`mt7663u_mcu_init` 在更早的地方返回。
+
+### 71.3 结论与下一步
+
+* **冷启动可用但概率性**（成功过 2 次 `UP=0`），热 reload 目前不可用；
+* 因此每次实验都要 `reboot`，而且有失败概率 —— 这是当前效率的主要瓶颈；
+* 下一步优先级：
+  1. 在 `mt7663u_init_work` / `mt7663u_mcu_init` 入口各加一条打印，确认 work 是否被调度；
+  2. 若没被调度，就在 `mt7663u_probe` 末尾显式 `ieee80211_queue_work()` 一次；
+  3. 稳定后再回到扫描（`hw_scan req` 的 `n_channels` 探针已在 `mt76-connac-lib.ko` 里）。
