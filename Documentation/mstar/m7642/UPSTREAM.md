@@ -5670,3 +5670,53 @@ halTxUSBSendCmd:
 * 14 个假设已排除
 * **剩下的最可信差异就是"同步 vs 异步发送"**（本节）
 * 下一步若继续，应实现 §116.3，并用文件追踪验证
+
+## 117. 2026-11-30 03:1x：**异步发送让端点 halt 完全消失** —— 但初始化因此失败
+
+### 117.1 结果
+
+把 MCU 命令改成异步提交（`usb_submit_urb` + 完成回调，**不等待**）后：
+
+| 指标 | 同步 `usb_bulk_msg` | **异步提交** |
+|---|---|---|
+| `bulk ep` 失败次数 | 10–11 | **0** ✓✓ |
+| `async send status` 失败 | — | **0** ✓ |
+| `operstate` | down | down |
+| 初始化 | 成功（`UP=0`） | **失败**（`Failed to initialize driver interface`）✗ |
+
+⟹ **端点 halt 的根因是"同步阻塞发送"** ✓✓✓
+这是今晚 14 个假设之后第一个真正消除现象的改变 ✓
+
+### 117.2 为什么初始化反而失败
+
+异步化后 `mt7663u_mcu_send_message()` **立刻返回 0**，而上层
+`mt76_mcu_skb_send_and_get_msg()` 会认为"已发出、正在等应答"。
+问题在于：
+
+* 我们把数据 `kmemdup` 到自己的缓冲 ✓（不会被上层释放影响）
+* 但**发送与随后读应答之间存在竞态**：设备可能还没收到命令，主机就开始等应答，
+  某些初始化命令依赖严格顺序（例如 `PATCH_START` → 数据 → `PATCH_FINISH`）⟹ 次序被打乱 ✗
+
+### 117.3 正确的做法（下一轮）
+
+厂方的结构是"**入队 + 单线程顺序发送 + 完成回调**"，不是"随意异步"。所以应该：
+
+1. 保持 **URB 异步提交**（这是消除 halt 的关键）✓
+2. 但用**一个 FIFO 队列 + 单个提交者**保证顺序（每次等前一个 URB 完成再提交下一个）✓
+3. 调用者在 `mt76_mcu_skb_send_and_get_msg()` 里等**应答**（逻辑不变）✓
+
+也就是"**异步但不乱序**"—— 这既保留了"不长期阻塞"的好处，又恢复顺序保证。
+
+### 117.4 本次改动的代码位置
+
+`mt7615/usb_mcu.c`：
+
+```c
+bool m7642_async_send = true;      /* 开关，默认开 */
+module_param_named(async_send, m7642_async_send, bool, 0644);
+
+static int m7642_submit_async(struct usb_device *udev, int ep, const void *data, int len);
+static void m7642_async_complete(struct urb *urb);
+```
+
+（`usb_fill_bulk_urb` + `URB_NO_TRANSFER_DMA_MAP` + 完成回调里 `usb_free_urb`/`kfree`）
