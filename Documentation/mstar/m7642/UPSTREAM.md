@@ -5411,3 +5411,39 @@ grep -c "one-off HIF" /tmp/wifi-load.txt   → 0     ← 打印仍没执行
 **下一步**：先解包 `m7642-wifi77.img` 验证模块，再决定。若模块是新的，
 就在 `mt7663u_probe()` 入口、`register_device` 之前、`error:` 标签处各加一条打印，
 把路径钉死。
+
+### 114.16 三层确认结论：模块新、镜像新、代码仍不执行
+
+```
+cpio 里 lib/modules/7.3.5+/mt7663u.ko  → 00:38 构建，strings 命中 "one-off HIF" ✓
+刷入镜像 m7642-wifi77.img              → 该 cpio 打进去的 ✓
+/tmp/wifi-load.txt 含 "N9 Firmware"    → 捕获成功 ✓
+"one-off HIF" 仍为 0                   → 代码没执行 ✗
+```
+
+⟹ 唯一自洽的解释：**`mt7663_usb_sdio_register_device()` 在创建 netdev 之后返回了错误**，
+于是 `goto error`，probe 走不到第 217 行 —— 而 `wlan0` 已经存在，所以从外部看"一切正常" ✗
+
+### 114.17 下一轮（一次就能定死）
+
+在 `mt7663u_probe()` 里加三条打印：
+
+```c
+	pr_err("mstar: probe enter\n");                       /* 入口 */
+	ret = mt7663_usb_sdio_register_device(dev);
+	pr_err("mstar: register_device -> %d\n", ret);        /* 返回值 */
+	if (ret)
+		goto error;
+	/* … 现有 HIF 复位 … */
+error:
+	pr_err("mstar: probe error path %d\n", ret);          /* 错误路径 */
+```
+
+再配合已修好的 `/tmp/wifi-load.txt`，一次刷机就能看清 probe 的实际走向。
+
+### 114.18 若假设成立的后果
+
+如果 `register_device` 真的返回错误，那么**我们的驱动其实一直处在半失败状态**：
+netdev 建起来了（所以 `wlan0`、`ifconfig up` 都正常），但 probe 的后半段
+（包括本该做的初始化）**从未执行** ⟹ 这足以解释"端点一上来就带病" ✓
+且与"厂方启动期做 HIF 复位，我们没做"的推测完全吻合 ✓
