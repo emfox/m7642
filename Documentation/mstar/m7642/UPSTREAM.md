@@ -1777,3 +1777,53 @@ MCU 响应走 **USB bulk IN**。所以优先查 USB 收包路径：
    DMA 是否真的一致（`dma-ranges`/总线地址）；
 2. 看是否只有 **IN** 方向坏：OUT（我们发命令）显然通，RX 偶发超时；
 3. 对照厂方内核的 `CONFIG_USB_EHCI_MSTAR` 参数（是否有 `PORTSC`/`INSNREG` 差异）。
+
+## 48. 2026-11-29 18:1x：双 shell 到位；WiFi 的根因方向锁定在 **USB IN 传输永不完成**
+
+### 48.1 双会话（用户要求，已实现）
+
+`/init` 现在起**两个独立 supervisor**：`tcp/2323` 与 `tcp/2324`，各自 respawn 自己的 `nc -l`。
+实测两个端口可同时连：
+
+```
+== 2323 OK: PORT-2323 eth0 lo sit0 wlan0
+== 2324 OK: PORT-2324 eth0 lo sit0 wlan0
+```
+
+这直接救了后面那次实验：一个会话在跑 `ifconfig wlan0 up`（阻塞 20 s），另一个照常看日志、`kill`。
+
+### 48.2 `wlan0 up` 的真实行为（不是死机）
+
+```
+mstar: mt7615_start enter
+mstar: mt7615_start: mcu_init ok
+mstar: mt7615_start: set_pm -> -110        ← -ETIMEDOUT，20 s 后返回
+ifconfig: SIOCSIFFLAGS: Connection timed out
+```
+
+⟹ 之前判定的"卡死整机"其实是**一次 20 s 的 MCU 超时**，机器一直活着。
+
+### 48.3 MCU 收不到响应：**不是某条命令，而是 IN 传输根本没完成**
+
+* 固件下载本身走 USB 成功（N9 起来了：`fw_state=3`）；
+* 之后**所有** MCU 命令都超时（`Message 000007ed (seq 14) timeout`、`set_pm -> -110`）；
+* 把 URB 跟踪做成**运行时开关**后（`echo 1 > /sys/module/mt76_usb/parameters/m7642_mcu_dbg`，
+  模块名是 `mt76_usb`，不是 `mt76`），跑 `wlan0 up` 期间统计：
+
+```
+---RXURB---
+0
+```
+
+⟹ **`mt76u_rx` 的完成回调一次都没触发**（不是"数据为空"，是 URB 从不完成）。
+
+设备侧事实：`/sys/bus/usb/devices/1-1/speed = 480`（High Speed），
+数据接口 `1-1:1.2` 的端点为 `ep_04..ep_09`（OUT）+ **`ep_84`、`ep_85`（IN）**。
+
+### 48.4 下一步
+
+在 **EHCI 侧**加计数（`ehci_urb_enqueue` / `complete()` 对 ep 0x84 的提交与完成次数），
+判断是"URB 没提交"还是"提交了但控制器不产生完成事件"：
+
+* 前者 ⟹ mt76u 的初始化顺序/alt-setting 问题；
+* 后者 ⟹ `ehci-mstar` 对这个设备的高速 IN 处理有问题（对照厂方 `CONFIG_USB_EHCI_MSTAR` 实现）。
