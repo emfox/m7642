@@ -7801,3 +7801,44 @@ printf 'grep "rr 0x9830" /out\n' | nc -q 12 <tv> 2323
 
 **下次直接把 `mtk_usb_vendor_request` 的四个参数从反汇编里逐条读出来** ✓
 这是个纯静态工作，不需要板子 ✗
+
+### 133.4 厂方 `mtk_usb_vendor_request` 的调用约定（反汇编原文）
+
+```asm
+9e3ec: ldr  x0, [x19, #8]         ; x0 = udev
+9e3f0: mov  w3, w20               ; requesttype（由调用者传入）
+9e3f4: mov  w8, #0x3e8            ; timeout = 1000
+9e3f8: mov  w7, w21               ; size
+9e3fc: mov  x6, x28               ; data（kmalloc 的缓冲）
+9e400: mov  w5, w26               ; index
+9e404: ldr  w1, [x0]              ; udev->devnum
+9e408: mov  w4, w25               ; value
+9e40c: mov  w2, w24               ; request
+9e410: str  w8, [sp]              ; timeout
+9e414: lsl  w1, w1, #8            ; pipe = devnum << 8
+9e418: orr  w1, w1, #0x80000000    ; | USB_DIR_IN  （← 固定 IN）
+9e41c: orr  w1, w1, w23, lsl #15   ; | (epnum << 15)
+9e420: bl   usb_control_msg
+```
+
+要点：
+* **pipe 手工拼**：`0x80000000 | (ep << 15) | (devnum << 8)` ✓ 对这个函数 `ep = 0` ⟹ 全为 IN 方向 ✓
+* `request / requesttype / value / index` **全部由调用者传入** ✓ ⟹ 需要再往上一层看调用者 ✗
+* `timeout` 硬编码 **1000 ms** ✓（我们改了但没效果，已回退 ✓）
+
+### 133.5 一个更可能的解释
+
+失败的偏移 `0x1140 / 0x22f0 / 0x9830` **都不是 mt76 的命名寄存器** ✗
+它们更像 **EEPROM/efuse 或 MCU 共享区的偏移** ✗
+这类访问在厂方驱动里走的是**另一套命令**（`wlanQueryMcU` 之类），
+而非普通的 vendor register read ✓
+
+⟹ mt76 用 `mt76_rr()` 去读这些地址，本身就是**用错了通道** ✗
+（这也能解释为什么"等更久"无效：请求类型不对，固件不会答 ✓）
+
+### 133.6 结论与下一步
+
+* **超时不是原因** ✓ 已回退 300 ms ✓
+* 这些地址需要**另一条访问路径**（MCU 查询 / efuse 读）✗
+* 下一步应查：`mt7615_eeprom_load()` 里是否用 `mt76_rr()` 读了不该用它的区域 ✗
+  （`0x9830` 附近正是 mt7615 的 **efuse** 窗口 ✗）
