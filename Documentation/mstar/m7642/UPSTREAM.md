@@ -6408,3 +6408,45 @@ cat /sys/class/net/wlan0/flags →  0x1002      ← IFF_UP|IFF_BROADCAST|IFF_MUL
 2. **固件下载可用**：`FW_SCATTER` 走 ep4 ✓
 3. **厂方 1188 字节 legacy CID 3 扫描请求被固件接受**（`-> 0`）✓
 4. 剩余障碍：MCU 初始化的间歇性失败 + 追踪落盘时机 ✗
+
+### 122.14 追踪已可靠（ramfs `/trace`），但 `mt7615_start` 这次没被调用
+
+```
+$ cat /trace
+enter
+register_device -> 0
+END
+```
+
+* 追踪**确实保住了**（写 ramfs 不受 `/tmp` 挂载时机影响 ✓ 这个修法有效）
+* 但 `ifconfig wlan0 up` 之后**仍然没有 `wait_mcu:` 行** ⟹ `mt7615_start()` 没被调用 ✗
+* 而 `ifconfig wlan0 up` 本身阻塞 >60 秒 ✗
+
+⟹ 阻塞点**在 `mt7615_start` 之前**：可能是 `ifconfig` 的 netdev ioctl 路径，
+或者 `wlan0` 当时已处于 UP（无 state change，不进 `start`）✗
+
+### 122.15 下一轮（明确、可执行）
+
+1. 用 `ip link` 或 `cat /sys/class/net/wlan0/flags` **先确认当前是否已 UP**；
+2. 若已 UP：`ifconfig wlan0 down` 再 `up`，强制走一次 `start`；
+3. 若未 UP 且 `up` 阻塞：在 `mt7615_start()` **入口**（第一行）加 `/trace` 写入，
+   确认它到底有没有被调用 —— 这是唯一能把"没调用"和"调用了但没走到"分开的办法。
+
+### 122.16 今晚可交接的最终状态
+
+**已解决并有证据**
+* USB 栈：端点不再 halt（`bulk ep` 0 次）、不再需要 `usb_clear_halt`
+   —— 手段：MCU 发送改为"FIFO 队列 + 单提交者 + 异步 URB"（源自厂方 `glUsbSubmitUrb`）
+* 固件下载：`FW_SCATTER` 必须走 ep4
+* `wlan0` 能创建、能 UP（多次 `UP=0`）
+* **厂方 1188 字节 legacy CID 3 扫描请求被固件接受**（`legacy scan 1188B -> 0`）
+
+**未完成**
+* `mt7615_start()` 的触发/`wait_for_mcu_init` 稳定性（间歇性）
+* 扫描出 BSS、关联、DHCP、ping
+
+**工具改进（都已固化）**
+* `tools/host/dump2asm.py`：厂方 dump → 汇编
+* 追踪写 **ramfs `/trace`**（不要写 `/tmp`）
+* `init` 的 shell 加了 60 秒超时，避免一条卡住的命令拖死整个 shell
+* **`init.c` 必须手工编译**（`build-image.sh` 不会重编它）
