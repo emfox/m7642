@@ -1966,3 +1966,48 @@ MAC 地址会随 eeprom 变化（`B8:AB:62:09:23:7C` ↔ `00:0C:43:26:60:00`）�
   说明固件被加载后 **N9 没有真正进入运行态**；
 * 下一步优先：用 `mt76` 的 debugfs（需要 `CONFIG_DEBUG_FS`，下发改内核时加上）读 `fw_state`，
   或者把 `mt7615_mcu_fw_log_2_host`/`MCU_CMD(FW_SCATTER)` 的返回值打出来，确认固件启动的最后一步。
+
+## 52. 2026-11-29 19:0x：静态分析排除"固件"分支——厂方文件与 mainline 命名文件**逐字节相同**
+
+### 52.1 证据链（都不需要启动 Android）
+
+项目里早先从前厂方镜像提取的目录已经给出了答案：
+
+```
+fw-mt7663/WIFI_RAM_CODE_MT7663.bin     = 445800 B  md5 4fdb777b…
+fw-mt7663/mediatek/mt7663_n9_rebb.bin  = 445800 B  md5 4fdb777b…   ← 相同
+fw-mt7663/mt7663_patch_e2_hdr.bin      = 278558 B  md5 05756a5a…
+fw-mt7663/mediatek/mt7663pr2h_rebb.bin = 278558 B  md5 05756a5a…   ← 相同
+```
+
+而厂方驱动模块 `wlan_mt76x3_usb.ko`（2.55 MB，MTK 自家驱动，非 mt76）里的字符串是：
+
+```
+mt%x_patch_e%u_hdr.bin        →  mt7663_patch_e2_hdr.bin
+%s%x.bin  /  %s%x_E%u.bin     →  WIFI_RAM_CODE_MT7663.bin
+```
+
+⟹ **厂方用的就是这两个内容**，只是文件名不同。**"固件版本/来源不对"这个分支可以彻底排除**：
+我们最初那份就是厂方固件，一字不差。
+
+### 52.2 因此剩下的可能性只有两类
+
+1. **加载握手**：mainline 的 `mt7615_load_patch` / `mt7615_load_n9` / `mt7615_firmware_state`
+   与厂方驱动的时序不同（例如 patch 分段大小、`PATCH_FINISH` 的写法、`FW_STATE` 轮询点）；
+2. **传输层**：我们这边 USB bulk 的短包/零包语义、URB 长度，导致固件镜像"看起来下载完"
+   但芯片端校验/跳转失败。
+
+### 52.3 现在的工作流（本轮已验证，能支撑上面两类排查）
+
+* WiFi 栈是**模块**：`make modules` → `nc` 推 `.ko` → `rmmod/insmod`（一轮约 10 秒，**不刷机**）；
+* 固件/eeprom 同样可以 `nc` 推到 `/lib/firmware/mediatek/`，再 reload 驱动；
+* 已在板上实测：`lsmod` 20 个模块、`wlan0` 出现、MAC 随 eeprom 变化（证明 eeprom 生效）。
+
+### 52.4 下一步
+
+1. 在 `mt7615_load_patch`/`load_n9`/`firmware_state` 里加 `pr_err`（**模块**重编 + 推送即可），
+   把每一步的 URL/长度/返回值/轮询结果打到 dmesg；
+2. 与厂方驱动 `wlan_mt76x3_usb.ko` 的对应流程对比（它有符号表，可反汇编看 `mt7663_patch` 的
+   分段大小与 `PATCH_FINISH` 的写法）；
+3. 若确认是分段/短包问题，优先核对 `usb_dma_pool` 与 EHCI 对 **非 page 对齐、非 512 整数倍**
+   传输的处理。
