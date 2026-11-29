@@ -3927,3 +3927,55 @@ set_pm wait_resp=false         →  UP=0 took=0s
 ### 90.5 当前镜像
 
 `wifi55`：全部上游语义 + 两个真修复（端点排序、`FW_SCATTER` 走 ep4），已验证 `UP=0`（21 s）。
+
+## 91. 2026-11-29 23:3x：**"请求应答"的位一直是对的** —— 排除"缺少 ACK 模式"
+
+### 91.1 检查结果
+
+`struct mt7615_mcu_txd` 里有专门的应答请求字段：
+
+```c
+	u8 set_query;     /* MCU_Q_SET / MCU_Q_QUERY / MCU_Q_NA */
+	u8 ext_cid;
+	u8 ext_cid_ack;   /* ★ 请固件回 ACK */
+```
+
+`mt7615_mcu_fill_msg()` 里：
+
+```c
+	mcu_txd->ext_cid = FIELD_GET(__MCU_CMD_FIELD_EXT_ID, cmd);
+	if (mcu_txd->ext_cid || (cmd & __MCU_CMD_FIELD_CE)) {
+		mcu_txd->set_query = (cmd & __MCU_CMD_FIELD_QUERY) ? MCU_Q_QUERY : MCU_Q_SET;
+		mcu_txd->ext_cid_ack = !!mcu_txd->ext_cid;      /* ← 恒为 1（ext 命令） */
+	}
+```
+
+`CHANNEL_SWITCH` 是 ext 命令（`ext_cid = 8`）⟹ `ext_cid_ack = 1` **已经是"请应答"模式** ✗
+固件仍然不回 ⟹ 这条也排除了。
+
+（UNI 命令则是 `uni_txd->option = MCU_CMD_UNI_EXT_ACK;`，同理默认请求应答。）
+
+### 91.2 排除清单更新（6 条）
+
+| # | 假设 | 结论 |
+|---|---|---|
+| 1 | 载荷字段错 | ❌ 同载荷前 3 发成功 |
+| 2 | 超时太短 | ❌ 300 ms / 5 s 一致 |
+| 3 | 端点映射错 | ❌ 排序后仍如此 |
+| 4 | 应答无人读取 | ❌ 两种端点配置都在消费 |
+| 5 | 固件崩溃 | ❌ 无 coredump/assert |
+| 6 | 缺 ACK 请求模式 | ❌ `ext_cid_ack` 恒为 1 |
+
+### 91.3 剩下的方向（都需要对照厂方实现）
+
+* 厂方在 `usb_bulk_msg` 前后是否访问 `MT_UDMA_*`/`MT_MCU_*` 寄存器（例如清 MCU 命令队列、写"命令序号"）；
+* 固件是否要求 **先读走上一条的应答** 才处理下一条（信用式流控）——我们读应答的路径是
+  `mt76_mcu_skb_send_and_get_msg` 的等待队列，若恰好漏掉了某条应答，后续就会一直错位。
+
+### 91.4 建议的下一步实验（单变量）
+
+在 `mt7615_mcu_fill_msg()` 里把 `ext_cid_ack` 强制为 **0**（不请求应答），只发不等，
+观察是否所有命令都能连续发出且芯片不再 NAK：
+
+* 若 ✓ ⟹ 说明固件在"要应答"模式下会卡住（自身 bug），厂商驱动可能也没请求 ACK；
+* 若 ✗ ⟹ 与本条无关，回到寄存器对照。
