@@ -5956,3 +5956,34 @@ grep -c "ordered send timeout" /tmp/wifi-load.txt             → 0
 
 **下一轮第一件事**：把这段探针改成写 `/tmp/probe-trace`，再重跑。
 （这是今晚反复踩的同一个坑，必须固化到"每次加打印时都用文件"的习惯里。）
+
+### 120.7 决定性线索：**`mt7615_init_work()` 启动时不运行**
+
+`wifi86`（探针改为写 `/tmp/probe-trace`，已验证可靠）：
+
+```
+$ cat /tmp/probe-trace
+enter
+register_device -> 0
+```
+
+⟹ `legacy scan req` 一行**没有出现** ⟹ **`mt7615_init_work()` 并没有在 probe 之后运行** ✗
+
+这说明它是由别的事件触发的（很可能是 `ifconfig up` → `mt7615_start()` → 队列 work），
+而不是 probe 的一部分 ✓
+
+### 120.8 这对今晚的结论有何影响
+
+* 之前那些"init_work 里的命令失败"（`set_eeprom`、`del_wtbl_all`、`set_rts_thresh`）
+  都发生在 `up` 时，而不是 probe 时 ✓ 与日志时间戳吻合；
+* 同理，之前的"一次性 HIF 复位放在 init_work 不生效"也就解释得通了（它没跑）✗
+
+### 120.9 下一轮：把探针放到**一定会跑**的位置
+
+`mt7615_start()`（`main.c`，`ifconfig up` 时必走）✓ 用同样的文件写方式，
+发送 legacy CID 3 的空扫描请求，看返回值：
+
+* `0` ⟹ 命令被接受（只是不等应答）✓ 说明 legacy 命名空间可用 ⟹ 继续实现完整请求
+* `-110` ⟹ 被拒 ✗ 说明需要完整 1188 字节结构，或这也不是正确命令
+
+这一步只改一行位置，却能给出决定性答案 ✓
