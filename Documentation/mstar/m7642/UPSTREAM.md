@@ -1438,3 +1438,44 @@ eth0: present, left DOWN on purpose (m7642_nonet=1)
 * **C 线**：`net93` 那类镜像就是本方案的载体（LAN 已通），加上驻留+命令服务即可；
 * **B′ 线**：等 shell 能用后，再回头查 `macb_open()` 里"`macb_alloc()` 之前就挂"的死点，
   那时可以直接在板子上跑 `dmesg`、读寄存器，不必再靠消融镜像二分。
+
+## 40. 2026-11-29 15:2x：能不能挂 `/system`？——配置档有，但那是个**已知会挂死**的路径
+
+### 40.1 先纠正我自己的一个错误
+
+我先 grep 了 `--with-net` 生成的 `.config` 就断言"内核没有 EXT4"，这是错的：
+`mk-config.sh` 里有专门的档位
+
+* `--with-ext4`：加 `CONFIG_EXT4_FS`（**实验性**）
+* `--with-fs`：`EXT4_FS + TMPFS + QUOTA`（挂载实验用）
+
+**但**脚本里写明为什么它**不在基线**里：
+
+```
+# ext4 is EXPERIMENTAL on this port (mount() hangs -- see emmc.md), so it is NOT
+# part of the emmc1 baseline
+```
+
+### 40.2 文档里的实测结论（`emmc.md`）
+
+| 实验 | 结果 |
+|---|---|
+| `mount tmpfs` | 立即返回 `EINVAL` |
+| `mount ext4`（无设备） | 立即返回 `ENODEV` |
+| `mount(p22 system, ext4, ro, noload)` 读 `build.prop` | ❌ **NO RETURN（挂死）** |
+| `mount(p22 system, ext4, ro)`（无 noload） | ❌ **NO RETURN** |
+
+⟹ **挂 `/system` 不是缺一个编译开关，而是这条路径本身在本移植上会挂死**
+（`emmc.md` 第 561 节起有完整记录；早先"任何 mount 都挂死"的结论已被部分撤回，
+但真正挂 system 分区那两次都是 NO RETURN）。
+
+### 40.3 所以在线调试的可行路线排序
+
+1. **内置 TCP 命令服务**（已完成，`init.c` 里约 150 行，编译通过）：
+   不依赖任何文件系统/外部二进制，命令有 `dmesg / cat / ls / w / ifconfig / reboot / exit`，
+   `m7642_shell=1` 时 `/init` 驻留不交接。**先把它跑通**。
+2. **修 ext4 挂载**（独立项目级 bug）：修好之后可以 `mount -o ro /dev/mmcblk0p22 /vendor`，
+   直接借用 `/vendor/bin/busybox`（1.19.2，文档已确认存在），一下子就有几百个 applet
+   （`sh`/`telnetd`/`dd`/`nc`…）。注意 Android 的 adbd 仍然不现实（bionic 动态链接 +
+   property service + SELinux），busybox 才是现实目标。
+3. busybox 静态二进制（若能从设备 pull 下来）放进 initramfs，作为第 1 条的增强。
