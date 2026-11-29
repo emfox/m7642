@@ -3387,3 +3387,32 @@ mstar: mt7615_start: mcu init never completed
 * `/tmp/boot-late.txt`（启动 25 秒后 dump 的完整 dmesg）现在可靠可读，是排查的主要依据；
 * 启动时 HTTP 取模块已**默认关闭**（标记文件 `/etc/m7642-fetch-kmods` 存在才开启），
   避免旧模块覆盖镜像内容 ⟹ 镜像成为唯一来源，行为可复现。
+
+### 79.5 `0x01` 是哪条命令
+
+```
+MCU_CMD_TARGET_ADDRESS_LEN_REQ = 0x01      ← ROM patch 下载的第一步
+MCU_CMD_FW_START_REQ           = 0x02
+MCU_CMD_PATCH_START_REQ        = 0x05
+MCU_CMD_PATCH_FINISH_REQ       = 0x07
+MCU_CMD_PATCH_SEM_CONTROL      = 0x10
+```
+
+⟹ 阻塞点是 **`TARGET_ADDRESS_LEN_REQ`**（告知固件"补丁打到哪个地址、多长"）。
+它在固件下载的**最开始**，且**必须拿到应答**（应答里带目标地址），所以不能简单改成
+fire-and-forget——但可以：
+
+1. 把它自己的 MCU 超时调大（当前全局 5 s，实测 1 s 就返回 `-110`，说明走的是 bulk 的
+   1 s 超时，不是 MCU 超时）；
+2. 失败后**重试 2~3 次**（冷启动时偶发失败，重试很可能过）；
+3. 或者先发一次 `MT_CMD_SET`/`PWR_ON` 让固件进入可下载态再发它。
+
+### 79.6 当前链条（已确认的部分）
+
+```
+驱动加载 ✅ → 固件下载开始 ✅（tailer/override_addr 都打印过）
+端点映射 ✅（in 4/5, out 4..9，刚修）
+TARGET_ADDRESS_LEN_REQ ⚠️ 偶发 1 s bulk 超时 → 整个 mcu_init 失败
+```
+
+下一轮优先：给这条命令加重试（`mt7615_load_patch` 里），这是"抖动"最可能的消除办法。
