@@ -1349,3 +1349,50 @@ writel_relaxed(skb->len,  bp->regs + (M7642_TCR_REG << 1));
    Android 的 pstore 能读）——这是不依赖 adb 的通道；
 2. 修 `probeRW.ko` 的加载/输出问题（先 `rmmod`、确认 `insmod` 返回值、看 `dmesg`）；
 3. 若都不行，退回"带消融的镜像"继续把 probe 之后的代码逐段验证，接受无法观测全量 probe。
+
+## 38. ★★★ 2026-11-29 15:0x：macb **probe 完整成功、`eth0` 注册成功**；挂死在 `macb_open()`
+
+### 38.1 判决实验（`m7642_nonet=1`）
+
+给 `/init` 加了一个实验开关：接口存在时**不把它 UP**（于是驱动的 `ndo_open` 不会被调用），
+然后照常 dump 日志并交接。这样镜像一定会正常启动，结果可观测。
+
+`macb92` 实测（boot 287，一次通过）：
+
+```
+eth0 mac=2c:e0:32:54:eb:a8 carrier=- speed=-                  ← 接口存在
+mstar: macb_probe enter, node=ethernet@1f3a4200
+mstar: macb_clk_init ok (pclk=0)
+mstar: configure_caps ok
+mstar: XIU16 mapped (window NOT programmed)
+mstar: IER 0x0 -> 0x0 (delay bits on), delay_status=0x0
+mstar: INTC SPI 9 unmasked (0xffff -> 0xfdff)
+mstar: macb_mii_init ok
+mstar: register_netdev -> 0                                   ← 注册成功
+eth0: Cadence MACB rev 0x00000000 at 0x1f3a4200 irq 13 (2c:e0:32:54:eb:a8)
+eth0: present, left DOWN on purpose (m7642_nonet=1)
+```
+
+⟹ **macb 的 probe 走完、`eth0` 注册成功**（B′ 验收三条中的前两条达成）。
+
+### 38.2 由此确定的死点
+
+同一次构建，**UP 就挂、不 UP 就启动** ⟹ 挂死在 **`macb_open()`**：
+`macb_alloc_rings()`（DMA）→ `macb_init_buffers()`（写 RBQP/TBQP）→ `macb_reset_hw()`
+→ `phylink_start()`（fixed-link）→ `macb_mac_link_up()`（NCR/IER 使能）。
+
+### 38.3 下一轮：在 `macb_open()` 内逐段二分
+
+`macb_open()` 里已经布好四条 `pr_err`（enter / alloc_rings / init_buffers / reset_hw），
+配合 `m7642_nonet=1` 的"可控启动"能力，可以逐段加消融并始终拿到可观测结果。
+
+静态上最可疑的两处：
+
+1. **0x1c 被我们写成 0**：macb 把 TX 环基址写 0x1c，而本机 0x1c 是 `REG_ETH_BUFF`，
+   我们改成写 0 —— 于是 MAC 的 TX 环基址**从未被编程**；若硬件在 `NCR.TE` 使能后
+   立刻从 0 取描述符，就会**总线锁死**；
+2. `macb_reset_hw()` 对 `TSR/RSR` 写 `-1`、`PBUFRXCUT` 写 0、`IDR` 写 `-1`，
+   其中 `0x44`(PBUFRXCUT) 在本机是 WOL 寄存器。
+
+修法方向：`TX_SINGLE_FRAME` 下**不要**让 macb 去编程 TX 环，并在 `NCR` 里只置 `RE`
+（不置 `TE`），因为我们的 TX 走 TAR/TCR，不需要环。
