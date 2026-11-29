@@ -4871,3 +4871,45 @@ mstar: ase test before=0x5 after=0x25
 
 最直接的验证：在**提交 bulk URB 之后**立刻读 USBCMD，若仍是 `0x5`，
 就在 glue 里显式补一次 `CMD_ASE`（并记录原因），看端点 halt 是否随之消失。
+
+## 110. 2026-11-30 00:6x：强制 PSE|ASE **没有**改变 halt 频率 —— 该差异不是根因
+
+### 110.1 实验
+
+在延迟快照里把 `USBCMD` 永久置成 `|0x30`（PSE|ASE），复刻厂方的状态：
+
+```
+mstar: ase test before=0x5 after=0x25
+mstar: usbcmd forced to 0x35
+```
+
+### 110.2 结果
+
+```
+bulk ep 失败次数        : 10
+retry ep -> 0 成功次数  : 10
+operstate               : down
+rx_packets              : 0
+```
+
+与未强制时（也是 10/10）**完全一致** ⟹ **PSE/ASE 不是端点 halt 的根因** ✗
+
+### 110.3 目前的对照结论（USB 阶段）
+
+| 差异项 | 是否根因 | 依据 |
+|---|---|---|
+| `urb_enqueue` 行为 | 否 | dump→asm 无额外寄存器操作 |
+| `hub_control` 位定义 | 否 | 标准 EHCI 位 |
+| 寄存器偏移/映射 | 否 | 裸写-读回验证（§109） |
+| `USBCMD` 的 PSE/ASE | **否** | 本轮实测（强制后无变化） |
+| `USBSTS` 私有位 `0xe000` | 未测 | 厂方有、我们没有；含义未知 |
+| 端口寄存器 `0x48`（`0x9000` vs `0x2000`）| 未测 | 可能对应 PHY 速率/使能，**值得下一步查** |
+| PHY 驱动 / DMAPool | 未查 | 仍是最可疑的区域 |
+
+### 110.4 下一步
+
+1. **`0x48` 端口寄存器差异**：厂方 `0x9000`、我们 `0x2000`。若按 EHCI 语义，
+   `0x1000`=PP（端口电源）；厂方 `0x9000` = PP + bit15，我们 `0x2000` = bit13。
+   两者都"有电"但**位组合不同** —— 需要对照 PHY 文档或厂方 dump 语义确认；
+2. PHY 驱动（`phy-mstar-m7642-usb2.c`）与厂方行为对比；
+3. `usb_dma_pool` / `setup_local_mem` 的配置核对。
