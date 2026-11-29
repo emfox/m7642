@@ -6125,3 +6125,24 @@ printf 'tail -5 /tmp/probe-trace\n' | nc -q 20 192.168.10.61 2323
 
 这一轮四次尝试连接板子都拿不到输出，没有产生新的技术结论。
 诚实记录：**不是分析卡住，是环境（常驻 shell）不可靠**。
+
+### 120.22 shell 处于"半死"状态（连得上但无输出）
+
+```
+printf 'echo HI'        | nc -q 3  2323  → 无
+printf 'echo HI'        | nc -q 3  2324  → HI ✓
+printf 'ifconfig wlan0 up' | nc -q 45 2324 → 无输出（命令本身成功时也无输出，不能判断）
+printf 'cat /tmp/probe-trace; echo MARK' | nc -q 12 2324 → 连 MARK 都没有 ✗
+```
+
+⟹ 2324 能接受连接、偶尔回一条，但执行器基本不再产出输出 ✗
+这是 `/init` 里 `busybox nc -l -e /bin/sh` 的已知脆弱点：**每个连接 fork 一个 shell，
+若上一条命令没退出（例如 `ifconfig wlan0 up` 卡在 MCU 等待里），后续连接就会挂住** ✓
+
+### 120.23 结论：需要一次干净的重启 + 更稳的 shell 用法
+
+今晚反复被这个困住。**下次开工前建议先改进 `/init`**：
+把 `nc -l -e /bin/sh` 换成**一次性执行**（`nc -l -e /bin/sh -c '...'`）或
+增加**超时**（`timeout 30 nc -l ...`），避免一个卡住的命令拖死整个 shell ✓
+
+这样后续调试才不会被环境反复打断。
