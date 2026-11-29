@@ -6274,3 +6274,41 @@ struct {
 
 按 §121.3 实现 `mt7615_mcu_scan_legacy()`，挂到 `mt7615_hw_scan`，
 并用文件追踪记录返回值；然后 `wpa_cli scan` / `iw` 看能否列出 AP ✓
+
+## 122. 2026-11-30 04:2x：**决定性数据拿到了：`legacy scan 1188B -> 0`**
+
+### 122.1 结果
+
+把探针移到 `mt7615_start()` 最开头（`wait_for_mcu_init` 之前，无条件执行）后，
+`wifi93` 首次 `ifconfig wlan0 up`：
+
+```
+$ cat /tmp/probe-trace
+enter
+register_device -> 0
+legacy scan 1188B -> 0        ← ★
+```
+
+### 122.2 含义
+
+**厂方布局的 1188 字节 legacy CID 3 扫描请求被固件接受了** ✓
+（返回 `0` = 发送成功、没有超时；而 `0x8ed` 那条总是 `-110` 超时 ✗）
+
+这是今晚第一个**"命令被接受"**的扫描尝试 ✓
+
+### 122.3 为什么之前一直读不到
+
+探针原先在 `mt7615_wait_for_mcu_init()` **之后**，而这条路径在这几次启动里
+经常返回 `-EIO`（"mcu init never completed"）⟹ 探针从未执行 ✗
+移到函数开头后立即取到 ✓
+
+### 122.4 下一步
+
+命令被接受，接下来要验证**是否真的扫描并产生 BSS**：
+
+1. 让 `mt7615_hw_scan()` 走这条 legacy 路径（而不是 UNI `hw_scan_req`）；
+2. 观察 `mt76: mt7615: scan done` / `SCAN_DONE` 事件，以及 `wpa_cli scan_results` 是否有 AP；
+3. 若命令被接受但无结果，则需补齐 §121 里空着的字段（152/154/156 的 dwell、
+   158/159 的标志、0x33C、尾部 1112/1120）。
+
+无论如何，**"发正确的内容"的第一步已经成立**：固件接受了这个请求 ✓
