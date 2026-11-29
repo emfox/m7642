@@ -2751,3 +2751,54 @@ wpa_supplicant -dd → "Received scan results (0 BSSes)" ×N（扫描完成、�
 2. 给 `mt76u_complete_rx` 的计数改成**每种 queue 各一个计数器**并打印周期统计，
    搞清 q0/q1 各自的真实流量；
 3. 若确认"收到了但被丢"，再回到 `RX_HDR_TRANS`/`rx_hdr_trans_blacklist` 的配置值。
+
+## 66. 2026-11-29 21:1x：厂方用**扫描请求 V2（1188 字节）**，我们发的是 76 字节的精简结构
+
+### 66.1 反汇编证据
+
+厂方 `wlan_mt76x3_usb.ko`：
+
+```
+scnSendScanReq:
+    ldrb  w0, [x0,#19]
+    tbnz  w0, #1, warn            ← 能力位判断
+    bl    scnSendScanReqV2        ← 直接走 V2
+```
+
+`scnSendScanReqV2` 里发送处：
+
+```
+mov  w7, #0x4a4        // 1188  ← 扫描请求缓冲区长度
+mov  w2, #1
+mov  w1, #3
+bl   wlanSendSetQueryCmd
+```
+
+⟹ 厂方的扫描请求是 **1188 字节的 V2 结构**（不是精简头 + 少量通道）。
+
+### 66.2 我们的实际情况
+
+```
+m7642: mcu cmd 0x8ed len 76 data 0101000203090051...
+```
+
+* 命令 `0x8ed`、**76 字节**；
+* 而固件对这条命令**从不回应**（`send ret -110`），扫描要么超时、要么"完成但 0 个 BSS"。
+
+⟹ 极可能：**这颗 E2 固件只认 V2 布局的扫描请求**，76 字节的旧格式被忽略。
+
+### 66.3 已确认排除的其他因素（本轮）
+
+| 假设 | 结果 |
+|---|---|
+| PM 电源态阻塞 | 已改成 fire-and-forget，`UP=0 took=0s` ✅ 但不是扫描的根因 |
+| offload 固件（uni 命令集） | `UP=1` ❌ |
+| EEPROM 的 DBDC 标志（单 band 被配成双 band） | 去掉 eeprom 文件（MAC 变 efuse 值 `B8:AB:62:09:23:7C`）后仍 0 结果 ❌ |
+| 射频完全没数据 | `rxskb` 计数显示扫描期间只有 `type=7 len=36` 的 MCU 应答，**没有任何数据帧** ✅ 与"固件没扫描"一致 |
+
+### 66.4 下一步
+
+1. 在 `mt7615_mcu_scan()` 里打印 `sizeof` 与中国结构关键字段，确认 mainline 的请求布局；
+2. 按厂方 V2 的 1188 字节布局重写 `mt7615_mcu_scan()` 的请求体（至少补足通道条目数组），
+   再测扫描；
+3. 若 V2 布局生效，后面的关联/`udhcpc`/`ping` 才有意义。
