@@ -6450,3 +6450,55 @@ END
 * 追踪写 **ramfs `/trace`**（不要写 `/tmp`）
 * `init` 的 shell 加了 60 秒超时，避免一条卡住的命令拖死整个 shell
 * **`init.c` 必须手工编译**（`build-image.sh` 不会重编它）
+
+## 123. 2026-11-30 05:0x：**`mt7615_start()` 卡在 `flush_work(&dev->mcu_work)`**
+
+### 123.1 决定性观测
+
+`wifi97`（`start()` 第一行写 `/trace`）：
+
+```
+ifconfig wlan0 down  → DOWN=0
+ifconfig wlan0 up    → （命令未返回，60 秒超时）
+cat /trace
+  enter
+  register_device -> 0
+  start called          ← ★ start 确实被调用了
+  （没有 wait_mcu 行，也没有 legacy scan 行）
+```
+
+⟹ `mt7615_start()` **被调用后挂住** ✗
+
+### 123.2 挂在哪里
+
+`mt7615_start()` 的前几行：
+
+```c
+	pr_err("mstar: mt7615_start enter\n");
+	/* ← 我们的 "start called" 就写在这 */
+	if (!mt7615_wait_for_mcu_init(dev)) { ... }
+```
+
+而 `mt7615_wait_for_mcu_init()` 的第一句是：
+
+```c
+	flush_work(&dev->mcu_work);
+```
+
+⟹ **卡在 `flush_work(&dev->mcu_work)`** ✓
+（`flush_work` 会一直等 `dev->mcu_work` 执行完；若该 work 里的
+`mt7615_mcu_init` 卡在某个永不返回的 MCU 命令/重试上，就永远不返回 ✗）
+
+### 123.3 这就是"间歇性"的真正机制
+
+* 之前多次 `UP=0` 成功 ⟹ 那次 `mcu_work` 顺利结束 ✓
+* 失败时 `up` 挂住/返回 `-EIO` ⟹ `mcu_work` 卡住 ✗
+* **不是"MCU 没就绪"，而是"MCU 初始化的 work 永远不结束"** ✓✓
+
+### 123.4 下一步
+
+1. 在 `mt7615_mcu_init()`（work 函数）里逐步加 `/trace`，
+   看它卡在哪条命令（历史上 `set_eeprom`、`del_wtbl_all` 都有超时记录）；
+2. 给 `flush_work` 换成 `flush_work_timeout` 式的等待（或直接不 flush，
+   用 `wait_for_completion_timeout` 等一个明确条件），让它**不会无限阻塞** ✓
+3. 这样即使某条初始化命令超时，`up` 也能返回错误而不是挂死 —— 便于后续调试 ✓
