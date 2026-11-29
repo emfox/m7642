@@ -891,3 +891,43 @@ handler 里"读 0x108 → 若有帧就排 `macb_rx()`"这一钩子（约 15 行�
 2. 若能翻转 ⟹ 去找那个对布局敏感的地址：候选是 eMMC 驱动的静态 DMA 缓冲/描述符表，
    或交接桩里写死的镜像内偏移；
 3. 修好之后再回头跑 B′ 的验收（macb probe → eth0 → ping）。
+
+## 27. ★★ 找到真正的元凶：breadcrumb 助手里的**无限递归**（2026-11-29 12:5x）
+
+### 27.1 缺陷
+
+```c
+static volatile u32 *m7642_stage_page(void)
+{
+	m7642_stage(0x41);	/* ← 我早先插标记时误插进来的两行 */
+	return (volatile u32 *)phys_to_virt(MSTAR_STAGE_PA);
+	m7642_stage(0x43);	/* ← 同上 */
+}
+```
+
+于是 `m7642_stage()` → `m7642_stage_page()` → `m7642_stage()` → … **无限递归**，第一次写 breadcrumb
+就栈溢出。**第一个 breadcrumb 恰好在 probe gate 里**，而 gate 只有在时钟检查通过后才会执行：
+
+* `.clk_init` 没挂 ⟹ probe 在时钟处失败 ⟹ **从不写 breadcrumb** ⟹ 启动正常；
+* `.clk_init` 挂上 ⟹ gate 执行 ⟹ 递归 ⟹ 挂死。
+
+⟹ 连续 6 个回合里"`clk_init` 一挂就挂"的因果，**完全是这个递归造成的假象**（§19/§24/§26 的
+相关推断全部作废，特此记录为教训：**先读代码，再谈规律**）。
+
+### 27.2 修复后的实测
+
+macb70（去掉递归 + 新增 bring-up 模块 + 扩展的保留区）：**两发都启动**（boot 244、245）✓
+
+### 27.3 仍未达成的部分
+
+`eth0: absent (errno=19)`，内核侧 7 条记录里没有 `macb stage` ⟹ **gate 仍然没执行**，
+即 macb 的 probe 还在 defer（`m7642_bblog_ready()` 条件未满足），或更早失败。
+`/init` 的记录被 eMMC 写路径的调试输出（`MMCDBG: __mmc_switch` 等）**淹没**，
+报告页也没读到，所以这一发的 probe 细节丢了。
+
+### 27.4 下一轮
+
+1. 让 `/init` 把 dmesg **过滤**成只保留 `macb|eth0|deferred|ethernet` 行写入黑匣子，
+   避免被 eMMC 噪声淹没（这是唯一的观测手段问题，不是驱动问题）；
+2. 用过滤后的镜像跑一发，看 macb 到底卡在 `clk`、`mii`、`irq` 还是 `register_netdev`；
+3. 顺手确认 gate 的 `-EPROBE_DEFER` 条件在当前 initcall 顺序下是否还会被重新触发。
