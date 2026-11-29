@@ -6077,3 +6077,28 @@ printf 'tail -4 /tmp/probe-trace\n' | nc -q 20 192.168.10.61 2323
 4. 扫描方向：厂方用 **legacy CID 3 + 1188 字节请求**，我们用 **UNI 0x16**（命名空间不对）
 
 **下次唯一待办**：拿到 `legacy scan(cid3) -> N`，据 N 决定实现路径。
+
+### 120.17 断电重启后落到 Android（不是我们的内核）
+
+```
+ping 192.168.10.61   → ok
+2323 / 2324          → closed      ← 我们的内核没在跑
+5555 (adb)           → open        ← 起的是 Android
+```
+
+⟹ IR 断电重启落到了 Android（recovery slot 里不是 `wifi87`，或启动选择变了）。
+
+**要回到我们的内核**：重新 `run-image.sh` 刷一发：
+
+```bash
+SKIP_PREFLIGHT=1 TV=192.168.10.61:5555 tools/host/run-image.sh wifi87
+```
+
+刷完 shell 会恢复（`wifi87` 里就是带探针的那版 ✓）。
+
+### 120.18 本轮结论
+
+* 板子可用，只是当前在 Android；
+* 探针代码已在 `wifi87` 镜像里 ✓（`mt7615_start()` 里发 legacy CID 3，写 `/tmp/probe-trace`）；
+* **下一步只需：刷 `wifi87` → `ifconfig wlan0 up` → `tail /tmp/probe-trace`**，
+  就能拿到那个决定性的 `legacy scan(cid3) -> N`。
