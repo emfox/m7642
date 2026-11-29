@@ -324,3 +324,45 @@ XIU32 base = 0x1f000000 + (0x1D21<<9) = 0x1F3A4200   /* 一个寄存器 = 一个
 * 已经在 spike 分支上验证到的**事实**（XIU32 光圈、内部 PHY 不在 MDIO、`config->init` 会顶掉默认初始化、
   probe 阶段日志通道）都可以直接用于 C；
 * 现在可以**停止在板子上试 macb**，把精力放回"把能跑的版本收紧成可上游的形态"。
+
+## 14. B 路线的最终判定：**无法做成"最小补丁集"**
+
+### 14.1 TX 环根本不在 Cadence 的位置
+
+厂方 HAL 的 TX 环寄存器（`TX_DESC_MODE` 那条路）：
+
+| 功能 | 厂方寄存器 | 上游 macb |
+|---|---|---|
+| TX 环基址 | `REG_RW32_LOW_PRI_TX_DESC_BASE` = **0x15E** | `MACB_TBQP` = **0x1C** |
+| TX 读指针 | `REG_RO16_LOW_PRI_TX_DESC_PTR` = 0x162 | `MACB_TBQP`（同一寄存器） |
+| 已排队数 | `REG_RO16_LOW_PRI_TX_DESC_QUEUED` = 0x164 | — |
+| 阈值/使能 | `REG_RW16_LOW_PRI_TX_DESC_THRESHOLD` = 0x166 | — |
+
+RX 环（`RBQP` 0x18）与 Cadence **一致** ✓，但 **TX 环是另一套寄存器块**（0x15E/0x162/0x164/0x166），
+而且厂方默认根本不走环 —— 默认是 **TAR(0x0C)/TCR(0x10) 单帧**提交。
+
+### 14.2 因此"glue + 极小补丁"不可能
+
+要 macb 驱动这颗 MAC，必须同时改：
+
+1. **RX**：跳过 SOF|EOF 判据（bit14 本机从不置位）、wrap 改读 `addr` bit1、帧长掩码 0x7FF；
+2. **TX**：把环基址从 `TBQP(0x1C)` 换成 `0x15E`、加阈值/排队寄存器、并把 `ctrl` 的
+   `TX_USED(bit31)/TX_WRAP(bit30)` 改成厂方的布局（wrap 在 bit14）——**或者**整条 TX 改成
+   TAR/TCR 单帧（macb 没有这种模式）。
+
+估计 300–500 行、且触及 macb 的收发主干；这种补丁上游不会接受，等于长期 fork。
+
+### 14.3 三条路的最终取舍
+
+| 路线 | 内容 | 上游可行性 | 代价 |
+|---|---|---|---|
+| **B（纯 glue）** | 只加 accessors + INTC 解屏蔽 | ❌ 数据面不通 | — |
+| **B′（glue + fork 数据面）** | 上面 §14.2 的 1+2 | ❌ 上游不会收（改主干） | 300–500 行 + 长期 rebase |
+| **C（精简独立驱动）** ← **建议** | 保留厂方数据面，改 XIU32 访问、DMA API、删冗余 | ✅ 作为新驱动、新 binding | 2–3k 行，自己维护 |
+
+### 14.4 已经为 C 攒下的资产（本轮及前几轮）
+
+* XIU32 光圈与 32 位访问方式（`0x1F3A4200`，`reg*2`）——**静态推导 + 硬件交叉验证**；
+* 内部 PHY（Albany）不在 MDIO 上，需经 RIU bank 访问；
+* `config->init` 类"替换而非追加"的坑（macb 特有的），以及 probe 阶段日志通道的实现；
+* 现成可跑基线 `m7642-net75-lan-baseline`（ping 通、纯中断、两跑一致）。
