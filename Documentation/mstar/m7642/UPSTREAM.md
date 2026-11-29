@@ -269,3 +269,58 @@ static int macb_init(struct platform_device *pdev, const struct macb_config *con
    `platform_get_irq(pdev, q)` 在多队列时可能拿不到第 2 个中断 ⟹ 先确认 `bp->num_queues` 是 1）。
 3. `peek-pa.sh` 目前不稳定（`insmod` 报 `File exists`、`probeRW.out` 不生成）；需要时改成
    "先 `rmmod`、单独一次 `insmod`、再单独 `cat`"，并把每步 rc 打出来。
+
+## 13. ★ 静态比对结论（2026-11-29 09:4x）：**B 需要"改 macb 的数据面"，已不是 glue**
+
+按"以能跑的厂方驱动为基准、逐项静态比对"的做法，把所有差异一次列清。结论是：
+**寄存器侧可以靠 glue 解决（已解），描述符/状态位侧不兼容 ⟹ 纯 macb glue 不可能工作。**
+
+### 13.1 寄存器侧：已彻底解决（静态推导 + 硬件吻合）
+
+厂方 HAL 有两套光圈：
+
+```c
+#define REG_EMAC0_BANK        0x1020   /* XIU16 */
+#define REG_EMAC0_XIU32_BANK  0x1D21   /* XIU32，且 XIU32_MODE 是打开的 */
+XIU16 base = 0x1f000000 + (0x1020<<9) = 0x1F204000   /* 每个 32 位寄存器 = 两个 32 位字，间隔 4 字节 */
+XIU32 base = 0x1f000000 + (0x1D21<<9) = 0x1F3A4200   /* 一个寄存器 = 一个 32 位字，地址 = base + reg*2 */
+```
+
+**交叉验证**：RBQP（reg 0x18）在 XIU32 上就是 `0x1F3A4200 + 0x30` —— 这正是早先扫描到
+`0x01100088`（RX 环指针）的位置 ✓。
+
+⟹ macb 的访问器必须是 **`readl/writel(base + offset*2)`，且 `reg` 指向 `0x1F3A4200`**。
+之前所有"寄存器读不到/写不进/锁死"都源于用了 `0x1F204000`（XIU16）配 16 位访问。
+
+### 13.2 描述符侧：**不兼容**（这是 B 的致命点）
+
+| 项 | macb（上游） | 这颗 MAC（厂方可跑版本，实测） | 兼容 |
+|---|---|---|---|
+| RX 完成位 | `addr` bit0（`RX_USED`） | `addr` bit0（`EMAC_DESC_DONE`） | ✅ |
+| RX wrap 位 | `ctrl` bit1 | **`addr` bit1**（`EMAC_DESC_WRAP`） | ❌ |
+| RX 帧长 | `ctrl & 0xFFF` | 第二字低 **11** 位（`& 0x7FF`） | ⚠ |
+| **RX SOF/EOF** | **`ctrl` bit14 与 bit15 必须都置位**，否则丢弃 | 实测 `0x0233f846`/`0x8003f040`/`0x8037f04e`：**bit14 从不置位** | ❌ **帧全被丢** |
+| TX 提交 | `TBQP`(0x1C) 环 + `ctrl` bit31（`TX_USED`） | 默认 **TAR/TCR 单帧**；TX 环寄存器在 **0x162**（`LOW_PRI_TX_DESC_PTR`） | ❌ |
+| TX wrap | `ctrl` bit30 | `ctrl` bit14（`EMAC_TX_DESC_WRAP`） | ❌ |
+
+也就是说：**macb 的 `gem_rx()`/`macb_rx()` 会丢掉每一个收到的帧**（SOF/EOF 判据不满足），
+而 TX 环的基址寄存器与 Cadence 的 `TBQP` 也不是同一个。
+
+### 13.3 结论与建议
+
+* **B（纯 macb glue）不可行**：要工作必须改 macb 的 RX/TX 描述符语义（完成位、SOF/EOF、
+  TX 环寄存器）——那是 fork 上游驱动，不是 glue，上游也不会接受。
+* **建议回到 C**：保留独立驱动，但把它**按静态分析结论收紧**：
+  1. 寄存器访问改成 **XIU32 单窗口 + 32 位**（更简单更快；现驱动是 XIU16 双半字，等效但更慢）；
+  2. 去掉厂方的 WoC/双队列/未用分支；
+  3. 用 DMA API（`dma_alloc_coherent` + `dma_map_single`）取代手写的线性映射 + cache 维护
+     （`dma-ranges` 的 0x20000000 与厂商 `MIU0_BUS_BASE` 一致，语义天然对上）；
+  4. 保留已验证的 RX 环/中断/内部 PHY 逻辑。
+* 这样上游化的形态是"**一个新的、精简的 mstar-emac 驱动**"（`drivers/net/ethernet/mstar/`），
+  而不是给 macb 打补丁。
+
+### 13.4 这条结论的价值
+
+* 已经在 spike 分支上验证到的**事实**（XIU32 光圈、内部 PHY 不在 MDIO、`config->init` 会顶掉默认初始化、
+  probe 阶段日志通道）都可以直接用于 C；
+* 现在可以**停止在板子上试 macb**，把精力放回"把能跑的版本收紧成可上游的形态"。
