@@ -7666,3 +7666,39 @@ dmesg | grep -E "mt7615_start|mstar: start|-> |up rc=" | head -30
 | 端点不再频繁 halt | ✅ 达成 |
 | 传输无异常 | ⚠️ **仅剩 `0x9830` 一个寄存器** |
 | 不再需要 `usb_clear_halt` | ✅ 达成 |
+
+### 132.6 `0x9830` 在 mt76 源码里没有直接引用
+
+```
+grep -rn "9830" --include=*.c --include=*.h .  → 只有 mt76x0/phy.c 里一个无关的数字
+grep -rn "mt76_rr(dev, 0x9..."                  → 无
+```
+
+⟹ **`0x9830` 不是我们代码里写死的地址** ✗ ⟹ 它是**算出来的** ✓
+
+可能的来源：
+* `base + index * stride`（例如 EEPROM/efuse 逐字读取 ✗）
+* 某个 `mt76_rr(dev, offset)` 的参数由上层计算 ✓
+
+### 132.7 下一步（定位这个读的调用点）
+
+在 `mt76_rr()` 里对 `offset == 0x9830` 打一次栈回溯（`dump_stack()` 或
+`__builtin_return_address(0)`），就能立刻知道是谁在读它 ✓
+
+```c
+u32 mt76_rr(struct mt76_dev *dev, u32 offset)
+{
+	if (offset == 0x9830) {
+		pr_err("mstar: rr 0x9830 from %pS\n", __builtin_return_address(0));
+	}
+	...
+}
+```
+
+这比继续猜寄存器名可靠得多 ✓（一次刷机或推 `mt76.ko` 即可）
+
+### 132.8 本轮结论
+
+* 1000 ms 修复**部分有效**：失败偏移从 6~7 个减到 **1 个**（`0x9830`）✓
+* 剩下的这个读**不是**固定的命名寄存器 ⟹ 需要栈回溯定位调用者 ✓
+* USB 栈判据：端点 halt ✅、`clear_halt` 不再需要 ✅、传输仅剩这一个读 ⚠️
