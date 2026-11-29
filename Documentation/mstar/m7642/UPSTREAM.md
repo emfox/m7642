@@ -7264,3 +7264,39 @@ sleep 75; printf 'cat /out\n' | nc -q 12 <tv> 2323
 **仍待办**
 * 用 `usb_unlink_urb` 版本做一次完整自测（配方见 §129.1）
 * 若 `down`/`up` 正常 ⟹ 回到扫描结果 → 关联 → DHCP → ping
+
+### 129.3 为什么"推模块"这次不管用：镜像里的旧模块先卡住了
+
+```
+wget … → W=0（两个模块都推上去了 ✓）
+rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common → 无输出（挂住）
+```
+
+⟹ 镜像里的 `mt7615-common.ko`（**不含 `usb_unlink_urb` 修复** ✗）在开机加载时就已跑起来，
+并且**已经卡住了一个 worker** ✗ ⟹ `rmmod` 挂 ✗
+
+**推论**：修复必须**编进镜像**才能生效一次 —— 因为开机那一刻跑的是镜像里的模块 ✗
+只有在"镜像已含修复"的前提下，后续迭代才能用推送 ✓
+
+### 129.4 所以最后一次刷机是必要的（之后就都能推了）
+
+`wifi102` 应包含：
+* `usb_unlink_urb` 修复（`mt7615-common.ko`）✓
+* `mac_work` 追踪 ✓
+* `/etc/wifi-test.sh` + `/out` 自测 ✓
+* 有界 mcu-init 等待 + legacy 扫描 ✓
+
+刷完后：**开机自测就会跑**，结果在 `/out`，一条命令取回 ✓
+再也**不需要**为"改模块"而刷机 ✓
+
+### 129.5 下次（最后一次刷机）
+
+```bash
+tools/host/build-image.sh linux-735-net wifi102
+SKIP_PREFLIGHT=1 TV=192.168.10.61:5555 tools/host/run-image.sh wifi102
+sleep 90; printf 'cat /out\n' | nc -q 12 192.168.10.61 2323
+```
+
+判据：
+* `== down rc=0` / `== up rc=0` ⟹ `usb_kill_urb` 修复生效 ✓
+* `/out` 的 `results:` 有 BSS ⟹ 扫描成功 ✓
