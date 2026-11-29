@@ -3338,3 +3338,52 @@ mstar: mcu cmd 0x8ed len 76 data a1a100020309005100000...
 1. 在 `mt76u_tx_queue_skb` 里打印 `usb_submit_urb()` 的返回值与管道号（`usb_pipeendpoint(urb->pipe)`）；
 2. 若确认是 EP halt，则需要在初始化后 `usb_clear_halt()`；
 3. 同时打印 `out_ep[]` 全部 6 个端点号，核对命令端点是否被映射到 0x08（之前见过 `out0=0x8`）。
+
+## 79. 2026-11-29 22:3x：**端点表顺序是个真 bug**（已修），超时从 47 次降到 1 次
+
+### 79.1 发现
+
+MCU 命令走的是**同步** bulk 传输：
+
+```c
+ret = mt76u_bulk_msg(&dev->mt76, skb->data, skb->len, NULL, 1000, ep);
+/* ep = MT_EP_OUT_INBAND_CMD */
+```
+
+而 `MT_EP_OUT_INBAND_CMD` 取的是描述符里**第一个 bulk-OUT**。这颗 dongle 的描述符顺序
+不是 mt76 假设的升序，实测拿到的是 `0x08`，**厂方用的是 0x04**（厂方日志里的 ep 4）。
+
+发到错误端点 ⟹ 1 秒超时 ⟹ 每条命令 `-110`。
+
+### 79.2 修复
+
+在 `mt76u_set_endpoints()` 末尾对两个端点表**排序**（冒泡，6+2 个元素）：
+
+```c
+pr_err("mstar: usb eps in=0x%x/0x%x out=0x%x/0x%x/0x%x/0x%x/0x%x/0x%x\n", …);
+```
+
+实测（`/tmp/boot-late.txt`）：
+
+```
+mstar: usb eps in=0x4/0x5 out=0x4/0x5/0x6/0x7/0x8/0x9      ← 现在正确
+mstar: send ret -110 次数: 47 → 1                          ← 大幅改善
+```
+
+### 79.3 但初始化仍未完成
+
+```
+mstar: mt7663u_mcu_init enter, power_off=0
+mt7663u 1-1:1.2: Message 00000001 (seq 7) timeout
+mstar: mt7615_start: mcu init never completed
+```
+
+⟹ 端点修好后，**只剩一条命令 `0x01`（seq 7）超时**就能阻塞整个 `mcu_init`。
+下一步就是查明 `0x01` 是什么（`MCU_CMD(...)` 枚举里 0x01 对应哪条）以及它为何在
+这颗固件上不回应（大概率又是"只收不回"，可以按 PM/CHANNEL_SWITCH 的方式改成 fire-and-forget）。
+
+### 79.4 这轮同时确认的基础设施
+
+* `/tmp/boot-late.txt`（启动 25 秒后 dump 的完整 dmesg）现在可靠可读，是排查的主要依据；
+* 启动时 HTTP 取模块已**默认关闭**（标记文件 `/etc/m7642-fetch-kmods` 存在才开启），
+  避免旧模块覆盖镜像内容 ⟹ 镜像成为唯一来源，行为可复现。
