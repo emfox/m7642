@@ -3202,3 +3202,37 @@ if (ret) {
 
 PM / CHANNEL_SWITCH / RESTART 三处 fire-and-forget、`FW_PWR_ON` 轮询放宽、NULL chandef 保护、
 `adopt_fw` 开关默认关。
+
+## 75. 2026-11-29 22:4x：**这颗 dongle 的固件不会被 USB 复位清除**（重载必须走"接管"）
+
+### 75.1 实测
+
+```
+mstar: dongle already powered, resetting USB device
+mstar: N9_RDY still set after 3s (misc=0x6)
+mstar: FW_PWR_ON still set after 3s (misc=0x6)
+mstar: firmware load failed (-5), retrying once
+```
+
+`MT_CONN_ON_MISC = 0x6` ⟹ `FW_PWR_ON` 与 `FW_N9_RDY` **都还是置位**：
+
+* `usb_reset_device()` 只复位 USB 接口，**不影响芯片内部状态**；
+* `mt7615_mcu_restart()`（`RESTART_DL_REQ`）**被固件忽略**（3 s 内状态位没变）。
+
+⟹ **在没有任何"芯片复位线"的前提下，热重载无法回到可下载状态**。
+
+### 75.2 因此热重载只有一条正确路：**接管已运行固件 + 补完初始化**
+
+* 接管本身已验证可行（`wait_for_mcu_init: running=1`，并且有一次 `UP=0`）；
+* 但接管路径跳过了 `mt7615_init_hardware` 的部分步骤，导致 `mt7615_start+0x88` 解引用
+  NULL（`NULL+0x30`，不是我们已加保护的 `chandef`）⟹ 需要把缺的那部分初始化补上。
+
+### 75.3 决策建议（下一轮二选一）
+
+| 方案 | 代价 | 收益 |
+|---|---|---|
+| **A. 修好"接管"路径**：找出 `mt7615_start+0x88` 的 NULL 是谁，补初始化 | 需要看 `mt7615_start` 的汇编偏移与结构体布局 | 热重载可用 ⟹ 迭代秒级 |
+| **B. 接受"每次实验 reboot"** | 每轮 ~60 s + 偶发失败 | 无需再改代码，可直接回到扫描问题 |
+
+当前更重要的是**扫描能不能出 AP**（`CHANNEL_SWITCH` 修好之后还没在"`UP=0` 的冷启动"上验证过），
+所以建议先 B 验证业务问题，再回头做 A 优化迭代效率。
