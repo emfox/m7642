@@ -189,3 +189,35 @@ macb 1f204000.ethernet: probe with driver macb failed with error -5
 1. 在 `macb_init()` / `macb_reset_hw()` / phylink 的 `mac_config` 前后加段标记，二分出**哪个写**锁死总线；
 2. 若锁死来自 `NCFGR` 的 `CLK`/速度位，就把那些位按厂商值写（厂商有 `MDev_EMAC_...` 的固定配置）；
 3. PHY 侧二选一：给 Albany 写一个最小 phylib 驱动（读 RIU bank），或先用 fixed-link 把 MAC 跑通再补。
+
+## 11. Spike 进度 4（2026-11-29 08:5x–09:0x，macb28–macb30）
+
+### 11.1 本轮确认的
+
+| 事实 | 判据 |
+|---|---|
+| `fixed-link` 节点**位置正确**（是 ethernet 的子节点） | DTB 反编译：`ethernet@1f204000 { … fixed-link { speed=<100>; full-duplex; }; }` |
+| `of_phy_is_fixed_link()` 的判据只看"有没有名为 fixed-link 的子节点" | `drivers/net/mdio/of_mdio.c` |
+| `phy-mode` 不是变量 | `rmii` 与 `mii` 表现相同（都锁死） |
+| 崩溃点仍在 `macb_mii_init` 之内（段标记 `0x30`，10 次写） | DRAM 记号页 |
+| 黑匣子原先"一次 200 ms"就去放弃打开介质 | 已改：首次打开最多重试 20 次（4 s），并让段标记同时写介质 |
+
+### 11.2 两种 DT 形态的分岔（这是现在的关键矛盾）
+
+| DT | 结果 |
+|---|---|
+| PHY 子节点（`ethernet-phy@0` + compatible） | `of_mdiobus_register` 因**内部 PHY 不在 MDIO 上**返回 `-EIO`，但**内核存活**、报错清晰 |
+| `fixed-link` | 跳过 MDIO，但**总线锁死**于 `macb_mii_init`（`macb_mii_probe` → `phylink_create` 一带） |
+
+也就是说：**能看到错误的那条路走不通 PHY，能跳过 PHY 的那条路又看不到错误**。
+
+### 11.3 下一轮（按顺序）
+
+1. **把 fixed-link 崩溃点再夹一层**：在 `macb_mii_probe()` 内部分段（`phylink_create` 前/后），
+   配合 `peek-pa.sh 0x2308f000` 立即读（必须在同一次上电周期内读，别等 Android 起来）；
+2. 若确认为 `phylink_create`：检查 `phylink_config.supported_interfaces` /
+   `mac_capabilities` 是否让 phylink 立刻调用了 `mac_config`（那是唯一会写 NCFGR 的地方），
+   必要时在 glue 里把 `mac_config` 包一层，只允许厂商用过的位组合；
+3. 更彻底的一条：**写一个最小的 Albany phylib 驱动**（`phy_driver` + 通过 RIU bank 读 ID/状态），
+   这样回到"内核存活"的那条路，并且 `of_mdiobus_register` 也能过。
+   厂商代码里有 `INTERNEL_PHY_REG_BASE` / `REG_ALBANY0_BANK` 可直接照抄。
