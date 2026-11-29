@@ -2480,3 +2480,19 @@ wpa_state=SCANNING
 2. 若看不到 5 GHz：先用 2.4 GHz AP 验证链路（排掉射频/信道因素）；
 3. 关联成功后 `udhcpc -i wlan0` 拿地址，再 `ping` 网关；
 4. 把 `skip_set_pm` 的默认值固化进镜像（现在只在模块默认 true）。
+
+### 63.4 扫描实测：**能看到 AP**
+
+```
+wpa_cli -i wlan0 scan; wpa_cli -i wlan0 scan_results
+68:dd:b7:0c:83:3b  2412  -28  [WPA2-PSK+FT/PSK-CCMP][ESS]  zzz
+68:dd:b7:dd:7c:ed  2412  -54  [WPA2-PSK+FT/PSK-CCMP][ESS]  zzz
+80:ae:54:bd:64:4a  2412  -58  [WPA2-PSK+FT/PSK-CCMP][ESS]  zzz
+4c:b7:e0:81:7a:31  2412  -96  ...                          MERCURY_7A31
+```
+
+* **扫描完全正常**（有 BSSID/RSSI/加密标志/SSID）⟹ 射频收包与 cfg80211 通告都通了；
+* 但结果**全部是 2412 MHz（ch1，2.4 GHz）**，配置里指定的 `zzz_5G`(5180/ch36) **没出现**
+  ⟹ 这台环境里没有可用的 5 GHz AP（或 5 GHz 未启用）。
+* 已把板上 `/etc/wpa_supplicant.conf` 改成 2.4 GHz 的 `zzz`（同 PSK）继续关联；
+  状态轮询因会话中断未取到最终结果。
