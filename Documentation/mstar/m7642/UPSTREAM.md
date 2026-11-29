@@ -3046,3 +3046,63 @@ mstar: wait_for_mcu_init: running=0
   1. 在 `mt7663u_init_work` / `mt7663u_mcu_init` 入口各加一条打印，确认 work 是否被调度；
   2. 若没被调度，就在 `mt7663u_probe` 末尾显式 `ieee80211_queue_work()` 一次；
   3. 稳定后再回到扫描（`hw_scan req` 的 `n_channels` 探针已在 `mt76-connac-lib.ko` 里）。
+
+## 72. 2026-11-29 22:1x：**热 reload 打通了"接管已运行固件"这条路**
+
+### 72.1 突破
+
+加了入口探针后看清了 reload 的真实流程：
+
+```
+mstar: mt7663u_init_work enter
+mstar: mt7663u_mcu_init enter, power_off=1
+mstar: mt7663u_mcu_init failed        ← 3.7 秒后
+mstar: wait_for_mcu_init: running=0
+```
+
+3.7 秒 = 我们在 `mt7663u_mcu_init` 里"等芯片清除 FW_PWR_ON 位"的 3 s 轮询超时，
+之后 `mt7663u_mcu_power_on` / 重新下载固件在"芯片已跑着固件"的状态下必然失败。
+
+**改法**：reload 时若检测到 `MT_TOP_MISC2_FW_N9_RDY` 已置位，就**直接接管**已运行的固件：
+
+```c
+if (mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_N9_RDY,
+                   MT_TOP_MISC2_FW_N9_RDY, 100)) {
+        set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
+        return 0;                     /* 跳过 restart / power_on / 重新下载 */
+}
+```
+
+**实测结果**：
+
+```
+mstar: mt7663u_mcu_init enter, power_off=1
+mstar: wait_for_mcu_init: running=1        ← ★ 第一次在 reload 后拿到 MCU_RUNNING=1
+```
+
+### 72.2 随后暴露的新问题：`up` 时 NULL 解引用
+
+`ifconfig wlan0 up` 返回 139（SIGSEGV），内核 oops 落在：
+
+```
+drv_start -> ieee80211_do_open -> ... -> Code: ... (f9401863)   ← 解引用 NULL
+```
+
+原因：接管路径跳过了部分硬件/信道初始化，`chandef->chan` 仍是 NULL，而
+`mt7615_mcu_set_chan_info()` 第一行就解引用 `chandef->chan->hw_value`。
+
+**已加保护**（`mt7615-common.ko` 已发布，`01a18947…`）：
+
+```c
+if (!chandef->chan) {
+        pr_err("mstar: set_chan_info with no chandef, skipping\n");
+        return -EINVAL;
+}
+```
+
+### 72.3 下一步
+
+1. 用带保护的模块再测 reload + `up`：若只是 `-EINVAL` 则说明还需要在接管后**补一次信道初始化**
+   （例如显式把 `chandef` 设成 2.4GHz 信道 1，再调 `mt7615_mcu_set_chan_info`）；
+2. 若 `up` 成功 ⟹ 迭代速度大幅提升，再回到扫描（`hw_scan req` 的 `n_channels` 探针已就位）；
+3. 本轮最后一次 reload 尝试后板子失联（oops 或复位），恢复用 `reboot`/IR 均可。
