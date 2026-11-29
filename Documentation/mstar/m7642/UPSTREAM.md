@@ -1678,3 +1678,59 @@ aarch64
   —— 又是那个"改一行 /init 就有一半概率不启动"的现象；
 * 下一步：把这个 wdt 改动**逐次重建**直到拿到能启动的一发（roulette），或者把看门狗喂狗
   放到 supervisor 循环里；拿到之后就能长时间在线调 WiFi。
+
+## 46. 2026-11-29 17:5x：C 的答案 + **在线调试环境建成** + WiFi 已能加载固件
+
+### 46.1 C（"镜像内容一变就不启动"）的答案：**大部分是刷机被 preflight 拒绝，我没看结果**
+
+```
+-- device
+  android up                                 FAIL  not reachable
+== preflight: STOP (device)
+[17:47:41] ABORT: preflight failed
+```
+
+`run-image.sh` 有完整的 preflight，并且在板子不在 Android 时**拒绝刷写**（这条规则是对的）。
+我把它丢进后台子 shell 的日志里、不看退出码也不看尾部，然后拿"介质没有新记录"当结论
+⟹ 那些"镜像不启动"的判断，有一部分建立在**根本没刷机**的运行上。
+
+**流程规矩（写死在这里）**：刷机一律**前台**执行，先看 preflight 与退出码；
+`ABORT` 一律记为"未刷机"，绝不当作内核结论。恢复顺序：IR 断电 → 等 adb →
+`preflight.sh` PASS → 再刷。
+
+### 46.2 在线调试环境建成（持久）
+
+`sup1` 镜像（`/init` 里 shell 监听改成 **supervisor respawn**）实测：
+
+```
+run EXIT=4  (NO RETURN 属预期：内核驻留)
+try 1: SESSION-OK / aarch64 / eth0 lo sit0
+try 2: SESSION-OK / aarch64        ← 连续两次连接都成功，探测不再烧掉监听
+```
+
+主机侧工具：`tools/host/board-sh.sh`（FIFO + 常开 nc，状态放 `run/board-sh`，因为
+`/tmp` 在本机跨命令不保留）、`board-wait.sh`（**被动**看介质出现 `shell: starting` 再连）、
+`board-connect.sh`、`shell-session.sh`。
+
+### 46.3 WiFi：驱动起来了，固件加载成功，MCU 命令失败
+
+`mk-config.sh --with-net --with-wifi`（`CFG80211/MAC80211/MT76_USB/MT7663U/MT76_CONNAC_LIB` 全 =y）
+构建的 `wifishell1` 实测：
+
+| 项 | 观察 |
+|---|---|
+| `/sys/class/net` | **`wlan0` 出现**（`00:0C:43:26:60:00`） |
+| USB | `1-1` + 3 个接口，`idVendor/idProduct = 0e8d/7663`（MT7663）✓ |
+| 固件 | 加载成功：`n9_rdy=1 fw_state=3`（我们自己的探测行） |
+| 失败点 | `mt7615_init_work → mt76_mcu_send_and_get_msg → mt76_connac_mcu_set_rts_thresh` / `mt7615_mcu_set_rx_hdr_trans_blacklist` 报调用栈 |
+
+⟹ 固件在跑，但 **MCU 命令/响应链路有问题**。MCU 响应走的是 USB bulk IN，
+所以下一步优先怀疑 **USB 收包路径**（我们为 WiFi 建的 `usb_dma_pool`、DMA 窗口那一套），
+以及 MCU 命令是否超时（`-ETIMEDOUT`）。
+
+### 46.4 下一步（全部在会话里，不再刷机）
+
+1. 把 `mt76_mcu_send_and_get_msg` 的完整错误行抓全（上一条命令被截断）；
+2. `echo 1 > /sys/kernel/debug/...`（若 debugfs 挂上）看 MCU 状态；
+3. 若确认是超时，比对 `usb_dma_pool` 的地址/长度与 mt76 的 URB 缓冲要求
+   （`0x23400000 + 4 MiB`，`no-map`，USB MAC 视角 `0x03400000`）。
