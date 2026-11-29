@@ -1636,3 +1636,45 @@ boot 304:  RETURNED ✓
 2. 只在 `/init` 里加 **5 行**：若存在 `/etc/m7642-shell`，`fork+execve("/bin/netshell")`；
 3. shell 的全部实现（socket/命令/supervisor）放进**独立静态二进制** `/bin/netshell`；
 4. 这样"init 的变化"只剩几十字节，出现问题时能立刻判定是 init 还是 netshell。
+
+## 45. ★★★ 2026-11-29 17:0x：**在线调试 shell 通了**（不用再刷机调 WiFi）
+
+### 45.1 实测
+
+```
+$ tools/host/shell-session.sh busyshell7      # 刷机 + 持续探测 2323
+HIT at try 22
+GOTCHA
+aarch64
+```
+
+⟹ 板子上跑着**我们自己的内核 + 厂方 EMAC 驱动**，同时在 `192.168.10.61:2323`
+提供一个**真正的交互 shell**（busybox ash），主机侧 `nc` 直接连。
+
+### 45.2 组成（三件，缺一不可）
+
+1. **`/init` 的钩子**：在 `bb_dump_dmesg()` 之后（记录已落盘）检查
+   `/etc/m7642-shell` 或 `m7642_shell=1`，然后
+   `fork + execl("/bin/sh","sh","-c","/bin/busybox nc -l -p 2323 -e /bin/sh")`，
+   父进程 `waitpid` ⟹ **内核驻留不交接**，敲 `exit`/断开后才继续原来的交接流程；
+2. **`/bin/sh` 必须是 64 位静态二进制**：用 Debian 的
+   `busybox-static_1.38.0-3+b2_arm64.deb`（解包后的 `usr/bin/busybox`，1.98 MB，
+   ELF class 2 / machine 0xb7 / 无 INTERP）；
+3. **`/etc/m7642-shell`** 标记文件（在 initramfs 里）。
+
+主机侧：`tools/host/shell-session.sh <tag>`（刷机 + 轮询 + 自动 attach）。
+
+### 45.3 两个踩过的坑（都值得记）
+
+| 坑 | 现象 | 原因 |
+|---|---|---|
+| 设备自带 `/vendor/bin/busybox` | exec 失败，退出码 **127** | 它是 **32 位 ARM** ELF，而内核 `CONFIG_COMPAT=n` ⟹ ENOEXEC |
+| `chmod +x bin/sh` 不生效 | cpio 里模式仍是 0644 | initramfs 生成器按 **mtime** 判断是否需要重建，`chmod` 不改 mtime ⟹ 必须 `touch` |
+
+### 45.4 现在的限制与下一步
+
+* 可用窗口受 **60 s 看门狗**限制（`m7642_wdg=60`）：shell 只在 eth0 配好到看门狗复位之间应答。
+  试过在钩子里 `wdt_arm_ms(600000)` 把窗口拉到 10 分钟，但那个构建（busyshell8）**恰好不启动**
+  —— 又是那个"改一行 /init 就有一半概率不启动"的现象；
+* 下一步：把这个 wdt 改动**逐次重建**直到拿到能启动的一发（roulette），或者把看门狗喂狗
+  放到 supervisor 循环里；拿到之后就能长时间在线调 WiFi。
