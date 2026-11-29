@@ -2706,3 +2706,48 @@ pr_info("m7642: mcu cmd %#x len %d data %*phN\n", cmd, skb->len,
 失败时 `mt7615_start` 直接 EIO（`Could not set interface wlan0 flags (UP)`），
 拿不到 `0x8ed` 载荷。**下一轮先解决冷加载的稳定性**（例如 unbind 后延长等待、
 或复位两次、或复位后先读一次 chip id 确认枚举完成），再谈载荷对比。
+
+## 65. 2026-11-29 21:0x：WiFi 已"能 up、能扫描"，但**射频收不到任何帧**
+
+### 65.1 本轮修好的
+
+| 项 | 结果 |
+|---|---|
+| `PM_STATE_CTRL` 改为 **fire-and-forget**（`wait_resp=false`） | `UP=0 took=0s`（不再等 20 秒），命令照样发出去 |
+| `skip_set_pm` 默认 true（固化进镜像） | 刷完直接 `ifconfig wlan0 up` 就成功 |
+
+### 65.2 现在的真实卡点：**`rx_packets = 0`**
+
+```
+cat /sys/class/net/wlan0/statistics/rx_packets → 0
+wpa_supplicant -dd → "Received scan results (0 BSSes)" ×N（扫描完成、结果为空）
+```
+
+而**厂方驱动在同一块板、同一份固件下**能收到真实 beacon：
+
+```
+[wlan]scanAddToBssDesc:(SCN ERROR) IE len(527) > Max IE buffer size(512)
+```
+
+⟹ 硬件与固件都没问题，差异在**驱动配置**。
+
+### 65.3 已排除
+
+* PM 电源态（改成 fire-and-forget 后 up 正常，扫描依旧 0 结果）；
+* offload 固件（`mt7663pr2h.bin`+`mt7663_n9_v3.bin`）⟹ `UP=1`，不通；
+* chainmask=0（`eeprom.c` 有兜底，`tx_mask==0` 时取 2 ⟹ chainmask=3）；
+* GPIO/regulator（厂方 `.ko` 里没有任何 gpio/regulator 字符串）。
+
+### 65.4 已存疑 / 探针本身不可靠
+
+`rx urb` 计数在扫描期间是 0，但同一时间 `mcu evt` 仍在打印 ⟹ **说明 MCU 响应的 IN 流量不走那个打印点**，
+我的 URB 计数探针**不能代表全部 IN 流量**，不能据此断定"RX 通路无数据"。
+
+### 65.5 下一步（按性价比排序）
+
+1. **对比厂方与我方的 RX 配置命令**：重点看 `mt7615_mcu_set_rx_hdr_trans_blacklist`
+   （最初目标描述里就点过它失败）——若固件的"头转换"没配置，收到的帧可能全被驱动丢弃；
+   在 `mt7615_rx()` 入口加计数（每收一帧 +1，丢弃原因分类）最容易分辨"没收到"还是"收到了但被丢"；
+2. 给 `mt76u_complete_rx` 的计数改成**每种 queue 各一个计数器**并打印周期统计，
+   搞清 q0/q1 各自的真实流量；
+3. 若确认"收到了但被丢"，再回到 `RX_HDR_TRANS`/`rx_hdr_trans_blacklist` 的配置值。
