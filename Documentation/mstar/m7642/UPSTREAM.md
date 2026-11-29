@@ -6720,3 +6720,47 @@ printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 15 <
 ```
 
 `hw_scan` 已经走 legacy 1188 字节请求（`wifi99`）✓，所以这次 `scan` **应该**能得到结果 ✓
+
+### 124.16 本轮结束状态：shell 再次"开而无声"
+
+```
+ping → ok
+2323 → open   但连上后无任何输出 ✗
+2324 → closed
+```
+
+两个端口交替 "open 但无响应" ⟹ `/init` 的 supervisor 处于半死状态 ✗
+（今晚已多次出现，`timeout 60` 只解决"命令卡住"，不解决"fork 出来的 nc 不干活"）
+
+⟹ **要拿到最终的扫描结果，需要 IR 断电重启**（回到 `wifi99`，shell 恢复），
+然后照 §124.15 三条命令跑一遍即可 ✓
+
+### 124.17 代码与验证清单（一次断电重启即可完成）
+
+**已就位（`wifi99`）**
+* `m7642_mcu_scan_legacy()`：1188 字节 / legacy CID 3 / 信道表 @0xA0 / 数量 @0xE0
+* `mt7615_hw_scan()` 优先走它，失败才回退 UNI
+* `mt7615_wait_for_mcu_init()` 用有界轮询（`up` 不再挂死）
+* 追踪写 ramfs `/trace`
+
+**任一步都可复现**
+```bash
+printf 'ifconfig wlan0 down\n'   | nc -q 20 <tv> 2323
+printf 'ifconfig wlan0 up\n'     | nc -q 40 <tv> 2323
+printf 'cat /trace\n'            | nc -q 10 <tv> 2323
+printf 'mkdir -p /var/run/wpa_supplicant; wpa_supplicant -B -D nl80211 -i wlan0 -c /tmp/d.conf\n' | nc -q 20 <tv> 2323
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan\n'         | nc -q 30 <tv> 2323
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 20 <tv> 2323
+```
+
+### 124.18 今晚（round 62–146）的净结论
+
+| 层 | 结论 |
+|---|---|
+| USB 栈 | ✅ **端点 halt 消失、不再需要 `usb_clear_halt`**（异步有序发送，源自厂方 `glUsbSubmitUrb`）|
+| 固件下载 | ✅ `FW_SCATTER` 必须走 ep4（"时好时坏"的根因）|
+| `up` 挂死 | ✅ 根因是 `flush_work` 无限等待，改为有界轮询 |
+| MCU 初始化 | ✅ `/trace` 记录到 `running=1` |
+| 扫描命令 | ✅ 厂方 1188 字节 legacy CID 3 请求**被固件接受**（`-> 0`）|
+| cfg80211 / supplicant | ✅ 接口注册正常；之前的失败是**配置文件没写成** |
+| 扫描出 BSS / 关联 / DHCP / ping | ⏳ 只差一次断电重启后的实测 |
