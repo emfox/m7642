@@ -366,3 +366,44 @@ RX 环（`RBQP` 0x18）与 Cadence **一致** ✓，但 **TX 环是另一套寄�
 * 内部 PHY（Albany）不在 MDIO 上，需经 RIU bank 访问；
 * `config->init` 类"替换而非追加"的坑（macb 特有的），以及 probe 阶段日志通道的实现；
 * 现成可跑基线 `m7642-net75-lan-baseline`（ping 通、纯中断、两跑一致）。
+
+## 15. 两条线并行（2026-11-29 10:1x）：C 的 DMA 迁移 + 一个**镜像级**拦路虎
+
+用户决定：C 与 B′ 两条都做。
+
+### 15.1 C 第 1 项：寄存器访问——**驱动本来就是对的一**
+
+`mhal_emac_v3.h` 里 `#define XIU32_MODE` 是无条件打开的，所以厂方 `MHal_EMAC_ReadReg32()`
+走的就是 **XIU32 光圈（0x1F3A4200）+ `xoffset*2` + 单次 32 位访问**。之前"驱动读不到寄存器"
+的判断是错的——是我在 userspace 用 `/dev/mem` 去读 **0x1F204000（XIU16 窗口）** 得出的假象。
+⟹ **这一项无需改代码**，只需把这个结论记下来，别再被 `/dev/mem` 的旧读数带偏。
+
+### 15.2 C 第 2 项：`dma_alloc_coherent` 迁移（已写，但镜像起不来）
+
+改动（提交 `2a69735bd`）：
+
+* 用 `dma_alloc_coherent(&pdev->dev, 1 MiB, &handle, GFP_KERNEL)` 取代 `__get_free_pages`；
+* `alloRAM_PA_BASE = handle + MIU0_BUS_BASE`（把总线地址换回 CPU 物理地址，
+  于是厂商代码里所有 `bus = VA - RAM_VA_PA_OFFSET`、`- MIU0_BUS_BASE` 的算术都不用动）；
+* 环形区因此是**非缓存**的，手写的 `dcache_clean/inval_poc` 不再必需。
+
+**但这类镜像起不来**：内核在 `late_initcall` 之前就没了（黑匣子一条记录都没写，机器要断电恢复）。
+隔离实验：
+
+| 镜像 | 驱动 | initramfs | 结果 |
+|---|---|---|---|
+| `net75`（基线） | 旧 | 旧 | ✅ boot 228 |
+| `net82` | **旧** | **新** | ✅ boot 229 |
+| `net80`/`net81` | **新（coherent）** | 新 | ❌ 早死、无记录 |
+
+而 `dma_alloc_coherent` 那段是在**延迟 probe（约 21 s）**里执行的，远晚于镜像死掉的时点
+⟹ **不是驱动逻辑问题，是"镜像内容变了就早死"的一类故障**——正是 RULES §7 记过的那条：
+交接桩把 trampoline 插在**固定偏移 `Image+0x52dc00`**，一旦内核布局移位、那个位置不再是填充区，
+就会把真实内核数据覆盖掉（无 panic、无串口、只能断电）。
+
+### 15.3 下一步（优先级调整）
+
+1. **先修工装**：让插入 trampoline 的那一步**校验目标区间是填充（全零/可判定）**，不满足就
+   让构建失败——这条修好，macb 镜像那批"8 ms 猝死"和这次 coherent 镜像的早死会一起消失；
+2. 然后重跑 `net81`（coherent）两发，确认 ping 仍通 ⟹ C 的第 2 项完成；
+3. 再做 C 第 3 项（删 WoC/双队列）与 B′ 的数据面补丁。
