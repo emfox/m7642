@@ -4374,3 +4374,31 @@ tools/host/dump2asm.py artifacts/disasm/<dump>.txt artifacts/disasm/<dump>.asm
    复位时序 `PORT_RESET` 置位/清除与延时）；
 2. `ehci_probe.asm` 里的初始化序列（`USBCMD/USBINTR/FRINDEX/CTRLDSSEGMENT/CONFIGFLAG/PORTSC`）；
 3. 与我们的 `ehci-mstar.c` + `ehci_setup()` 逐条对照，差异列成表，逐项补 quirk。
+
+### 100.8 `hub_control` 读数：用的是标准 EHCI 位，无平台 quirk
+
+从 `vendor-ehci_hub_control.asm` 提取到的常量：
+
+```
+#0x2003  #0x2303  #0x2001  #0x2301     ← USB_PORT_FEAT_* 特性选择器（带 set/clear 位）
+#0x100                                 ← PR (PORT_RESET)
+#0x200                                 ← SUSP (bit 9)
+#0x400                                 ← PLS[0] (bit 10)
+#0x10000                               ← 唤醒相关 (bit 16)
+```
+
+⟹ 端口复位/挂起/电源用的都是**标准 EHCI 位定义**，与我们（走 `ehci_init_driver()` 的通用
+`ehci_hub_control()`）应当一致 ✓ **没有发现平台 quirk**。
+
+### 100.9 阶段结论（USB 栈对照进行中）
+
+| 项 | 结论 |
+|---|---|
+| `urb_enqueue` | 无额外寄存器操作，与 mainline 一致 ✅ |
+| `hub_control`（端口复位/电源/挂起） | 标准 EHCI 位，无 quirk ✅ |
+| `hub_status_data` | 待读（`.asm` 已有） |
+| `probe` / 初始化序列 | **待读（`ehci_probe.asm`）** ← 下一个重点 |
+| PHY / DMA | 无厂方源码，需行为/寄存器比对 |
+
+⟹ 到目前为止，**EHCI 胶水层看不出与厂方的实质差异**。若 halts 不是来自这里，
+剩下的候选就是 **PHY 电气配置**（速率/端口）与 **DMA 窗口**，以及 mt76 自身的用法。
