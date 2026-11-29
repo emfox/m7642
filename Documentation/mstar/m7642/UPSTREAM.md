@@ -4516,3 +4516,51 @@ mstar: EHCI PORTSC0=0x20
 * dump→asm 对照：`urb_enqueue`、`hub_control` 均无平台 quirk ✅
 * 寄存器读回探针：**已能工作**，但快照点需要移到"设备已枚举之后" ⏳
 * 端点 halt 仍在（靠 clear_halt 兜底 10/10）⟹ 判据未达成
+
+## 102. 2026-11-30 00:0x：延迟快照拿到了，但**读回值自相矛盾** ⇒ 先验证读路径
+
+### 102.1 快照（`wifi66`，设备已绑定之后 3 秒）
+
+```
+[3.296] mstar: EHCI late cmd=0x10005 sts=0x8 intr=0x37 fr=0x175f cfg=0x0 ports=1
+[3.297] mstar: EHCI late PORTSC0=0x20
+```
+
+| 寄存器 | 值 | 应有值/含义 |
+|---|---|---|
+| `USBCMD` | `0x10005` | RS=1 ✓ |
+| `USBSTS` | `0x8` | PCD（端口变更检测）✓ |
+| `USBINTR` | `0x37` | 标准中断位 ✓ |
+| `FRINDEX` | `0x175f`(5983) | 3.3 s 时按 8/ms 应约 26000 ⟹ **疑似未正常推进** |
+| `CONFIGFLAG` | `0x0` | 设备已工作时应为 1 ⟹ **矛盾** |
+| `PORTSC0` | `0x20` | 只有 OCC；**PP=0、CCS=0** ⟹ 与我们"dongle 已绑定"**直接矛盾** |
+
+### 102.2 板子实际情况
+
+```
+/sys/bus/usb/devices: usb1, 1-0:1.0, 1-1, 1-1:1.0/1.1/1.2
+/sys/bus/platform/drivers/ehci-mstar/1f022600.usb     ← 只有一个控制器
+1-1 的 busnum=1 devnum=2                               ← dongle 就在这个 controller 的 port 0
+```
+
+⟹ 设备确实在**我 dump 的这个控制器**上正常工作，但 `PORTSC0` 读出 PP=0/CCS=0 ✗
+
+### 102.3 结论：**读回路径可疑，先验证它**
+
+我们的 `ehci-mstar.c` 里设置了：
+
+```c
+	ehci->caps = hcd->regs;
+	ehci->split_regs = 1;
+	ehci->mstar_uhc = 1;
+```
+
+「split 寄存器映射」意味着这套硬件**不是标准 EHCI 布局**，`ehci->regs` 的偏移可能不适用，
+于是 `&ehci->regs->port_status[0]` 读到的不是真正的 PORTSC ✗
+
+**下一轮第一件事**：验证读路径本身 —— 读 `CAPLENGTH`/`HCIVERSION`（`ehci->caps`，应为
+`0x0100xxxx` 之类合理值）和 `PORTSC0` 的多种候选偏移，找出真正的那一个；确认后再谈与厂方对比。
+
+### 102.4 方法论
+
+在"读回值与被测对象行为矛盾"时，**先怀疑测量工具**，而不是被测对象。这轮正是如此。
