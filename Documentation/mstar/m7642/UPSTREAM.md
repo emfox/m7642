@@ -4913,3 +4913,41 @@ rx_packets              : 0
    两者都"有电"但**位组合不同** —— 需要对照 PHY 文档或厂方 dump 语义确认；
 2. PHY 驱动（`phy-mstar-m7642-usb2.c`）与厂方行为对比；
 3. `usb_dma_pool` / `setup_local_mem` 的配置核对。
+
+## 111. 2026-11-30 01:0x：PHY 驱动现状与下一步对照清单
+
+### 111.1 我们的 PHY 驱动
+
+`drivers/phy/mstar/phy-mstar-m7642-usb2.c`，**228 行**，包含：
+
+```
+MSTAR_SQUELCH     0x0e      ← UTMI+ 标准信号：squelch
+MSTAR_DISCONNECT  0x60      ← disconnect
+MSTAR_CHIRP       0x80      ← chirp（高速握手）
+```
+
+⟹ 这是一个有实质内容的 **UTMI+ PHY** 实现（含高速握手 chirp 处理），不是空壳 ✓
+（DT 里对应的节点是 `1f022900.phy`，驱动 `mstar-m7642-usb2-phy`。）
+
+### 111.2 待对比的窗口（下一轮）
+
+| 窗口 | 地址 | 厂方来源 | 我方来源 |
+|---|---|---|---|
+| EHCI 操作寄存器 | `0x1f022600 + 0x00…0x200` | ✅ 已抓（`probeRW.ko`） | ✅ 已抓（`mstar: reg` 扫描） |
+| **USB PHY** | **`0x1f022900 + 0x00…0x100`** | ⏳ 待抓（同样用 `probeRW.ko`） | ⏳ 待加（PHY 驱动里打印） |
+
+### 111.3 已知的端口寄存器差异（待确认语义）
+
+```
+厂商 0x48 = 0x9000     我方 0x48 = 0x2000
+```
+
+两者都非零、都可能含"端口有电"的位，但组合不同 ⟹ 需要用 PHY 窗口的数据来交叉判断
+（例如是否为"高速 vs 全速"、或"使能 vs 未使能"）。
+
+### 111.4 下一轮执行顺序
+
+1. 我方：在 PHY 驱动 probe 末尾打印 `0x1f022900 + 0x00…0x100` 窗口（一次性，之后可删）；
+2. 厂方：Android 下 `probeRW.ko` 读同一窗口；
+3. 两份 diff，重点看 chirp/squelch/disconnect 相关位；
+4. 再把 `0x48` 端口寄存器的差异与 PHY 状态关联起来判断。
