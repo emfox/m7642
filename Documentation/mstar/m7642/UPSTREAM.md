@@ -2692,3 +2692,17 @@ pr_info("m7642: mcu cmd %#x len %d data %*phN\n", cmd, skb->len,
 * 加载阶段成功的那次 `0x8ed`（seq 11）载荷是什么；
 * 扫描请求 `0x8ed`(76) 的载荷是什么；
 差异点（尤其是 ext cmd 子 ID、通道/SSID 列表）就是线索。
+
+### 64.9 冷加载本身不稳定（约 50%）
+
+| 次序 | 结果 |
+|---|---|
+| §63 第一次 | `UP=0` ✅ |
+| §64.3 第二次 | `UP=0` ✅ |
+| §36 尝试 | `UP=1`（EIO）❌ |
+| §37 重试 | `UP=1` ❌ |
+
+⟹ 同一个模块、同一套 `rmmod → ehci unbind/bind → insmod`，成功率约 50%。
+失败时 `mt7615_start` 直接 EIO（`Could not set interface wlan0 flags (UP)`），
+拿不到 `0x8ed` 载荷。**下一轮先解决冷加载的稳定性**（例如 unbind 后延长等待、
+或复位两次、或复位后先读一次 chip id 确认枚举完成），再谈载荷对比。
