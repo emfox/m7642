@@ -2170,3 +2170,29 @@ ifconfig: SIOCSIFFLAGS: Connection timed out      ← 20 s MCU 超时
 `rmmod` 整栈 + `ehci-mstar` unbind/rebind + `insmod` 整栈的尝试让板子失联（会话无响应），
 **该组合尚未取到 dmesg**。下一步先恢复板子（IR 断电重启），再单独确认：
 复位+reload 后 `dmesg | grep "N9 Firmware"` 是否显示 offload 版本，以及 `Message 0x…` 是否仍出现。
+
+## 56. 2026-11-29 19:2x：厂方内核的 WiFi 初始化日志**取不到**，改走静态反汇编（材料已备好）
+
+### 56.1 抓取结果
+
+* `~/coding/m7642-build/vendor-dmesg/full-dmesg.txt`（1155 行）+ `modules.txt`（32 个）
+* 厂方 WiFi 驱动日志 tag 是 **`[wlan]`**（不是芯片名）；厂方链路正常工作，例如
+  `[18.069] [wlan][3416]aisFsmSteps:(AIS STATE) [AIS]TRANSITION: [IDLE] -> [SCAN]`、
+  `wpa_supplicant IPv6: ADDRCONF(NETDEV_UP): wlan0: link is not ready`
+* **但第一行时间戳是 12.2 s** ⟹ 环形缓冲里 0–12 s 已被滚掉，而固件下载/初始化在 2–5 s；
+  `/sys/fs/pstore` **为空**（厂方没开 ramoops），toybox `dmesg -s` 不支持 ⟹
+  **厂方开机阶段的 WiFi 初始化日志在这台机器上取不到**。
+
+### 56.2 改为静态分析（材料已在本地）
+
+`~/coding/m7642-build/vendor-drv/wlan_mt76x3_usb.ko`（2.55 MB，MTK 自家驱动，带符号表），
+导出 2418 个 `.text` 符号到 `symbols.txt`，其中与固件加载直接相关的：
+
+```
+halVerifyChipID          wlanoidQueryChipConfig
+wlanPatchIsDownloaded    wlanPatchSendComplete
+kalFirmwareImageMapping
+```
+
+下一步就用 `aarch64-objdump -d` 看 `wlanPatchSendComplete` / `kalFirmwareImageMapping`
+的**分段大小、`PATCH_FINISH` 写法、以及 n9 之后的 `CONN_ON` 顺序**，与我们 mainline 的实现比对。
