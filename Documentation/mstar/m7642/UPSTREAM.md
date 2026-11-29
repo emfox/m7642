@@ -2535,3 +2535,36 @@ adb 也拒连（两个面同时消失数分钟）⟹ 板子在重启。
 
 ⟹ 下一轮第一件事：确认 `bootargs` 里是否还有 `m7642_kwdt`/`m7642_wdg`，把它彻底去掉；
 并在 shell 模式下显式 `wdt_disarm()`（现在只在 hook 入口 disarm 一次，若被谁重新 arm 就失效了）。
+
+## 64. 2026-11-29 20:2x：`wlan0` 稳定 up、supplicant 起来，但仍停在 `wpa_state=SCANNING`
+
+### 64.1 本轮固化的两处修复（已进镜像 `wifi21`）
+
+1. `skip_set_pm` 默认 **true**（不再依赖 `early_param`）⟹ 刷完镜像直接 `ifconfig wlan0 up` 就 `UP=0`；
+2. `/init` 在 shell 模式起一个 **每 5 秒 `wdt_disarm()`** 的守护子进程，对抗"几分钟后自动重启"。
+
+### 64.2 后台脚本方式（用户提示，非常有效）
+
+把整段流程写进 `/tmp/w2.sh` 再 `&` 后台跑、输出重定向到文件，之后任何一次连接只 `cat` 文件：
+
+```sh
+/tmp/w2.sh > /tmp/w2.log 2>&1 &
+```
+
+⟹ 会话随时断都不影响实验推进。（注意：这个 busybox **没有 `nohup`**，用纯 `&` 即可。）
+
+### 64.3 当前状态
+
+```
+UP=0                                     ← ifconfig wlan0 up 成功
+Successfully initialized wpa_supplicant
+wpa_state=SCANNING   ×3（间隔 10 秒）     ← 一直停在扫描
+udhcpc: broadcasting discover ×N          ← 因此拿不到地址
+```
+
+而 `wpa_cli scan_results` **能看到** `zzz`（2412MHz，-28dBm，`[WPA2-PSK+FT/PSK-CCMP]`）。
+⟹ 扫得到、但 supplicant 不去关联。下一步排查方向：
+
+1. 该 AP 的 beacon 带 **FT/PSK**（802.11r）标志，试试在 network 块里加 `ieee80211w=0`、或显式 `scan_ssid=1`；
+2. 用 `wpa_cli -i wlan0 scan_results` 里 `zzz` 那一行的 BSSID，手工 `wpa_cli bssid`/`set_network` 指定，排除"选错 BSSID"；
+3. 若仍 SCANNING，检查 `dmesg | grep -i assoc` 是否有鉴权帧发出。
