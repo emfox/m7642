@@ -931,3 +931,51 @@ macb70（去掉递归 + 新增 bring-up 模块 + 扩展的保留区）：**两�
    避免被 eMMC 噪声淹没（这是唯一的观测手段问题，不是驱动问题）；
 2. 用过滤后的镜像跑一发，看 macb 到底卡在 `clk`、`mii`、`irq` 还是 `register_netdev`；
 3. 顺手确认 gate 的 `-EPROBE_DEFER` 条件在当前 initcall 顺序下是否还会被重新触发。
+
+## 28. 静态分析：DMA 到底该怎么改（先设计，再上机）
+
+### 28.1 驱动里同时存在三种地址概念
+
+| 概念 | 出现处 | 现状 |
+|---|---|---|
+| **A. carve-out 区域的 PA/VA 对** | `alloc` 段、`RAM_VA_PA_OFFSET` | 只承载**描述符环 + TX bounce**，不承载 RX 缓冲 |
+| **B. 协议栈 skb 的物理地址** | `tmp_desc_addr = __virt_to_phys(skb->data) - MSTAR_MIU0_BUS_BASE`（`mdrv_emac_v3.c:2683`） | **RX 缓冲其实来自 skb**，不是 carve-out |
+| **C. MAC 的总线约定** | 到处 `- MIU0_BUS_BASE`（= PA − 0x20000000） | 硬编码偏移 |
+
+**关键事实**：RX 描述符里的缓冲区地址是 **B**（skb 的 PA 减 0x20000000），所以
+"把 carve-out 换成 `dma_alloc_coherent`"根本没有触及 RX 缓冲的一致性——这解释了为什么
+coherent 版**MAC 能收到帧（`rx_pkt` 涨）却交付为 0**：问题不在 carve-out，而在其余换算仍是手写的。
+
+### 28.2 正确的改法（四条，按依赖顺序）
+
+1. **DT 里给 emac 的父总线加 `dma-ranges`**
+   （`<0x0 0x0 0x0 0x20000000 0x0 0x80000000>`，与厂商 `MIU0_BUS_BASE` 等价）。
+   这样 `dma_alloc_coherent()` / `dma_map_single()` 返回的**就是 MAC 需要的总线地址**，
+   驱动里所有 `- MIU0_BUS_BASE` 可以删掉（现在它们只是把 identity 地址凑成总线地址）。
+2. **描述符环**用 `dma_alloc_coherent()`（1 MiB，非缓存）；CPU 只用这一个别名访问，
+   不再出现 `phys_to_virt`/`__virt_to_phys` 指向环内。
+3. **RX/TX 的 skb 缓冲**改成成对映射：
+   ```c
+   bus = dma_map_single(dev, skb->data, len, DMA_FROM_DEVICE);   /* RX: 交给 MAC */
+   ...
+   dma_unmap_single(dev, bus, len, DMA_FROM_DEVICE);             /* 收上来后 */
+   ```
+   TX bounce 同理用 `DMA_TO_DEVICE`。这替换 `__virt_to_phys(skb->data) - MIU0_BUS_BASE`。
+4. **删除手写 cache 维护**：`Chip_Flush_Cache_Range`/`Chip_Flush_Memory_Range` 的调用改成
+   `dma_sync_single_for_device()`（TX）/`for_cpu()`（RX），coherent 环则完全不需要。
+   同时删掉 `& 0x0FFFFFFF` 这类 28 位掩码（MIPS 遗留，在 ARM64 上是**静默截断**）。
+
+### 28.3 为什么这次撤回了
+
+只做第 2 条（把 carve-out 换成 coherent）而 **B/C 仍是手写换算**，等于把资源换代了一半：
+RX 缓冲还是 `virt_to_phys(skb) - 0x20000000`，而环变成 vmalloc 非缓存别名。
+实测结果正是"MAC 收到、栈收不到"（`rx_pkt` 涨、`rx_b=0`），而基线（全手写、全线性映射）
+能 ping（`icmp type 0`、`rx_b=8249` 并增长、`carrier=1`）。
+
+⟹ 结论：**要么四条一起做，要么一条都不做**；半套 DMA API 比不做更糟（既没上游形态，也没了功能）。
+
+### 28.4 上机验证的唯一判据（下一轮）
+
+按 1→4 全做完后，判据仍然是老的三条：
+`macb`/`mstar` 侧 `eth0` 起来 → `/init` 配 192.168.10.61/24 → ping 192.168.10.1 与 .100 收到
+`icmp type 0` 且 `rx_b` 增长，**两跑一致**。任何一条不满足就不算完成。
