@@ -2066,3 +2066,51 @@ ifconfig: SIOCSIFFLAGS: Input/output error
 2. 在 `mt76u_tx_queue_skb`/`mt76u_complete_tx` 上打点，确认 MCU 命令的 bulk OUT
    **是否真的完成**（`send ret 0` 只代表 submit 成功）；
 3. 若两者都正常，则怀疑芯片供电/时钟态（`MT_CONN_ON_MISC`）与厂方不同。
+
+## 54. 2026-11-29 19:1x：阶段交接（WiFi 调试成果与卡点，供后续接手）
+
+### 54.1 已经建成并验证的东西
+
+| 能力 | 状态 | 用法 |
+|---|---|---|
+| **双驻留 shell** | ✅ | `/init` 在 shell 模式起两个独立 supervisor：`tcp/2323` + `tcp/2324`，各自 respawn；看门狗已 disarm ⟹ 会话可以一直用，探测不再烧掉监听 |
+| **WiFi 栈 = 模块** | ✅ | `mk-config.sh --with-net --with-wifi-mod`（`CONFIG_MODULES=y`，`CFG80211/MAC80211/MT76_USB/MT7615_COMMON/MT7663U=m`）；`make modules` 产 19 个 `.ko` |
+| **启动自动装栈** | ✅ | initramfs 的 `etc/load-wifi.sh`（`/init` 在 shell 模式调用），实测 `wifi-load: done: 20 modules`、`wlan0` 出现 |
+| **在线换驱动/固件** | ✅ | 主机 `python3 -m http.server 8099` + 板上 `wget` 取 `.ko`/`.bin`，再 `rmmod`/`insmod`，**一轮 ~20 秒，不刷机** |
+| **镜像尺寸上限** | ✅ 已知 | 交接桩把内核拷到 `0x20280000`，厂方内核占到 `0x21554a00` ⟹ **Image 必须 < ~20 MB**（超了就是"刷机成功但零记录"） |
+
+坑（务必记住）：
+* `nc -l > file` 会截断大文件（116072 → 16384，导致 `invalid module format`）⟹ **必须 wget**；
+* `__setup`/`early_param` 不能用在模块里 ⟹ 调试钩子要用 `#ifndef MODULE` 包；
+* 把 `=y` 改成 `=m` 后要删 `net/mac80211`、`net/wireless`、`drivers/net/wireless/mediatek` 和 `vmlinux*`，否则 `modpost: symbol exported twice`。
+
+### 54.2 固件结论（静态分析，已收敛）
+
+* 厂方镜像里的 `WIFI_RAM_CODE_MT7663.bin`（445800）与 `mt7663_patch_e2_hdr.bin`（278558）
+  **逐字节等于** mainline 命名的 `mt7663_n9_rebb.bin` / `mt7663pr2h_rebb.bin`（md5 相同）；
+* 厂方驱动 `wlan_mt76x3_usb.ko`（2.55 MB，MTK 自家实现）里的字符串确认它请求的就是这两个内容；
+* 因此 **"固件版本/来源不对"已被排除**；`fw-mt7663-2023/` 是网上下载的，不作证据；
+* eeprom 会被采用（MAC 随 eeprom 变化：`B8:AB:62:09:23:7C` ↔ `00:0C:43:26:60:00`）。
+
+### 54.3 卡点（唯一）
+
+```
+mt7663u 1-1:1.2: Message 000000ef (seq 1) timeout      ← 热 reload
+mt7663u 1-1:1.2: Message 00000010 (seq 4) timeout      ← 官方固件冷启动
+mstar: mt7615_start: mcu init never completed
+ifconfig: SIOCSIFFLAGS: Input/output error
+```
+
+即：**固件被加载/被跳过后，芯片不服务 MCU 命令**，`wlan0` 无法 up。
+
+**新线索（未验证完）**：自定义探针显示 `mt7615_load_firmware()` 在 reload 与冷重启时都**被跳过**
+（`MT_TOP_MISC2` 显示 FW 仍处于 PWR_ON/就绪），因为 **USB 供电不断、芯片保留上次固件状态**。
+⟹ 需要一次真正的 **USB 端口级复位/重新枚举**（`authorized 0→1`、或端口电源循环、或
+`usb_reset_device`）再让驱动重新下载固件。这条实验刚起步（一次 `authorized` 切回后会话卡住，
+尚未取到结果）。
+
+### 54.4 下一步
+
+1. 在 `/init` 或 `load-wifi.sh` 里**先做 USB 设备复位再 insmod**（`authorized` 0→1 + 等待重枚举）；
+2. 复位后确认 `mstar: fw load start / load_patch / load_ram / FW_STATE_RDY` 四条 trace 都出现；
+3. 若仍不应答，再按 §53.4 打点 `mt76u_tx_queue_skb`/`mt76u_complete_tx` 确认 bulk OUT 完成情况。
