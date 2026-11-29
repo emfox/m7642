@@ -1971,7 +1971,10 @@ MAC 地址会随 eeprom 变化（`B8:AB:62:09:23:7C` ↔ `00:0C:43:26:60:00`）�
 
 ### 52.1 证据链（都不需要启动 Android）
 
-项目里早先从前厂方镜像提取的目录已经给出了答案：
+**来源澄清（重要）**：`fw-mt7663/` 与 `fw-backup-2021/` 是从**厂方镜像**里提取的（权威）；
+`fw-mt7663-2023/` 则是**从网上下载**的、不保证对应本机硬件，不能作为证据。
+
+权威集合（厂方镜像）与 mainline 命名文件的对应关系：
 
 ```
 fw-mt7663/WIFI_RAM_CODE_MT7663.bin     = 445800 B  md5 4fdb777b…
@@ -2011,3 +2014,55 @@ mt%x_patch_e%u_hdr.bin        →  mt7663_patch_e2_hdr.bin
    分段大小与 `PATCH_FINISH` 的写法）；
 3. 若确认是分段/短包问题，优先核对 `usb_dma_pool` 与 EHCI 对 **非 page 对齐、非 512 整数倍**
    传输的处理。
+
+## 53. 2026-11-29 19:0x：模块热迭代通道打通（**HTTP/wget**），MCU 依旧不应答
+
+### 53.1 现在最快的迭代方式（实测）
+
+```bash
+# 主机：起一个临时 http 服务，指向内核构建树里的 .ko 目录
+cd ~/coding/m7642-build/kernel/linux-735-net/drivers/net/wireless/mediatek/mt76
+python3 -m http.server 8099 &
+
+# 板子（驻留 shell 里）：
+cd /lib/modules/7.3.5+
+wget -q http://192.168.10.100:8099/mt7615/mt7615-common.ko -O mt7615-common.ko
+for m in mt7663u mt7663-usb-sdio-common mt7615-common mt76-connac-lib mt76-usb; do rmmod $m; done
+for m in mt76-usb mt76-connac-lib mt7615-common mt7663-usb-sdio-common mt7663u; do insmod $m.ko; done
+```
+
+一轮约 20 秒，**不刷机**。注意：`nc -l > file` 会截断大文件（116072 → 16384 字节，
+导致 `invalid module format`），**必须用 wget**。
+
+### 53.2 initramfs 里现在有 19 个 `.ko` + 自动加载脚本
+
+`etc/load-wifi.sh`（由 `/init` 在 shell 模式调用）按依赖顺序 insmod，实测
+
+```
+wifi-load: done: 20 modules
+ls /sys/class/net -> eth0 lo sit0 wlan0
+```
+
+⟹ 每次启动栈自动就绪，驱动迭代只需换单个 `.ko`。
+
+### 53.3 仍然卡在同一处
+
+```
+mt7663u 1-1:1.2: Message 000000ef (seq 1) timeout
+mstar: mt7615_start enter
+mstar: mt7615_start: mcu init never completed
+ifconfig: SIOCSIFFLAGS: Input/output error
+```
+
+* 热 reload 时芯片里的固件还在跑，`mt7615_load_firmware()` 被跳过（探针没打），
+  但**第一条 MCU 命令（0xef）就超时**；
+* 冷启动（内置驱动、厂方固件）时下载能完成、`fw_state=3`/`n9_rdy=1`，之后同样沉默；
+* 结论一致：**固件被加载了，但不服务 MCU 命令**。
+
+### 53.4 下一步（按性价比）
+
+1. 用厂方驱动 `wlan_mt76x3_usb.ko`（已在 `~/coding/m7642-build/vendor-drv/`）反汇编
+   `mt7663_patch`/`mt7663_n9` 相关函数，比对其 **PATCH_FINISH 写法与分段大小**；
+2. 在 `mt76u_tx_queue_skb`/`mt76u_complete_tx` 上打点，确认 MCU 命令的 bulk OUT
+   **是否真的完成**（`send ret 0` 只代表 submit 成功）；
+3. 若两者都正常，则怀疑芯片供电/时钟态（`MT_CONN_ON_MISC`）与厂方不同。

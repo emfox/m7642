@@ -2406,35 +2406,69 @@ static void macb_stage_report(void)
  */
 #define SHELL_PORT "2323"
 
-static void sh_early(void)
+/*
+ * One shell is not enough while debugging a driver that can wedge a process: a
+ * second, independent session lets us "kill -9" the stuck command and read dmesg.
+ * So /init starts two supervisors on two ports; each respawns its own listener
+ * (inittab "respawn"), and each session is a separate process tree.
+ */
+static void sh_run_port(const char *port)
 {
+	static char cmd[96];
 	pid_t p;
 	int st;
+
+	snprintf(cmd, sizeof(cmd), "/bin/busybox nc -l -p %s -e /bin/sh", port);
+	for (;;) {
+		p = fork();
+		if (p < 0)
+			_exit(1);
+		if (p == 0) {
+			execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+			_exit(127);
+		}
+		if (waitpid(p, &st, 0) < 0)
+			_exit(1);
+	}
+}
+
+static void sh_early(void)
+{
+	static const char *const ports[] = { "2323", "2324" };
+	pid_t p;
+	unsigned int i;
 
 	if (access("/etc/m7642-shell", F_OK) != 0 &&
 	    !cmdline_has("m7642_shell=1"))
 		return;
 
 	wdt_disarm();
-	bb_log(BB_TAG_STEP, "shell: supervisor up, serving tcp/%s (watchdog disarmed)", SHELL_PORT);
 
-	/* Supervisor: respawn the listener, so a probe (or a dropped session) never
-	 * consumes the only chance -- busybox "nc -l" serves exactly one connection.
-	 * This is inittab's "respawn" and it is what makes the channel reliable. */
-	for (;;) {
-		p = fork();
-		if (p < 0)
-			return;			/* cannot serve: behave like a normal boot */
-		if (p == 0) {
-			execl("/bin/sh", "sh", "-c",
-			      "/bin/busybox nc -l -p " SHELL_PORT " -e /bin/sh",
-			      (char *)NULL);
+	/* Bring the WiFi stack up as modules (see etc/load-wifi.sh).  Done here so the
+	 * driver is available without a per-experiment flash: replace a .ko over the
+	 * shell and rmmod/insmod it. */
+	{
+		pid_t lp = fork();
+
+		if (lp == 0) {
+			execl("/bin/sh", "sh", "/etc/load-wifi.sh", (char *)NULL);
 			_exit(127);
 		}
-		if (waitpid(p, &st, 0) < 0)
-			return;
-		bb_log(BB_TAG_STEP, "shell: listener exited (status %d), respawning", st);
 	}
+
+	bb_log(BB_TAG_STEP, "shell: starting two supervisors (tcp/2323 and tcp/2324), watchdog disarmed");
+
+	for (i = 0; i < sizeof(ports) / sizeof(ports[0]); i++) {
+		p = fork();
+		if (p == 0) {
+			sh_run_port(ports[i]);
+			_exit(1);
+		}
+	}
+	/* Stay resident: the hand-over destroys this kernel (and both shells). */
+	for (;;)
+		if (waitpid(-1, NULL, 0) < 0)
+			pause();
 }
 
 int main(void)
