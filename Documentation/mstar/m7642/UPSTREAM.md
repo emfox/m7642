@@ -6102,3 +6102,26 @@ SKIP_PREFLIGHT=1 TV=192.168.10.61:5555 tools/host/run-image.sh wifi87
 * 探针代码已在 `wifi87` 镜像里 ✓（`mt7615_start()` 里发 legacy CID 3，写 `/tmp/probe-trace`）；
 * **下一步只需：刷 `wifi87` → `ifconfig wlan0 up` → `tail /tmp/probe-trace`**，
   就能拿到那个决定性的 `legacy scan(cid3) -> N`。
+
+### 120.19 本轮结束时的确切状态
+
+* `wifi87` 已刷入成功（`slot verified` ✓），含 `mt7615_start()` 里的 legacy-CID-3 探针；
+* shell 起来过一次（`echo HI` 有回应 ✓），但随后的 `ifconfig` / `tail` 连接无输出 ✗
+  —— 常驻 shell 在高频连接下不稳定（这也是今晚反复出现的运维问题）；
+* 因此**那个决定性数据仍未取到**：`legacy scan(cid3) -> N`。
+
+### 120.20 下次开工（三条命令，一次成功即可）
+
+```bash
+# 若 shell 不可达，先 IR 断电重启；若落到 Android，先刷 wifi87
+printf 'ifconfig wlan0 up\n'        | nc -q 40 192.168.10.61 2323
+sleep 2
+printf 'tail -5 /tmp/probe-trace\n' | nc -q 20 192.168.10.61 2323
+```
+
+看到 `legacy scan(cid3) -> N` 即可决定下一步（N=0 走完整请求，N=-110 需逆向 1188 字节）。
+
+### 120.21 本轮无技术结论，说明白
+
+这一轮四次尝试连接板子都拿不到输出，没有产生新的技术结论。
+诚实记录：**不是分析卡住，是环境（常驻 shell）不可靠**。
