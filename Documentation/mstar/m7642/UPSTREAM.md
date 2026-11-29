@@ -221,3 +221,51 @@ macb 1f204000.ethernet: probe with driver macb failed with error -5
 3. 更彻底的一条：**写一个最小的 Albany phylib 驱动**（`phy_driver` + 通过 RIU bank 读 ID/状态），
    这样回到"内核存活"的那条路，并且 `of_mdiobus_register` 也能过。
    厂商代码里有 `INTERNEL_PHY_REG_BASE` / `REG_ALBANY0_BANK` 可直接照抄。
+
+## 12. Spike 进度 5（2026-11-29 09:0x–09:3x，macb31–macb37）
+
+### 12.1 ★ 修掉了 glue 里一个真 bug：`config->init` 会**顶掉**默认初始化
+
+```c
+static int macb_init(struct platform_device *pdev, const struct macb_config *config)
+{
+	if (config->init)
+		return config->init(pdev);      /* ← 我们的闸门就是它 */
+	...
+	return macb_init_dflt(pdev);        /* ← 分配环、初始化 MAC */
+}
+```
+
+我们的 `m7642_unmask_intc()` 只做了 INTC 解屏蔽就 `return 0` ⟹ **`macb_init_dflt()` 从未执行**
+⟹ 环没分配、MAC 没初始化 ⟹ 后面一碰就 NULL 解引用（macb27–macb33 的"总线锁死"其实是这个）。
+
+**修法**：闸门里先 `macb_init_dflt(pdev)`，成功后再解屏蔽 INTC。
+
+### 12.2 ★ probe 阶段终于能落日志了
+
+`m7642_bb_log()` 原先只尝试打开块设备一次，而**驱动 probe 早于 eMMC 注册**（更糟：从 probe 里调用会阻塞）。
+现在：
+
+1. 导出 `m7642_bblog_ready()`；
+2. glue 在闸门开头 `if (!m7642_bblog_ready()) return -EPROBE_DEFER;` ⟹ probe 被推到黑匣子可用之后；
+3. 段标记同时写 DRAM 与介质 ⟹ **崩溃后也能在内核侧环里看到最后阶段**。
+
+这是本轮最有价值的基建：之前十几发"看不见"的调试，都是因为这条通道不通。
+
+### 12.3 现在的进度与卡点
+
+| 阶段 | 结果 |
+|---|---|
+| `0x11` clk_init、`0x12` 访问器、`0x13` hwaddr | ✅ 都能到 |
+| `macb_init_dflt()`（0x41/0x42/0x43 已加标记） | ❌ 里面死，日志停在 0x13 |
+| `macb37` 之后两发 | 介质里**没有新记录**（连内核侧都没有）⟹ 需先确认这两发到底有没有跑到 `late_initcall` |
+
+### 12.4 下一轮（按顺序）
+
+1. 先确认 macb37 是否真的启动到 `late_initcall`：看 `bb-read.sh` 的 **kernel header boot** 是否 +1，
+   以及 `peek-pa.sh 0x23081000` 的报告页（`/init` 跑过会有 `M764` 魔数 + 日志）；
+   若 kernel header 不 +1，说明**内核在更早的地方就没了**（与 macb 无关），要先查镜像/bootargs。
+2. 若确实死在 `macb_init_dflt()` 里：按 0x41→0x42→0x43 二分（`devm_request_irq` 的
+   `platform_get_irq(pdev, q)` 在多队列时可能拿不到第 2 个中断 ⟹ 先确认 `bp->num_queues` 是 1）。
+3. `peek-pa.sh` 目前不稳定（`insmod` 报 `File exists`、`probeRW.out` 不生成）；需要时改成
+   "先 `rmmod`、单独一次 `insmod`、再单独 `cat`"，并把每步 rc 打出来。
