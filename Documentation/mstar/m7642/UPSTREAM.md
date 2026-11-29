@@ -1545,3 +1545,55 @@ eth0: present, left DOWN on purpose (m7642_nonet=1)
 下一步只需一件事：**在 `sh_wait_eth0()` 里把四个 ioctl 的返回值写成记录**（`bb_log`），
 一发就能看到是 `SIOCSIFADDR`、`SIOCSIFNETMASK` 还是 `SIOCSIFFLAGS` 失败；
 如果都成功却仍无 IP，那就是驱动在驻留路径下没有被 open（`IFF_UP` 没生效）。
+
+## 43. 2026-11-29 16:0x：照 systemd/init 的标准时序重排 `/init`（诊断后的设计）
+
+### 43.1 发行版是怎么排的（Debian + systemd）
+
+```
+kernel 内置驱动 probe（含 deferred probe）
+  → initramfs 的 /init（挂 /proc /sys /dev，pivot_root）
+  → systemd (PID 1)
+       sysinit.target      : 伪文件系统、udevd 启动
+       devices.target      : udev settle（等设备出现，等价于"等驱动 bind 完"）
+       network-pre/online  : ifup + 等地址就绪（network-online.target）
+       multi-user.target   : 最后才起 sshd/getty 这类交互服务
+```
+
+关键约束（这正是我们缺的）：
+
+| 原则 | systemd 的做法 | 我们现在的做法 |
+|---|---|---|
+| PID 1 **永不退出** | PID 1 退出 = kernel panic | `/init` 交接后就不再是本内核的一部分（可接受，但驻留模式下必须自己当 PID 1） |
+| **回收子进程** | PID 1 是 reaper | 没有 `waitpid(-1)` 循环 |
+| 服务**死了要重启** | `Restart=always`（= inittab `respawn`） | 没有 respawn |
+| 日志**先于**阻塞 | sysinit 阶段就开日志 | 我们曾在写日志**之前**阻塞在 `accept()` ✗ |
+| 起服务**晚于**网络 | `After=network-online.target` | shell 起在 eth0 配置**之前/之后**都不确定 ✗ |
+| 等待要**有上界** | `JobTimeoutSec` / `DefaultTimeoutStartSec` | 有界，但没记录返回值 ✗ |
+
+### 43.2 按此重排后的 `/init` 目标形态
+
+```
+1. mount /proc /sys /dev
+2. 等 eth0 出现（udev settle 的等价物，有界 ~30 s，失败就记录并继续）
+3. ifup eth0 + **读回地址确认**（network-online 的等价物）
+4. 写日志/记录（必须在任何阻塞之前）
+5. 若 m7642_shell=1：
+       supervisor 循环：fork 命令服务 → waitpid → 挂了就 respawn
+       只有客户端敲 reboot 才跳出循环
+   否则：照旧交接（sw_reset → 厂方内核）
+6. 全程 SIGCHLD/SIGTERM 处理，PID 1 不因杂信号死掉
+```
+
+### 43.3 当前实测到的事实（用于下一步）
+
+* 控制组（不带 token）：`eth0 address 192.168.10.61` + `icmp type 0` ✓
+* 驻留模式：2323 一直 "No route to host"，说明**驻留路径下 eth0 没有拿到地址**；
+* 而记录是在 `handover:` 之后才写（`bb_init` 更晚）⟹ 在 `handover:` 之前阻塞/驻留会
+  让所有记录都消失，这就是前几发"介质完全空白"的原因。
+
+### 43.4 下一步（一次改完，不再逐个试）
+
+按 §43.2 重写 `/init` 的尾部：ifup 放在**写日志之后、起 shell 之前**，并在 ifup 后
+`SIOCGIFADDR` 读回地址写一条记录；supervisor 负责 respawn；`reboot` 命令返回后跳出
+循环再走原来的交接路径。
