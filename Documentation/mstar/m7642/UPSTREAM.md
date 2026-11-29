@@ -2398,3 +2398,33 @@ mstar: mcu rsp cmd=0x3eed want_seq=15 got_seq=15 eid=237  len=36
 **加载完成到业务命令之间**这一步：mainline 在 `mt7615_load_*` 之后会调
 `mt7615_mcu_fw_log_2_host(dev, 0)`，然后进入 `mt7615_init_hardware` 里的一串 MCU 命令。
 下一步就是把这段（`0xef`→之后）逐条打出来，找出**第一条得不到应答的命令**。
+
+## 62. 2026-11-29 20:2x：失败的**唯一**命令是 `0x7ed`（`mt7615_start` 的第一条业务命令）
+
+### 62.1 证据
+
+```
+[  271.328646] mt7663u 1-1:1.2: Message 000007ed (seq 3) timeout
+UP-1
+```
+
+* 冷加载阶段 9 条命令（`0xef`、`0x10`、`0x1`、`0x2`、`0x3eed`…）**全部有应答、seq 全匹配**；
+* 进入 `wlan0 up` 后，**唯一**失败的是 `0x7ed` —— `mt7615_start()` 里的第一句
+  `mt7615_mcu_set_pm(dev, 0, 0)`；
+* 注意 `0xef`（加载阶段）有应答，`0x7ed`（业务命令，扩展形式）没有 ⟹ **固件不认扩展形式的这条命令**。
+
+### 62.2 已有现成开关可以验证
+
+前几轮留下的调试开关（模块参数/命令行）：
+
+```
+m7642_skip_set_pm       # 跳过 mt7615_start 里的 set_pm
+m7642_do_sku_en         # SKU/EEPROM 相关
+m7642_skip_rx_hdr_trans # 跳过 rx_hdr_trans_blacklist
+```
+
+下一步：`insmod mt7615-common.ko m7642_skip_set_pm=1`（模块形式）再 `ifconfig wlan0 up`，
+看下一条命令（`mac_enable`/`set_chan_info`）是否得到应答。
+
+* 若**能继续往下走** ⟹ 问题就是"这条扩展命令不被支持"，可以永久跳过或改成非扩展形式；
+* 若**下一条也超时** ⟹ 说明是"扩展命令族"整体不被接受，需要看固件的命令表。
