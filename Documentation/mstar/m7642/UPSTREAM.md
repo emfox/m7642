@@ -1597,3 +1597,42 @@ kernel 内置驱动 probe（含 deferred probe）
 按 §43.2 重写 `/init` 的尾部：ifup 放在**写日志之后、起 shell 之前**，并在 ifup 后
 `SIOCGIFADDR` 读回地址写一条记录；supervisor 负责 respawn；`reboot` 命令返回后跳出
 循环再走原来的交接路径。
+
+## 44. 2026-11-29 16:2x：自查结果（镜像组成）+ 一个干净的二分结论
+
+### 44.1 当前镜像相对 LAN 基线的**全部**内核侧改动（实测 diff）
+
+```
+arch/arm64/boot/dts/.../m7642-tcl-65s535d.dts | 10 +++-   ← 保留区 0x11000 → 0x31000（修 bug）
+drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 73 -------  ← 删死代码 −71/+2
+2 files changed, 11 insertions(+), 72 deletions(-)
+```
+
+* 工作区干净：**没有** 残留的 coherent DMA、**没有** `m7642_shell=1`、驱动与基线只差那 −71/+2 ✓
+* 也就是说：**内核侧就是"LAN 基线 + 两处中性改动"**，没有额外东西。
+
+**唯一的变量是 initramfs 的 `/init` 二进制**（被我加了 dmesg 过滤 + nonet 开关 + 约 500 行 shell）。
+
+### 44.2 干净的二分（本次唯一可信的一步）
+
+把 `sh_early()` 的函数体缩成**一行 `bb_log` 就返回**（其余一切不变）后：
+
+```
+boot 304:  RETURNED ✓
+45.92 shell: hook reached (bisect: body disabled)
+```
+
+⟹ **时序与钩子位置都是对的**（钩子在 `bb_dump_dmesg()`/`bb_dump_tail()` 之后，日志先落盘）；
+一旦把 shell 的**函数体**加回去，镜像就不再启动（init 从 938392 字节涨到 947288 字节）。
+
+### 44.3 排除的一种解释
+
+查过 `__initramfs_start = offset 0x6de1e4`，而 trampoline 落在 `offset 0x52dc00`
+⟹ trampoline **不在** initramfs 里面，所以"initramfs 变大撞到 trampoline"这个解释**不成立**。
+
+### 44.4 下一步（把变量降到最小，不再混在一起）
+
+1. **把 `/init` 恢复成基线那个二进制**（备份在 `initramfs-mt76/init.bak.134806`，938360 字节）；
+2. 只在 `/init` 里加 **5 行**：若存在 `/etc/m7642-shell`，`fork+execve("/bin/netshell")`；
+3. shell 的全部实现（socket/命令/supervisor）放进**独立静态二进制** `/bin/netshell`；
+4. 这样"init 的变化"只剩几十字节，出现问题时能立刻判定是 init 还是 netshell。
