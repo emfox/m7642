@@ -2297,3 +2297,41 @@ pr_err("mstar: usb eps in0=%#x in1=%#x (forced) out0=%#x\n", ...);
 `svc wifi disable` + `rmmod wlan_mt76x3_usb` 会把默认路由从 WiFi(10.60) 切到 LAN(10.61)，
 于是 adb 目标从 `192.168.10.60:5555` 变成 `192.168.10.61:5555`。
 `tools/host/tvsh.sh` 已改为 `TV=${TV:-192.168.10.60:5555}`，可用 `TV=…` 覆盖。
+
+## 59. 2026-11-29 19:5x：刷机慢的根因找到了（硬编码地址），EP5 补丁已生效并暴露真实端点
+
+### 59.1 刷机"要 6 分钟"的真相
+
+| 事实 | 数值 |
+|---|---|
+| 主机→电视路径 | 主机的 **WiFi**（`wlp0s20f3`），不是有线 |
+| 实测 `adb push` | 8 MiB / 1.1 s = **7.6 MB/s**（≈60 Mbps）⟹ 32 MB 镜像 ≈ 4.5 s |
+| `run-image.sh` 里的地址 | **硬编码** `TV=192.168.10.60:5555`，`TV=` 覆盖被忽略 |
+| 后果 | Android 检查失败 5 次 → `recover()` 循环 60×3 s = **180 s 空转** |
+
+修法（已提交）：
+* `TV=${TV:-192.168.10.60:5555}`（`run-image.sh` 与 `tvsh.sh` 都改）；
+* Android 检查先重试 5 次（每次 4 s）再进恢复分支。
+
+修完后同一条命令：`slot verified` → `NO RETURN after 40s`，**约 1 分钟刷完**。
+
+### 59.2 EP5 补丁已生效，端点布局与假设**不同**
+
+```
+mstar: usb eps in0=0x4 in1=0x4 (forced) out0=0x8
+```
+
+`usb_endpoint_num()` 去掉方向位：IN 端点号都是 **4**（即 0x84/0x85 都报 4？），
+而**第一个 bulk-OUT 的编号是 8**（不是 4）⟹ 这颗模组的端点描述符顺序和我们原先的假设不一样，
+`out_ep[MT_EP_OUT_INBAND_CMD] = 0x8`。这解释了为什么"把 MCU 命令发到 EP4"这条思路本身需要重新核对。
+
+固件仍然正常加载（`N9 Firmware Version: 7663mp1827`）；`ifconfig wlan0 up` 的最终结果
+这一轮没抓到（会话在 20 s 超时窗口内没返回）。
+
+### 59.3 下一步
+
+1. 用 `lsusb -v` 等价物（我们的 shell 里没有）或 `/sys/bus/usb/devices/1-1:1.2/ep_*` 的
+   `bEndpointAddress` 打出**完整端点表**，确认 0x04..0x09 与 0x84/0x85 的真实分配；
+2. 据表把 `MT_EP_OUT_INBAND_CMD` 指到厂方实际用来收命令的那个 OUT 端点（厂方日志里的
+   `usb_bulk_msg(IN=4)` 说明它读的是 4 号 IN）；
+3. 再测 `wlan0 up`。
