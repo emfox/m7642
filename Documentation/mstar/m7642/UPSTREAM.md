@@ -5925,3 +5925,34 @@ MCU_UNI_CMD_SCAN_REQ = 0x16     ← UNI 命名空间
 3. 若仍超时 ⟹ 说明需要完整的 1188 字节结构，回到 §119 的逆向。
 
 这一步只需几十行代码，却能决定后面走哪条路 ✓
+
+### 120.5 最小验证的首次尝试：没抓到输出（观测问题再次出现）
+
+在 `mt7615_init_work()` 开头插入：
+
+```c
+	{
+		u8 buf[16] = {0};
+		int r = mt76_mcu_send_msg(&dev->mt76, 3, buf, sizeof(buf), false);
+
+		pr_err("mstar: legacy scan req (cid 3) -> %d\n", r);
+	}
+```
+
+`wifi85` 实测：
+
+```
+grep "legacy scan req" /tmp/wifi-load.txt /tmp/boot-late.txt  → 0 条
+grep -c "ordered send timeout" /tmp/wifi-load.txt             → 0
+```
+
+⟹ 又是"看不到输出"（`/tmp/wifi-load.txt` 在加载后 12 秒取，而 `init_work` 可能更晚，
+或在环形缓冲里被冲掉）✗
+
+### 120.6 教训复用：这次应当直接写文件
+
+`mt7663u.ko` 里已有 `m7642_trace()`（写 `/tmp/probe-trace`），完全可用；
+`mt7615-common.ko` 里也应加同样的 10 行 helper，把关键结果写文件，而不是打 dmesg ✗
+
+**下一轮第一件事**：把这段探针改成写 `/tmp/probe-trace`，再重跑。
+（这是今晚反复踩的同一个坑，必须固化到"每次加打印时都用文件"的习惯里。）
