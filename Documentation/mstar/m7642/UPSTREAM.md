@@ -2231,3 +2231,48 @@ cd ~/coding/m7642-build/vendor-drv
 export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH
 aarch64-buildroot-linux-gnu-objdump -d --disassemble=wlanConnacDownloadBufferBin wlan_mt76x3_usb.ko
 ```
+
+## 58. 2026-11-29 19:2x：**抓到厂方驱动的初始化日志了**（关键突破）
+
+### 58.1 怎么抓到的（可复用）
+
+厂方 WiFi 驱动是**模块**：`/vendor/lib/modules/wlan_mt76x3_usb.ko`。
+`svc wifi disable` 后它会被卸载，于是可以在**任意时刻**手动 `insmod`，让初始化发生在可控时间点：
+
+```bash
+adb shell su -c "svc wifi disable; sleep 3"
+adb shell su -c "dmesg -c >/dev/null; insmod /vendor/lib/modules/wlan_mt76x3_usb.ko"
+adb shell su -c dmesg    > vendor-wifi-init.txt     # 165 行，完整 probe 日志
+```
+
+（环形缓冲只留 ~8 秒，所以之前开机抓不到；这样"按需触发"就绕过了限制。日志已存
+`Documentation/mstar/m7642/logs/vendor-wifi-init.txt`。）
+
+### 58.2 厂方 probe 的真实序列（`insmod` 时刻起 170 ms 完成，**零 MCU 超时**）
+
+```
+mtk_usb_probe() -> wlan_probe() -> wlanProbe
+glSetHifInfo: USB Device speed: 3 [512]            ← High speed, max packet 512
+wlanInitFeatureOption: get MacAddr fail, use default
+Direct firmware load for wifi_mt7663.cfg  -> ueventd 加载成功     ← ★ 我们没有这个文件
+asicUsbEventEpDetected: Get ucEp5Disable = 1                      ← ★ 厂方禁用 EP5
+Direct firmware load for mt7663_patch_e2_hdr.bin  -> 成功
+Direct firmware load for WIFI_RAM_CODE_MT7663.bin -> 成功
+kalDevPortRead: usb_bulk_msg(IN=4) Warning. Data is not completed ← 短读警告（厂方也有）
+kalRxNapiSetEnable: RX NAPI Enable
+wlanProbe: probe success                                          ← 34.567s
+```
+
+**要点**：厂方用的是同一颗芯片、同一份固件、同一块板子，probe **一次就成功且 MCU 完全正常**。
+⟹ 硬件没有问题，差异在**驱动行为**。
+
+### 58.3 两个此前完全不知道的差异（下一步的靶子）
+
+1. **`wifi_mt7663.cfg`**：厂方驱动会加载一个配置文件（我们完全没有）。日志里紧接着出现
+   `get MacAddr fail, use default`、`wlanCfgParse: write to pucCurrBuf out of bound, i=7`，
+   说明这个 cfg 至少提供 MAC/频段/特性开关。**需要拉下来看内容**（adb 掉了，下次取）。
+2. **`ucEp5Disable = 1`**：厂方检测到并**禁用 EP5**。mainline 的 `mt76` 用 `ep_05`
+   （批量命令端点之一）；如果这颗 USB 模组的 EP5 实际不可用，mainline 发到 EP5 的命令就会
+   石沉大海——这与"发送成功、永无响应"的病征**高度吻合**。
+   ⟹ 下一步优先验证：mainline 的 MCU 命令到底走 EP4 还是 EP5（`MT_EP_OUT_*` 定义），
+   若是 EP5，就强制改用 EP4 试一次。
