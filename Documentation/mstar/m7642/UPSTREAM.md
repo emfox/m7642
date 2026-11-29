@@ -8112,3 +8112,43 @@ execl("/bin/busybox","busybox","switch_root","/newroot","/sbin/init",NULL);
 2. 把 overlay 的 `/sbin/init` 放到 `/data/root/sbin/init` ✓
 3. 重启 → `/init` 自动切进 Debian → 2323/2324 上是 **Debian 的 shell**（有 apt/gcc/make）✓
 4. 之后 WiFi 调试就可以用 gcc/iptables/iw 这些真正的工具 ✓
+
+### 137. 2026-11-30 07:3x：**重要发现：Android 会清掉我们写在 /data 里的东西**
+
+现象：
+
+* 我们曾在 `/data/root` 解包 190 MB 的 Debian，并成功 `chroot` 进去跑 `dash`/`dpkg` ✓
+* 但经过几次「断电 → 落到 Android → 再刷回」之后：
+
+```
+ls /data/root            → No such file or directory
+ls /data/r2.tar          → No such file or directory
+ls /data | wc -l         → 38        （Android 的 userdata：adb anr app app-asec …）
+df -h /data              → 24.6G 用 5.4G 剩 19.1G
+```
+
+⟹ **eMMC 没问题** ✓（分区、ext4、空间都正常 ✓），
+⟹ 但 **`/data` 是 Android 的 userdata** ✗ —— Android 启动时按自己的规则管理它 ✗
+（会重建目录、清理不认识的条目 ✗）⟹ 我们写进去的 rootfs 被清掉了 ✗✓
+
+### 137.1 结论（对「用 /data/root 做新根」这个方案的影响）
+
+| 方案 | 可行性 |
+|---|---|
+| 把 Debian 根放在 `/data/root` | ⚠️ **可用，但不持久** —— 只要 Android 启动一次就可能被清 |
+| 每次都用 `reboot`（不落 Android） | ✅ 可行 ✓ 我们的 `/init` 会留在内核里 ✓ |
+| IR 断电（会 50% 落 Android） | ❌ 会丢数据 ✗ |
+| 单独分区 | ⚠️ 私有分区表，动它风险高 ✗ |
+| 外接 USB 存储 | ✅ 最稳（可选） |
+
+### 137.2 建议
+
+1. **重新解包一次** Debian 到 `/data/root` ✓
+2. 之后**只用 `reboot`** 重启（不要 IR 断电 ✗），Android 就不会启动 ✓
+3. 长期方案：把 rootfs 放到 **U 盘**或**单独分区** ✓（避免与 Android 争 `/data` ✗）
+
+### 137.3 附带发现
+
+* dmesg 被 `MMCDBG: __mmc_switch` 刷屏 ✗（每 5 s 一条 ✗）—— 这是驱动里的调试打印 ✓ 应关掉 ✗
+* `/init` 的挂载 + bind 代码 **本身是对的** ✓（`/data` 挂载成功 ✓，`mkdir /newroot` 执行了 ✓），
+  失败是因为 `/data/root` 当时已不存在 ✗
