@@ -2640,3 +2640,29 @@ dmesg | grep -icE "scan"              # 驱动侧有没有扫描完成相关日�
 ```
 若 `scan_results` 不再变化且 dmesg 无扫描完成痕迹 ⟹ 问题在驱动的 scan-done 上报，
 需要在 `mt7615_scan_complete`/`mt76_rx_scan` 路径打点。
+
+### 64.7 **根因**：扫描请求 `0x8ed`（76 字节）发出后拿不到应答 ⟹ 扫描永不完成 ⟹ supplicant 停在 SCANNING
+
+```
+wpa_cli -i wlan0 scan      → FAIL-BUSY        ← 一直在扫，永不结束
+wpa_cli scan_results | wc -l → 1              ← 只剩表头（缓存也空了）
+dmesg | grep -icE scan     → 0
+
+dmesg:
+m7642: mcu cmd 0x8ed len 76
+m7642: mcu cmd 0x8ed send ret -110            ← -ETIMEDOUT，反复重试
+m7642: mcu cmd 0x8ed len 76
+m7642: mcu cmd 0x8ed send ret -110
+```
+
+* `0x8ed` 就是**扫描请求**（76 字节 payload）；
+* 它在**加载阶段是有应答的**（§61 里 `cmd=0x8ed want_seq=11 got_seq=11`），
+  但接口 up 之后再发就**一律 `-110` 超时** ⟹ 扫描永远结束不了 ⟹
+  supplicant `SCANNING` 死循环 ⟹ 关联/`sta_add` 从未被触发（§64.5 已证）。
+
+⟹ 这是同一条线索的闭环：**接口 up 之后，MCU 对"扫描类"命令不再应答**。
+下一步就是查为什么 up 之后的 `0x8ed` 得不到回复：
+1. 对比加载阶段那次 `0x8ed`（有应答）与现在的 payload 差异（长度/内容）；
+2. 在 `mt7615_mcu_scan`/`mt76_mcu_send_msg` 侧打印 payload 头 16 字节；
+3. 怀疑 up 之后芯片处于"低功耗/未就绪"状态（正是我们**跳过的 PM_STATE_CTRL** 管的）——
+   跳过它虽然让 `up` 成功，但可能让芯片一直停在某种未就绪态，导致扫描命令不被处理。
