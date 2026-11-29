@@ -4343,3 +4343,34 @@ tools/host/dump2asm.py artifacts/disasm/vendor-ehci_urb_enqueue.txt \
 1. 转换并读 `ehci_hub_control`，逐项比对端口复位/电源/使能位；
 2. 读 `ehci_probe.asm`，核对初始化时写入的寄存器序列；
 3. 把差异整理成清单，逐条在我们驱动里补齐/加 quirk。
+
+### 100.5 流程验证：`hub_control` 也已转换
+
+```
+tools/host/dump2asm.py artifacts/disasm/ehci_hub_control.txt \
+                       artifacts/disasm/vendor-ehci_hub_control.asm
+→ 4000 bytes, 1007 行汇编, 52 处调用
+```
+
+开头是标准函数序言（`stp x29,x30,[sp,#-160]!` …）⟹ 转码正确 ✓
+寄存器写入里能看到 `[x29, #…]`（栈）与 `[x21, #696/224]`（驱动内部结构）⟹
+端口操作走的是 `roothub` 访问器，而不是裸 MMIO ✓
+
+### 100.6 对照方法（已固化）
+
+```bash
+export PATH=$HOME/coding/m7642-build/toolchain/gcc13/bin:$PATH
+cd ~/coding/m7642
+tools/host/dump2asm.py artifacts/disasm/<dump>.txt artifacts/disasm/<dump>.asm
+# 与 mainline 对应函数比对：
+#   urb_enqueue   ↔ drivers/usb/host/ehci-q.c: ehci_urb_enqueue()
+#   hub_control   ↔ drivers/usb/host/ehci-hub.c: ehci_hub_control()
+#   probe/init    ↔ drivers/usb/host/ehci-mstar.c + ehci_setup()
+```
+
+### 100.7 下一轮的具体读点（按优先级）
+
+1. `vendor-ehci_hub_control.asm` 里 **PORTSC 写入**（`0x44 + 4*port` 偏移、`wPortChange` 处理、
+   复位时序 `PORT_RESET` 置位/清除与延时）；
+2. `ehci_probe.asm` 里的初始化序列（`USBCMD/USBINTR/FRINDEX/CTRLDSSEGMENT/CONFIGFLAG/PORTSC`）；
+3. 与我们的 `ehci-mstar.c` + `ehci_setup()` 逐条对照，差异列成表，逐项补 quirk。
