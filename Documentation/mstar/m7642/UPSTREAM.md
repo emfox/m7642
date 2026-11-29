@@ -5309,3 +5309,41 @@ operstate = down
 * 已排除 11 条假设（§112.12）+ HIF 级"故障恢复"方向（§113/§114）
 * 新方向：**启动期一次性 HIF 复位**（厂方 `nicSerStartTxRx` 的唯一动作），代码已就位但未被执行
 * 阶段判据仍未达成
+
+### 114.8 矛盾未解：代码在模块里，但从没执行
+
+把一次性 HIF 复位移到 `mt7663u_probe()` 末尾（`mt7663_usb_sdio_register_device()` 之后，
+所有 probe 路径必经）后，`wifi75` 实测：
+
+```
+/tmp/boot-dmesg.txt : "one-off HIF" 命中 0
+/tmp/boot-late.txt  : "one-off HIF" 命中 0
+dmesg（运行期）      : 0
+bulk ep 失败 11 / retry 成功 11 / operstate down
+```
+
+而检查模块本体：
+
+```
+strings -a lib/modules/7.3.5+/mt7663u.ko | grep -c "one-off HIF"  → 1
+ls -la …/mt7663u.ko  → 21248 字节，时间戳为构建时刻
+```
+
+⟹ **代码在模块里，却从未打印**，而 `wlan0` 存在说明 `mt7663u_probe()` 确实跑到了
+`register_device` 之后 ✗ 这是**尚未解释的矛盾**。
+
+### 114.9 下一步（必须先解决这个矛盾）
+
+1. **确认刷进去的镜像里就是新模块**：解包 `m7642-wifi75.img` 的 initramfs，
+   对里面的 `mt7663u.ko` 做 `strings | grep "one-off HIF"`；
+   （怀疑点：`build-image.sh` 可能自行重建模块并覆盖我复制进去的那份）
+2. 若镜像里是旧模块 ⟹ 修正构建流程；
+3. 若是新模块却不执行 ⟹ 在 `mt7663u_probe()` 入口与每个 `goto error` 前加打印，
+   看它到底从哪条路返回。
+
+### 114.10 本阶段诚实状态
+
+* 已排除 12 项（§112.12 的 11 条 + "HIF 故障恢复"方向）
+* 新方向（启动期一次性 HIF 复位）**代码就位但未能验证**
+* 阶段判据未达成
+* **当前阻塞点不是技术判断，而是"改动是否真的进了镜像并被执行"这个工程环节**
