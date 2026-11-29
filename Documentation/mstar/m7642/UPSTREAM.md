@@ -6019,3 +6019,26 @@ register_device -> 0
 * `tools/host/dump2asm.py`：厂方 dump → 汇编
 * `/tmp/probe-trace` 文件追踪（不要依赖 dmesg）
 * 同偏移寄存器 diff（EHCI 与 PHY 两轮都因此得到确定结论）
+
+### 120.12 会话状态（本轮结束时）
+
+* 板子 ping 通 ✓，**端口 2323 无响应、2324 可用**（`nc -l` 单发模式，一条命令一个连接）；
+* `/tmp/probe-trace` 仍只有 `enter` / `register_device -> 0` ⟹ **本次启动 `wlan0` 还没 up 过**，
+  所以 `mt7615_start()` 里的探针尚未触发；
+* 一次 shell 连接里塞多条命令会拿不到输出 ✗ ⟹ 必须**一条命令一个连接**。
+
+### 120.13 下一轮操作（照抄即可）
+
+```bash
+# 1) 拉起 wlan0（一个连接）
+printf 'ifconfig wlan0 up\n' | nc -q 20 192.168.10.61 2324
+# 2) 读探针结果（另一个连接）
+printf 'tail -3 /tmp/probe-trace\n' | nc -q 20 192.168.10.61 2324
+```
+
+期望看到 `legacy scan(cid3) -> N`：
+
+| N | 含义 | 下一步 |
+|---|---|---|
+| `0` | legacy 命令被固件接受 | 按厂方布局实现完整扫描请求（§119–§120） |
+| `-110` | 被拒 | 需要完整 1188 字节结构，或命令号仍不对 |
