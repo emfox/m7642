@@ -2524,3 +2524,14 @@ wpa_cli -i wlan0 scan; wpa_cli -i wlan0 scan_results
 次数多了就会把 `/init` 的等待链走完。
 
 恢复方式：等板子回到 Android（或 IR 断电）→ 重新刷镜像 → **用 board-sh.sh 建立常开会话**再操作。
+
+### 63.7 观察：shell 模式跑几分钟后板子会自己重启
+
+本轮两次出现同一现象：会话正常使用若干分钟后 2323 变成 `Connection refused`，
+adb 也拒连（两个面同时消失数分钟）⟹ 板子在重启。
+
+`sh_early()` 的逻辑是"永不返回"（`for(;;) waitpid(-1); pause()`），所以不是 `/init` 走完了；
+更像是**内核侧的看门狗**（`m7642_kwdt` 或 SoC 的 WDT）到点复位。
+
+⟹ 下一轮第一件事：确认 `bootargs` 里是否还有 `m7642_kwdt`/`m7642_wdg`，把它彻底去掉；
+并在 shell 模式下显式 `wdt_disarm()`（现在只在 hook 入口 disarm 一次，若被谁重新 arm 就失效了）。
