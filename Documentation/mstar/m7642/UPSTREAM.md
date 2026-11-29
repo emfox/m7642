@@ -732,3 +732,40 @@ tick …/1 … tick …/6                                        ← 约 30 s
 两条结论都来自读厂方代码（`Write_Protect`、`ReadReg32` 的分支），**没有靠硬件试错**。
 实测只跑了一发 `macb60`：仍 `NO RETURN`（那几发的挂死点仍是偶发 eMMC），所以**未验证**。
 下一轮继续静态对照（§21.4 列的三项），把 open 序列的差异补完，再集中实测。
+
+## 23. 2026-11-29 12:1x：B′ 的**完整补丁清单与行数**（精确统计）
+
+以 `m7642-net75-lan-baseline` 为基准，`drivers/net/ethernet/cadence/` 的累计改动：
+
+```
+总新增 426 行
+  调试脚手架   36 行   （m7642_stage / m7642_bb_log / bblog_ready / 段标记页 —— 不提交）
+  功能补丁    390 行   （其中纯代码 187 行，其余为注释与空行）
+```
+
+功能补丁的构成：
+
+| 部分 | 为什么必须 | 依据 |
+|---|---|---|
+| 双光圈访问器（XIU32 <0x100 / XIU16 ≥0x100）+ 写过滤 | 寄存器只有这样才能读写对 | §13 / §22.2 |
+| **DMA 地址窗口** `0x11c/0x120/0x124` | 不设窗口 ⟹ MAC 拒绝一切 DMA | §22.1（厂方 `Write_Protect`） |
+| `clk_init`（返回 NULL 时钟） | macb 强制要时钟对象；DT 里加 fixed-clock 会搞坏 eMMC | §19.1 |
+| INTC 解屏蔽（MStar 中断门 SPI 9） | 否则 GIC 收不到 EMAC 中断 | 早期实测 |
+| quirk：`RX_NO_SOF` | 本机 ctrl **bit14 从不置位** | §13 实测 ctrl 值 |
+| quirk：`TX_SINGLE_FRAME`（TAR/TCR） | 本机 TX 环在 0x15E，不是 TBQP | §14 |
+| `IER |= 0xE000`（delay 位） | 厂方的 RX 完成走 **delay 中断** | §23.2 |
+
+### 23.2 RX 完成机制：本机走 **delay 中断**，不是 RCOMP
+
+| | macb | 厂方 |
+|---|---|---|
+| 使能 | `RCOMP`(ISR bit1) | `DONE`(bit0) + `0xE000`（bit13–15） |
+| RX 判据 | `ISR & RCOMP` | `REG_RW32_RX_DELAY_MODE_STATUS`（**偏移 0x108，经 XIU16**）**bit15** |
+
+`0x108` 正是早先我们读到 `0xffff0000` 垃圾值的地方——因为当时按 XIU32 光圈读的。
+glue 现在会打印 `delay_status`，下一发即可证实 bit15 是否就是"有帧"。
+
+### 23.3 还没做的（B′ 收尾）
+
+handler 里"读 0x108 → 若有帧就排 `macb_rx()`"这一钩子（约 15 行）还没写；
+写完 B′ 的功能补丁约 **200 行代码**，即可提交评审。
