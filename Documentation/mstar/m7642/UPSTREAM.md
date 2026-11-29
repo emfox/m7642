@@ -5478,3 +5478,43 @@ grep -c "probe enter\|register_device" → 0      ← 但 probe 一条打印都�
 **下一轮第一件事**：读 `load-wifi.sh`，确认 `insmod` 的绝对路径；再用
 `/proc/modules` 的 `mt7663u` 条目与 `strings /lib/modules/…/mt7663u.ko` 交叉验证
 "到底加载的是哪一份文件"。
+
+### 114.22 **更正**：磁盘上就是新模块，`/proc/modules` 的大小不是文件大小
+
+实测：
+
+```
+uname -r                            → 7.3.5+
+/lib/modules/7.3.5+/mt7663u.ko      → 21552 字节
+strings … | grep -c "probe enter"   → 1        ← 新代码在盘上 ✓
+/proc/modules: mt7663u 12288 …      ← 这是**内核内存中的 core 大小**，不是 .ko 大小
+```
+
+⟹ §114.19–114.21 的推断（"加载的是旧模块"）**是错的** ✗
+`/proc/modules` 的第二个字段是模块占用的内核内存，与文件体积无可比性。
+
+### 114.23 那么 `probe enter` 为什么看不到
+
+最可能：**19 个模块依次加载产生的日志把 8 秒环形缓冲冲掉了** ✗
+`/tmp/wifi-load.txt` 是在加载脚本 fork 之后 12 秒取的，但那 12 秒里日志量很大，
+probe 的打印（位于加载早期）可能已被覆盖 ✓
+
+### 114.24 下一轮的正确做法
+
+不要再依赖"事后 dmesg"，改为**把关键打印直接写文件**：
+
+```c
+/* 在 mt7663u_probe() 里 */
+{
+	struct file *f = filp_open("/tmp/probe-trace", O_WRONLY|O_CREAT|O_APPEND, 0644);
+	if (!IS_ERR(f)) { kernel_write(f, "enter\n", 6, &f->f_pos); filp_close(f, NULL); }
+}
+```
+
+或者更简单：**减小日志噪声**——在 `load-wifi.sh` 里把 `insmod` 的 `dmesg_restrict`/日志级别调高，
+只保留 `pr_err`（我们的打印本来就是 `pr_err` ✓），并在每次加载后立刻 `dmesg > /tmp/wifi-load-$i.txt` ✓
+
+### 114.25 今晚的教训（第二次修订）
+
+之前我总结"三层确认"（模块/镜像/init），现在要加第四层：
+**日志是否还在环形缓冲里** ✗ 这一层今晚骗了我至少两次（`FRINDEX` 快照、`probe enter`）。
