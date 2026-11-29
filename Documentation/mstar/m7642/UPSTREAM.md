@@ -3722,3 +3722,62 @@ d8c5c: str  w4, [x26, #1112]     ← 尾部字段
 | 信道设置（`CHANNEL_SWITCH`） | ❌ 芯片拒收（与 `switch_reason` 无关） |
 | 扫描方案 | → 改用厂方 V2 请求（1188 字节），布局骨架已反汇编 |
 | 关联 / 地址 / ping | ⏳ |
+
+## 87. WiFi 调试总账（2026-11-29 结束时的状态，可独立阅读）
+
+### 87.1 结论一句话
+
+**底层全部打通**（USB 端点、固件下载、上电时序、射频收包），
+**唯一未解的是"扫描"**：mainline 用"逐信道 `CHANNEL_SWITCH` + 硬件扫描"，而这颗 E2 固件
+**拒收 `CHANNEL_SWITCH`**；厂方驱动用的是"一条 1188 字节扫描请求带全信道表"。
+
+### 87.2 已验证可用的部分（都有实测证据）
+
+| 环节 | 证据 |
+|---|---|
+| 驱动加载（20 个模块） | `wifi-load: done: 20 modules` |
+| USB 端点映射 | `usb eps in=0x4/0x5 out=0x4/0x5/0x6/0x7/0x8/0x9` |
+| 固件下载 | `N9 Firmware Version: 7663mp1827, Build Time: 20211230093519` |
+| `wlan0 up` | `UP=0`（多次） |
+| 射频接收 | `rxskb ... type=2 len=507`（真实 beacon 帧） |
+| eeprom 生效 | MAC 随 eeprom 变化（`B8:AB:62:09:23:7C` ↔ `00:0C:43:26:60:00`） |
+
+### 87.3 本轮修掉的五个真问题（都是"固件只收不回 / 端点错"类）
+
+| # | 问题 | 修法 |
+|---|---|---|
+| 1 | `PM_STATE_CTRL (0x7ed)` 等应答 | `wait_resp=false`（`up` 不再卡 20 s） |
+| 2 | `CHANNEL_SWITCH (0x8ed)` 等应答 | `wait_resp=false`（但见 #5，仍被 NAK） |
+| 3 | `RESTART_DL_REQ` 等应答 | `wait_resp=false` |
+| 4 | **端点表顺序错**（命令发到 0x08） | `mt76u_set_endpoints()` 里排序 ⟹ `-110` 47→1 |
+| 5 | **`FW_SCATTER` 走 AC_BE 被吞** | 改走 ep4（命令端点）⟹ 固件下载终于稳定 |
+
+### 87.4 未解问题的精确描述
+
+```
+mstar: mcu cmd 0x8ed len 76 data 282800020300005100...
+mstar: mcu cmd 0x8ed send ret -110      ← usb_bulk_msg 同步传输被 NAK
+```
+
+* `0x8ed = MCU_EXT_CMD_CHANNEL_SWITCH`（76 字节 = `mt7615_mcu_set_chan_info` 的结构体）；
+* 初始化阶段同一条命令（reason=0、ch1）**能成功**；`up` 之后一律被拒；
+* 与 `switch_reason`（0 或 9）无关；与超时（300 ms / 5 s）无关。
+
+### 87.5 下一步的实现路径（清晰但工作量不小）
+
+1. 反汇编厂方 `scnSendScanReqV2`，还原 **1188 字节**扫描请求的完整布局
+   （已知骨架：8 字节头 + 信道条目数组 + 尾部 1112/1120 处的 32 位字段）；
+2. 在 `mt7615/mcu.c` 实现 `mt7615_mcu_scan_v2()`，用一条请求带全部信道；
+3. 挂到 `mt7615_hw_scan`，绕开 `CHANNEL_SWITCH`；
+4. 扫描出 AP 后，关联/DHCP/ping 都是标准流程（`wpa_supplicant` + busybox `udhcpc` 已就位）。
+
+### 87.6 工具与镜像（下次接手直接用）
+
+| 项 | 位置 |
+|---|---|
+| 启动日志（可读） | 板上 `/tmp/boot-dmesg.txt`、`/tmp/boot-late.txt`（启动后 25 s dump） |
+| 双 shell | `nc <tv> 2323` / `2324`，看门狗每 5 s 喂一次 |
+| 最新镜像 | `~/coding/m7642-build/out/m7642-wifi50.img` |
+| 厂方驱动/符号 | `~/coding/m7642-build/vendor-drv/`（`wlan_mt76x3_usb.ko` + `symbols.txt`） |
+| 厂方 probe 日志 | `Documentation/mstar/m7642/logs/vendor-wifi-init.txt` |
+| 刷机 | `SKIP_PREFLIGHT=1 TV=<ip>:5555 tools/host/run-image.sh <tag>` |
