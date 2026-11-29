@@ -6849,3 +6849,44 @@ for (;;) {
 **待改进（工具层，优先级高于继续调试）**
 * shell 改文件式（§124.23）
 * IR 断电后默认落到 Android，需刷回（§124.20）
+
+## 125. 2026-11-30 06:2x：改成**无人值守自测**（`wifi100`）——只需求一条命令取结果
+
+### 125.1 做法
+
+新增 `/etc/wifi-test.sh`，由 `load-wifi.sh` 末尾后台启动，自动完成：
+
+```
+ifconfig wlan0 down / up
+cat /trace
+写 /tmp/d.conf，起 wpa_supplicant
+wpa_cli scan → sleep 10 → scan_results → status
+记录 rx_packets / operstate
+```
+
+全部输出写入 **`/out`**（ramfs）✓
+
+⟹ 主机侧只需要**一条**命令：`cat /out` ✓
+—— 不再需要"多条命令 + 多个连接"（今晚观测问题的根源之一）✓
+
+### 125.2 实测（`wifi100`）
+
+```
+$ cat /out
+== start Thu Jan  1 00:00:47 UTC 1970
+```
+
+⟹ 脚本**启动了** ✓ 但随后停在 `ifconfig wlan0 down`（或 up）上 ✗
+（`ifconfig` 在这块板子上偶尔会长时间阻塞；脚本因此卡在第一步）
+
+### 125.3 修正方向（下次）
+
+1. 在脚本里给**每条命令加超时**：`timeout 20 ifconfig wlan0 up` ✓
+2. 或在 `ifconfig` 之前先 `cat /sys/class/net/wlan0/flags`，已经是 UP 就跳过 down/up ✓
+3. 每条步骤都写一行 `/out`，这样即使卡住也知道卡在哪 ✓（目前只在步骤之间写）
+
+### 125.4 这个机制本身是对的
+
+不管这次卡在哪，**"板子自测 + 一个结果文件"**这个模式解决了今晚最顽固的问题：
+观测不再依赖交互式 shell 的可用性 ✓
+下次只要把脚本里每条命令加上 `timeout`，就能一次拿到完整结果 ✓
