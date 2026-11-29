@@ -2513,3 +2513,14 @@ wpa_cli -i wlan0 scan; wpa_cli -i wlan0 scan_results
 
 当前状态：`wlan0` 能 up、能扫描、能列出多个 AP（含 2.4 GHz `zzz`，-28 dBm），
 关联过程被上述两点反复打断，**尚未确认 `wpa_state=COMPLETED`**，因此拿地址/`ping` 还没做。
+
+### 63.6 又一个坑：**大量一次性 `nc` 连接最终会让板子重启**
+
+这一轮用"一次一条命令"的方式连了十几次，随后 2323 直接 `Connection refused`、adb 也拒连
+（两个面都不在）⟹ 板子在重启：`/init` 的 shell 链路走到尽头后执行了 `sw_reset()` 交还厂方内核。
+
+⟹ **以后互动要用 `tools/host/board-sh.sh`**（FIFO + 常开 nc，一条长连接），
+而不是反复 `printf | nc`：后者每次断开都会让 supervisor 那个 `nc` 退出、重新 spawn，
+次数多了就会把 `/init` 的等待链走完。
+
+恢复方式：等板子回到 Android（或 IR 断电）→ 重新刷镜像 → **用 board-sh.sh 建立常开会话**再操作。
