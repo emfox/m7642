@@ -1396,3 +1396,45 @@ eth0: present, left DOWN on purpose (m7642_nonet=1)
 
 修法方向：`TX_SINGLE_FRAME` 下**不要**让 macb 去编程 TX 环，并在 `NCR` 里只置 `RE`
 （不置 `TE`），因为我们的 TX 走 TAR/TCR，不需要环。
+
+## 39. 2026-11-29 15:2x：新方向 —— 用**能跑通的 LAN** 做在线调试（免刷机）
+
+用户提议：既然有一张能 ping 的 LAN 镜像，就把 TCP + 一个 shell 放进 initramfs，
+让内核**保持在线**，通过 TCP 交互调试（先 WiFi，再回头调 macb 的 eth），不再频繁刷机。
+
+### 39.1 静态核对过的前提
+
+| 前提 | 现状 |
+|---|---|
+| 内核有 TCP | ✅ `CONFIG_INET=y`（TCP 属 INET），`CONFIG_UNIX/PACKET` 也在 |
+| LAN 通 | ✅ 独立驱动（`net93` 一类镜像）能 ping 通 192.168.10.1/.100 |
+| initramfs 里有什么 | 只有我们自己的静态 `init` + `etc/wpa_supplicant.conf` + `lib/firmware`，**没有 busybox/shell** |
+| 能否复用 `/system` 的 adbd/shell | ❌ 在线调试时**厂方内核不会运行**（我们保持自己的内核驻留），Android 的 `/system` 不挂载；且 Android 二进制是 **bionic 动态链接**，没有 `/system/lib64` + linker 跑不起来 |
+| adbd | ❌ 需要 USB gadget + Android 的 adbd，复杂度高；**TCP 更简单**，LAN 已经能用 |
+| init.d / 时序 / 多任务 | ❌ 不需要：`/init` 自己 fork 一个"监听→fork→处理"的循环即可 |
+
+### 39.2 方案（三步，全部不依赖外部二进制）
+
+1. **驻留模式**：cmdline 加 `m7642_shell=1`。带这个开关时，`/init` 在把 eth0 配好之后
+   **不再执行 `sw_reset()` + 交接**，而是进入常驻循环（这也是"在线"的前提）。
+2. **内置 TCP 命令服务**（写在 `init.c` 里，约 300 行，不需要 shell 二进制）：
+   `listen(2323)` → `accept` → fork → 逐行执行下面这些命令，把输出回写 socket：
+   * `dmesg`、`cat <path>`、`ls <dir>`、`echo <val> > <path>`（写 sysfs/procfs）
+   * `ifconfig`（ioctl：地址/掩码/MTU/标志）、`route`
+   * `wifi up|scan|assoc`（调用我们已有的 wpa_supplicant 集成）、`iw` 等价的最小实现
+   * `reboot`（退出驻留、正常交接给厂方内核，方便回到 Android）
+   * `help`
+3. **主机侧便利**：`tools/host/net-shell.sh`（`nc`/`telnet` 到 `192.168.10.61:2323`），
+   配合 `tools/host/run-image.sh` 的 `--keep` 选项做到"刷一次、反复调"。
+
+### 39.3 为什么不用 busybox（可选，非必需）
+
+设备上的 `/vendor/bin/busybox` 若是**静态**的，可以 pull 下来直接放进 initramfs，
+一条 `busybox telnetd -l /bin/sh` 就够。但**它依赖设备在线**（本轮 adb 反复掉线），
+而内置命令服务**不依赖任何外部二进制**，更适合当前状态；busybox 作为后续可选项。
+
+### 39.4 对当前工作的影响
+
+* **C 线**：`net93` 那类镜像就是本方案的载体（LAN 已通），加上驻留+命令服务即可；
+* **B′ 线**：等 shell 能用后，再回头查 `macb_open()` 里"`macb_alloc()` 之前就挂"的死点，
+  那时可以直接在板子上跑 `dmesg`、读寄存器，不必再靠消融镜像二分。
