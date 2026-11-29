@@ -7930,3 +7930,73 @@ mt7663_patch_e2_hdr.bin    md5 == mt7663pr2h_rebb.bin    （05756a5a…）
 固件与 OpenWrt 的 mt76 固件**字节一致** ✓ ⟹
 **mt76 + 这份固件是被验证可工作的组合** ✓ ⟹ 我们缺的是**平台 USB 栈细节** ✗
 ⟹ **A 是对的方向** ✓（对比"同一驱动、同一固件、不同平台"的行为差异）
+
+## 135. 2026-11-30 10:2x：**B 路线（资料检索）的直接收获**
+
+### 135.1 失败的请求码有官方名字
+
+mt76 官方的 `enum mt_vendor_req`（`mt76.h`，见 openwrt/mt76 上游）：
+
+```c
+MT_VEND_DEV_MODE  = 0x1,   MT_VEND_WRITE      = 0x2,
+MT_VEND_POWER_ON  = 0x4,   MT_VEND_MULTI_WRITE= 0x6,
+MT_VEND_MULTI_READ= 0x7,   MT_VEND_READ_EEPROM= 0x9,
+MT_VEND_WRITE_FCE = 0x42,  MT_VEND_WRITE_CFG  = 0x46,
+MT_VEND_READ_CFG  = 0x47,  MT_VEND_READ_EXT   = 0x63,
+MT_VEND_WRITE_EXT = 0x66,  MT_VEND_FEATURE_SET= 0x91,
+```
+
+⟹ 日志里的 `req:63 kind` = **`MT_VEND_READ_EXT`**、`req:66` = **`MT_VEND_WRITE_EXT`** ✓
+⟹ 也就是说失败的全部是 **"扩展"寄存器访问** ✗（不是普通读写 ✓）
+
+### 135.2 我们的 EXT 请求实际发的是什么
+
+`mt7615/usb.c` 的 `mt7663u_rr()` → `___mt76u_rr(dev, MT_VEND_READ_EXT, USB_DIR_IN|USB_TYPE_VENDOR, addr)`
+→ `__mt76u_vendor_request(dev, req, req_type, addr >> 16, addr, buf, 4)`
+
+⟹ 以 `0x9830` 为例，实际报文是：
+
+```
+bmRequestType = 0xC0 (IN|VENDOR)
+bRequest      = 0x63 (READ_EXT)
+wValue        = 0x0000        (= addr >> 16)
+wIndex        = 0x9830        (= addr)
+wLength       = 4
+```
+
+⟹ 这是**上游标准做法** ✓ 所以参数本身不该有问题 ✗ ⟹ 更可能是**设备侧状态**（例如该寄存器所属模块未上电 ✗）
+
+### 135.3 关键旁证：**同一固件在 OpenWrt 上是能工作的**
+
+openwrt/mt76 issue #1015 里报告的设备正是：
+
+```
+Chipset: MediaTek MT7663U (USB ID 0e8d:7663)
+Firmware: N9 Firmware Version 7663mp1827, Build Time 20200512032642   ← 与我们同系列
+Kernel 5.15.181 aarch64, OpenWrt 23.05-SNAPSHOT
+```
+
+报告的问题是**运行 15–60 分钟之后**的 TX 队列问题 ✗
+—— 也就是说**初始化、扫描、连接在那边都是正常的** ✓✓
+
+⟹ 再次确认：**mt76 + 这份固件是可工作的组合** ✓
+⟹ 我们卡在 `READ_EXT` 超时，是**平台侧**差异（USB 栈/时序/电源）✗
+
+### 135.4 另一个可能相关的上游修复
+
+`wifi: mt76: mt7615: increase eeprom size for mt7663`（Felix Fietkau, 2023-04）：
+
+> **mt7663 efuse has 0x600 bytes instead of 0x400**
+
+⟹ MT7663 的 efuse 是 **0x600** 字节 ✗ 而不是 mt7615 的 0x400 ✗
+我们的内核是 7.3.5（2026 年）⟹ 这个修复**应该已包含** ✓
+但值得确认：`grep -n "0x600\|mt7663_eeprom" mt7615/eeprom.c` ✓
+—— 若 efuse 读的是 **0x400–0x600** 区间，而某个地址（如 `0x9830` ✗）落在其中，
+读法可能就走错了 ✓
+
+### 135.5 参考链接
+
+* mt76 官方枚举值：<https://raw.githubusercontent.com/openwrt/mt76/refs/heads/testing/mt76.h>
+* 同固件在 OpenWrt 工作（issue #1015）：<https://github.com/openwrt/mt76/issues/1015>
+* efuse 0x600 修复：<https://github.com/torvalds/linux/commit/e12b2e99b8799f26432528934edc8677888ad72f>
+* `-EPROTO` 时的日志抑制补丁：<https://patchew.org/linux/1E6ABDEA91ADAB1A+20241218090833.140045-1-wangyuli@uniontech.com/>
