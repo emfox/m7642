@@ -3781,3 +3781,40 @@ mstar: mcu cmd 0x8ed send ret -110      ← usb_bulk_msg 同步传输被 NAK
 | 厂方驱动/符号 | `~/coding/m7642-build/vendor-drv/`（`wlan_mt76x3_usb.ko` + `symbols.txt`） |
 | 厂方 probe 日志 | `Documentation/mstar/m7642/logs/vendor-wifi-init.txt` |
 | 刷机 | `SKIP_PREFLIGHT=1 TV=<ip>:5555 tools/host/run-image.sh <tag>` |
+
+## 88. 2026-11-29 23:3x：**头三发 `CHANNEL_SWITCH` 成功，之后才被 NAK** —— 是队列/状态问题
+
+### 88.1 决定性数据
+
+```
+[55.109] mcu cmd 0x8ed len 76 data 0101000203000051...   send ret 0   ✅
+[55.267] mcu cmd 0x8ed len 76 data 0101000203000051...   send ret 0   ✅
+[55.276] mcu cmd 0x8ed len 76 data 0101000203000051...   send ret 0   ✅
+（随后 140+ 次全部 -110）                                            ❌
+```
+
+* **同一条命令、同一个载荷**，前三次成功；
+* 之后芯片**停止接受**（bulk 传输被 NAK）。
+
+⟹ 排除：协议格式、`switch_reason`、超时、端点映射（都对）。
+⟹ 指向：**芯片的 MCU 命令队列在收了几条之后满了**（它的应答/事件没有被消费，或它在等某个握手）。
+
+### 88.2 与已知现象的关系
+
+* 初始化阶段命令都能收发（`mcu rsp ... got_seq=N` 全匹配）；
+* MCU 应答走 **q0（ep 0x84）**，我们的打印能看到；
+* **q1（ep 0x85）从未有过完成事件**（`rxskb` 打印里 `q=` 全是 0）。
+
+⟹ 很可能：芯片把后续应答/事件排到 **0x85**（我们没有真正读到），它的队列因此填满，
+接着就拒绝新的命令 bulk 传输。
+
+### 88.3 下一轮要做的（两条，按代价排序）
+
+1. **确认 q1 是否真的没有 URB 完成**：给 `mt76u_complete_rx` 加"每个 qid 各一个计数器"，
+   冷启动后打印一次（现在只有一个总打印，且只在 n<400 时打）；
+2. **若 q1 确实无完成**：把 `in_ep[MT_EP_IN_CMD_RESP]` 指到 0x84（与 q0 同端点），
+   或者干脆**不分配 q1**、让所有 MCU 应答都从 q0 读（`mt76u_alloc_mcu_queue` 返回错误时驱动会怎样？
+   需要看 `mt76u_alloc_mcu_queue` 的调用点是否可跳过）。
+
+注意：之前试过"同端点"，但那是在**端点排序之前**、且当时固件下载还是坏的（`FW_SCATTER` 走错端点），
+所以那次失败不能作为结论——现在条件已经不同了。
