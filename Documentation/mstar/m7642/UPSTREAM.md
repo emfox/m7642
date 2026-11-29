@@ -5271,3 +5271,41 @@ ACK 位、发送上下文、PSE/ASE、PHY 配置、仅延时、CERR。
 反汇编 `nicSerStartTxRx`（`0x27abc`）的完整流程，逐个调用看：
 它启动 HIF 时除了复位端点，还配置了哪些**寄存器**或**端点参数**（burst/interval/alt setting）。
 这些"启动期配置"才是我们缺的东西——而不是故障恢复逻辑。
+
+### 114.5 实现与首测：代码在模块里，但这次启动没走到
+
+在 `mt7663u_mcu_init()` 的"固件下载成功之后"插入一次性 HIF 复位：
+
+```c
+	mt76_clear(dev, MT_UDMA_TX_QSEL, MT_FW_DL_EN);
+	pr_err("mstar: HIF reset after firmware load\n");
+	for (e = 4; e < 10; e++) usb_reset_endpoint(udev, e);
+	usb_reset_endpoint(udev, 0x84);
+	usb_reset_endpoint(udev, 0x85);
+```
+
+`wifi74` 实测：
+
+```
+dmesg | grep -c "HIF reset after"  → 0     ← 没执行
+bulk ep 失败 10 / retry 成功 10            ← 与未加时一致
+operstate = down
+```
+
+但模块里**确实**含这段字符串（`strings mt7663u.ko` 命中 1 次，时间戳为构建时刻）⟹
+**代码没被走到**，说明这次启动走的是"设备已上电"的早退分支（`mt7663u_mcu_init`
+在那条路径上提前返回）✗
+
+### 114.6 下一步
+
+1. 先确认这次启动走的是哪条分支（在 `mt7663u_mcu_init()` 入口加一条带 `dev->mt76.bus` 状态的打印，
+   或在每条 `return` 前打印）；
+2. 再把 HIF 复位放到**所有**分支都会经过的位置（例如放到 `mt7663u_probe()` 末尾、
+   或 `mt7615_init_work` 开头）；
+3. 然后重测 halt 频率 —— 这是 §114 假设的最终判决。
+
+### 114.7 本阶段状态（截至本轮）
+
+* 已排除 11 条假设（§112.12）+ HIF 级"故障恢复"方向（§113/§114）
+* 新方向：**启动期一次性 HIF 复位**（厂方 `nicSerStartTxRx` 的唯一动作），代码已就位但未被执行
+* 阶段判据仍未达成
