@@ -7164,3 +7164,48 @@ rmmod mt7663u; rmmod mt7663_usb_sdio_common; rmmod mt7615_common
    —— 或用 §127.8 的推送流程：**开机后先推模块再 `insmod`**（新启动没有旧模块占用 ✓）
 2. `printf 'cat /trace\n' | nc -q 10 <tv> 2323` —— 看 `mac_work enter` 是否有对应的 `exit`
 3. 若没 exit ⟹ 在 `mac_work` 内部逐段加追踪，找出卡在哪条 MCU 命令
+
+## 128. 2026-11-30 07:4x：**找到卡住的 worker —— 是我自己代码里的 `usb_kill_urb()`**
+
+### 128.1 代码
+
+`mt7615/usb_mcu.c` 的 `m7642_ord_worker()`：
+
+```c
+} else if (!wait_for_completion_timeout(&r->done, 1 * HZ)) {
+	usb_kill_urb(urb);            /* ← ★ 问题在这里 */
+	pr_err("mstar: ordered send timeout ep%#x len %d cmd=%#x\n", ...);
+	usb_free_urb(urb);
+}
+```
+
+### 128.2 为什么它是致命的
+
+* `wait_for_completion_timeout(1s)` **是有界的** ✓
+* 但 **`usb_kill_urb()` 会同步等待 HC 把 URB 交回** ✗
+* 设备停止响应时（正是我们遇到的情况），URB **永远不会被交回** ⟹
+  `usb_kill_urb()` **永久阻塞** ✗✓✓
+* 于是 `m7642_ord_worker` 卡住 ⟹ `mt7615-common` 里有 worker 未退出 ⟹
+  * `mt7615_stop()` 的 `cancel_delayed_work_sync(&mac_work)` 挂 ✗
+  * `rmmod mt7615_common` 挂 ✗
+  * `ifconfig wlan0 down/up` 挂 ✗
+
+**这一条解释力很强：它同时解释了下行所有"挂住"现象** ✓✓
+
+### 128.3 修法
+
+```c
+} else if (!wait_for_completion_timeout(&r->done, 1 * HZ)) {
+	pr_err(...);
+	usb_unlink_urb(urb);      /* 异步取消，立即返回 */
+	continue;                 /* urb 与缓冲由完成回调释放（若它到来） */
+}
+```
+
+`usb_unlink_urb()` 不等待 ✓；最坏情况是缓冲/URB 泄漏（不致命 ✓），换来的是**绝不挂死** ✓
+
+### 128.4 下一步
+
+模块已重编并拷到 `kmods/` ✓。下次开机后按 §127.8 推送 + `insmod`，
+再跑 `/etc/wifi-test.sh` —— 如果 `down`/`up` 不再挂、`rmmod` 能过，
+就说明这条修对了 ✓，之后再回到扫描验证。
