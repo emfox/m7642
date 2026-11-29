@@ -6581,3 +6581,65 @@ wpa_cli -i wlan0 status      → Failed to connect to non-global ctrl_ifname: wl
 4. 观察是否出现 `scan done` 事件与 BSS。
 
 这是"发正确的内容"真正落地到扫描路径的一步，也是今晚所有工作汇合的点。
+
+### 124.8 legacy 扫描已接入 `hw_scan`（`wifi99`），本轮未取到结果
+
+代码（`mt7615/main.c`）：
+
+```c
+static int m7642_mcu_scan_legacy(struct mt7615_dev *dev)
+{
+	u8 *buf = kzalloc(1188, GFP_KERNEL);
+	if (!buf) return -ENOMEM;
+	for (i = 0; i < 13; i++)
+		buf[0xa0 + i * 2] = i + 1;      /* 2.4G 1..13 */
+	buf[0xe0] = 13;
+	ret = mt76_mcu_send_msg(&dev->mt76, 3, buf, 1188, false);
+	kfree(buf);
+	return ret;
+}
+
+/* mt7615_hw_scan(): */
+	err = m7642_mcu_scan_legacy(dev);
+	if (err)
+		err = mt76_connac_mcu_hw_scan(mphy, vif, req);
+```
+
+`wifi99` 已刷入 ✓，但本轮 `ifconfig wlan0 up` + 扫描的验证没产出（shell 又一次卡住 ✗）。
+
+### 124.9 下次开工（照抄）
+
+```bash
+# 1) 确认接口状态并强制走一次 start
+printf 'cat /sys/class/net/wlan0/flags\n' | nc -q 10 <tv> 2323
+printf 'ifconfig wlan0 down\n'           | nc -q 20 <tv> 2323
+printf 'ifconfig wlan0 up\n'             | nc -q 40 <tv> 2323
+# 2) 看启动/扫描追踪
+printf 'cat /trace\n'                    | nc -q 10 <tv> 2323
+# 3) 起 supplicant 并扫描（控制 socket 要用 -C 指定路径）
+printf 'mkdir -p /var/run/wpa_supplicant; wpa_supplicant -B -D nl80211 -i wlan0 -c /tmp/d.conf\n' | nc -q 20 <tv> 2323
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan\n'      | nc -q 30 <tv> 2323
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 20 <tv> 2323
+```
+
+**注意**：`wpa_cli` 要用 `-p /var/run/wpa_supplicant`（之前的 "non-global ctrl_ifname" 错误就是这个 ✗）。
+
+### 124.10 今晚最终交接
+
+| 环节 | 状态 | 证据/手段 |
+|---|---|---|
+| USB 栈（端点 halt / clear_halt） | ✅ 解决 | 异步有序发送（厂方 `glUsbSubmitUrb`）；`bulk ep` 归零 |
+| 固件下载 | ✅ | `FW_SCATTER` 走 ep4 |
+| `up` 不再挂死 | ✅ | `flush_work` → 有界轮询 |
+| MCU 初始化 | ✅ | `/trace`: `wait_mcu: running=1` |
+| 扫描请求（1188B / CID 3） | ✅ 被接受 | `/trace`: `legacy scan 1188B -> 0` |
+| 扫描接到 hw_scan | ✅ 代码就位 | `wifi99` |
+| **扫描出 BSS** | ⏳ **待验证** | 下次三条命令即可 |
+| 关联 / DHCP / ping | ⏳ | 依赖上一行 |
+
+**工具与经验（都已固化）**
+* `tools/host/dump2asm.py`（厂方 dump → 汇编）
+* 追踪写 **ramfs `/trace`**，不要写 `/tmp`
+* `init.c` 必须手工编译；`init` 现在每条 shell 会话有 60 s 超时
+* `wpa_cli` 需 `-p /var/run/wpa_supplicant`
+* 每次改动先确认四层：模块编译 → 镜像 → init 重编 → 追踪是否真的写出
