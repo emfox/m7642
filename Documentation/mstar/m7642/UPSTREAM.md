@@ -811,3 +811,37 @@ handler 里"读 0x108 → 若有帧就排 `macb_rx()`"这一钩子（约 15 行�
   掩码值）——若是，就在 glue 里**先显式关掉** SPI 9 的屏蔽位、等 open 后再打开；
 * 若确认不是，就在 `macb_init_dflt()` 内**逐段**插标记（已有 0x41/0x42/0x43），
   这次只跑一发，用内核侧记录看停在哪一段。
+
+## 25. 2026-11-29 12:4x：C 第 3 项（瘦身）——死代码用**调用图**找，不用 `#ifdef` 数
+
+### 25.1 先量两件事
+
+| 口径 | 结果 |
+|---|---|
+| `mdrv_emac_v3.c` 里**未被编译**的 `#ifdef` 分支 | 约 **44 行**（`RX_ZERO_COPY`/`RX_DELAY_INTERRUPT`/`TX_ZERO_COPY` 等），占比极小 |
+| 文件总行数 | **5221 行**（删完 71 行后 5152） |
+
+⟹ 真正能瘦的不是 `#ifdef`，而是**从未被调用的函数**。
+
+### 25.2 调用图扫描（含教训）
+
+朴素扫描（"符号只出现 1 次"）报出 37–44 个"从未调用"，但其中**大量是假阳性**：
+函数在头文件里有声明、或者被 `module_platform_driver()` / `PM_OPS` 这类**宏**引用，符号只出现
+两次，判据就误判。逐个人工核实后：
+
+| 函数 | 真实状态 |
+|---|---|
+| `MDev_EMAC_ioctl` | ❌ 不是死代码（`.ndo_do_ioctl` 引用） |
+| `mstar_emac_drv_suspend/resume` | ❌ 不是死代码（`SET_SYSTEM_SLEEP_PM_OPS` 引用） |
+| **`m7642_rx_poll_start` / `m7642_rx_poll_cb` + 定时器** | ✅ **确实死**（我早先留下的轮询兜底，RX 一直是中断驱动） |
+
+**已删除**：这两个函数 + `m7642_rx_poll` 定时器变量，**−71 / +2 行**（提交 `00d92fbcf`），
+驱动目录编译通过。
+
+### 25.3 结论与做法
+
+* 死代码扫描必须用**真调用图**（`cflow`/`clang -cc1 -analyze` 或 `-ffunction-sections` + `nm` 对比
+  目标文件大小），不能用"符号出现次数"；
+* 下一批候选（需先人工核实）：`MDev_EMAC_bottom_tx_task`（全仓仅定义处出现）、
+  `MDev_EMAC_10T_RANDOM`、`macaddr_auto_config_setup`、17 个 ethtool handler（我们的移植没挂
+  `ethtool_ops`，可直接删或补一张最小表）。
