@@ -3463,3 +3463,34 @@ grep -E "init_download|wait_for_mcu|Message 0" /tmp/boot-late.txt | tail -6
 * 启动时 HTTP 取模块默认**关闭**（需 `/etc/m7642-fetch-kmods` 标记），镜像成为唯一来源；
 * 两个 shell（2323/2324）+ 看门狗喂狗，可长时间停留；
 * 文档 §50–§80 完整记录了所有弯路与结论。
+
+## 81. 2026-11-29 22:4x：失败点又推进一层 —— ROM 有应答，但**补丁数据发不出去**
+
+### 81.1 启动日志（`/tmp/boot-late.txt`）
+
+```
+wifi-load: done: 20 modules
+mt7663u 1-1:1.2: mediatek/mt7663pr2h.bin not found, switching to ..._rebb.bin
+mt7663u 1-1:1.2: HW/SW Version: 0x6d702d31, Build Time: 2202211734d63c3   ← ROM 应答正常
+mt7663u 1-1:1.2: Failed to send firmware to device                        ← 数据发不出去
+mt7663u 1-1:1.2: failed to load mediatek/mt7663pr2h_rebb.bin
+（重试一次，同样失败）
+```
+
+⟹ 端点修复见效的**正面证据**：`HW/SW Version` 能读到（说明命令通道已通）。
+现在的失败点是 **patch 数据块的 bulk 传输**（`Failed to send firmware to device`）。
+
+### 81.2 这与之前 `-110` 的关系
+
+数据块走的是 `mt76_connac_mcu_send_ram_firmware` 里的分块发送，每块调用
+`mcu_skb_send_msg` → `mt7663u_mcu_send_message` → `mt76u_bulk_msg(..., 1000, ep)`，
+同样受 **1 秒 bulk 超时**限制。分块较大（通常 4 KiB）时更容易超时。
+
+### 81.3 下一步（三个方向）
+
+1. **加大 bulk 超时**：`mt76u_bulk_msg(..., 1000, ep)` 的 1000 ms 对 4 KiB 分块在这个
+   USB 控制器上可能不够，先试 5000 ms（一行改动，容易验证）；
+2. **减小分块**：`__mt76_mcu_send_firmware(dev, cmd, data, len, max_len)` 的 `max_len`
+   调小（例如 1024），让每次 bulk 传输更短；
+3. 确认 `MT_EP_OUT_INBAND_CMD`（现在 0x04）确实是**数据**（不只是命令）该走的端点——
+   厂方日志里 patch 阶段用的是同一个 ep，但我们的分块大小/节奏可能不同。
