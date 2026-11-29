@@ -5987,3 +5987,35 @@ register_device -> 0
 * `-110` ⟹ 被拒 ✗ 说明需要完整 1188 字节结构，或这也不是正确命令
 
 这一步只改一行位置，却能给出决定性答案 ✓
+
+### 120.10 探针已移到 `mt7615_start()`，但本轮没取到结果
+
+`wifi87` 已刷入；探针改为在 `mt7615_start()`（`ifconfig up` 必走）里发 legacy CID 3
+并把结果写 `/tmp/probe-trace`。
+
+本轮尝试读取时板子的 shell 没响应（连续两次空输出）✗ —— 可能是上一发刷机后
+系统还未完全就绪，或 shell 会话被前面的长命令占住。
+
+**下一轮第一件事**：连上 2323/2324，`ifconfig wlan0 up` 后 `cat /tmp/probe-trace`，
+拿到 `legacy scan(cid3) -> N` 这一行。
+
+- `N == 0` ⟹ legacy 命令被接受 ⟹ 按厂方布局实现完整扫描请求
+- `N == -110` ⟹ 被拒 ⟹ 需要完整的 1188 字节结构
+
+### 120.11 今晚工作小结（可交接）
+
+**已解决**
+* USB 栈：端点 halt 消失（异步有序发送）、不再需要 `usb_clear_halt`
+* 固件下载：`FW_SCATTER` 走 ep4
+* `wlan0 up`：稳定 `UP=0`
+* 射频：能收 beacon（507 字节）
+
+**已定位、未解决**
+* `CHANNEL_SWITCH (0x8ed)`：固件不认，需绕开
+* 扫描命令命名空间：厂方 legacy CID 3 vs mt76 UNI 0x16
+* 待验证：legacy CID 3 是否被接受（探针已就位）
+
+**方法与工具（都已固化）**
+* `tools/host/dump2asm.py`：厂方 dump → 汇编
+* `/tmp/probe-trace` 文件追踪（不要依赖 dmesg）
+* 同偏移寄存器 diff（EHCI 与 PHY 两轮都因此得到确定结论）
