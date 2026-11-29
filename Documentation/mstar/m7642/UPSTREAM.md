@@ -4109,3 +4109,82 @@ nl80211 请求……虽然 `mt76_mcu_skb_send_and_get_msg()` 有 `dev->mcu.mutex
 
 * 有线以太网（EMAC）在本内核上工作正常（历史上 ping 验证通过）；
 * 本项目的 shell/日志/刷机基础设施（§50–§93）对后续任何 USB 外设调试都可复用。
+
+## 95. 2026-11-29 23:4x：**端点会被 halt，`usb_clear_halt()` 能 100% 恢复**
+
+### 95.1 实验
+
+在 `mt7663u_mcu_send_message()` 里，bulk 传输返回 `-ETIMEDOUT/-EPIPE` 时：
+
+```c
+usb_clear_halt(udev, usb_sndbulkpipe(udev, out_ep[ep]));
+msleep(20);
+ret = mt76u_bulk_msg(...);          /* 重试一次 */
+```
+
+实测：
+
+```
+mstar: bulk ep0x0 failed (-110), clearing halt and retrying     × 10
+mstar: retry ep0x0 -> 0                                        × 14
+mstar: retry ep0x0 -> -                                        × 0
+```
+
+⟹ **每一次 clear_halt 后的重试都成功**（14/14，0 次失败）。
+
+### 95.2 这意味着
+
+* "几条之后全部 -110"的机制**是端点被 halt**，不是协议不被接受 ✓
+  （之前排除的那 8 个假设因此结论仍成立，但真正的原因是传输层）；
+* `usb_clear_halt()` 是**有效且必要**的恢复手段；
+* 但即使恢复，`wpa_state` 仍停在 SCANNING、`rx_packets=0` ⟹ 还有第二层问题。
+
+### 95.3 下一轮
+
+1. 把 clear_halt+retry 从"仅 MCU 命令"扩展到**数据 TX**（`mt76u_tx_kick`），
+   因为数据帧同样会 -110；
+2. 查**为什么会 halt**：常见原因是 host 发送了设备未预期的长度/短包（ZLP），
+   或设备侧 FIFO 溢出。可在 `mt76_skb_adjust_pad()` 的补零逻辑上核对；
+3. halt 恢复后若 `CHANNEL_SWITCH` 全部成功、扫描仍无结果，则问题回到
+   "扫描请求格式"（§86 的 V2 布局）。
+
+## 96. 2026-11-29 23:5x：USB 层系统复查（开题 + 第一批结论）
+
+用户判断：**USB 这一层的移植还不完善**；现在有交互式实测条件，应系统性过一遍。同意，以下是复查清单与首批结论。
+
+### 96.1 复查清单
+
+| # | 项目 | 状态 |
+|---|---|---|
+| 1 | TX/RX 帧封装（4 字节长度 + 8 字节尾） | ✅ 已查：上游正确 |
+| 2 | 端点映射（顺序、方向、命令/数据分工） | ✅ 已修（排序；`FW_SCATTER`→ep4） |
+| 3 | EHCI 胶水（`ehci-mstar.c`，316 行） | ⚠️ 仅 `reset` 覆写，其余走 `ehci_init_driver` 标准实现 |
+| 4 | USB PHY（`phy-mstar-m7642-usb2.c`） | ⏳ 未查（电源/时钟/端口选择） |
+| 5 | DMA（`usb_dma_pool` 0x23400000 no-map + `usb_hcd_setup_local_mem`） | ⏳ 未查（burst/对齐/是否与厂方一致） |
+| 6 | 端点 halt 的**根因** | ⏳ 关键：是谁发起了 STALL |
+
+### 96.2 首批结论
+
+1. **TX 封装是上游正确的**：
+
+```c
+	u32 len = skb->len;
+	put_unaligned_le32(len, skb_push(skb, sizeof(len)));   /* 4 字节长度前缀 */
+	pad = round_up(skb->len, 4) + 4 - skb->len;            /* 4 字节尾 */
+```
+   与 MCU 路径一致（`MT_USB_HDR_SIZE=4`、`MT_USB_TAIL_SIZE=4`）✓
+
+2. **EHCI 胶水并不缺回调**：`ehci_init_driver()` 会把标准的 `urb_enqueue`/`hub_control`/
+   `bus_suspend` 等全部填上，我们只覆写了 `reset` ⟹ 端口复位/枚举路径是通用的 ✓。
+   但**没有任何平台 quirk**（`ehci_mstar_overrides` 里没有 `PORTSC`/`handshake` 覆写）⟹
+   若厂方控制器有特殊要求（如 `INSNREG`、`PORTSC.PTS`、frame-list 对齐），我们没有对应处理 ✗
+
+3. **`usb_clear_halt()` 后重试立即成功** ⟹ 更像**设备 STALL（拒绝该次传输）**，
+   而不是"队列忙/超时"。STALL 的典型诱因是**长度/短包/ZLP 不符合设备预期**。
+
+### 96.3 下一步（明确的取证动作）
+
+1. 在 halt-recovery 分支里打印**完整的传输上下文**：端点、方向、长度、
+   `urb->transfer_flags`（尤其 `URB_ZERO_PACKET`）、以及是 MCU 还是数据帧；
+2. 据此判断是不是"长度正好是 wMaxPacketSize 整数倍却没有 ZLP"这类经典问题；
+3. 同时审 `phy-mstar-m7642-usb2.c` 与 `usb_dma_pool` 的配置是否与厂方一致。
