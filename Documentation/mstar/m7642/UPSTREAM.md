@@ -6341,3 +6341,41 @@ dmesg | grep -c "mcu evt"           →  935          ← MCU 事件在流动
 **厂方布局的 1188 字节 legacy CID 3 请求是被固件接受的** ✓
 
 下一步是把它放到正确的时机（MCU 就绪后 / hw_scan 里）再验证一次，并观察是否产生 BSS。
+
+### 122.8 时机修正后：`wlan0` 恢复正常，但 `wait_for_mcu_init` 又失败了
+
+`wifi94` 实测：
+
+```
+ls /sys/class/net/  →  eth0 lo sit0 wlan0      ✓ netdev 正常创建
+cat /tmp/probe-trace →  enter / register_device -> 0 / (没有 legacy scan 行)
+```
+
+⟹ `mt7615_start()` **仍然没走到** `mcu_init ok` 之后的探针 ⟹
+`mt7615_wait_for_mcu_init()` 又返回失败 ✗（间歇性）
+
+### 122.9 现在剩下的唯一拦路虎
+
+**`mt7615_wait_for_mcu_init()` 间歇性失败** —— 这就是最早（§50 时代）那个
+"mcu init never completed" 问题的延续 ✓
+
+它失败时：
+* `wlan0` 不存在（或被删）✗
+* `ifconfig wlan0 up` 卡住 ✗
+* 探针不执行 ✗
+
+它成功时（前面几次 `UP=0`、以及拿到 `legacy scan 1188B -> 0` 的那一次）：
+* 一切正常 ✓ 扫描请求被固件接受 ✓
+
+### 122.10 结论与下一步
+
+**扫描请求的布局已经不是障碍了**（已被固件接受过一次）✓
+**真正的障碍是 `wait_for_mcu_init` 的稳定性** ✗
+
+下一步应该回到这个老问题：
+
+1. `mt7615_wait_for_mcu_init()` 等的是 `MT76_STATE_MCU_RUNNING` + `fw_state` 字段；
+2. 它间歇失败，说明**某次启动里 MCU 自检没完成**；
+3. 用文件追踪记录每次启动的 `misc`/`fw_state`/`running` 值，找出失败时的差异。
+
+这才是有意义的下一个目标 —— 因为它决定了后面所有验证能不能做。
