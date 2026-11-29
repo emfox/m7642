@@ -1734,3 +1734,46 @@ try 2: SESSION-OK / aarch64        ← 连续两次连接都成功，探测不�
 2. `echo 1 > /sys/kernel/debug/...`（若 debugfs 挂上）看 MCU 状态；
 3. 若确认是超时，比对 `usb_dma_pool` 的地址/长度与 mt76 的 URB 缓冲要求
    （`0x23400000 + 4 MiB`，`no-map`，USB MAC 视角 `0x03400000`）。
+
+## 47. 2026-11-29 18:0x：WiFi 工具链就位、wlan0 起来、固件加载成功；`wlan0 up` 会卡死整机
+
+### 47.1 关键尺寸限制（上一轮"镜像不启动"的真因之一）
+
+交接桩把内核拷到 **0x20280000**，而厂方内核占着 **0x20280000..0x21554a00**（约 20.5 MB）
+⟹ **Image 超过 ≈20 MB 就不启动**。我们把 busybox+wpa 塞进 initramfs 后一度做到 22.3 MB，
+现象正是"刷机成功但没有新记录"。
+
+另外 initramfs 目录里混进了两份多余的 `wpa_supplicant`(12 MB)/`wpa_cli`(1.3 MB)（早期 cp 落错位置），
+清掉后 Image = **14.3 MB** ✓ 正常启动。
+
+### 47.2 WiFi 工具链（静态，已进 initramfs）
+
+`tools/host/build-wpa.sh` 交叉编译 libnl 3.9 + hostap 2.11；strip 后：
+
+| 二进制 | 大小 |
+|---|---|
+| `bin/wpa_supplicant` | 2.87 MB |
+| `bin/wpa_cli` | 764 KB |
+| `bin/busybox`（+ `bin/sh` 符号链接） | 1.98 MB |
+| `lib/firmware/mediatek/mt7663*.bin` | 720 KB |
+
+配置 `etc/wpa_supplicant.conf` 目标 AP：**`zzz_5G`**（`scan_freq=5180`，WPA-PSK）。
+
+### 47.3 现在到哪一步了
+
+| 步骤 | 状态 |
+|---|---|
+| 驱动 probe、`wlan0` 出现（`00:0C:43:26:60:00`） | ✅ |
+| 固件加载（`n9_rdy=1 fw_state=3`） | ✅ |
+| MCU 命令/响应 | ⚠ 大部分通（能看到 `mcu rx len 36`、`evt eid=237`），偶发 `Message 0x7ed (seq 14) timeout` |
+| `wlan0 up` | ❌ **整机卡死**（`ifconfig wlan0 up` 之后无任何输出，板子失联，supervisor 也救不回来） |
+
+### 47.4 下一步（怀疑点已收窄）
+
+`ndo_open` 会走 `ieee80211_start_hw → mt7615_start`，那里要发一串 MCU 命令并等响应；
+MCU 响应走 **USB bulk IN**。所以优先查 USB 收包路径：
+
+1. 确认 `usb_dma_pool`（`0x23400000` + 4 MiB，no-map，USB 视角 `0x03400000`）与 EHCI 驱动的
+   DMA 是否真的一致（`dma-ranges`/总线地址）；
+2. 看是否只有 **IN** 方向坏：OUT（我们发命令）显然通，RX 偶发超时；
+3. 对照厂方内核的 `CONFIG_USB_EHCI_MSTAR` 参数（是否有 `PORTSC`/`INSNREG` 差异）。
