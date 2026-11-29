@@ -2114,3 +2114,45 @@ ifconfig: SIOCSIFFLAGS: Input/output error
 1. 在 `/init` 或 `load-wifi.sh` 里**先做 USB 设备复位再 insmod**（`authorized` 0→1 + 等待重枚举）；
 2. 复位后确认 `mstar: fw load start / load_patch / load_ram / FW_STATE_RDY` 四条 trace 都出现；
 3. 若仍不应答，再按 §53.4 打点 `mt76u_tx_queue_skb`/`mt76u_complete_tx` 确认 bulk OUT 完成情况。
+
+## 55. 2026-11-29 19:2x：**必须做 USB 控制器复位**才能真冷启动；固件能起来，MCU 仍在下载后失联
+
+### 55.1 关键操作（在线、无需刷机）
+
+```bash
+# 板上：
+for m in mt7663u mt7663-usb-sdio-common mt7615-common mt76-connac-lib mt76-usb; do rmmod $m; done
+echo 1f022600.usb > /sys/bus/platform/drivers/ehci-mstar/unbind
+sleep 3
+echo 1f022600.usb > /sys/bus/platform/drivers/ehci-mstar/bind     # 端口电源复位，芯片重新枚举
+cd /lib/modules/7.3.5+; for m in mt76-usb mt76-connac-lib mt7615-common mt7663-usb-sdio-common mt7663u; do insmod $m.ko; done
+```
+
+**只有这样做才会真正走固件下载**（之前 reload/冷重启都跳过了，因为 USB 供电不断、芯片保留上次状态）。
+复位后 dmesg 实测：
+
+```
+mt7663u 1-1:1.2: N9 Firmware Version: 7663mp1827, Build Time: 20211230093519
+mt7663u 1-1:1.2: Region number: 0x4
+mt7663u 1-1:1.2: Parsing tailer Region: 0..3
+mt7663u 1-1:1.2: override_addr = 0x00118000, option = 3
+```
+
+⟹ **ROM patch + N9 固件都加载并应答了**（这些行来自 MCU 响应），`wlan0` 出现 ✓
+
+### 55.2 但 `wlan0 up` 仍失败
+
+```
+ifconfig: SIOCSIFFLAGS: Connection timed out      ← 20 s MCU 超时
+```
+
+⟹ 下载阶段 MCU 能应答，进入 `mt7615_start` 后就不应答。这个病征与最初完全一致，
+**说明问题不在"固件没加载"，而在"加载完成后的第一次业务命令"**。
+
+### 55.3 下一步（最有可能的一枪）
+
+厂商驱动在 `mt7663_patch_e2_hdr.bin` 之后还会**先发一串 `MCU_CMD(PWR_ON)`/`CONN_ON` 配置**，
+再进 `start`；mainline 的分支判断在 `mt7615_init_hardware`。下一步：
+在 `mt7615_init_hardware`/`mt7615_mcu_init` 的每一步打点（模块热更新即可），
+看清"哪条命令是最后一次得到响应的"，然后与厂方驱动 `wlan_mt76x3_usb.ko` 的
+反汇编流程比对（该 .ko 已存在 `~/coding/m7642-build/vendor-drv/`）。
