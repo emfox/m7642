@@ -3494,3 +3494,61 @@ mt7663u 1-1:1.2: failed to load mediatek/mt7663pr2h_rebb.bin
    调小（例如 1024），让每次 bulk 传输更短；
 3. 确认 `MT_EP_OUT_INBAND_CMD`（现在 0x04）确实是**数据**（不只是命令）该走的端点——
    厂方日志里 patch 阶段用的是同一个 ep，但我们的分块大小/节奏可能不同。
+
+## 82. 2026-11-29 22:5x：**固件下载的根因找到了 —— `FW_SCATTER` 必须走命令端点**
+
+### 82.1 决定性证据链
+
+先看清楚了到底在哪一步失败（加了错误码打印）：
+
+```
+mstar: mt76 fwdl 270336 left, chunk 512
+mstar: mt76 fwdl 269824 left, chunk 512
+mstar: mt76 fwdl 269312 left, chunk 512
+mstar: mt76 fwdl err -110 with 269312 left
+mt7663u 1-1:1.2: Failed to send firmware to device (-110)
+```
+
+⟹ **前两块成功、第三块卡死**：不是超时（已加到 5 s）、也不是分块太大（已降到 512）。
+
+原因在 `mt7663u_mcu_send_message()`：
+
+```c
+	if (cmd != MCU_CMD(FW_SCATTER))
+		ep = MT_EP_OUT_INBAND_CMD;     /* 0x04 */
+	else
+		ep = MT_EP_OUT_AC_BE;          /* 排序后 0x05 —— 芯片不消费！ */
+```
+
+**这颗 dongle 的固件下载必须走 ep4（和命令同一个端点），发到 AC_BE 只会被"吞掉两块然后卡死"。**
+
+### 82.2 修复与效果
+
+```c
+	ep = MT_EP_OUT_INBAND_CMD;   /* 所有 MCU 数据（含 FW_SCATTER）都走 ep4 */
+```
+
+实测：
+
+```
+mt7663u 1-1:1.2: N9 Firmware Version: 7663mp1827, Build Time: 20211230093519
+UP=0                                   ← 固件完整下载 + wlan0 成功 up
+```
+
+⟹ **"时好时坏"的根因就是这个**：patch 下载能不能过，决定了后面 `up` 能不能成功。
+
+### 82.3 仍未解决：`CHANNEL_SWITCH` 的 bulk 提交仍会超时
+
+```
+mstar: mcu cmd 0x8ed len 76 data 0a0a000203090051...
+mstar: mcu cmd 0x8ed send ret -110        ← 5 秒后（bulk 同步传输未完成）
+```
+
+注意：`mt76u_bulk_msg` 是**同步**传输，`-110` 代表 URB 5 秒内未完成 ⟹ 芯片**没有消费这 76 字节**。
+其它命令（初始化期间那些）都能正常发出并得到应答，所以问题特定于这条命令的**载荷/时机**。
+
+下一轮方向：
+1. 对比 `CHANNEL_SWITCH` 与其它命令的载荷（是否少了 `band_idx`/`center_chan` 之外的前缀）；
+2. 尝试在 `up` 之后、扫描之前**显式**发一次 `CHANNEL_SWITCH` 到当前信道，看是否同样卡；
+3. 若确认这条命令的载荷不被接受，考虑改用 `mt7615_mcu_set_chan_info` 的另一分支
+   （`CH_SWITCH_SCAN_BYPASS_DPD` 等 switch_reason 变体）逐个试。
