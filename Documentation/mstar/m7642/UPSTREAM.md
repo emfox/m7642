@@ -6764,3 +6764,37 @@ printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 20 <
 | 扫描命令 | ✅ 厂方 1188 字节 legacy CID 3 请求**被固件接受**（`-> 0`）|
 | cfg80211 / supplicant | ✅ 接口注册正常；之前的失败是**配置文件没写成** |
 | 扫描出 BSS / 关联 / DHCP / ping | ⏳ 只差一次断电重启后的实测 |
+
+### 124.19 IR 断电后再次落入 Android
+
+```
+ping → ok
+2323 / 2324 → closed     ← 我们的内核没在跑
+5555 (adb)  → open       ← 是 Android
+```
+
+⟹ 与 §120.17 同样的现象：IR 断电重启落到 Android 分区 ✗
+（recovery slot 里似乎不是我们最后刷的镜像，或启动选择器偏向 Android）
+
+### 124.20 恢复 + 完成验证（下次照着做，约 5 分钟）
+
+```bash
+# 1) 从 Android 刷回我们的内核（wifi99 已含全部修复）
+SKIP_PREFLIGHT=1 TV=192.168.10.61:5555 tools/host/run-image.sh wifi99
+# 2) 等 shell（2323 或 2324）
+for i in $(seq 1 20); do printf 'echo HI\n' | nc -q 2 192.168.10.61 2323 | grep -q HI && break; sleep 6; done
+# 3) 六条验证命令（一条一个连接）
+printf 'ifconfig wlan0 down\n'   | nc -q 15 <tv> 2323
+printf 'ifconfig wlan0 up\n'     | nc -q 45 <tv> 2323
+printf 'cat /trace\n'            | nc -q 10 <tv> 2323
+printf 'mkdir -p /var/run/wpa_supplicant; wpa_supplicant -B -D nl80211 -i wlan0 -c /tmp/d.conf\n' | nc -q 20 <tv> 2323
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan\n'         | nc -q 30 <tv> 2323
+printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 20 <tv> 2323
+```
+
+**注意**：`/tmp/d.conf` 是 tmpfs，每次重启都要重建 ✓
+用一条 `printf` 一次写完（不要分多条 `echo >>` ✗）。
+
+### 124.21 本轮无技术结论
+
+板子进了 Android，验证未执行。代码状态与 `124.17` 一致（`wifi99` 含全部修复）。
