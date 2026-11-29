@@ -2496,3 +2496,20 @@ wpa_cli -i wlan0 scan; wpa_cli -i wlan0 scan_results
   ⟹ 这台环境里没有可用的 5 GHz AP（或 5 GHz 未启用）。
 * 已把板上 `/etc/wpa_supplicant.conf` 改成 2.4 GHz 的 `zzz`（同 PSK）继续关联；
   状态轮询因会话中断未取到最终结果。
+
+### 63.5 关联阶段的坑（记下来，省下一次重犯）
+
+1. `wpa_cli terminate` 会把 **wlan0 一起带 down**（`operstate=down`），之后必须重新 `ifconfig wlan0 up`；
+2. 残留的 `/var/run/wpa_supplicant/wlan0` 控制 socket 会让新实例**立刻退出**并提示
+   "to manually remove this file before starting wpa_supplicant again"
+   ⟹ 正确顺序：
+   ```sh
+   rm -rf /var/run/wpa_supplicant
+   ifconfig wlan0 up
+   wpa_supplicant -B -D nl80211 -i wlan0 -c /etc/wpa_supplicant.conf
+   ```
+3. 多层 `printf | nc` 传复杂命令（含 `$()`、嵌套引号）会被 shell 层吃坏，
+   **一次只发一条简单命令**最可靠（本轮 `PINGOK` 秒回、复杂命令却全空就是证据）。
+
+当前状态：`wlan0` 能 up、能扫描、能列出多个 AP（含 2.4 GHz `zzz`，-28 dBm），
+关联过程被上述两点反复打断，**尚未确认 `wpa_state=COMPLETED`**，因此拿地址/`ping` 还没做。
