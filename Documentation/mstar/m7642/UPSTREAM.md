@@ -2930,3 +2930,55 @@ dmesg | grep -c "scan done event"  →  0     ← ★ 一次都没有
 * USB 收包：beacon 级帧（389–507 字节）能收到并解析通过；
 * eeprom 生效（MAC 随 eeprom 变化）；
 * 一旦扫描能"完成"，后面的 `wpa_supplicant → udhcpc → ping` 都是标准流程。
+
+## 70. 2026-11-29 21:5x：**不刷机迭代打通**（已验证）；`wlan0 up` 仍时好时坏
+
+### 70.1 现在改驱动不需要刷机 ✅（这次是端到端验证过的）
+
+机制：`/etc/load-wifi.sh` 在启动时从主机 HTTP 取模块覆盖 `/lib/modules/7.3.5+/`，
+取不到才回退到镜像内副本。
+
+一次验证通过：
+
+```
+wifi-load: fetched mt7615-common (differs from image)
+板上 mt7615-common.ko   = dc9efa1a…   ← 与主机一致
+板上 mt76-connac-lib.ko = 9c15c48c…   ← 与主机一致
+```
+
+**关键教训**：之前连续几次"取模块失败"的真凶不是脚本逻辑，而是**主机上的
+`python3 -m http.server` 被我的 shell 退出带走**。必须用托管后台任务（`exec python3 -m http.server`）
+或 `setsid -f` 才稳。
+
+流程：
+1. `make modules` → `cp` 到 `~/coding/m7642-build/kmods/`
+2. 板上 `reboot`（busybox `reboot`，真重启；我们无落盘需求）
+3. 启动后自动取新模块并 insmod
+
+### 70.2 两处"发出去但不等回应"的修复（都验证过有效）
+
+| 命令 | 原实现 | 现象 |
+|---|---|---|
+| `PM_STATE_CTRL (0x7ed)` | `wait_resp=true` | 每条命令白等 20 s；`up` 失败 |
+| `CHANNEL_SWITCH (0x8ed)` | `wait_resp=true` | 信道从没真正切过去；扫描收不到 beacon |
+
+两处都改为 `wait_resp=false` 后：`UP=0 took=0s`（冷启动），并且**热 reload 也首次出现 `UP=0`**
+（此前热 reload 一律 `UP=1`）。
+
+### 70.3 仍未解决：`wlan0 up` 不稳定
+
+同一镜像、同一流程：
+
+* 有时 `UP=0`（成功两次）；
+* 更多时候 `UP=1`，dmesg 为 `mstar: mt7615_start: mcu init never completed`
+  ⟹ `mt7615_wait_for_mcu_init()` 失败，即固件初始化没完成。
+
+连续三次 `ifconfig wlan0 down/up` 都是 `UP=1` ⟹ 不是偶发一次，而是"这次开机就进不了就绪态"。
+**这是当前第一优先要解决的稳定性问题**：它让每一次扫描/关联实验都变成抽奖。
+
+### 70.4 下一步
+
+1. 先查 `mt7615_wait_for_mcu_init` 等的是什么（`MT76_STATE_MCU_RUNNING` 位由
+   `mt7615_mcu_init()` 末尾设置），在那个函数里逐步打点，找出"哪一步没完成"；
+2. 或直接把 `wait_for_mcu_init` 的等待放宽/跳过，看 `up` 之后 MCU 是否其实可用；
+3. 稳定后再验证扫描（`hw_scan req` 探针已在 `mt76-connac-lib.ko` 里，会打印 `n_channels`）。
