@@ -3848,3 +3848,40 @@ mstar: mcu cmd 0x8ed send ret -110      ← usb_bulk_msg 同步传输被 NAK
    若对某些命令固件期望不同的封装，第 3 条之后可能进入错误状态；
 3. **芯片内部 MCU 线程卡死**：第 3 条之后它可能已经崩了（虽然 USB 层还活着），
    这种情况下 dmesg 里应能看到 `MCU_EVENT_COREDUMP`/`ASSERT_DUMP`，值得专门 grep 一次。
+
+### 89.4 第 3 个假设也已排除：MCU 没有崩溃
+
+```
+dmesg | grep -oE "mcu evt eid=[0-9]+" | sort | uniq -c
+     14 mcu evt eid=237     ← 命令应答
+      6 mcu evt eid=1
+      1 mcu evt eid=4
+coredump/assert_dump 命中：0
+```
+
+⟹ 芯片的 MCU 仍在正常产生事件，没有 COREDUMP/ASSERT。**不是固件崩了。**
+
+### 89.5 到此为止的完整排除清单（全部单变量实验）
+
+| # | 假设 | 实验 | 结论 |
+|---|---|---|---|
+| 1 | 命令载荷/字段错 | 同一载荷前 3 发成功 | ❌ |
+| 2 | bulk 超时太短 | 300 ms / 5 s 表现一致 | ❌ |
+| 3 | 端点映射错 | 排序后 `in=4/5 out=4..9` | ❌ |
+| 4 | MCU 应答无人读取 | 两种端点配置下都在消费 | ❌ |
+| 5 | 固件崩溃 | 无 coredump/assert，事件正常 | ❌ |
+
+### 89.6 结论：这是**芯片侧的命令流控/状态机**问题，需要厂方实现做参照
+
+现象稳定复现：`up` 之后前 3 条 MCU 命令成功（`send ret 0`），第 4 条起全部被 NAK，
+无论载荷、端点、超时如何变化；同时射频仍在正常收包（`rxskb type=2 len=507`）。
+
+下一个有意义的动作不再是猜，而是**把厂方驱动发送命令前后的寄存器写序列反汇编出来对比**：
+`scnSendScanReqV2` → `wlanSendSetQueryCmd` 这条链路里，厂方在 `usb_bulk_msg` 前后做了
+哪些 `MT_UDMA_*` / `MT_MCU_*` 寄存器操作，是否写了我们没写的"命令应答信用/计数"寄存器。
+
+### 89.7 本轮新增的可复用手段
+
+* `mstar: rxq bytes main=N mcu=M`：按队列统计 RX 完成数，一次实验就能判定"端点映射是否生效"；
+* `/tmp/boot-late.txt`：启动 25 s 后的完整 dmesg，解决 8 秒环形缓冲问题；
+* 每次改动都是"单变量 + 可判别指标"，避免再次陷入多变量猜测。
