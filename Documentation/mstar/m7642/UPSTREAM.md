@@ -3645,3 +3645,38 @@ band_idx       = 0x00
 | 射频收 beacon | ✅ | 固件真正跑起来后自然可用（507 字节帧） |
 | 信道设置 | ❌ | `CHANNEL_SWITCH` 被 NAK，`switch_reason=0x09` 可疑 |
 | 扫描 / 关联 / 地址 / ping | ⏳ | 全部依赖上一行 |
+
+## 85. 2026-11-29 23:1x：`switch_reason` 不是原因；`CHANNEL_SWITCH` 本身被拒
+
+### 85.1 实验
+
+`CH_SWITCH_NORMAL = 0`、`CH_SWITCH_SCAN_BYPASS_DPD = 9`，初始化阶段用的是 0（成功），
+扫描阶段驱动选 9。于是强制成 0：
+
+```
+之前: data 0a0a000203090051...   (switch_reason=9)
+之后: data 282800020300005100... (switch_reason=0, 信道 0x28=ch40)
+```
+
+结果：**仍然 `send ret -110`** ⟹ 与 `switch_reason` 无关，芯片**拒收这条命令本身**。
+
+### 85.2 已知对照
+
+| 场景 | 命令 | 结果 |
+|---|---|---|
+| 初始化（`SET_RX_PATH` 分支） | `CHANNEL_SWITCH`，reason=0，信道 1 | ✅ 成功 |
+| `up` 之后 / 扫描期间 | `CHANNEL_SWITCH`，reason=0 或 9 | ❌ 一律 NAK |
+
+差异不在载荷字段，而在**芯片所处的状态**或**这条命令之后是否需要别的前置条件**。
+
+### 85.3 下一步（需要对照厂方实现）
+
+厂方驱动的扫描不是逐信道 `CHANNEL_SWITCH`，而是 `scnSendScanReq`（1188 字节的扫描请求），
+配合 `rlmDomainSendPassiveScanInfoCmd` 等。也就是说**这颗固件可能根本不支持
+mainline 那种"逐信道切换 + 硬件扫描"的用法**，而要求"一条扫描请求带完整信道表"。
+
+因此下一步应转向：
+1. 反汇编厂方 `scnSendScanReqV2`，还原 1188 字节结构（信道数组布局）；
+2. 在 `mt76_connac_mcu_hw_scan()` 里按该布局构造请求，绕过 `CHANNEL_SWITCH`。
+
+这与 §66 的结论一致（厂方用 1188 字节 V2 扫描请求，我们发 76 字节）。
