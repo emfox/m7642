@@ -2615,3 +2615,28 @@ dmesg | grep -E "m7642: sta_add|mstar: mcu rsp"   →  空
 2. `wpa_cli -i wlan0 enable_network 0` + `reassociate`，看是否进入 `AUTHENTICATING`；
 3. 若仍不动，怀疑 cfg80211 侧缺 `NL80211_CMD_AUTHENTICATE` 支持路径（驱动能力位），
    或 supplicant 认为该 BSS 不可用（`bss.flags` 里缺 privacy 位等）。
+
+### 64.6 network 块正常、`reassociate` 也被接受，但仍停在 SCANNING
+
+```
+wpa_cli list_networks  → 0  zzz  68:dd:b7:0c:83:3b  (flags 空 = 未 disabled)
+wpa_cli enable_network 0 → OK
+wpa_cli reassociate      → OK
+wpa_state=SCANNING       ← 依旧
+```
+
+结合 §64.5（`sta_add` 从未触发），最可能的解释是**扫描完成事件没闭环**：
+supplicant 处于 `SCANNING` 是在等"扫描结果/扫描结束"事件；若 cfg80211 收不到驱动的
+`SCAN_DONE`（或扫描请求反复超时），它就会一直重扫 ⟹ 日志里那串
+`nl80211: kernel reports: Match already configured` 正是 sched-scan 被反复重配的迹象。
+而 `wpa_cli scan_results` 可能只是返回了**之前**那次成功扫描的缓存。
+
+⟹ 下一步（明确）：验证一次扫描能否闭环——
+```sh
+wpa_cli -i wlan0 scan                 # 记下返回的 request id
+sleep 6
+wpa_cli -i wlan0 scan_results | wc -l # 行数是否变化
+dmesg | grep -icE "scan"              # 驱动侧有没有扫描完成相关日志
+```
+若 `scan_results` 不再变化且 dmesg 无扫描完成痕迹 ⟹ 问题在驱动的 scan-done 上报，
+需要在 `mt7615_scan_complete`/`mt76_rx_scan` 路径打点。
