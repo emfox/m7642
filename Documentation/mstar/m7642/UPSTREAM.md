@@ -2590,3 +2590,28 @@ wpa_state=SCANNING        ← 依旧，且没有进入 AUTHENTICATING
    `NL80211_CMD_AUTHENTICATE` 是否到达驱动；
 2. 若到了但芯片没发出去，则回到 MCU 侧：auth 前需要 `MT7615_WTBL`/`BSS_INFO` 等下发表项，
    这些命令正是我们只验证过"有应答"、没验证"真的生效"的那一批。
+
+### 64.5 **决定性判据**：`sta_add` 从未被调用 —— 关联根本没到驱动
+
+清空 dmesg → 用 `/tmp/w3.sh`（`scan_ssid=1` + `bssid=68:dd:b7:0c:83:3b`）关联一次 → 查：
+
+```
+wpa_state=SCANNING
+dmesg | grep -E "m7642: sta_add|mstar: mcu rsp"   →  空
+```
+
+* `m7642: sta_add idx=…` 这三条探针（前几轮加在 `mt7615_mac_sta_add` 里）**一条都没出现**；
+* MCU 也没有任何命令发出（`mstar: mcu rsp` 为空）。
+
+⟹ **supplicant 的 `NL80211_CMD_AUTHENTICATE` 根本没有到达驱动**，
+问题在**软件/配置层**（supplicant ↔ cfg80211），不是芯片/MCU 下发。
+
+这与此前"`wpa_cli scan_results` 能看到 `zzz`"并列，说明：
+**扫描结果有了，但 supplicant 不肯发起关联**。
+
+下一步排查方向（都不需要刷机）：
+1. 用 `wpa_cli -i wlan0 list_networks` / `get_network 0 ssid` / `get_network 0 disabled`
+   确认 network 块真的被选中、未被 disabled；
+2. `wpa_cli -i wlan0 enable_network 0` + `reassociate`，看是否进入 `AUTHENTICATING`；
+3. 若仍不动，怀疑 cfg80211 侧缺 `NL80211_CMD_AUTHENTICATE` 支持路径（驱动能力位），
+   或 supplicant 认为该 BSS 不可用（`bss.flags` 里缺 privacy 位等）。
