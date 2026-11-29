@@ -2802,3 +2802,39 @@ m7642: mcu cmd 0x8ed len 76 data 0101000203090051...
 2. 按厂方 V2 的 1188 字节布局重写 `mt7615_mcu_scan()` 的请求体（至少补足通道条目数组），
    再测扫描；
 3. 若 V2 布局生效，后面的关联/`udhcpc`/`ping` 才有意义。
+
+## 67. 2026-11-29 21:2x：射频开始收帧了，但扫描结果仍是 0 个 BSS
+
+### 67.1 当前实测（`wifi30`，厂方 eeprom + 厂方固件）
+
+```
+UP=0                                    ← up 正常（PM 已改 fire-and-forget）
+mstar: rxskb #33 q=0 type=2 flag=0 len=507     ← 有大帧进来
+mstar: rxskb #35 q=0 type=7 flag=0 len=36      ← MCU 应答
+fill_rx rejected → 无输出                        ← mac_fill_rx 没有拒绝任何帧
+nl80211: Received scan results → 1 次
+BSS: last_scan_res_used=0/0                      ← 但 0 个 BSS
+operstate=down                                    ← 未关联
+```
+
+⟹ 帧确实在进来、解析也没报拒绝，但**扫描结果里没有任何 BSS** ⟹
+那些 `type=2 len=507` 的帧**不是 beacon/probe-resp**，而是别的东西（MCU 类事件）。
+
+### 67.2 结论
+
+* 射频/USB/驱动加载/**up** 全部打通；
+* **收不到真正的 802.11 beacon** —— 这是"扫不到 AP"的直接原因；
+* 厂方驱动在同一硬件、同一固件下能收到（`scanAddToBssDesc` IE 527 字节），
+  所以差异仍在"驱动给固件下发的扫描配置"。
+
+### 67.3 下一轮第一步（很便宜）
+
+在 `mt7615_queue_rx_skb` 的 `type=2` 分支里，打印该帧**前 32 字节 hexdump**：
+
+```c
+pr_info("mstar: rxevt len=%u %*phN\n", skb->len,
+        min_t(int, 32, skb->len), skb->data);
+```
+
+* 若开头是 `0x??` 的 MCU/事件头 → 说明是事件而不是 802.11 帧，继续查事件类型；
+* 若是 802.11 帧头（`80 00`/`50 00` 之类）→ 那就是 beacon，问题在它为何没被算进扫描结果。
