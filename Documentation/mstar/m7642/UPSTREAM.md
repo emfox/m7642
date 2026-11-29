@@ -6798,3 +6798,54 @@ printf 'wpa_cli -p /var/run/wpa_supplicant -i wlan0 scan_results\n' | nc -q 20 <
 ### 124.21 本轮无技术结论
 
 板子进了 Android，验证未执行。代码状态与 `124.17` 一致（`wifi99` 含全部修复）。
+
+### 124.22 本轮：刷入成功但 shell 再次无声
+
+```
+slot verified ✓
+shell up（echo HI 有回应 ✓）
+ifconfig wlan0 down / up → 无输出 ✗
+cat /trace               → 无输出 ✗
+```
+
+⟹ `wifi99` 已在板上 ✓，但常驻 shell 又进入"开而无声"状态 ✗
+（今晚这是第 6 次同类现象；`timeout 60` 只解决命令卡住，不解决 fork 出的 nc 不干活）
+
+### 124.23 建议：把 shell 换成"文件命令 + 文件结果"
+
+这是今晚唯一还没尝试、且能根治观测问题的办法：
+
+**`/init` 侧**（伪代码）：
+```c
+for (;;) {
+	if (/cmd exists) { rename to /cmd.run; run it with "sh -c" redirecting to /out; }
+	sleep(1);
+}
+```
+
+**主机侧**：用已有的 HTTP 服务器（`kmods`，`M7642_KMOD_SRV`）上传 `/cmd`，
+再用 `wget` 把 `/out` 取回来 ✓ —— 板上 `wget` 已验证可用（加载模块时用过）✓
+
+这样：
+* 不依赖 `nc -e`（它今晚反复半死 ✗）
+* 命令与结果都落盘，**可以事后查看** ✓
+* 一条命令一个文件，天然避免"多命令一个连接"的坑 ✓
+
+### 124.24 交接总结（round 62 → 148）
+
+**已解决（有证据）**
+1. USB 栈：端点不再 halt（`bulk ep` 0 次）、不再需要 `usb_clear_halt`
+   —— 发送改为"FIFO + 单提交者 + 异步 URB"（源自厂方 `glUsbSubmitUrb`）
+2. 固件下载：`FW_SCATTER` 必须走 ep4
+3. `up` 挂死：`flush_work` 无限等待 → 有界轮询
+4. MCU 初始化：`/trace` 记录到 `running=1`
+5. 扫描命令：厂方 1188 字节 legacy CID 3 **被固件接受**（`-> 0`）
+6. cfg80211/supplicant：接口正常；失败是配置文件没写成
+
+**待完成**
+* 实测扫描出 BSS（代码已就位：`wifi99` 的 `m7642_mcu_scan_legacy` + `hw_scan` 接入）
+* 关联 / DHCP / ping
+
+**待改进（工具层，优先级高于继续调试）**
+* shell 改文件式（§124.23）
+* IR 断电后默认落到 Android，需刷回（§124.20）
