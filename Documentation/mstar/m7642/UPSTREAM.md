@@ -2428,3 +2428,55 @@ m7642_skip_rx_hdr_trans # 跳过 rx_hdr_trans_blacklist
 
 * 若**能继续往下走** ⟹ 问题就是"这条扩展命令不被支持"，可以永久跳过或改成非扩展形式；
 * 若**下一条也超时** ⟹ 说明是"扩展命令族"整体不被接受，需要看固件的命令表。
+
+## 63. 2026-11-29 20:0x：**`wlan0` 起来了** —— 根因就是 `PM_STATE_CTRL` 这一条命令
+
+### 63.1 突破
+
+把 `m7642_skip_set_pm` 在**模块**里默认打开（并做成运行时 `module_param`）：
+
+```c
+#ifdef MODULE
+static bool m7642_skip_set_pm = true;
+module_param_named(skip_set_pm, m7642_skip_set_pm, bool, 0644);
+#else
+static bool m7642_skip_set_pm;      /* built-in: 仍由 early_param 控制 */
+#endif
+```
+
+冷加载 + `ifconfig wlan0 up` 实测：
+
+```
+UP-0                                                     ← 成功！
+wlan0  Link encap:Ethernet  HWaddr 00:0C:43:26:60:00
+       UP BROADCAST MULTICAST  MTU:1500  Metric:1
+```
+
+并且 MCU 跟踪显示后面十几条扩展命令**全部有应答、seq 全匹配**：
+
+```
+0x46ed seq=2, 0x4eed seq=3, 0x45ed seq=4, 0x2aed seq=5,
+0x3eed seq=6, 0x27ed seq=7..10, 0x8ed seq=11   （eid=237，均有回应）
+```
+
+⟹ **整条链路只有一个死点：`mt7615_mcu_set_pm()`（`PM_STATE_CTRL`）。** 跳过它之后，
+`mt7615_start` 顺利走完，接口正常 UP。这与前几轮"整栈都很可疑"的判断相比是决定性收敛。
+
+### 63.2 关联进展
+
+```
+wpa_supplicant -B -D nl80211 -i wlan0 -c /etc/wpa_supplicant.conf
+Successfully initialized wpa_supplicant
+rfkill: Cannot open RFKILL control device          ← 无 rfkill 设备，无害
+wpa_state=SCANNING
+```
+
+⟹ **扫描在工作**（`wpa_state=SCANNING` 持续），但这一轮还没等到关联成功
+（目标 AP `zzz_5G`，5 GHz ch36）。会话随后失联，`scan_results` 没取到。
+
+### 63.3 下一步
+
+1. 重连后先 `wpa_cli -i wlan0 scan` + `scan_results`，确认能否看到 `zzz_5G`；
+2. 若看不到 5 GHz：先用 2.4 GHz AP 验证链路（排掉射频/信道因素）；
+3. 关联成功后 `udhcpc -i wlan0` 拿地址，再 `ping` 网关；
+4. 把 `skip_set_pm` 的默认值固化进镜像（现在只在模块默认 true）。
