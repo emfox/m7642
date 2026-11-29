@@ -6890,3 +6890,57 @@ $ cat /out
 不管这次卡在哪，**"板子自测 + 一个结果文件"**这个模式解决了今晚最顽固的问题：
 观测不再依赖交互式 shell 的可用性 ✓
 下次只要把脚本里每条命令加上 `timeout`，就能一次拿到完整结果 ✓
+
+### 125.5 **自测机制跑通了，而且给出了确切失败点**
+
+`wifi100` 的 `/out`：
+
+```
+== start Thu Jan  1 00:00:47 UTC 1970
+ifconfig: SIOCSIFFLAGS: Connection timed out        ← ★ up 返回超时
+== up rc=1
+== trace:
+enter
+register_device -> 0
+start called
+wait_mcu: running=1 misc=0xffffffff fw_state=7
+legacy scan 1188B -> 0                              ← ★ 扫描请求已发出
+Successfully initialized wpa_supplicant
+rfkill: Cannot open RFKILL control device
+```
+
+⟹ 结论清晰：
+
+1. **`mt7615_start()` 走到了探针之后**（`wait_mcu` ✓、`legacy scan` ✓）
+2. **但 `ifconfig up` 最终返回 `ETIMEDOUT`** ⟹ `mt7615_start()` **在探针之后**的某一步超时 ✗
+3. `wlan0` 因此处于半初始化状态 ⟹ supplicant 能起但扫描无结果 ✗
+
+### 125.6 下一步（非常具体）
+
+在 `mt7615_start()` 里，探针之后的步骤逐条用 `/trace` 记录返回值：
+
+```c
+mt7615_mutex_acquire(dev);
+running = mt7615_dev_running(dev);
+if (!running) {
+	ret = mt7615_mcu_set_pm(dev, 0, 0);          /* ← 逐条记录 */
+	...
+	ret = mt7615_mcu_set_rts_thresh(...);
+	ret = mt7615_mac_wtbl_set_smps(...);
+	...
+	mt76_connac_mcu_set_mac_enable(...);         /* 历史上这条最可疑 */
+	...
+}
+```
+
+历史上 `set_eeprom`、`del_wtbl_all`、`set_rts_thresh` 都出现过超时记录，
+现在有了可靠的 `/trace` + `/out` 机制，可以一次性找出**到底是哪一条** ✗
+
+### 125.7 今晚的机制成果（保留）
+
+* `/etc/wifi-test.sh` + `/out`：**板子自测、一个文件取结果** ✓ 已跑通 ✓
+* `/trace`（ramfs）：驱动内部状态 ✓
+* `timeout 60` 包住每条 shell 会话 ✓
+* `dump2asm.py`：厂方反汇编对照 ✓
+
+这套机制让"观测"不再是瓶颈 —— 这是今晚最重要的基础设施产出。
