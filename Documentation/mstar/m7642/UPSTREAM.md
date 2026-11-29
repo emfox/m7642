@@ -6502,3 +6502,59 @@ cat /trace
 2. 给 `flush_work` 换成 `flush_work_timeout` 式的等待（或直接不 flush，
    用 `wait_for_completion_timeout` 等一个明确条件），让它**不会无限阻塞** ✓
 3. 这样即使某条初始化命令超时，`up` 也能返回错误而不是挂死 —— 便于后续调试 ✓
+
+## 124. 2026-11-30 05:1x：**完整链路首次跑通** —— `up` 不再挂、MCU 运行、扫描请求被接受
+
+### 124.1 修法
+
+`mt7615_wait_for_mcu_init()` 里把无限阻塞的 `flush_work(&dev->mcu_work)`
+换成**有上限的轮询**：
+
+```c
+	for (i = 0; i < 300; i++) {          /* 最多 30 秒 */
+		if (test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state))
+			break;
+		msleep(100);
+	}
+```
+
+### 124.2 结果（`wifi98`）
+
+```
+$ cat /trace
+enter
+register_device -> 0
+start called
+wait_mcu: running=1 misc=0xffffffff fw_state=7     ← ★
+legacy scan 1188B -> 0                             ← ★
+END
+```
+
+| 行 | 含义 |
+|---|---|
+| `start called` | `mt7615_start()` 被调用 ✓ |
+| `wait_mcu: running=1` | **MCU 运行中** ✓（之前的"never completed"就是被 `flush_work` 无限等待掩盖的）|
+| `legacy scan 1188B -> 0` | **厂方布局的 1188 字节 legacy CID 3 扫描请求被接受** ✓ |
+| `ifconfig up` 返回 | 不再挂住 ✓ |
+
+### 124.3 `misc=0xffffffff` 是个新线索
+
+寄存器读回全 1 ⟹ 读取无效（总线/时钟在那一刻不可访问，或该寄存器在 MCU 忙时不可读）。
+但 `running=1` 来自驱动状态位 ✓，不影响判断；这个读值留待以后再看。
+
+### 124.4 现在的状态
+
+| 环节 | 状态 |
+|---|---|
+| USB 栈（端点 halt / clear_halt） | ✅ 已解决 |
+| 固件下载 | ✅ |
+| `wlan0` 创建 + `up`（不再挂） | ✅ **本轮修好** |
+| MCU 初始化 | ✅ `running=1` |
+| 扫描请求（1188B / CID 3） | ✅ **被接受** |
+| 扫描出 BSS / 关联 / DHCP / ping | ⏳ 下一步 |
+
+### 124.5 下一步
+
+1. 让 `mt7615_hw_scan()` 真正走这条 legacy 路径（现在它只是 `start()` 里的一次探针）；
+2. 观察 `scan done` 事件 / `wpa_cli scan_results` 是否有 AP；
+3. 若命令被接受却无结果，则补 §121 里空着的字段。
