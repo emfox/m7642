@@ -5628,3 +5628,45 @@ bulk ep 失败 10 / retry 成功 10 / operstate down / rx_packets 0
 2. 若要继续对照厂方：反汇编 `halTxUSBSendCmd`（厂方发送命令的实现），
    看它在 `usb_bulk_msg` 前后做了什么我们没做的事；
 3. **不要再依赖 dmesg 判断"是否执行"**——用文件追踪。
+
+## 116. 2026-11-30 03:0x：厂方发命令是**异步提交 URB**，我们是同步 `usb_bulk_msg`
+
+### 116.1 反汇编
+
+```
+halTxUSBSendCmd:
+    glUsbDequeueReq            ← 从自己的请求队列取一个
+    glUsbEnqueueReq            ← 用完还回去
+    memset / memcpy            ← 填充发送缓冲
+    glUsbSubmitUrb             ← ★ 异步提交（usb_submit_urb + 完成回调）
+    printk / wlanIsChipRstRecEnabled
+```
+
+⟹ 厂方：**异步提交 + 完成回调 + 自有请求池**；
+我们：`mt7663u_mcu_send_message()` → `mt76u_bulk_msg()` → **同步阻塞**（内部 submit + 等待）。
+
+### 116.2 这是"结构性差异"，但是否为根因未知
+
+* `usb_bulk_msg()` 内部同样是 `usb_submit_urb()` + `wait_for_completion()` ✓ 语义等价；
+* 差别在：**同步路径会一直占着调用者**，而厂方的异步路径在等待期间
+  **继续处理其它 URB / 完成事件** ✓
+
+若设备的某个"确认"需要在**主机同时处理接收**时才能推进，同步阻塞就可能造成死等 ✓
+—— 这与"148 字节那条必失败、但复位后立刻成功"**有可能相关**（复位打断了旧的等待）。
+
+### 116.3 建议的实验（比之前的假设更可信）
+
+把 `mt7663u_mcu_send_message()` 改成**异步提交**：
+
+1. `usb_submit_urb()` 提交，**不等待**；
+2. 完成回调里记录 `status`，唤醒等待者；
+3. 调用者仍在 `mt76_mcu_skb_send_and_get_msg()` 里等应答（逻辑不变）✓
+
+也就是说：**发送不阻塞，等待交给 MCU 应答机制**——这正是厂方的结构。
+
+### 116.4 今晚的收尾判断
+
+* USB 栈的四块区域已证一致（§112.1）
+* 14 个假设已排除
+* **剩下的最可信差异就是"同步 vs 异步发送"**（本节）
+* 下一步若继续，应实现 §116.3，并用文件追踪验证
