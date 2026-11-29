@@ -6042,3 +6042,38 @@ printf 'tail -3 /tmp/probe-trace\n' | nc -q 20 192.168.10.61 2324
 |---|---|---|
 | `0` | legacy 命令被固件接受 | 按厂方布局实现完整扫描请求（§119–§120） |
 | `-110` | 被拒 | 需要完整 1188 字节结构，或命令号仍不对 |
+
+### 120.14 会话终态：常驻 shell 已死，需重启板子
+
+```
+printf 'echo TEST' | nc -q 5 192.168.10.61 2324
+→ (UNKNOWN) [192.168.10.61] 2324 (?) : Connection refused
+```
+
+2323 与 2324 **都不再监听** ⟹ `/init` 的双 supervisor 已退出（或内核已不响应）✗
+
+**恢复方式**：IR 断电重启（`mihome-ctl` DID `2188570626` + `ir-send --remote 电视 --key POWER`），
+重启后板子回到我们的 `wifi87`（recovery slot），shell 恢复监听。
+
+### 120.15 下次开工顺序（照抄）
+
+```bash
+# 1) IR 断电重启，等 shell 回来
+for i in $(seq 1 18); do printf 'echo HI\n' | nc -q 2 192.168.10.61 2323 | grep -q HI && break; sleep 6; done
+# 2) 拉起 wlan0（单独连接，命令可能耗时 20 s）
+printf 'ifconfig wlan0 up\n' | nc -q 25 192.168.10.61 2323
+# 3) 读探针（另一个连接）
+printf 'tail -4 /tmp/probe-trace\n' | nc -q 20 192.168.10.61 2323
+```
+
+期望 `legacy scan(cid3) -> N`。
+
+### 120.16 交接总结
+
+**这一晚的净成果**
+1. USB 栈：**端点 halt 消失**、**不再需要 `usb_clear_halt`**（异步有序发送，源自厂方 `glUsbSubmitUrb`）
+2. 固件下载：`FW_SCATTER` 必须走 ep4（"时好时坏"的根因）
+3. 厂方对照三件套：`dump2asm.py`、同偏移寄存器 diff、`/tmp/probe-trace` 文件追踪
+4. 扫描方向：厂方用 **legacy CID 3 + 1188 字节请求**，我们用 **UNI 0x16**（命名空间不对）
+
+**下次唯一待办**：拿到 `legacy scan(cid3) -> N`，据 N 决定实现路径。
