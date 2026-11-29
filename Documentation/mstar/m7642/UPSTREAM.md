@@ -4402,3 +4402,40 @@ tools/host/dump2asm.py artifacts/disasm/<dump>.txt artifacts/disasm/<dump>.asm
 
 ⟹ 到目前为止，**EHCI 胶水层看不出与厂方的实质差异**。若 halts 不是来自这里，
 剩下的候选就是 **PHY 电气配置**（速率/端口）与 **DMA 窗口**，以及 mt76 自身的用法。
+
+### 100.10 `ehci_probe.asm` 对照：**暂时无法定论**
+
+775 行汇编，能看到的写入形如：
+
+```
+str  w1,  [x6]          str  w0, [x6, #4]      # 可能是 USBCMD/USBSTS，也可能是结构体字段
+strh w1,  [x6, #16]     str  wzr,[x6, #12]     # 可能是 CTRLDSSEGMENT/FRINDEX
+str  w0,  [x6, #8]      str  x0, [x6, #72]     # #72/#80 不是标准 EHCI 偏移
+str  x2,  [x6, #80]
+```
+
+问题：**无法从静态汇编区分 `x6` 是 MMIO 基址还是 `ehci_hcd` 结构体指针**（`#72/#80` 更像后者），
+所以这一项**不能靠读汇编定论** ✗ 需要换手段：
+
+1. 在运行中的厂方内核里**直接读回 EHCI 寄存器**（`/dev/mem` 或 `probeRW` 式模块），
+   与我们内核里的同名寄存器值对比 —— 这是唯一可靠的方式；
+2. 或者在我们内核里把 `ehci_setup()` 之后的关键寄存器（USBCMD/USBINTR/FRINDEX/
+   CTRLDSSEGMENT/CONFIGFLAG/PORTSC）打印一遍，与厂方 Android 同项对比。
+
+### 100.11 USB 栈对照——目前的总账
+
+| 项 | 方法 | 结论 |
+|---|---|---|
+| `urb_enqueue` | dump→asm 对照 | ✅ 无额外寄存器操作 |
+| `hub_control` | dump→asm 对照 | ✅ 标准 EHCI 位，无 quirk |
+| `hub_status_data` | `.asm` 已有 | ⏳ 未读 |
+| `probe` / 初始化序列 | dump→asm | ❌ **静态不可定论**，需寄存器读回对比 |
+| PHY（`phy-mstar-m7642-usb2.c`） | 无厂方源码 | ⏳ 只能靠寄存器读回 |
+| `usb_dma_pool` / `setup_local_mem` | 我们的实现 | ⏳ 待查 |
+
+### 100.12 下一步（改为"寄存器读回对比"路线）
+
+1. 在我们内核里加一个**启动后打印 EHCI 关键寄存器**的探针（USBCMD/USBINTR/FRINDEX/
+   CTRLDSSEGMENT/CONFIGFLAG/PORTSC + PHY 相关寄存器）；
+2. 在厂方 Android 里用同样地址读回（`devmem`/模块）；
+3. 两组值逐项比对 —— 这比读汇编可靠得多，也正是"行为与厂方严格一致"的判据。
