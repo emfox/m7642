@@ -4776,3 +4776,53 @@ bulk 传输走**异步调度**；异步调度没开（或配置不同），端�
    标准 EHCI 在 `ehci_run()` 里会设 `PSE|ASE`（当有对应队列时）；
 2. 对比 `ehci_run()` 的写值与我们实测的 `0x05`，确认是不是我们的 glue 某处把它们清掉了；
 3. 若确认，修正后重测端点 halt 频率 —— 这可能是本阶段的关键修复。
+
+## 108. 2026-11-30 00:4x：ASE 在**传输进行中**也没打开 —— 关键疑点
+
+### 108.1 mainline 的语义（先澄清）
+
+`ehci_run()` **故意**不置 `ASE/PSE`：
+
+```c
+	temp = ehci_readl(ehci, &ehci->regs->command);
+	temp |= CMD_RUN;
+	temp &= ~CMD_ASE;      /* 异步表：等第一个 bulk URB 再开 */
+	temp &= ~CMD_PSE;      /* 周期表：等第一个 等时/中断 URB 再开 */
+	ehci_writel(ehci, temp, &ehci->regs->command);
+```
+
+所以"启动后 USBCMD 只有 RS"本身正常 ✓；ase 由 `ehci_urb_enqueue()` →
+`ehci_link_qh()` 按需置位。
+
+### 108.2 但我们的实测：**传输进行中仍然没有 ASE**
+
+`wifi66` 的 3 秒延迟快照（那时 dongle 已绑定、mt7663u 已在收发）：
+
+```
+mstar: EHCI late cmd=0x10005        ← 0x10000 | RS(0x1) | FLS0(0x4)，**没有 0x20(ASE)**
+```
+
+⟹ 在**有活跃 bulk 传输**的情况下，异步调度使能位仍为 0 ✗
+
+### 108.3 两种可能
+
+| 可能 | 说明 |
+|---|---|
+| A. 写 ASE 时**落到了错位置** | 我们设了 `split_regs = 1`，`ehci_writel()` 会把偏移 ×2；若这个加倍规则对 `USBCMD` **不适用**，写 ASE 就会写到别处 ✗ |
+| B. 某处把它清掉 | 例如 `ehci_run()` 之后又被调用，或有 quirk 清位 |
+
+### 108.4 下一步（最小、可判别）
+
+在延迟快照里**主动做一次写-读回测试**：
+
+```c
+u32 before = readl(hcd->regs + 0x20);
+writel(before | 0x20, hcd->regs + 0x20);       /* 裸写：置 ASE */
+pr_err("mstar: ase raw write -> %#x\n", readl(hcd->regs + 0x20));
+writel(before, hcd->regs + 0x20);              /* 复原 */
+```
+
+* 若裸写 0x20 能读回 `|0x20` ⟹ 裸偏移是对的，问题在 `ehci_writel()` 的 ×2 映射 ✗（可能 A）
+* 若裸写也读不回 ⟹ 该偏移不是真正的 USBCMD（映射判断有误），需要重新定位
+
+这一步能把"写路径是否正确"和"ASE 是否被清"彻底分开。
