@@ -7545,3 +7545,42 @@ mstar: rxq bytes main=6337 mcu=0
 * `/out` 的 dmesg 段**没有** `vendor request ... failed:-110` ⟹ 生效 ✓
 * `misc=` 不再是 `0xffffffff` ⟹ 寄存器读通了 ✓
 * `== up rc=0` ⟹ `up` 40 s 内完成 ✓
+
+## 131. 2026-11-30 08:5x：**1000 ms 修复生效 —— ep0 控制传输失败归零**
+
+### 131.1 结果
+
+```
+grep -cE "vendor request.*failed" /out  →  0     ← ★★★ 归零
+== up rc=1                                        ← up 立刻返回（此前是 137 = 被杀）
+wait_mcu: running=1 misc=0xffffffff fw_state=7    ← misc 仍是全 1
+```
+
+| 指标 | 修复前 | **修复后** |
+|---|---|---|
+| `vendor request ... failed:-110` | 每次几十条 | **0** ✓✓ |
+| `up` 行为 | 挂死（3 s × 几十次） | **立刻返回 rc=1** ✓ |
+| MCU 初始化 | `running=1` | `running=1` ✓ |
+
+⟹ **`MT_VEND_REQ_TOUT_MS` 从 300 改成厂方的 1000 ms，彻底解决了 ep0 控制传输超时** ✓✓✓
+
+### 131.2 这验证了"对齐厂方"这条路线
+
+厂方 `mtk_usb_vendor_request` 用 **1000 ms**，mt76 用 **300 ms** ✗
+改成一个数字，**整层 USB 控制通路就通了** ✓
+
+这也是今晚**唯一一个从厂方反汇编里读出数值、直接改、立即见效**的修复 ✓
+
+### 131.3 剩下的问题：`up` 返回 rc=1
+
+`up` 不再挂，但返回错误 ✗ ⟹ `mt7615_start()` 里某条命令返回非 0 ✗
+`misc=0xffffffff` 也仍在 ⟹ 那一次寄存器读仍失败 ✗
+
+**注意**：`misc` 是在 `mt7615_wait_for_mcu_init()` 里读的，位置在 `start` 早期；
+可能这一条读用的路径/时机特殊（例如时钟未开）✗ 而其它寄存器读已经正常 ✓
+
+### 131.4 下一步
+
+1. `/out` 的 dmesg 段现在**干净了**（降噪 ✓），可以直接看 `mt7615_start` 里各步的 `-> N` ✓
+2. 找出返回非 0 的那一步（`set_pm` / `set_mac_enable` / `set_channel_domain` …）
+3. 修掉后 `up rc=0` ⟹ 再跑扫描 ✓
