@@ -4439,3 +4439,48 @@ str  x2,  [x6, #80]
    CTRLDSSEGMENT/CONFIGFLAG/PORTSC + PHY 相关寄存器）；
 2. 在厂方 Android 里用同样地址读回（`devmem`/模块）；
 3. 两组值逐项比对 —— 这比读汇编可靠得多，也正是"行为与厂方严格一致"的判据。
+
+## 101. 2026-11-30 00:3x：EHCI 寄存器读回探针已就位（快照点需后移）
+
+### 101.1 探针
+
+在 `ehci_mstar_reset()` 里 `ehci_setup()` 之后打印：
+
+```
+mstar: EHCI cmd=%#x sts=%#x intr=%#x fr=%#x seg=%#x cfg=%#x ports=%d
+mstar: EHCI PORTSC%d=%#x
+```
+
+实测（`wifi64`）：
+
+```
+mstar: EHCI cmd=0x80b00 sts=0x1000 intr=0x0 fr=0x0 seg=0x0 cfg=0x0 ports=1
+mstar: EHCI PORTSC0=0x20
+```
+
+### 101.2 解读
+
+| 寄存器 | 值 | 含义 |
+|---|---|---|
+| `USBSTS` | `0x1000` | **HCHalted**（还没启动，正常） |
+| `CONFIGFLAG` | `0x0` | 端口尚未路由到 EHCI |
+| `PORTSC0` | `0x20` | 只有 OCC 位；**PP=0（端口未上电）** |
+
+⟹ 这是 `ehci_setup()` 之后、`usb_add_hcd()` **之前**的状态，属于**太早的快照**：
+端口电源与 CONFIGFLAG 是后面由 hub 层建立的（设备最终确实枚举成功）。
+
+### 101.3 下一步（明确）
+
+1. 把探针**移到 `usb_add_hcd()` 成功之后**（probe 末尾），这才是"设备已枚举、准备传输"的状态；
+2. 同时在那里打印 **PHY 相关寄存器**（`phy-mstar-m7642-usb2.c` 里的窗口）；
+3. 拿这份状态去和厂方 Android 里同地址读回的值比对 —— 这是本阶段第一个能给出
+   确定性差异的手段。
+
+### 101.4 本阶段状态
+
+| 判据 | 状态 |
+|---|---|
+| 端点不再频繁 halt | ❌ 仍需 clear_halt 兜底（10/10 恢复） |
+| 传输无异常 | ❌ |
+| 不需要 clear_halt | ❌ |
+| 对照手段 | ✅ dump→asm 已用；寄存器读回**已跑通**（快照点待调整） |
