@@ -5150,3 +5150,59 @@ qTD 的 `CERR` 取自 `EHCI_TUNE_CERR = 3` ✓（允许 3 次重试，不是 0�
 ⟹ 下一步只能从"厂方何时调用 `usb_reset_endpoint`"这一侧找答案：
 反汇编 `wlan_mt76x3_usb.ko` 里调用它的函数，看厂方把这段代码放在什么条件下执行
 （例如每次发送失败后？周期性？某个 MCU 事件后？）。
+
+## 113. 2026-11-30 01:4x：**厂方的复位是"整个 HIF"级别的**（复位所有端点）
+
+### 113.1 定位
+
+`usb_reset_endpoint` 在厂方驱动里的两处调用都位于 **`halSerHifReset`**（`0xa3484`）：
+
+```asm
+a349c: mov  w19, #0x4
+a34a8: ldr  x0, [x20, #704]        ; udev
+a34ac: mov  w1, w19
+a34b0: add  w19, w19, #1
+a34b8: bl   usb_reset_endpoint     ; 端点 4,5,6,7,8,9 循环
+a34bc: cmp  w19, #0xa
+a34c0: b.ne a34a8
+a34c8: mov  w1, #0x84
+a34d0: bl   usb_reset_endpoint     ; IN 端点 0x84
+a34d8: mov  w1, #0x85
+       bl   usb_reset_endpoint     ; IN 端点 0x85
+```
+
+⟹ **厂方的恢复动作 = 复位该接口的全部端点**（OUT 4–9 + IN 0x84/0x85），
+而不是只复位出错的那一个。
+
+### 113.2 与我们的实现对比
+
+| 项 | 厂方 | 我们 |
+|---|---|---|
+| 复位范围 | **全部端点（OUT 4–9、IN 84/85）** | 只复位失败的那一个 OUT 端点 |
+| 函数命名 | `halSerHifReset`（HIF 级复位） | 无对应概念 |
+| 复位后 | （待看后续指令，可能是重新提交 URB / 清队列） | 立刻重发同一笔 |
+
+### 113.3 为什么这能解释现象
+
+端点 halt 往往是**成组**出现的（一个接口的 IN/OUT 共享内部状态）；
+只复位 OUT 端点，可能让 IN 侧仍处于 halt，于是下一轮 OUT 又立刻被拖回 halt ✗
+—— 这与"每次都要 clear_halt、且频繁复发"高度吻合 ✓
+
+### 113.4 下一步（明确的实现）
+
+把我们的恢复逻辑改成**HIF 级复位**：
+
+```c
+static void m7642_hif_reset(struct usb_device *udev)
+{
+	int ep;
+
+	for (ep = 4; ep < 10; ep++)
+		usb_reset_endpoint(udev, ep);
+	usb_reset_endpoint(udev, 0x84);
+	usb_reset_endpoint(udev, 0x85);
+}
+```
+
+在 bulk 失败时调用它（替代单端点 `usb_clear_halt`），再重发；观察 halt 频率是否显著下降。
+这也正是"与厂方严格一致"的直接落地。
