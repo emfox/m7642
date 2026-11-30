@@ -10253,3 +10253,30 @@ mstar: mt7615_start: set_chan_info -> 0 (done)
 ⟹ RX 在**扫描窗口内完全停**（不是在跳信道时偶尔漏几帧）⟹ 下一步查
 `mt7615_firmware_offload()` 为真还是假：若为假则走 **sw-scan**，而 sw-scan 依赖驱动在每次
 `set_channel` 后继续收帧；若为真则应走 **hw_scan**（固件扫、驱动只收结果）✓
+
+## 2026-12-01 05:5x：`force_offload=1` 会让 **`wlan0` 直接不存在**（probe 回归）
+
+想在固件里扫描（厂方那条路），加了 `force_offload`（让 `mt7615_firmware_offload()` 恒真）。
+开机实测：**`Cannot find device "wlan0"`** ✗ —— 网络接口没注册，说明 probe/注册阶段就失败了 ✓
+⟹ `force_offload=1` 只能当**运行时实验**（`echo 1 > /sys/module/mt7615_common/parameters/force_offload`），
+不能写进开机参数 ✗（已从 `load-wifi.sh` 的默认参数里撤掉）
+
+### 当前开机参数（已知能让 `wlan0` 起来的那一组）
+
+```
+mt7615-common: skip_set_pm=1 skip_protection=1 legacy_scan=1
+（加上 probe 里默认开启的 vendor WiFi 上电请求 mstar_wifi_power_on=1）
+```
+
+### 扫描这条路的三条实测结论
+
+| 路径 | 结果 |
+|---|---|
+| sw-scan（`mt7615_firmware_offload()` 假时的默认，`hw_scan` 返回 1） | 驱动逐信道跳（5765→…→2412，每跳 ~320 ms），`iw` 返回 **rc=0 但 0 个 BSS** ✗；**扫描窗口内 `rx ok` 计数为 0** ✗ |
+| 固件扫描（`legacy_scan=1` 且 offload 为真） | 需要 `force_offload=1`，而它**破坏 probe** ⟹ 目前拿不到 `wlan0` ✗ |
+| 非扫描时收帧 | 正常（390/393/447/709 B，`fill_rx` 返回 0、交给 `mt76_rx`）✓ |
+
+⟹ 下一步二选一：
+1. **弄清 `dev->fw_ver`**（现在被判成 ≤ V2，所以 offload 为假）：打印它，看是不是我们的版本解析把它判低了；
+   若固件确实是 V1/V2，就走第 2 条；
+2. **修 sw-scan 期间不收帧**：对照厂方 sw-scan（或让 `set_channel` 之后重新武装 RX 队列）✓

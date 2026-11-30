@@ -44,10 +44,19 @@ for m in libgf128hash libarc4 libaes crypto_skcipher aead ctr ccm sha256 ecb gcm
 		# went to /dev/null, so a boot where the whole stack failed looked
 		# exactly like one where WiFi was simply not wanted (measured: a boot
 		# with /proc/modules empty and no message anywhere).
+		# Per-module options.  mt7615_common: do NOT skip mt7615_mcu_set_pm --
+		# the firmware asserts "EMI Wakup Fail" a second after start, and a
+		# skipped PM/EMI wake-up is the obvious suspect (measured 2026-12-01).
+		# mt76_usb: keep the per-event print off so the ring keeps the evidence.
+		case "$m" in
+		mt7615-common) OPTS="skip_set_pm=1 skip_protection=1 legacy_scan=1" ;;
+		mt76-usb)      OPTS="m7642_mcu_dbg=0" ;;
+		*)             OPTS="" ;;
+		esac
 		if [ ! -f "$D/$m.ko" ]; then
 			log "$m: MISSING ($D/$m.ko)"
-		elif err=$(insmod "$D/$m.ko" 2>&1); then
-			log "loaded $m"
+		elif err=$(insmod "$D/$m.ko" $OPTS 2>&1); then
+			log "loaded $m${OPTS:+ ($OPTS)}"
 		else
 			log "$m: insmod failed: $err"
 		fi
