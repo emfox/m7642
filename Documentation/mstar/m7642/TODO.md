@@ -8,7 +8,7 @@
 > ｜镜像台账 [BASELINES.md](BASELINES.md)｜逐轮记录 [UPSTREAM.md](UPSTREAM.md)
 > （**§136–§143 = 当前任务线**）｜路径与工具 [paths.md](paths.md)｜文档索引 [index.md](index.md)
 
-## 0 现在在这里（2026-11-30 19:0x 实测）
+## 0 现在在这里（2026-11-30 20:0x 实测）
 
 | 项 | 状态 |
 |---|---|
@@ -17,55 +17,63 @@
 | `preflight.sh` | ✅ 全 PASS（`OK -- safe to flash`） |
 | env（`recoverycmd`/`stagecmd`） | ✅ 已恢复；`tvstate` 0 MISMATCH |
 | BCB | ✅ 干净；**`wifi118` 起 `/init` 每次开机自动清**（先等 30×1 s 等分区节点）∴ 不会再锁死 |
-| `/data/local/root` | ✅ **201 MB Debian 12.15 / arm64 已就位**；`/init` 探针打出 `CHROOT_OK` ⟹ **阶梯第 5 步成立** |
-| 缺的工具 | ❌ `iw` / `wpa_supplicant` / `nc` / `sbin/init`（minbase 本来就没有）⟹ 阶梯第 6 步 |
+| `/data/local/root` | ✅ **Debian ▪ trixie 13.8 / arm64**（212 MB），`/init` 探针出 `CHROOT_OK` + `13.8`；`iw 6.9`、`wpa_supplicant`、`sshd`、`sysvinit`、`nc`、`socat` 全在 ⟹ **阶梯第 5、6 步成立** |
+| 缺的 | `/sbin/init` 现在是 **sysvinit 二进制**，没有我们的"挂 proc/sys/dev + 起 shell"逻辑 ⟹ 阶梯第 7 步 |
 
-> 探针门槛（`initramfs/init.c`，实测代码）：**`/data/local/root/bin/sh` 存在即触发**，
-> 不需要 `m7642_debian_root=1`（那条 bootarg 只是强制开关）。探针在子进程里 `chroot`
-> 跑几条命令，结果写 `/trace-debian`；**PID 1 始终是 busybox init** ⟹ 用户空间坏也弄不死仪器。
-> ⚠️ **要进我们的内核，必须先 `dd` 镜像进 recovery 槽**：Android 起来后 recovery 槽会被恢复成原厂，
-> 单发 `adb reboot recovery` 5 s 后又回 Android（19:0x 实测踩到）。
+> 探针门槛（`initramfs/init.c`）：**`/data/local/root/bin/sh` 存在即触发**，不需要 `m7642_debian_root=1`。
+> 探针在子进程 `chroot` 跑几条命令写 `/trace-debian`；**PID 1 始终是 busybox init**。
+> ⚠️ **要进我们的内核，必须先 `dd` 镜像进 recovery 槽**（Android 起来后 recovery 槽会被恢复成原厂）。
 
-## 1 ★ 下一步（阶梯第 6 步）：在板上给 Debian 装 `init` + 网络工具
+## 1 ★ 下一步（阶梯第 7 步）：给这棵树一个能跑的 `/sbin/init`
 
-**在哪装**：在 **Android 里 `chroot`**（板子常驻、WiFi 已联网，没有"交接前必须做完"的时间压力；
-`su` 是 root、SELinux `Permissive`、`/vendor/bin/busybox chroot` 可用 —— 解包 194 MB 只花了 12 s）：
+目标：**手动 `chroot` 跑它不崩**，且它能（a）挂好 `/proc /sys /dev /dev/pts /run /tmp`、
+（b）在 **2323/2324** 上开出 Debian 的 shell、（c）可选起 `sshd`。第 8 步才让 `/init` 真 `switch_root`。
 
 ```sh
-R=/data/local/root; BB=/vendor/bin/busybox
-# 1) chroot 里要有 /proc /dev /sys，否则 dpkg/apt 会报各种怪错
-# 2) DNS：Android 的 /etc/resolv.conf 指向 netd(127.0.0.1)，chroot 里不通 ⟹ 直接写网关或公共 DNS
-# 3) policy-rc.d 拦住服务启动（sysvinit-core 的 postinst 会试）
-su -c "$BB mount -t proc proc $R/proc; $BB mount -t sysfs sysfs $R/sys; $BB mount --bind /dev $R/dev;
-       echo 'nameserver 192.168.10.1' > $R/etc/resolv.conf;
-       printf '#!/bin/sh\nexit 101\n' > $R/usr/sbin/policy-rc.d; chmod +x $R/usr/sbin/policy-rc.d;
-       $BB chroot $R /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive \
-         apt-get update"
-su -c "$BB chroot $R /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive \
-         apt-get install -y --no-install-recommends sysvinit-core openssh-server iw wpasupplicant \
-         netcat-openbsd bash iproute2 iputils-ping ca-certificates"
+# 树里的 netcat-openbsd 不支持 -e，用 socat（已装）——这是最省事的两条监听
+R=/data/local/root
+su -c "cat > $R/sbin/init.debian <<'EOS'
+#!/bin/sh
+mount -t proc     proc     /proc
+mount -t sysfs    sys      /sys
+mount -t devtmpfs dev      /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm /run /tmp
+mount -t devpts devpts /dev/pts
+mount -t tmpfs  tmpfs  /dev/shm
+mount -t tmpfs  tmpfs  /run
+hostname m7642-debian 2>/dev/null
+for p in 2323 2324; do
+  socat TCP-LISTEN:\$p,fork,reuseaddr EXEC:/bin/sh,pty,setsid,stderr &
+done
+[ -x /usr/sbin/sshd ] && /usr/sbin/sshd
+exec /bin/sh -c 'while :; do sleep 3600; done'
+EOS
+chmod +x $R/sbin/init.debian"
 ```
 
-* **判据**：`ls -l $R/usr/sbin/iw $R/sbin/wpa_supplicant $R/bin/nc $R/sbin/init` 全在；
-  `$BB chroot $R /usr/sbin/iw --version` 有输出
-* **时钟**：Android 的时钟是准的（NTP）⟹ 在 Android 里装**不需要**修；只有在**我们的内核**里 `apt`
-  才要先 `date -u -s`（板上开机是 1970 ⟹ apt 报"来自未来"）
-* 装完**回读 `du -sm /data/local/root`** 并 `sync`（`RULES`：写 `/data` 后必须回读尺寸）
-* 顺手做（上轮记录）：`build-essential` ≈250 MB 曾装成功；需要 `gcc` 时再加，别一次全装
+**验证顺序（每步都不许跳）**：
+1. `sh -n` 语法：`chroot $R /bin/sh -n /sbin/init.debian`
+2. Android 里**直接跑它**（`chroot $R /sbin/init.debian`，会占 2323）⟹ 板子仍响应、`nc 192.168.10.61 2323` 给的是 **Debian 的 shell**（`cat /etc/debian_version` = 13.8）
+3. 才谈第 8 步：`/init` 里真的 `switch_root`（**单独一次改动 + 单独验证**，`RULES §7`）
 
-**之后**：第 7 步写 `/data/local/root/sbin/init`（挂 proc/sys/dev + 起 2323/2324 shell），
-第 8 步才谈真 `switch_root`，第 9 步 `iw dev wlan0 scan`（WiFi 那条超时先解决，见 §4）。
+**已知要素**：我们的 `/init` 已经把 `eth0` 配好（`192.168.10.61/24` + 默认路由），
+所以 `switch_root` 之后网络仍在（内核侧状态），不用在 Debian 里重新配 DHCP。
 
-<details><summary>已完成的第 5 步（留作复现）</summary>
+<details><summary>已完成的第 5、6 步（留作复现）</summary>
 
-```bash
-tools/host/powercycle                        # 回 Android（插座断电才是真断电；recovery 下单发红外无效）
-adb -s 192.168.10.61:5555 push ~/coding/m7642-build/debian-arm64/rootfs2.tar /data/local/tmp/
-# ↑ /data/local 是 root 755，adb(shell) 写不进去；/data/local/tmp 才可以
-adb -s 192.168.10.61:5555 shell "su -c 'cd /data/local && rm -rf root && mkdir root \
-   && /vendor/bin/busybox tar -xf /data/local/tmp/rootfs2.tar -C /data/local/root && sync'"   # tar=0, 12 s, 201 MB
-FAST=1 WAIT_S=200 tools/host/run-image.sh wifi118     # 刷 + 进我们的内核（shell 2323）
-printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323    # CHROOT_OK / 12.15 / aarch64 / arm64
+```sh
+# 主机（forky）：suite 是位置参数；arm64 需要 qemu binfmt（重启会丢，见 confirmed-facts）
+mmdebstrap --arch=arm64 --variant=minbase --skip=check/qemu \
+  --include="sysvinit-core,openssh-server,iw,wpasupplicant,netcat-traditional,socat,iproute2,iputils-ping,ca-certificates,bash" \
+  trixie rootfs-trixie.tar                     # 206,589,440 B / 445 s
+adb push rootfs-trixie.tar /data/local/tmp/     # 19.7 s @ 10 MB/s
+# 板上（Android, root）——**先 umount 三个挂载点再 rm -rf**（不然会删掉 Android 自己的 /dev）
+su -c 'R=/data/local/root; BB=/vendor/bin/busybox
+  $BB umount $R/dev; $BB umount $R/sys; $BB umount $R/proc
+  $BB rm -rf $R; $BB mkdir -p $R
+  $BB tar -xf /data/local/tmp/rootfs-trixie.tar -C $R; $BB sync'   # 11 s, 212 MB
+FAST=1 WAIT_S=180 tools/host/run-image.sh wifi118
+printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323      # CHROOT_OK / 13.8 / aarch64 / arm64
 ```
 
 </details>
@@ -74,9 +82,9 @@ printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323    # CHROOT_OK / 12.1
 
 | 步 | 做法 | 判据 | 状态 |
 |---|---|---|---|
-| 5 | rootfs 上板 + `/init` 探针 | `/trace-debian` 出 `CHROOT_OK` + `12.15` + `arm64` | ✅ 19:1x |
-| 6 | 板上装 `sysvinit-core openssh-server iw wpasupplicant netcat-openbsd` | `iw`/`wpa_supplicant`/`nc`/`init` 可见且能跑 | ⏳ |
-| 7 | 写 `/data/local/root/sbin/init`（挂 proc/sys/dev + 起 2323/2324 shell） | 手动 `chroot` 跑它不崩 | ⬜ |
+| 5 | rootfs 上板 + `/init` 探针 | `/trace-debian` 出 `CHROOT_OK` + 版本号 + `arm64` | ✅ 19:1x（bookworm）/ 20:0x（trixie 13.8） |
+| 6 | 装 `sysvinit-core openssh-server iw wpasupplicant netcat-traditional socat`（**主机 `--include` 打进 rootfs**，板上零网络） | `iw 6.9`/`wpa_supplicant`/`nc`/`init`/`sshd` 可见 | ✅ 20:0x |
+| 7 | 写 `/data/local/root/sbin/init`（挂 proc/sys/dev + 起 2323/2324 shell） | 手动 `chroot` 跑它不崩 | ⏳ §1 |
 | 8 | 才考虑让 `/init` 真的 `switch_root` | 单独一次改动 + 单独验证 | ⬜ |
 | 9 | WiFi：`iw dev wlan0 scan`（那时才有真 `iw`） | 扫到 AP | ⬜（先解 §4 的超时） |
 

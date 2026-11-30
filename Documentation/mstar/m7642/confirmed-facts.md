@@ -9667,3 +9667,86 @@ $M action --did $DID --siid 2 --aiid 1     # 切插座
 `bash -c` 都会看到 `daemon not running`、之前的 `connect` 也随之失效（表现为
 "刚连上就打 `device not found`"）✗。**每次调用里都要 `adb start-server && adb connect`** ✓，
 或者把整段操作放进同一个**受管后台任务**里 ✓。
+
+## 2026-11-30 19:3x：在 Android 的 chroot 里跑 Debian `apt` 的四个坑（全部实测）
+
+背景：板子上的 Debian（`rootfs2.tar`，**bookworm 12.15**，`mmdebstrap ... bookworm` 显式打的；
+镜像自己回 `Suite: oldstable` ⟹ bookworm 已不是 stable）用 `apt` 装 `iw`/`wpa_supplicant`/`sshd`。
+
+| # | 现象 | 真因（实测） | 修法 |
+|---|---|---|---|
+| 1 | `iw`/`nc`/`sbin/init` 不存在 | minbase **不含**这些包（与版本无关）✗ | `apt-get install` |
+| 2 | `Could not resolve 'deb.debian.org'` | **Android 的 netd 只给自己的 socket 做 DNS** ✗ —— chroot 里 `nslookup` 打 `192.168.10.1`/`223.5.5.5`/`119.29.29.29` **全部无解** ✓，而 Android 侧 `ping deb.debian.org` 176 ms 通 ✓ ⟹ 不是断网，是 DNS 通道 | `/etc/hosts` 钉镜像 IP（先 `busybox wget --header "Host: deb.debian.org" http://146.75.122.132/...` 验到 **200** 才写）✓ |
+| 3 | 钉了 hosts 仍 `Could not resolve` | `/etc/hosts` 是 **`-rw-------` root** ✗ ⟹ apt 下载用的 `_apt` 用户读不到；**root 的 `getent ahostsv4` 却正常**（这就是假象来源）✓ | `chmod 644 /etc/hosts` ✓ |
+| 4 | `Could not create a socket for … (13: Permission denied)` | **Android 只给 gid 3003(`inet`) 建 socket** ✗ ⟹ `_apt` 连 `socket()` 都不行 ✓ | `-o APT::Sandbox::User=root` ✓（我们自己的 chroot，可接受） |
+
+装完结果（`apt6c.log`）：`iw version 5.19`、`/sbin/init`(sysvinit 68448 B)、`sshd`、`socat`、
+`wpa_supplicant`、`iproute2`、`ca-certificates` ✓；`apt-get update` 取 15.7 MB / 101 s（≈156 kB/s）✓
+
+* `netcat-openbsd` 的 `nc` **不支持 `-e`** ✗ ⟹ 要 `nc -l -p PORT -e /bin/sh` 那种用法必须装
+  **`netcat-traditional`**（或 `socat`）✓
+* `mmdebstrap` 的 suite 是**位置参数**，没有 `--release` ✗（写错直接 `Unknown option: release` ✓）
+
+## 2026-11-30 19:4x：arm64 rootfs 要在主机上打——两个前提（实测）
+
+* **`mmdebstrap` 的 suite 是位置参数**，没有 `--release` ✗（`Unknown option: release` ✓）
+  ⟹ 正确写法：`mmdebstrap --arch=arm64 --variant=minbase --skip=check/qemu \
+    --include="<包列表>" <suite> <out.tar>`
+* **qemu-aarch64 的 binfmt 注册会随主机重启消失** ✗ ⟹ 症状是
+  `chroot: failed to run command 'dpkg': Exec format error`（`E: setup failed`），
+  以及 `mmdebstrap` 随后 `signal PIPE` 退出 ✓
+  * 检查：`ls /proc/sys/fs/binfmt_misc/` 里**没有** `qemu-aarch64` ✓（系统里只有 `python3.14`）
+  * `update-binfmts` **没装** ✗；qemu 二进制在 `/usr/bin/qemu-aarch64-static` ✓
+  * 永久修法（已做）：
+    ```sh
+    sudo tee /usr/lib/binfmt.d/qemu-aarch64.conf >/dev/null <<'EOC'
+    :qemu-aarch64:M::\x7f\x45\x4c\x46\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-aarch64-static:CF
+    EOC
+    sudo systemctl restart systemd-binfmt
+    ```
+    ⟹ `/proc/sys/fs/binfmt_misc/qemu-aarch64` = `enabled` / `flags: OCF` ✓
+* **长任务必须是受管后台任务**：`ssh … 'nohup setsid mmdebstrap … &'` 会被 ssh 管道关闭
+  打成 `signal PIPE` ✗（本次白跑一次）⟹ 放在**受管后台任务**里跑前台命令 ✓
+* 板子侧的 `apt` 下载实测 **≈156 kB/s**（15.7 MB / 101 s）⟹ **bookworm→trixie 现场
+  dist-upgrade 不划算**（≈600–800 MB，估计 1–2 h，且中途断掉=半升级）✓
+
+## 2026-11-30 20:0x：板上的 Debian 换成 **trixie 13.8**，阶梯第 5、6 步一起成立
+
+做法（**主机打、板上零网络**，比在板上 `apt` 省事得多）：
+
+```sh
+# 主机（forky）。注意 suite 是位置参数；qemu binfmt 必须先注册（见上一节）
+mmdebstrap --arch=arm64 --variant=minbase --skip=check/qemu \
+  --include="sysvinit-core,openssh-server,iw,wpasupplicant,netcat-traditional,socat,iproute2,iputils-ping,ca-certificates,bash" \
+  trixie rootfs-trixie.tar          # 206,589,440 B, 445 s
+adb push rootfs-trixie.tar /data/local/tmp/      # 19.7 s @ 10 MB/s
+# 板上（Android, root）——**先 umount 三个挂载点再 rm -rf**（见下面那条）
+busybox umount $R/{dev,sys,proc}; busybox rm -rf $R; busybox mkdir -p $R
+busybox tar -xf /data/local/tmp/rootfs-trixie.tar -C $R   # 11 s, 212 MB
+```
+
+`/init` 探针（`wifi118`，PID 1 仍是 busybox）实测输出：
+
+```
+CHROOT_OK
+13.8
+aarch64
+arm64
+/bin/nc -> /etc/alternatives/nc          ✓
+/sbin/init           69504 B            ✓ (sysvinit)
+/sbin/wpa_supplicant 3347936 B          ✓
+/usr/sbin/iw         343568 B           ✓ (iw 6.9)
+```
+
+⟹ **阶梯第 5 步（进 Debian 用户空间不牺牲仪器）+ 第 6 步（工具齐）同时成立** ✓
+
+### ★ 血账：`rm -rf` 一棵**挂着 `/dev` 的树 = 删掉 Android 自己的 `/dev`**
+
+`rm -rf /data/local/root` 时 `$R/dev` 还 bind 着 Android 的 `/dev` ⟹ busybox `rm` 顺着挂载点
+**把 `/dev` 里的设备节点删了** ⟹ `system_server` 丢 socket ⟹ **adbd 立刻 `device offline`**（约 2 min
+不恢复，ping 正常、5555 在听但连不上）✗
+* 解药：**切一次插座**（`/dev` 是每次开机重建的）⟹ 40 s 后 Android 正常 ✓
+* 规矩：**动这类树之前先 `busybox umount $R/dev $R/sys $R/proc`**，并确认
+  `grep -c " $R/" /proc/mounts` == 0 ✓
+* 另一条小坑：`chroot` 里 `uname -m` 打出 `armv8l`（Android 用户空间是 32 位、personality 被继承）✗
+  ⟹ **体系判据用 `dpkg --print-architecture` = `arm64`** ✓；我们的 `/init` 探针（64 位）打出 `aarch64` ✓
