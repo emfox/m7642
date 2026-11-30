@@ -8468,3 +8468,45 @@ chroot /data/local/root /bin/sh -c '
 * 板子：跑 `wifi116` ✓ shell 在 ✓ **BCB 已手动清零** ✓ env 已恢复 ✓
 * `wifi118`（两个 bug 都修好）**已构建、未刷** ✗
 * 下一步：刷 `wifi118` → `cat /trace-debian`，期望 `CHROOT_OK` + `12.15` + `arm64` ✓
+
+## 143. 2026-11-30 19:0x：rootfs 传输的可靠通道（两次失败后的结论）
+
+### 143.1 失败记录
+
+| 通道 | 结果 |
+|---|---|
+| 板子 `wget` 从主机 HTTP 服务拉 194 MB | ✗ 两次卡在 **13 MB** 不动 ✗（服务器侧 200 OK ✓ 主机 IP 正确 ✓） |
+| `setsid nohup` 起长任务 | ✗ 进程随单次 bash 调用的沙箱消失 ✗（`pgrep` 还会把自己的 shell 数进去 ✗ 假阳性 ✗） |
+| 解包后立刻断电 | ✗ **数据没落盘** ✗（`root.tar` 变成 **0 字节** ✗；Android 清理会**删文件** ✗ 不会清零 ✗） |
+
+### 143.2 结论：用 `adb push`
+
+`run-image.sh` 一直用 `adb push` 传 32 MB 镜像 ✓ 从未失败 ✓ ⟹ **194 MB 的 rootfs 也走 adb** ✓
+
+**完整流程（两个电源循环）**：
+
+```bash
+tools/host/powercycle                     # 插座 off→12 s→on→5 s→IR POWER
+# 等 Android：adb connect 192.168.10.61:5555 && getprop sys.boot_completed == 1
+adb -s 192.168.10.61:5555 push \
+    ~/coding/m7642-build/debian-arm64/rootfs2.tar /data/local/rootfs2.tar
+tools/host/powercycle                     # 再回我们的内核（BCB 已由 /init 清 ✓）
+# 内核 shell 里：
+#   mount -t ext4 /dev/mmcblk0p26 /data
+#   cd /data/local && rm -rf root && mkdir root
+#   tar -xf rootfs2.tar -C root ; sync ; sleep 3 ; du -sm root
+#   ls root/bin/sh root/etc/debian_version      ← 期望都存在
+```
+
+### 143.3 顺手确认的两件事
+
+* `adb push` 到 `/data/local/` **不会**被 Android 清理 ✓（`/data/local/tmp` 是 adb 的工作目录 ✓；
+  之前"被清理"的真相是**没落盘** ✗，不是被删 ✗）
+* 断电前必须 `sync` + 回读尺寸 ✓（本次两次 0 字节的根因 ✗）
+
+### 143.4 现在的板子状态
+
+* 跑 `wifi118` ✓ shell 在 ✓（2323 ✓）
+* BCB 已清 ✓（`/init` 每次开机自动清 ✓ `wifi118` 起 ✓）
+* env 已恢复 ✓（`tvstate` 0 MISMATCH ✓ `preflight` OK ✓）
+* `/data/local/root` **空** ✗ ⟹ 探针不触发 ✗ ⟹ 阶梯第 5 步未完成 ✗
