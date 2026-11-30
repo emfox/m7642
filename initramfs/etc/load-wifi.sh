@@ -1,0 +1,48 @@
+#!/bin/sh
+# Load the WiFi stack in dependency order.  Written into the initramfs so every boot
+# starts from the same state; individual modules can still be replaced at runtime
+# (push the .ko over the shell, rmmod/insmod) without reflashing.
+D=/lib/modules/$(uname -r)
+[ -d "$D" ] || D=$(ls -d /lib/modules/* 2>/dev/null | head -1)
+log() { echo "wifi-load: $*" > /dev/kmsg; }
+
+# Prefer freshly built modules served by the host, so a driver change needs only a
+# reboot instead of reflashing the 32 MB image.
+# Fetching modules at boot turned out to be unreliable (the network is not always
+# up when we run, and a stale server copy silently overwrote the image's modules),
+# so it is now opt-in: touch /etc/m7642-fetch-kmods to enable it.
+SRV=${M7642_KMOD_SRV:-http://192.168.10.100:8099}
+[ -f /etc/m7642-fetch-kmods ] || SRV=""
+mkdir -p /tmp /var/run
+# /init configures the network later; bring eth0 up here so the fetch can work.
+ifconfig eth0 192.168.10.61 netmask 255.255.255.0 up 2>/dev/null
+sleep 1
+for m in libgf128hash libarc4 libaes crypto_skcipher aead ctr ccm sha256 ecb gcm aes \
+	 cfg80211 mac80211 mt76 mt76-usb mt76-connac-lib mt7615-common \
+	 mt7663-usb-sdio-common mt7663u; do
+	rm -f /tmp/$m.ko
+	[ -n "$SRV" ] || { [ -f "$D/$m.ko" ] && insmod "$D/$m.ko" 2>/dev/null && log "loaded $m"; continue; }
+	for try in 1 2 3 4 5 6 7 8 9 10; do
+		if [ "$try" = 1 ] || [ "$try" = 4 ] || [ "$try" = 7 ]; then
+			ifconfig eth0 192.168.10.61 netmask 255.255.255.0 up 2>/dev/null
+		fi
+		wget -q -T 3 -O /tmp/$m.ko "$SRV/$m.ko" 2>/dev/null && [ -s /tmp/$m.ko ] && break
+		sleep 1
+	done
+	if [ -s /tmp/$m.ko ]; then
+		if cmp -s /tmp/$m.ko "$D/$m.ko"; then
+			log "$m: same as image"
+		else
+			cp /tmp/$m.ko "$D/$m.ko" 2>/dev/null && log "fetched $m (differs from image)"
+		fi
+	else
+		log "$m: fetch failed, using image copy"
+	fi
+	if [ -f "$D/$m.ko" ]; then
+		insmod "$D/$m.ko" 2>/dev/null && log "loaded $m" || log "skip/failed $m"
+	fi
+done
+log "done: $(lsmod | wc -l) modules"
+
+# Run the whole WiFi test unattended; the result lands in /out.
+/etc/wifi-test.sh >/dev/null 2>&1 &
