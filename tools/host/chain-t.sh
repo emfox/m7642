@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 root(){ $ADB -s $TV exec-out su -c "$1"; }
 for i in $(seq 1 24); do
   $ADB connect $TV >/dev/null 2>&1

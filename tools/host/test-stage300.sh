@@ -2,7 +2,7 @@
 # Same abort1 image, staging read moved from 0x28000000 to 0x30000000.
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 T=/home/emfox/coding/m7642/tools/host/envtool.py
 IMG=/home/emfox/coding/m7642-build/out/m7642-rec-abort1.img
 IMD5=7aaef778634ddd654da4e802071a6b70

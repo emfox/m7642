@@ -2,7 +2,7 @@
 # Run fix+checkpoint images in order; stop at the first one that does not return.
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 root(){ $ADB -s $TV exec-out su -c "$1"; }
 run(){
   local tag=$1 img=$2 md5=$3 off=$4

@@ -27,7 +27,7 @@ set -u
 ROOT=$HOME/coding/m7642
 TVSH=$ROOT/tools/host/tvsh.sh
 ADB=$ROOT/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=${TV:-192.168.10.61:5555}
 TMP=$HOME/coding/m7642-build/logs/envfix-$(date +%H%M)
 mkdir -p "$TMP"
 

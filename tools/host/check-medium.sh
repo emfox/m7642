@@ -23,7 +23,7 @@
 set -u
 ROOT=$HOME/coding/m7642
 ADB=$ROOT/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 PART=${1:-cache}
 PAT='M7642-MEDIUM-TEST'
 OFF=$((16*1024*1024))   # 16 MiB in: cache is 32 MiB, nothing lives there

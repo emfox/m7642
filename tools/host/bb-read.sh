@@ -25,7 +25,7 @@
 set -u
 ROOT=$HOME/coding/m7642
 ADB=$ROOT/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=${TV:-192.168.10.61:5555}
 LOGS=$HOME/coding/m7642-build/logs
 
 sh_(){ timeout 60 $ADB -s $TV exec-out "su -c '$1'" </dev/null 2>&1 | tr -d '\r'; }

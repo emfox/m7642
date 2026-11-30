@@ -3,7 +3,7 @@
 # the abort stub ran (Android came back + stash shows x30 = rung address).
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 R=${1:?usage: rung73.sh A|B|C|D|E}
 case $R in
   A) IMG=$HOME/coding/m7642-build/out/m7642-rec-73-rungA.img; IMD5=1cb41a671c70b1b83f9cc668fcbe8217; OFF=0x4;;

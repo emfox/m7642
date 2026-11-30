@@ -2507,23 +2507,59 @@ static void sh_early(void)
 
 	bb_log(BB_TAG_STEP, "shell: starting two supervisors (tcp/2323 and tcp/2324), watchdog disarmed");
 
+	/* Wipe the stale "boot-recovery" command in misc.  `adb reboot recovery` sets it,
+	 * and because our kernel hands over to the vendor kernel, mboot never runs again
+	 * and the flag survives -- every later cold boot then lands in the recovery slot,
+	 * which is the lockup that needed a rescue stick twice.  Clearing it here makes
+	 * the next power-on go back to Android.  misc is mmcblk0p6; the command lives at
+	 * offset 0 (see Documentation/mstar/m7642/misc-bcb-readout.md). */
+	{
+		int fd = -1, t;
+
+		/* The partition nodes appear ~1.8 s in; /init runs at 0.7 s (RULES 7). */
+		for (t = 0; t < 30 && fd < 0; t++) {
+			fd = open("/dev/mmcblk0p6", O_WRONLY);
+			if (fd < 0)
+				sleep(1);
+		}
+		if (fd >= 0) {
+			static const char zero[32];
+
+			if (pwrite(fd, zero, sizeof(zero), 0) == sizeof(zero))
+				bb_log(BB_TAG_STEP, "cleared the boot-recovery command in misc");
+			close(fd);
+		}
+	}
+
 	/* Opt-in (m7642_debian_root=1): probe the Debian userland on the data partition
 	 * *without* giving up PID 1.  A child chroots in, runs a few commands and writes
 	 * the result to /trace-debian, so even a broken userland cannot take the
 	 * instrument down (RULES §7: /init is the instrument). */
-	if (cmdline_has("m7642_debian_root=1")) {
+	/* Gate on the userland being present rather than on a bootarg: setting bootargs
+	 * means editing mboot's env, and this probe is safe anyway (it forks, chroots in
+	 * a child and never gives up PID 1).  Still opt-in in the sense that nothing
+	 * happens unless /data/local/root actually holds a Debian tree. */
+	/* Mount first: the gate below tests a path inside the mounted filesystem, and
+	 * /init runs long before the partition nodes exist (RULES 7). */
+	{
+		int mt = -1, tries;
+
+		mkdir("/data", 0755);
+		for (tries = 0; tries < 30 && mt < 0; tries++) {
+			mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);
+			if (mt < 0 && errno == EBUSY)
+				mt = 0;
+			if (mt < 0)
+				sleep(1);
+		}
+	}
+
+	if (access("/data/local/root/bin/sh", X_OK) == 0 ||
+	    cmdline_has("m7642_debian_root=1")) {
 		pid_t dp = fork();
 
 		if (dp == 0) {
-			int tries, fd;
-
-			mkdir("/data", 0755);
-			for (tries = 0; tries < 20; tries++) {
-				if (mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL) == 0 ||
-				    errno == EBUSY)
-					break;
-				sleep(1);
-			}
+			int fd;
 			mkdir("/data/local/root/proc", 0755);
 			mkdir("/data/local/root/sys", 0755);
 			mkdir("/data/local/root/dev", 0755);

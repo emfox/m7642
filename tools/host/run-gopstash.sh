@@ -2,7 +2,7 @@
 set -u
 export PATH=$HOME/.local/bin:$PATH
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 IMG=$HOME/coding/m7642-build/out/m7642-boot-gopstash.img
 IMD5=79fa577682e9637e8f98353aa17378f5
 root(){ $ADB -s $TV exec-out su -c "$1"; }

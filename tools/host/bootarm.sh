@@ -19,7 +19,7 @@ set -eu
 
 IMG=${IMG:-}
 ADB=${ADB:-adb}
-HOST=${HOST:-192.168.10.60:5555}
+HOST=${HOST:-192.168.10.61:5555}
 PART=/dev/block/by-name/boot
 STAGE=/data/local/tmp/boot-beacon.img
 

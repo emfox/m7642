@@ -2,7 +2,7 @@
 # Decisive test: ldrb at 0x465e7c replaced by `mov w2, wzr`; checkpoint 0x465e80.
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 IMD5=0b20c03f1f23b5cb5e946597c8d303cc
 WANT=206e5e84
 root(){ $ADB -s $TV exec-out su -c "$1"; }

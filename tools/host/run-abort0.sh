@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 T=/home/emfox/coding/m7642/tools/host/envtool.py
 IMG=/home/emfox/coding/m7642-build/out/m7642-rec-abort0.img
 IMD5=a7017731cfb6fa5493997520ec05870e

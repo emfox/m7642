@@ -13,7 +13,7 @@
 set -u
 TAG=${1:-rp1}
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 OUT=${OUT:-$HOME/coding/m7642-build/out/$TAG-cands.txt}
 RAW="$OUT.raw"
 

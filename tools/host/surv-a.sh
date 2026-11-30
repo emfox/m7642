@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 IMG=/home/emfox/coding/m7642-build/out/m7642-rec-hangonly.img
 IMD5=8ce527423b10b5f9c0a0c6a84fa1ed7e
 dev() { $ADB -s $TV shell "$@"; }

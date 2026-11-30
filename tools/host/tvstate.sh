@@ -25,7 +25,7 @@ set -u
 ROOT=$HOME/coding/m7642
 ADB=$ROOT/tools/tv/adb/platform-tools/adb
 TVSH=$ROOT/tools/host/tvsh.sh
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 FULL=0; [ "${1:-}" = "--full" ] && FULL=1
 
 # archived truth (BASELINES.md section 0.5)

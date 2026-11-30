@@ -19,7 +19,7 @@ set -u
 M=${MIHOME:-$HOME/.local/bin/mihome-ctl}
 D=${DID:-2188570626}
 ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
-TV=${TV:-192.168.10.60:5555}
+TV=${TV:-192.168.10.61:5555}
 export PATH=$HOME/.local/bin:$PATH
 
 sw(){ $M prop-get --did "$D" --siid 2 --piid 1 2>/dev/null | tail -1 | sed 's/.*= //'; }

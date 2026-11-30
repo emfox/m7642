@@ -5,7 +5,7 @@
 set -u
 A=${1:?addr}; L=${2:?len}; OUT=${3:-/dev/stdout}
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 # Take the same adb lock the runners use; do not kill a healthy server.
 exec 9>"${TMPDIR:-/tmp}/m7642-adb.lock"
 flock -w 300 9 || { echo "another adb owner is busy" >&2; }

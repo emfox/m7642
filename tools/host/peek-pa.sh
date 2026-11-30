@@ -14,7 +14,7 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ADB=$ROOT/tools/tv/adb/platform-tools/adb
-TV=${TV:-192.168.10.60:5555}
+TV=${TV:-192.168.10.61:5555}
 PA=${1:?usage: peek-pa.sh <phys-addr> [len]}
 LEN=${2:-0x40}
 

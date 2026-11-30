@@ -8,7 +8,7 @@ PA=${1:?usage: dumppa.sh <pa> <len> <outfile>}
 LEN=${2:?}
 OUT=${3:?}
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 TMP=$(mktemp /tmp/proberw.XXXXXX)
 
 timeout 60 $ADB -s $TV push "$HOME/coding/m7642/probes/probeRW/probeRW.ko" \

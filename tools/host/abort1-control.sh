@@ -2,7 +2,7 @@
 # Control: the handover device alone (abort1), 3 runs, 300 s window.
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=${TV:-192.168.10.61:5555}
 IMD5=7aaef778634ddd654da4e802071a6b70
 root(){ $ADB -s $TV exec-out su -c "$1"; }
 ready(){ $ADB connect $TV >/dev/null 2>&1; [ "$(root 'getprop sys.boot_completed' 2>/dev/null | tr -d '\r')" = 1 ]; }

@@ -7,7 +7,7 @@
 TAG=$1
 [ -n "$TAG" ] || { echo "用法: runfast.sh <tag>"; exit 1; }
 ADB=$HOME/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 M=$HOME/.local/bin/mihome-ctl
 D=2188570626
 SRC=$HOME/coding/m7642-build/out/m7642-$TAG.img

@@ -8431,3 +8431,40 @@ chroot /data/local/root /bin/sh -c '
   apt-get update && apt-get install -y sysvinit-core openssh-server \
       iw wpasupplicant netcat-openbsd bash iproute2 iputils-ping'
 ```
+
+## 142. 2026-11-30 18:3x：板子救回后按阶梯推进（已到第 5 步）
+
+### 142.1 走到的位置
+
+| 步 | 内容 | 结果 |
+|---|---|---|
+| 0 | U 盘救援 | ✅ 板子活了 |
+| 1 | `clear-bcb.sh` + `set-env-rec.sh` | ✅（救援把 env 重置了 ✗ 重做后 `tvstate` 0 MISMATCH ✓） |
+| 2 | `preflight.sh` | ✅ **`OK -- safe to flash`** ✓ |
+| 3+4 | 刷 `wifi114`（新 `/init`，探针关） | ✅ shell 起来 ✓ `/trace` 链路完整 ✓ **无 `/trace-debian`** ✓ 符合预期 ✓ |
+| 5 | 探针（rootfs 存在即触发） | ⏳ 两次都因**我自己的 bug** 跳过 ✗ |
+| 6 | 传 Debian rootfs 到 `/data/local/root` | ✅ 194,150,400 B ✓ `tar=0` ✓ `12.15` ✓ `LDSO_OK` ✓ 196 MB ✓ |
+
+### 142.2 第 5 步的两个 bug（都是我的）
+
+1. **`wifi116`**：门槛 `access("/data/local/root/bin/sh")` 在**挂载 `/data` 之前**判断 ✗
+   ⟹ 那时路径不存在 ✗ ⟹ 整块跳过 ✗
+2. **BCB 清理**（`wifi116`）：`open("/dev/mmcblk0p6")` 在 `/init`（0.72 s）时跑 ✗，
+   而分区节点 **1.83 s** 才出现 ✗（`RULES §7` 早有这条）⟹ `open` 失败被静默跳过 ✗
+
+两个都在 `wifi118` 里修好 ✓：
+* 挂载移到门槛之前 ✓（30×1 s 重试 ✓）
+* BCB 清理加 30×1 s 等节点 ✓
+
+### 142.3 顺手修掉的一类 bug（`.60`）
+
+`tools/host/*.sh` 里 TV 地址**写死 `192.168.10.60`** 的有 **7 个** ✗
+（`clear-bcb.sh`/`tvsh.sh`/`set-env-rec.sh`/`bb-read.sh`/`bcb-test.sh`/`bootarm.sh`/`boottest.sh`/`chain*.sh`）
+⟹ `set-env-rec.sh` 因此**一直读不到 MPOOL** ✗ 导致 env 从没被正确恢复过 ✗
+已全部改为 `${TV:-192.168.10.61:5555}` ✓
+
+### 142.4 当前状态
+
+* 板子：跑 `wifi116` ✓ shell 在 ✓ **BCB 已手动清零** ✓ env 已恢复 ✓
+* `wifi118`（两个 bug 都修好）**已构建、未刷** ✗
+* 下一步：刷 `wifi118` → `cat /trace-debian`，期望 `CHROOT_OK` + `12.15` + `arm64` ✓

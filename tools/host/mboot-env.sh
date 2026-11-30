@@ -23,7 +23,7 @@ set -u
 FIX=${1:-}
 ROOT=$HOME/coding/m7642
 ADB=$ROOT/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=192.168.10.61:5555
 TMP=$HOME/coding/m7642-build/logs/env-$(date +%H%M)
 mkdir -p "$TMP"
 SKIP_PRIMARY=2528      # 0x9e0000 / 4096

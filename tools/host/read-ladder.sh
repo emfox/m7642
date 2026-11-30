@@ -14,7 +14,7 @@
 set -u
 
 ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
-TV=${TV:-192.168.10.60:5555}
+TV=${TV:-192.168.10.61:5555}
 ROOT=${ROOT:-/home/emfox/coding/m7642/tools/tv-quiz/device/root.sh}
 KO=${KO:-/home/emfox/coding/m7642/probes/probeRW/probeRW.ko}
 W=/data/local/tmp

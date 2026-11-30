@@ -114,7 +114,7 @@ done
 # --------------------------------------------------------------------- 4 device
 echo "-- device"
 if [ "$(timeout 40 $TVSH 'getprop sys.boot_completed' 2>/dev/null | tail -1)" = "1" ]; then
-	ok "android up (192.168.10.60:5555)"
+	ok "android up (192.168.10.61:5555)"
 else
 	bad "android up" "not reachable -- fix reachability first, do not flash blind"
 	echo "== preflight: STOP (device)"

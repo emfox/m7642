@@ -8,7 +8,7 @@
 # 0x419c0000, and DRAM survives the reset.
 set -u
 ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
-TV=${TV:-192.168.10.60:5555}
+TV=${TV:-192.168.10.61:5555}
 IMG=${IMG:-/home/emfox/coding/m7642-build/out/m7642-rec-handoff1-hang.img}
 T=/home/emfox/coding/m7642/tools/host/envtool.py
 W=/data/local/tmp

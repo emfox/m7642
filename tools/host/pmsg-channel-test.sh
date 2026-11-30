@@ -39,7 +39,7 @@ if [ "${I_KNOW_THE_RISK:-}" != 1 ]; then
 fi
 
 ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
-TV=${TV:-192.168.10.60:5555}
+TV=${TV:-192.168.10.61:5555}
 KO=${KO:-/home/emfox/coding/m7642/probes/probeRW/probeRW.ko}
 W=/data/local/tmp
 MARK=M7642PMSGCHAN
