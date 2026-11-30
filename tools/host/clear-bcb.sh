@@ -13,7 +13,7 @@
 # you; this is the manual entry point.
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=192.168.10.60:5555
+TV=${TV:-192.168.10.61:5555}
 TVSH=/home/emfox/coding/m7642/tools/host/tvsh.sh
 
 $TVSH 'getprop sys.boot_completed' >/dev/null 2>&1 || { echo "clear-bcb: Android not reachable" >&2; exit 1; }

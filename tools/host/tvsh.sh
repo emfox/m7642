@@ -6,7 +6,7 @@
 # kill/start the server once, then retry.  This is that dance in one place.
 set -u
 ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=${TV:-192.168.10.60:5555}
+TV=${TV:-192.168.10.61:5555}
 CMD=${1:?usage: tvsh.sh '<command>'}
 
 for k in 1 2 3 4 5; do

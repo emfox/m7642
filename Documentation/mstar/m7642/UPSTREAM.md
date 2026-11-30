@@ -8152,3 +8152,62 @@ df -h /data              → 24.6G 用 5.4G 剩 19.1G
 * dmesg 被 `MMCDBG: __mmc_switch` 刷屏 ✗（每 5 s 一条 ✗）—— 这是驱动里的调试打印 ✓ 应关掉 ✗
 * `/init` 的挂载 + bind 代码 **本身是对的** ✓（`/data` 挂载成功 ✓，`mkdir /newroot` 执行了 ✓），
   失败是因为 `/data/root` 当时已不存在 ✗
+
+## 138. 2026-11-30 08:5x：**我们的内核现在完全起不来（连最老的基线也不行）**
+
+### 138.1 判别结果
+
+| 镜像 | 结果 |
+|---|---|
+| `wifi110`（曾多次正常启动） | ❌ `NO RETURN after 61s` |
+| `wifi113` | ❌ 同上 |
+| **`net75`（最早的基线）** | ❌ **同上** |
+
+⟹ **不是我们最近改动的问题** ✗ —— 任何镜像都不启动 ✗
+
+### 138.2 刷写本身是好的
+
+```
+[08:35:40]   push ok
+[08:35:42]   dd: 33554432 bytes copied, 1.77s, 18.1MB/s
+[08:35:44]   slot verified
+[08:35:44] env: recoverycmd=mmc erase.p misc; mmc read.p 0x45000000 recovery 0x02000000; ...
+[08:35:45] == adb reboot recovery
+[08:37:00] == NO RETURN after 61s
+```
+
+⟹ 写入 ✓ 校验 ✓ 重启到 recovery ✓ —— 然后**没有任何东西回来** ✗
+
+### 138.3 找到并修掉的一个真 bug
+
+`tools/host/clear-bcb.sh` 和 `tvsh.sh` 里 **TV 地址写死为 `192.168.10.60`** ✗
+（我们的板子是 `.61` ✗）⟹ `clear-bcb.sh` 一直报 "Android not reachable" ✗
+⟹ **BCB 的 "boot-recovery" 标志从来没被清过** ✗
+
+已改为 `${TV:-192.168.10.61:5555}` ✓ 并成功执行：
+
+```
+clear-bcb: misc command field is now zero -- next cold boot goes to Android
+```
+
+**但清掉 BCB 后重刷 `wifi110` 仍然 `NO RETURN`** ✗ ⟹ 不是 BCB 的问题 ✗
+
+### 138.4 最可能的原因
+
+`run-image.sh` 自己的注释警告过：
+
+> "the hand-over is a jump into the vendor kernel, so mboot never runs again and the
+> 'boot-recovery' flag stays in misc. **The next cold boot would then enter the recovery
+> slot -- and Android restores the factory recovery image there**"
+
+⟹ 即 **Android 会把 recovery 槽恢复成原厂 recovery** ✗
+⟹ 若在我们 `adb reboot recovery` 之前就已经恢复 ✗ 那启动的是**原厂 recovery** ✗
+（无 adb ✗ 无网络 ✗）⟹ 正好表现为 `NO RETURN` ✗✓
+
+### 138.5 需要现场手段（远程无法判定）
+
+1. **串口** —— 唯一能直接看到"为什么不启动"的办法 ✓
+2. 或从 Android 侧 `dd if=/dev/block/by-name/recovery | md5sum` 与镜像比对 ✓（需 root ✗）
+3. 或 U 盘/SD 启动 ✓
+
+**在恢复串口之前，继续刷机没有意义** ✗（每次 2–3 分钟，且不解决根因 ✗）
