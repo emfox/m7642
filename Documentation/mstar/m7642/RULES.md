@@ -30,15 +30,6 @@
 - **禁止用 sysrq 软复位**：不 umount、不等写缓存，三次把设备送进「logo → 3 秒 → 待机」。
 - 不要反复"按一下看看"：回待机 = PM51 切电 = 硬断电，会伤 `/data`。
 - 等待窗口：交接 + `boot_completed` 约 55–60 s；**120 s 没起来判 ❌**，不要长等。
-- **recovery 状态下单发红外不响应**（2026-11-30 实测两次）：断电必须走**插座**——
-  `prop-get siid=2 piid=1` 读到 `True` 说明插座带电（**不是**电视的电源状态）；
-  `action siid=2 aiid=1` 才是切插座。正确序列：
-  ```
-  插座 off（读到 False）→ 等 12 s → 插座 on（读到 True）→ 等 5 s → 红外 POWER
-  ```
-  `tvpower.sh off` + `on --force` 走的就是这个；如果它没生效，先 `prop-get` 确认插座真的变了。
-- **`/init` 里清 BCB**（`wifi118` 起）：`/init` 0.72 s 跑、分区节点 1.83 s 才出现 ⟹
-  清理前必须等节点（30×1 s）。手动清：`dd if=/dev/zero of=/dev/mmcblk0p6 bs=32 count=1 conv=notrunc`。
 
 ## 3 判读
 
