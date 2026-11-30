@@ -10426,3 +10426,24 @@ BSSID ... ignore list count incremented to 2, ignoring for 10 seconds     ← �
 **下一步**：查 TX 路径的管理帧（`mt7615_mac_write_txwi` 的 TXWI 字段：速率/功率/WCID/队列、
 `MT_TX_RING` 描述符、以及是否被 pkt_type="mgmt" 分支漏掉）；判据：扫描时能收到 `fc=50`
 （probe response），关联时能收到 `fc=b0`（auth 回应）✓
+
+## 2026-12-01 07:0x：管理帧**提交成功但永远不完成** —— 设备不消费数据端点
+
+`xmit-queues`（debugfs）与提交日志给出很明确的一组数：
+
+```
+queue 4 (PSD/MGMT):  hw-queued=83   head=88   tail=5      ← 83 帧提交出去，只有 5 帧完成
+mstar: tx submit ep0x2 pipe0x6 len 296 ret 0              ← 提交成功，无 STALL
+stalls=0
+```
+
+* `q->ep = 2` 是**端点表下标**；表在 probe 时按描述符顺序收集后**升序排序**（之前的修复），
+  本机 OUT 端点是 `4,5,6,7,8,9` ⟹ 下标 2 = **物理 ep 6**，日志里的 `pipe0x6` 与之一致 ✓
+* `usb_submit_urb()` 返回 0（没被拒），但**完成回调一直不来** ⟹ USB bulk-OUT 被设备 **NAK**，
+  传输悬挂 ⟹ 83 帧堆在队列里，AP 自然收不到 probe/auth ✓
+* MCU 命令（另一组端点）**是通的**（固件下载、`set_mac_enable` 都成功）⟹ 只有"数据/管理端点"没被消费 ✗
+
+**下一步**：找"让数据端点开始被固件消费"的那一步 —— 厂方是 `nicSerStartTxRx`（我们此前当成
+"端点复位"删掉了/默认关了）+ `MT_UDMA_TX_QSEL` 的 `FW_DL_EN` 清位；也可能是
+`mt7615_mcu_set_mac_enable` 之后还需要一次 UDMA 队列使能 ✓
+判据（很干净）：`xmit-queues` 的 `tail` 开始跟着 `head` 走，且扫描时能收到 `fc=50`（probe response）✓
