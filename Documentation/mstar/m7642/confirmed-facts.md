@@ -10557,3 +10557,39 @@ TXWI 里我们**是**置了 `MT_TXD5_TX_STATUS_HOST` + PID 的（`mac.c:840`）�
 2. 抓一次"握手成功后 1 秒"里 dmesg 的 mac80211 侧输出，确认断链是它自己触发的哪一条路径；
 3. 若 TX 状态确实不可能拿到，考虑在断开前抢先拿到 IP（握手刚完成时立刻 `udhcpc`），
    用"能 ping 通"来证明数据通路 —— 但那是权宜之计，不作为最终结论 ✓
+
+## 2026-12-01 07:2x：★★★ **链路稳住了** —— `IEEE80211_HW_CONNECTION_MONITOR` 是关键；只剩数据面
+
+因为固件**从不发 TX 状态**（既无 `PKT_TYPE_TXS=0` 包，也无 `MCU_EVENT_TX_DONE=0x0f` 事件；
+`eid=0xED` 那 30 条其实是**命令应答**，`ext_eid=0`），mac80211 的 null-data 探测永远等不到 ACK，
+握手后约 1 s 就以 `reason=4 locally_generated` 自己拆链 ✓
+
+让驱动自己负责失联检测（`ieee80211_hw_set(hw, CONNECTION_MONITOR)`，开关 `conn_monitor`，默认开，
+`wifi162`）之后：
+
+```
+wpa_state=COMPLETED
+Connected to 68:dd:b7:0c:83:3b (on wlan0)
+	SSID: zzz    freq: 2412.0    signal: -23 dBm
+	RX: 1399 bytes (10 packets)      ← 收得到数据帧了
+	TX: 1760 bytes (24 packets)      ← 也发得出去
+```
+
+⟹ **关联 + 4 次握手 + 链路保持 全部成立** ✓✓✓（距目标只剩"数据面能通"）
+
+### 只剩：数据面第一跳（ARP）过不去
+
+```
+ip neigh → 192.168.10.1 FAILED
+xmit-queues: queue 2 → hw-queued=11  head=16  tail=5     ← 又"只完成 5 帧"
+```
+
+⟹ 与 mgmt 当初同一个签名：**每个 OUT 端点消费约 5 帧就停**（设备侧不再 ACK），
+而 TX 队列的 `tail` 只有 `tx_free` 事件才能推进 ⟹ ARP 发出去没人回、队列越堆越多 ✓
+（mgmt 走 HCCA 端点后能连发 24 帧，说明这不是"全局限 5 帧"，而是**每端点**一段额度）
+
+**下一轮**：
+1. 若"每端点 5 帧"是设备侧固定额度，就把数据帧**分散到多个 AC 端点**（BE/BK/VI/VO 各自有端点）——
+   代价最小的验证：把 ping 的 TOS 换一下 / 或让 `mt76` 按 TID 选队列；
+2. 或查出这 5 帧额度由什么补充（厂方 `halTxUSBSendCmd` 里那条 `0x04/1/1` 是 **chip reset**，
+   说明厂方遇到 TX 不消费时也是硬复位）✓
