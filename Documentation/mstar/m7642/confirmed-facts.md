@@ -10339,3 +10339,31 @@ iw dev wlan0 scan                        → rc=0，set_channel 调用 82 次，
   ⟹ 关联需要收到 auth/assoc 回帧，以现在的收帧率不可能成功 ✗
 ⟹ 下一步：**RX 为什么这么稀疏/会停**（RX 环/URB 是否被回收、是否只在极少数 buffer 上工作），
    这是关联与拿到 IP 的前提 ✓
+
+## 2026-12-01 06:2x：RX **会停**（这是关联失败的直接原因）—— 线索指向"出错的 RX URB 不再重投"
+
+同一发（`wifi153`）内的三段观测：
+
+| 时刻 | 观察 |
+|---|---|
+| 刚 up、未扫描 | `rx ok` 正常（9 帧）✓ |
+| 第一次 `iw scan` | BSS **2 个** ✓（RX 少量但有效）|
+| 之后 wpa_supplicant 反复扫 | `Received scan results (0 BSSes)` ✗，`rx ok` 只有 3 |
+| 再手动扫（打开 URB 日志后） | **`rx urb` 计数 = 0**、BSS = 0 ✗ ⟹ RX **完全停** |
+
+代码里已有一个可疑点（`mt76/usb.c` 的 `mt76u_complete_rx()`）：
+
+```c
+	switch (urb->status) {
+	case -ECONNRESET:
+	case -ESHUTDOWN:
+	case -ENOENT:
+	case -EPROTO:
+		return;          /* ← 直接返回：既不自增 q->head，也不重投 */
+```
+
+⟹ 一旦某个 bulk-IN URB 以 `-EPROTO` 完成（USB 侧这种状态在本机很常见），那个 buffer 就**永久退出**
+RX 环；每来一次就少一个，最终 RX 完全停 ⟹ 与我们看到"先是稀疏、后归零"一致 ✓
+
+**下一步（下一轮第一件事）**：把 `-EPROTO`（以及其它可恢复错误）改成"记一次、然后重新提交这个 URB"，
+而不是直接 return；判据：连续扫 10 次，`rx ok`/`rx urb` 计数持续增长、`BSS` 每次 ≥1 ✓
