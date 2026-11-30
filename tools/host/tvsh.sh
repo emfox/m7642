@@ -1,26 +1,20 @@
 #!/bin/bash
-# tvsh.sh '<shell command>'  -- run one root shell command on the TV, retrying
+# tvsh.sh '<command>' [wait_seconds] [port]
 #
-# The TV's adbd drops the TCP connection often (it is the same link the run
-# loop uses), so every caller needs the same dance: connect, and on failure
-# kill/start the server once, then retry.  This is that dance in one place.
+# Run a command in the board's shell (socat + pty on TCP 2323/2324) and print its
+# output.  Measured behaviour of that pty, so the next person does not repeat it:
+#
+#   * `printf 'cmd\n' | nc -q N` works, provided N is long enough for the command
+#     to finish (2 s silently truncated slower commands -> false "no output",
+#     false "it hangs").
+#   * Keeping stdin open with a `sleep` around the printf did NOT work here; the
+#     simple form is the one that behaves.
+#   * Anything slow must run detached and write a file; poll the file later
+#     (`setsid sh script.sh > log 2>&1 &`), because a command that outlives the
+#     connection loses its output.
 set -u
-ADB=/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb
-TV=${TV:-192.168.10.61:5555}
-CMD=${1:?usage: tvsh.sh '<command>'}
-
-for k in 1 2 3 4 5; do
-	if [ "$k" -gt 2 ]; then
-		timeout 8 $ADB kill-server >/dev/null 2>&1
-		timeout 12 $ADB start-server >/dev/null 2>&1
-	fi
-	timeout 8 $ADB connect "$TV" >/dev/null 2>&1
-	out=$(timeout 90 $ADB -s "$TV" shell "su -c '$CMD'" </dev/null 2>&1 | tr -d '\r')
-	case "$out" in
-	*"not found"*|*"no devices"*|*"error: "*)
-		sleep 2 ;;
-	*) printf '%s\n' "$out"; exit 0 ;;
-	esac
-done
-echo "tvsh: cannot reach $TV" >&2
-exit 1
+CMD=${1:?usage: tvsh.sh '<command>' [wait_s] [port]}
+WAIT=${2:-8}
+PORT=${3:-2323}
+TV=${TV:-192.168.10.61}
+printf '%s\n' "$CMD" | nc -q "$WAIT" "$TV" "$PORT"

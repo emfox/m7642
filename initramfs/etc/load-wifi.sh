@@ -6,6 +6,20 @@ D=/lib/modules/$(uname -r)
 [ -d "$D" ] || D=$(ls -d /lib/modules/* 2>/dev/null | head -1)
 log() { echo "wifi-load: $*" > /dev/kmsg; }
 
+# Modules pushed to /data/local/kmods win over the initramfs snapshot.  This is the
+# point of the whole exercise: a driver change should be "build modules, push ~150 KB,
+# reboot", not a 32 MB reflash.  /data is mmcblk0p26 and its node appears ~1.8 s in
+# (RULES 7), so mount it here with a bounded retry.
+mkdir -p /data
+for i in 1 2 3 4 5 6 7 8 9 10; do
+	mountpoint -q /data 2>/dev/null && break
+	mount -t ext4 /dev/mmcblk0p26 /data 2>/dev/null && break
+	sleep 1
+done
+KDIR=/data/local/kmods
+[ -d "$KDIR" ] || KDIR=""
+log "module source: ${KDIR:-initramfs} ${D}"
+
 # Prefer freshly built modules served by the host, so a driver change needs only a
 # reboot instead of reflashing the 32 MB image.
 # Fetching modules at boot turned out to be unreliable (the network is not always
@@ -21,6 +35,10 @@ for m in libgf128hash libarc4 libaes crypto_skcipher aead ctr ccm sha256 ecb gcm
 	 cfg80211 mac80211 mt76 mt76-usb mt76-connac-lib mt7615-common \
 	 mt7663-usb-sdio-common mt7663u; do
 	rm -f /tmp/$m.ko
+	if [ -n "$KDIR" ] && [ -f "$KDIR/$m.ko" ]; then
+		insmod "$KDIR/$m.ko" 2>/dev/null && log "loaded $m from /data" && continue
+		log "$m: /data copy did not load, falling back to $D"
+	fi
 	[ -n "$SRV" ] || { [ -f "$D/$m.ko" ] && insmod "$D/$m.ko" 2>/dev/null && log "loaded $m"; continue; }
 	for try in 1 2 3 4 5 6 7 8 9 10; do
 		if [ "$try" = 1 ] || [ "$try" = 4 ] || [ "$try" = 7 ]; then

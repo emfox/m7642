@@ -50,6 +50,25 @@ echo "== [2/3] vmlinux Image"
 make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
 	-j"$(nproc)" vmlinux Image 2>&1 | tail -3
 
+# Modules have to be built and copied into the initramfs *here*, because the
+# initramfs only holds a snapshot of them: `make vmlinux Image` does not touch
+# *.ko, and nothing used to copy the fresh ones in.  Cost of forgetting
+# (2026-11-30): a driver change was built, an image was flashed, the box booted
+# the old module, and the run "proved" the change had no effect.
+INIRD=$(sed -n 's/^CONFIG_INITRAMFS_SOURCE="\(.*\)"/\1/p' "$K/.config")
+if [ -n "$INIRD" ] && [ -d "$INIRD" ] && grep -qx 'CONFIG_MODULES=y' "$K/.config"; then
+	echo "== [2b/3] modules -> $INIRD/lib/modules"
+	make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
+		-j"$(nproc)" modules 2>&1 | tail -3
+	MDIR=$(ls -d "$INIRD"/lib/modules/* 2>/dev/null | head -1)
+	[ -n "$MDIR" ] || { echo "ABORT: no lib/modules dir in $INIRD"; exit 1; }
+	n=0
+	while IFS= read -r ko; do
+		cp -f "$ko" "$MDIR/" && n=$((n + 1))
+	done < <(find "$K" -name '*.ko')
+	echo "   $n modules copied (were stale snapshots before)"
+fi
+
 IMG=$K/arch/arm64/boot/Image
 python3 - "$IMG" <<'PY'
 import sys
