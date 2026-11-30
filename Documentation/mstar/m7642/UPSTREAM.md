@@ -8404,3 +8404,30 @@ for pair in "net75:ab329e75ccf4662381b2853248463359"; do
 | 6 | 传 `rootfs2.tar` 到 `/data/local/` 并解包 | `ls /data/local/root/etc/debian_version` ✓ |
 | 7 | 重做第 5 步 | `CHROOT_OK` + `debian_version` + `iw/wpa_supplicant/nc` 可见 ✓ |
 | 8 | **只有到这一步**才谈"真 switch_root" | 单独一次改动、单独验证 ✓ |
+
+### 141. 2026-11-30 15:2x：rootfs3 重建放弃 —— 主机 `apt-get update` 卡死，改用 rootfs2 + 板上装
+
+**现象**：`mmdebstrap` 每次停在 `I: running apt-get update...` ✗ 十几分钟不动，进程随后消失 ✗
+
+**排查**：
+* 主机 **IPv4 通** ✓（`curl -4 http://deb.debian.org/debian/` → `HTTP/1.1 200 OK` ✓）
+* 主机 **IPv6 不通** ✗（`curl -6` 无响应 ✗；之前 `deb.debian.org` 解析到 `2a04:4e42:8e::644` ✗）
+* 加 `--aptopt='Acquire::ForceIPv4 "true";'` 仍卡 ✗（引号经 ssh 传递后大概没生效 ✗）
+* 另外踩到两次：`setsid nohup` 起的进程**活在单次 bash 调用的沙箱里** ✗ ⟹ 调用结束就死 ✗
+  （`pgrep -c mmdebstrap` 的"2"其实是把自己的 shell 数进去了 ✗ 假阳性 ✗）
+  ⟹ **长任务必须用受管后台任务** ✓
+
+**决定：不再重建** ✓
+* 已有的 **`rootfs2.tar`（194,150,400 B ✓ minbase ✓）已验证可 `chroot` 运行** ✓（`CHROOT_OK` / `12.15` / `arm64` ✓）
+* 缺的东西（`sysvinit-core`、`openssh-server`、`iw`、`wpasupplicant`、`nc`）**在板子上装** ✓
+  —— 板子那次 `apt-get install build-essential` 是**成功**的 ✓（时钟修好后 ✓）⟹ 板上 apt 比主机可靠 ✓
+* 这样主机侧**零依赖网络** ✓，也不再耗时间 ✓
+
+**板上安装命令**（板子救回、rootfs 解包后）：
+```sh
+chroot /data/local/root /bin/sh -c '
+  export PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
+  date -u -s "$(date -u '+%Y-%m-%d %H:%M:%S')"        # 时钟先修，否则 apt 拒绝
+  apt-get update && apt-get install -y sysvinit-core openssh-server \
+      iw wpasupplicant netcat-openbsd bash iproute2 iputils-ping'
+```
