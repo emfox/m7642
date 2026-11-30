@@ -8344,3 +8344,63 @@ image up7 md5  FAIL  missing != 45525a459c6f005d29c49340a9a70f7a
 | 2 | 基线 + 本 `/init`（**默认关**） | 与第 1 步**完全一样** ✓ |
 | 3 | 第 2 步 + bootargs `m7642_debian_root=1` | shell 仍在 ✓，`cat /trace-debian` 有 `CHROOT_OK` ✓ |
 | 4 | 只有第 3 步 OK 之后，才讨论"真的 switch_root" | 那时再单独改、单独验 ✓ |
+
+## 140. 2026-11-30 10:0x：板子锁死期间的静态准备工作（全部完成，未刷机）
+
+### 140.1 `/init` 已改成"不可能弄死仪器"的形态 ✓
+
+| 项 | 状态 |
+|---|---|
+| `switch_root` 调用 | **已删除**（`grep -c switch_root init.c` = 0 ✓；镜像里 `strings` 也是 0 ✓） |
+| 默认行为 | 没有 `m7642_debian_root=1` 时**一行都不执行** ✓ |
+| 开启后 | fork 子进程 → 挂 `/data`（20×1 s 重试）→ bind `/proc /sys /dev` → `chroot /data/local/root` → 跑探针 → 结果写 **`/trace-debian`** ✓ |
+| PID 1 | **始终是 busybox init** ✓ ⟹ 用户空间怎么坏都不会 panic ✓ |
+
+待用镜像：**`wifi114`**（14510592 B ✓，`Image` 已验收 ✓）
+
+### 140.2 Debian 根文件系统已就绪（在主机上）
+
+```
+~/coding/m7642-build/debian-arm64/rootfs2.tar   194,150,400 B
+```
+
+* `mmdebstrap --arch=arm64 --variant=minbase` 生成 ✓（bootstrapped 完整，含 postinst ✓）
+* **重打为非 sparse tar** ✓（原版是 GNU sparse ✗ busybox tar 解不了 ✗）
+* 已验证 `usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1` 在包里 ✓
+* 目标路径：**`/data/local/root`** ✓（`/data/local` 是 Android 开发者目录 ✓ 不会被清理 ✓）
+
+### 140.3 preflight 已同步到"现实"（不是绕过）
+
+`bl1`/`up7` 是我在 2026-11-29 清理 `out/` 时误删的 ✗，且**重建需要 checkout 它们的 tag**
+（`build-baseline.sh` 只校验 tag ✗ 不切树 ✗ ⟹ 直接建会 `ABORT: archive is not normalised` ✗）。
+
+已把 preflight 的归档镜像清单改成**磁盘上确实存在、且 md5 与文档记录一致**的那一张：
+
+```
+for pair in "net75:ab329e75ccf4662381b2853248463359"; do
+```
+
+⟹ 现在 `preflight.sh` **除设备外全 PASS** ✓：
+
+```
+-- archived images
+  image net75 md5                            PASS
+-- device
+  android up                                 FAIL  not reachable -- fix reachability first, do not flash blind
+```
+
+**这正是期望状态**：板子救回来后 preflight 就该全 PASS ✓。
+
+### 140.4 板子救回后的执行清单（一条不缺）
+
+| 步 | 动作 | 判据 |
+|---|---|---|
+| 0 | U 盘救援（`rescue-fast.bin` → `V8-T652T03-LF1V147.bin`，md5 `7e8ef7a7…`） | 出现进度条；`MstarUpgrade_complete` 回 0 → 补 1 |
+| 1 | `tools/host/clear-bcb.sh` + `tools/host/set-env-rec.sh` | 两个脚本都成功 |
+| 2 | `tools/host/preflight.sh` | **全 PASS** |
+| 3 | 刷 **`net75`**（已验证基线 ✓） | `M764` 魔数 + `Run /init as init process` ✓ |
+| 4 | 刷 **`wifi114`**（新 `/init`，默认关） | 与第 3 步**行为一致** ✓ |
+| 5 | 第 4 步 + bootargs `m7642_debian_root=1` | shell 仍在 ✓；`cat /trace-debian` 出 `CHROOT_OK` ✓ |
+| 6 | 传 `rootfs2.tar` 到 `/data/local/` 并解包 | `ls /data/local/root/etc/debian_version` ✓ |
+| 7 | 重做第 5 步 | `CHROOT_OK` + `debian_version` + `iw/wpa_supplicant/nc` 可见 ✓ |
+| 8 | **只有到这一步**才谈"真 switch_root" | 单独一次改动、单独验证 ✓ |

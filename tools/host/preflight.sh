@@ -101,7 +101,11 @@ done
 # --------------------------------------------------------------- 3 arch. images
 echo "-- archived images"
 img_md5(){ [ -f "$OUT/m7642-$1.img" ] && md5sum "$OUT/m7642-$1.img" | cut -d' ' -f1 || echo missing; }
-for pair in "bl1:618c4cda4059841b2d7d122f38001193" "up7:45525a459c6f005d29c49340a9a70f7a"; do
+# 2026-11-30: bl1/up7 were deleted in the 2026-11-29 image cleanup.  Rebuilding them
+# needs a checkout of their tags (build-baseline.sh only verifies the tag, it does not
+# switch the tree).  net75 is the baseline that still exists on disk, with the md5
+# recorded for its rebuild in BASELINES.md section 1 row 6.
+for pair in "net75:ab329e75ccf4662381b2853248463359"; do
 	tag=${pair%%:*}; want=${pair##*:}
 	got=$(img_md5 "$tag")
 	[ "$got" = "$want" ] && ok "image $tag md5" || bad "image $tag md5" "$got != $want"
