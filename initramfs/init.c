@@ -2507,36 +2507,48 @@ static void sh_early(void)
 
 	bb_log(BB_TAG_STEP, "shell: starting two supervisors (tcp/2323 and tcp/2324), watchdog disarmed");
 
-	/* If a Debian userland exists on the data partition, hand PID 1 over to it.
-	 * /data/root is bind-mounted, so the rest of /data is left untouched. */
-	{
-		int tries;
-
-	/* OFF by default -- enable with m7642_debian_root=1 on the command line. */
+	/* Opt-in (m7642_debian_root=1): probe the Debian userland on the data partition
+	 * *without* giving up PID 1.  A child chroots in, runs a few commands and writes
+	 * the result to /trace-debian, so even a broken userland cannot take the
+	 * instrument down (RULES §7: /init is the instrument). */
 	if (cmdline_has("m7642_debian_root=1")) {
-		mkdir("/data", 0755);
-		mkdir("/newroot", 0755);
-		/* /init runs long before the eMMC partition necessarily exists, so retry. */
-		for (tries = 0; tries < 20; tries++) {
-			if (mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL) == 0 ||
-			    errno == EBUSY)
-				break;
-			sleep(1);
-		}
-		if (tries < 20) {
-			if (access("/data/local/root/sbin/init", X_OK) == 0) {
-				mkdir("/newroot", 0755);
-				if (mount("/data/local/root", "/newroot", NULL,
-					  MS_BIND, NULL) == 0) {
-					bb_log(BB_TAG_STEP, "handing over to /data/local/root");
-					execl("/bin/busybox", "busybox", "switch_root",
-					      "/newroot", "/sbin/init", (char *)NULL);
-				}
+		pid_t dp = fork();
+
+		if (dp == 0) {
+			int tries, fd;
+
+			mkdir("/data", 0755);
+			for (tries = 0; tries < 20; tries++) {
+				if (mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL) == 0 ||
+				    errno == EBUSY)
+					break;
+				sleep(1);
 			}
+			mkdir("/data/local/root/proc", 0755);
+			mkdir("/data/local/root/sys", 0755);
+			mkdir("/data/local/root/dev", 0755);
+			mount("proc", "/data/local/root/proc", "proc", 0, NULL);
+			mount("sysfs", "/data/local/root/sys", "sysfs", 0, NULL);
+			mount("/dev", "/data/local/root/dev", NULL, MS_BIND, NULL);
+
+			fd = open("/trace-debian", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+			if (fd >= 0) {
+				dup2(fd, 1);
+				dup2(fd, 2);
+				close(fd);
+			}
+			if (chroot("/data/local/root") == 0 && chdir("/") == 0) {
+				execl("/bin/sh", "sh", "-c",
+				      "PATH=/usr/sbin:/usr/bin:/sbin:/bin;"
+				      " echo CHROOT_OK; cat /etc/debian_version;"
+				      " uname -m; dpkg --print-architecture;"
+				      " ls -l /usr/sbin/iw /sbin/wpa_supplicant /bin/nc /sbin/init 2>&1",
+				      (char *)NULL);
+			}
+			_exit(127);
 		}
 	}
 
-	}
 	for (i = 0; i < sizeof(ports) / sizeof(ports[0]); i++) {
 		p = fork();
 		if (p == 0) {
