@@ -10400,3 +10400,29 @@ wlan0: SME: Trying to authenticate with 80:ae:54:bd:64:4a (SSID='zzz' freq=2412 
 
 ⟹ **AUTH 帧发出去了**，但 AP 不回（超时进 ignore list）✗ ⟹ 下一步查管理帧发送
 （速率/格式/加密位）或 AP 侧的响应是否根本没被我们的 RX 收上来 ✓
+
+## 2026-12-01 06:4x：关联卡在**管理帧发不出去**（AP 完全不回）
+
+给 RX 的打印加上帧控制字（`fc=`）后（`wifi157`），扫描+关联期间收到的帧只有：
+
+```
+fc=8000 (5)    ← beacon
+fc=0862 (3)    ← beacon（flags 0x62，fromDS）
+fc=0842 (2)    ← beacon
+```
+
+**没有 `fc=50`（probe response），也没有 `fc=b0`（auth）** ✗
+而 `wpa_supplicant` 侧明确已经在发：
+
+```
+wlan0: SME: Trying to authenticate with 68:dd:b7:0c:83:3b (SSID='zzz' freq=2412 MHz)
+BSSID ... ignore list count incremented to 2, ignoring for 10 seconds     ← 超时
+```
+
+* `tx_packets` / `tx_errors` / `rx_packets` 在 `/sys/class/net/wlan0/statistics/` 里都是 **0**
+  （管理帧不走 netdev 计数，所以这个 0 不能单独当结论，但也没有任何一个计数器证明发成功）✓
+* 说明：**我们的 probe/auth 帧大概没真正到达 AP**（否则至少 probe response 会回来）✓
+
+**下一步**：查 TX 路径的管理帧（`mt7615_mac_write_txwi` 的 TXWI 字段：速率/功率/WCID/队列、
+`MT_TX_RING` 描述符、以及是否被 pkt_type="mgmt" 分支漏掉）；判据：扫描时能收到 `fc=50`
+（probe response），关联时能收到 `fc=b0`（auth 回应）✓
