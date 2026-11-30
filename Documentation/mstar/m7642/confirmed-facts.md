@@ -10034,3 +10034,39 @@ usb_reset_endpoint(interface_to_usbdev(usb_intf), 0x85);
 * 启动时的 `load-wifi.sh` **这一次一个模块都没加载**（`/proc/modules` 空、`mt76` 报
   `Unknown symbol ieee80211_*` ⟹ `mac80211` 没进内核）：脚本里每条 `insmod` 都带 `2>/dev/null`，
   失败**完全无声** ✗ ⟹ 待查（下一发先把 `2>/dev/null` 去掉/写 kmsg，别让它继续瞒着）
+
+## 2026-12-01 04:0x：WiFi 这条线一次清掉三层，**`-110` 风暴归零**
+
+按顺序（每层都是上一步修好后才露出来的）：
+
+1. **`load-wifi.sh` 与 `switch_root` 抢跑** ✗ —— 脚本被 fork 后根被换掉，于是它在 Debian 树里找
+   `/lib/modules`（没有）⟹ 19 个模块全报 `MISSING`，而**同一份文件在 initramfs 里确实存在**（实测 `ls`）✓
+   ⟹ `/init` 改成 **fork + `waitpid`** 同步等待（`781fee9`）⟹ `wifi-load: loaded …` 19 条全绿 ✓
+2. **probe 里的端点复位** ✗ —— `dump_stack` 已定位（见上一条）。加 `mstar_hif_reset_in_probe`
+   开关、默认关（`246ea3f`）⟹ 开机日志：`probe-time HIF endpoint reset skipped (default off)` ✓
+   ⟹ **`failed:-110` 计数从"每 3.2 s 一条"变成 0 条** ✓✓
+3. **固件不在 Debian 树里** ✗ —— 露出来的是：
+   ```
+   Direct firmware load for mediatek/mt7663_n9_rebb.bin failed with error -2
+   mt7663pr2h.bin not found, switching to mt7663pr2h_rebb.bin
+   failed to load mediatek/mt7663pr2h_rebb.bin
+   mt7663u_mcu_init failed → mt7615_start: mcu init never completed
+   ```
+   initramfs 里有 `/lib/firmware/mediatek/*`，`switch_root` 之后就没有了 ⟹
+   `scp -r` 三个 blob 到 `/lib/firmware/mediatek/` 后：**固件下载成功、MCU 跑起来**，
+   `dmesg` 里开始出现 `mcu rsp cmd=…` 与大量 `mcu evt eid=240` 事件 ✓
+4. 现在剩下的**不是超时**，而是 **MCU 事件刷屏**（`eid=240`、每 3.7 ms 一条、`seq` 已到几千）
+   ⟹ ring 被冲掉、看不到初始化序列 ✗ ⟹ 下一步：把 mt76 的调试开关
+   （`mt76_usb.m7642_mcu_dbg`）关掉再跑一次，看 `start_firmware` / `MT7615_START` 到哪一步 ✓
+
+### 这一轮顺带确立的**工作方式**（以后都这样，别再刷机改驱动）
+
+```sh
+# 驱动/固件迭代（不刷机、不重建镜像）
+scp bundle.tar root@板:/root/          # 19 个 .ko + /lib/firmware/mediatek/*
+ssh root@板 'cd /root && tar -xf bundle.tar
+  cp lib/firmware/mediatek/*.bin /lib/firmware/mediatek/
+  rmmod mt7663u … ; insmod mods/*.ko 按依赖顺序'
+```
+
+⟹ **只有"进我们的内核"需要刷一次 32 MB 镜像**；改驱动、换固件都在这台跑着的 Debian 里做 ✓

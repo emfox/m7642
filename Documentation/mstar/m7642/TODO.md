@@ -48,8 +48,12 @@
 这段是 `mt7615/usb.c:240-249` 我们加的（`mstar: one-off HIF reset in probe`），而 HANDOFF 时代的
 结论本来就是"端点不再 halt、不需要 clear_halt"。
 
-**下一步（单变量）**：加开关/删掉这段 probe 复位 → 重建 → 看 `mcu_init` 之后是否还出现
-`Message 00003eed timeout`；对照档 = `wifi126`（`#346`）。
+**已做**（`246ea3f`）：加 `mstar_hif_reset_in_probe` 开关、默认关 ⟹ **`failed:-110` 归零** ✓
+再往下露出来的两层也修了：`load-wifi`/`switch_root` 抢跑（`781fee9`，现在 19 个模块都加载）✓
+固件不在 Debian 树里（`-2`）⟹ scp 到 `/lib/firmware/mediatek/` 后**固件下载成功、MCU 跑起来** ✓
+
+**下一步（单变量）**：`mt76_usb.m7642_mcu_dbg=0` 关掉 MCU 事件刷屏（`eid=240` 每 3.7 ms 一条，
+把 ring 冲没了），再看 `start_firmware` / `MT7615_START` 到哪一步；对照档 = `wifi128`（`#348`）。
 
 顺带要修：`load-wifi.sh` 里 `insmod ... 2>/dev/null` 让本次启动的 19 个模块**全部静默失败**
 （`/proc/modules` 空）⟹ 去掉 `2>/dev/null`，把失败写进 kmsg。
