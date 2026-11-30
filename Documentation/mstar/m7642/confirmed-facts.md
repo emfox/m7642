@@ -10070,3 +10070,23 @@ ssh root@板 'cd /root && tar -xf bundle.tar
 ```
 
 ⟹ **只有"进我们的内核"需要刷一次 32 MB 镜像**；改驱动、换固件都在这台跑着的 Debian 里做 ✓
+
+## 2026-12-01 04:1x：板上 `apt` 的**可用配方**（现场再验一次：装 `net-tools` 成功）
+
+```sh
+SSH="ssh -F /dev/null -i ~/coding/m7642-build/keys/id_m7642 \
+     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+# 1) 先校时：板上开机是 1970，apt 会报 "Not live until …/signature verification failed"
+$SSH root@192.168.10.61 "date -u -s \"$(date -u '+%Y-%m-%d %H:%M:%S')\""
+# 2) update/install 都跳过翻译索引（6.5 MB，纯浪费时间）
+$SSH root@192.168.10.61 'apt-get -q -o Acquire::Languages=none update'
+$SSH root@192.168.10.61 'DEBIAN_FRONTEND=noninteractive apt-get -y -q \
+      -o Acquire::Languages=none install net-tools'
+```
+
+实测（`wifi128`/`#348`，eMMC 写路径修好之后）：`update rc=0`、`install net-tools rc=0`、
+`/usr/sbin/ifconfig` 出现、板子 uptime 601 s → 666 s 连续 ✓
+
+* 速率约 **2 MB/s**（`max_segs=1` 的代价）⟹ 只装小包；大包（`build-essential` 250 MB）会很慢，
+  更要紧的是**别在板上跑重 I/O**，大件仍走主机 `mmdebstrap --include` ✓
+* 装完记得 `sync`（`RULES`：写 `/data` 后回读尺寸）
