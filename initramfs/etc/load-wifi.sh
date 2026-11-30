@@ -39,7 +39,20 @@ for m in libgf128hash libarc4 libaes crypto_skcipher aead ctr ccm sha256 ecb gcm
 		insmod "$KDIR/$m.ko" 2>/dev/null && log "loaded $m from /data" && continue
 		log "$m: /data copy did not load, falling back to $D"
 	fi
-	[ -n "$SRV" ] || { [ -f "$D/$m.ko" ] && insmod "$D/$m.ko" 2>/dev/null && log "loaded $m"; continue; }
+	if [ -z "$SRV" ]; then
+		# Say *why* a module did not load.  Before 2026-12-01 every insmod error
+		# went to /dev/null, so a boot where the whole stack failed looked
+		# exactly like one where WiFi was simply not wanted (measured: a boot
+		# with /proc/modules empty and no message anywhere).
+		if [ ! -f "$D/$m.ko" ]; then
+			log "$m: MISSING ($D/$m.ko)"
+		elif err=$(insmod "$D/$m.ko" 2>&1); then
+			log "loaded $m"
+		else
+			log "$m: insmod failed: $err"
+		fi
+		continue
+	fi
 	for try in 1 2 3 4 5 6 7 8 9 10; do
 		if [ "$try" = 1 ] || [ "$try" = 4 ] || [ "$try" = 7 ]; then
 			ifconfig eth0 192.168.10.61 netmask 255.255.255.0 up 2>/dev/null
