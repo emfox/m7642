@@ -10447,3 +10447,31 @@ stalls=0
 "端点复位"删掉了/默认关了）+ `MT_UDMA_TX_QSEL` 的 `FW_DL_EN` 清位；也可能是
 `mt7615_mcu_set_mac_enable` 之后还需要一次 UDMA 队列使能 ✓
 判据（很干净）：`xmit-queues` 的 `tail` 开始跟着 `head` 走，且扫描时能收到 `fc=50`（probe response）✓
+
+## 2026-12-01 07:0x：★ 端点复位（厂方的 `nicSerStartTxRx`）让 TX 活过来——但只活了**约 5 帧**又堵
+
+厂方 `nicSerStartTxRx()` 反汇编（`wlan_mt76x3_usb.ko` 0x27abc）里**只有一件事**：
+加锁 → `halSerHifReset(prAdapter)` → 解锁。也就是"开始收发"= **一次端点复位**。
+
+把 `mstar_hif_reset_in_probe=1` 开回来（`wifi158`，此时上电请求已经先发，不会再打成 -110）：
+
+| 指标 | 复位关（`wifi157`） | 复位开（`wifi158`） |
+|---|---|---|
+| 一次扫描的 BSS | 5 | **8** ✓ |
+| `failed:-110` | 0 | **0** ✓ |
+| TX 队列 4 | `hw-queued=83`（几乎全部悬挂） | 先 `6`（tail 在动 ✓） |
+
+**但只好了头几帧**：wpa_supplicant 连扫几轮之后
+
+```
+queue 4:  hw-queued=93   head=98   tail=5      ← 又回到"只有 5 帧完成"
+txsubmit=81  stalls=0  neg110=0
+manual_bss=0
+```
+
+⟹ 数据端点**被堵死**（bulk-OUT 提交成功但完成回调不来），与 HANDOFF 时代"单端点被毒住"是同一现象 ✓
+⟹ 厂方为此写的就是 **SER：`halSerHifReset`**（每次 SER 都调）✓
+
+**下一步（下一轮做）**：在驱动里加一个 **TX 看门狗**——`q->queued > 0` 且 `tail` 在 N×100 ms 内
+没有前进 ⟹ 对所有 OUT 端点做一次 `usb_reset_endpoint`（即厂方的 HIF reset），然后重投挂住的 URB ✓
+判据：连续扫描 10 次都能出 BSS，且 `xmit-queues` 的 `tail` 持续前进 ✓
