@@ -10616,3 +10616,25 @@ xmit-queues: queue 2 → hw-queued=11  head=16  tail=5     ← 又"只完成 5 �
    且用 `iw dev wlan0 station dump` 的 `tx failed` 计数判断；
 2. 用 `ping -I wlan0` 前后对比 `ip -s link show wlan0` 的 `TX packets/errors/dropped`；
 3. 若确认密钥没装，重点看我们跳过的 `mt7615_mcu_set_eeprom`/`skip_*` 开关是否连带影响了 WTBL 初始化 ✓
+
+## 2026-12-01 07:44（暂停前最后一条读数）：连上了、帧发出去了、AP 就是不回
+
+`wifi167` 存档镜像、`wpa_state=COMPLETED` 状态下：
+
+```
+ip -s link wlan0:  TX 1284 B / 12 pkts / errors 0 / dropped 0
+		   RX  290 B /  2 pkts
+iw station dump:   tx packets 24   tx retries 0   tx failed 2
+		   rx packets 10   authorized yes   WMM yes
+		   signal -27 dBm（很好）, beacon signal avg -34 dBm
+```
+
+⟹ **发送侧没有任何错**（`errors 0`、`dropped 0`、`tx failed` 只有 2）
+⟹ 关联已认证（`authorized yes`）、信号极好、beacon 也收得到
+⟹ 但 ARP 请求发出后 AP **一个回包都没有** ⟹ 最符合"**帧是明文/密钥不对，AP 按规则丢弃**"✓
+
+**下次接手的第一条命令**（不用重建）：
+```sh
+ssh root@板 'iw dev wlan0 station dump | grep -E "tx failed|signal"; dmesg | grep -i wtbl | tail'
+```
+然后按 [TODO.md](TODO.md) §1 的三步查 `mt7615_mac_set_key()` → `mt7615_mcu_wtbl_update()` 的返回值 ✓
