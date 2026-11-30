@@ -9781,3 +9781,54 @@ gcc: not found                              （没装 build-essential，按需�
   （`netcat-openbsd` 没有 `-e`，所以用它）；`can't access tty; job control turned off` 是
   从**外层** nc 打进来的第一行，正常 ✓
 * 收尾：`kill <socat pid>`；**别用 `pkill -f init.m7642`**（会把自己那条命令也算进去）✗
+
+## 2026-11-30 20:3x：★ 阶梯第 8 步成立 —— 盒子现在**从 `/data` 里的 Debian 起来**（PID 1 = Debian init）
+
+改动（`initramfs/init.c`，`sh_early()` 里、`/data` 挂载之后）：**标记文件门**，不是 bootarg：
+
+```c
+if (access("/data/local/root/.m7642-switch-root", F_OK) == 0 &&
+    access("/data/local/root/sbin/init.m7642", X_OK) == 0) {
+        mkdir("/newroot", 0755);
+        if (mount("/data/local/root", "/newroot", NULL, MS_BIND, NULL) == 0) {
+                bb_log(BB_TAG_STEP, "step8: switch_root into /data/local/root");
+                execl("/bin/busybox", "busybox", "switch_root",
+                      "/newroot", "/sbin/init.m7642", (char *)NULL);
+        }
+}
+```
+
+理由：bootargs 在 DTB 里（每次试都要重建镜像），而标记文件**能从活的系统里开、也能从 Android 里删**
+（挂了就用 `su -c rm` 解）。标记不在 ⟹ 一行都不执行 ⟹ 与 `wifi120` 之前的行为完全一致 ✓
+
+实测（`wifi120`，20:30）：
+
+```
+pid1: /bin/sh /sbin/init.m7642
+Linux m7642-debian 7.3.5+ #339 SMP PREEMPT …      ← 我们自己的内核，PID 1 已是 Debian 的 init
+/dev/mmcblk0p26 on / type ext4 (rw,relatime,resgid=1065)   ← 根就是 /data 那棵树
+proc/sys/dev/devpts 都在 ✓        uptime 117 s（没有交接、没有复位）✓
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)" ✓   sshd 在跑 ✓   socat 3 个 ✓
+```
+
+⟹ **2323/2324 上拿到的是真 Debian（apt/iwe 工具齐），板子不再自己复位进 Android** ✓
+
+### ★ 血账：`wifiNNN` 镜像**不是**从 `linux-735-wifi` 建的，而是从 `linux-735-net`
+
+* 那一刻运行的 `wifi118` 版本串是 **`#338 … Nov 30 18:36:31`**，而
+  `kernel/linux-735-net/.version = 338`、`Image` mtime = **18:36:33** ✓（`linux-735-wifi` 是 `#85`）✓
+* 配置也对不上：`linux-735-net` **有** `CONFIG_EXT4_FS` + `CONFIG_QUOTA`（`/data` 带 quota，
+  `wifiNNN` 要的正是这个），`linux-735-wifi` **没有 QUOTA** ✓
+* 用错树的后果：`wifi119` 从 `linux-735-wifi` 建出来，**在 `late_initcall` 之前就无声猝死**
+  （介质黑匣子 boot 号不动、机器不 ping、不 adb）✗ —— 与 `RULES §7`"随体积出现、点位漂移、
+  无 panic 的猝死先查装载/固定地址"同类，但这次真因是**构建树选错** ✓
+* 两张镜像的字节差 **12,625,281 B**（散布在整个 13.9 MB 内核里）就是"配置不同"的指纹 ✓
+* 判据（下次照抄）：`uname -v` 的 `#N` 与 `Date` **对得上哪棵树的 `.version` 和 `Image` mtime`**，
+  再 `grep -c '^CONFIG_QUOTA=y' $tree/.config`
+
+### 附带：Debian 里 `ip`/`iw` 的 **netlink dump 会挂住**
+
+`/sbin/ip -V` = `iproute2-6.15.0` ✓、`cat /proc/net/dev` 正常 ✓（eth0 RX/TX 都在动），
+但 `ip link show`、`ip -o -4 addr show`、`iw dev` **一律无输出、不返回**（连 `timeout 5` 都不回）✗
+⟹ **第 9 步（`iw dev wlan0 scan`）会先撞上这个**；先查内核 netlink/rtnl dump（或换 `net-tools`
+的 ioctl 路线）再谈扫 AP ✓。另：这一发 `/proc/net/dev` 里**没有 `wlan0`**（WiFi 测试仍在 §4 那个超时上）✓

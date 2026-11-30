@@ -2554,6 +2554,28 @@ static void sh_early(void)
 		}
 	}
 
+	/* Ladder step 8: become the Debian tree instead of resetting into Android.
+	 *
+	 * Opt-in by a *marker file*, not by a bootarg: the bootargs live in the
+	 * built DTB, so a bootarg would mean a rebuild for every retry, while a
+	 * marker can be armed from the running system -- and, more importantly,
+	 * removed from Android (`su -c rm`) when an attempt wedges the box.
+	 * With the marker absent this is a no-op, so the image still behaves
+	 * exactly like wifi118 (RULES 7: /init is the instrument). */
+	if (access("/data/local/root/.m7642-switch-root", F_OK) == 0 &&
+	    access("/data/local/root/sbin/init.m7642", X_OK) == 0) {
+		mkdir("/newroot", 0755);
+		if (mount("/data/local/root", "/newroot", NULL, MS_BIND, NULL) == 0) {
+			bb_log(BB_TAG_STEP, "step8: switch_root into /data/local/root");
+			execl("/bin/busybox", "busybox", "switch_root",
+			      "/newroot", "/sbin/init.m7642", (char *)NULL);
+			/* Only reached if exec failed. */
+			bb_log(BB_TAG_STEP, "step8: switch_root exec failed");
+		} else {
+			bb_log(BB_TAG_STEP, "step8: bind mount of /data/local/root failed");
+		}
+	}
+
 	if (access("/data/local/root/bin/sh", X_OK) == 0 ||
 	    cmdline_has("m7642_debian_root=1")) {
 		pid_t dp = fork();

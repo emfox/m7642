@@ -12,34 +12,35 @@
 
 | 项 | 状态 |
 |---|---|
-| 板子 | ✅ 活着，跑 `m7642-wifi118.img`，shell 在 **2323**（2324 也在） |
+| 板子 | ✅ 活着，跑 `m7642-wifi120.img`（`#339`，从 **`linux-735-net`** 建），shell 在 **2323/2324** |
 | 板子 IP | `192.168.10.61`；主机 `192.168.10.100` |
 | `preflight.sh` | ✅ 全 PASS（`OK -- safe to flash`） |
 | env（`recoverycmd`/`stagecmd`） | ✅ 已恢复；`tvstate` 0 MISMATCH |
-| BCB | ✅ 干净；**`wifi118` 起 `/init` 每次开机自动清**（先等 30×1 s 等分区节点）∴ 不会再锁死 |
+| BCB | ✅ 干净；`/init` 每次开机自动清（先等 30×1 s 等分区节点）∴ 不会再锁死；**要回 Android 就切插座** |
 | `/data/local/root` | ✅ **Debian ▪ trixie 13.8 / arm64**（212 MB），`/init` 探针出 `CHROOT_OK` + `13.8`；`iw 6.9`、`wpa_supplicant`、`sshd`、`sysvinit`、`nc`、`socat` 全在 ⟹ **阶梯第 5、6 步成立** |
-| 下一步 | `/sbin/init.m7642` 已就位并试跑通过 ⟹ **阶梯第 7 步成立**；只差让 `/init` 真的 `switch_root` 进去（第 8 步，§1） |
+| 现在跑的 | ✅ **Debian trixie 13.8 直接从 `/data` 起来**：PID 1 = `/bin/sh /sbin/init.m7642`，`/` = `/dev/mmcblk0p26`，2323/2324 是 Debian 的 shell，`sshd` 在跑 ⟹ **阶梯第 8 步成立**（`wifi120` + 标记文件） |
 
-> 探针门槛（`initramfs/init.c`）：**`/data/local/root/bin/sh` 存在即触发**，不需要 `m7642_debian_root=1`。
-> 探针在子进程 `chroot` 跑几条命令写 `/trace-debian`；**PID 1 始终是 busybox init**。
+> 探针门槛（`initramfs/init.c`）：**`/data/local/root/bin/sh` 存在即触发**，不需要 `m7642_debian_root=1`；
+> 探针在子进程 `chroot` 跑几条命令写 `/trace-debian`（**PID 1 仍是 busybox init**）。
+> 另有**标记文件门** `/data/local/root/.m7642-switch-root`：存在 ⟹ `/init` 直接 `switch_root` 进去
+> （那时 PID 1 变成 `/bin/sh /sbin/init.m7642`）。**删掉标记 + 切一次插座，就回到"探针模式"**。
 > ⚠️ **要进我们的内核，必须先 `dd` 镜像进 recovery 槽**（Android 起来后 recovery 槽会被恢复成原厂）。
 
-## 1 ★ 下一步（阶梯第 8 步）：让 `/init` 真的 `switch_root` 进这棵树
+## 1 ★ 下一步（阶梯第 9 步）：WiFi —— 但先解决 `iw`/`ip` 的 netlink 挂死
 
-**已就位**：`/data/local/root/sbin/init.m7642`（挂 `proc/sys/dev/pts/run`，用 `socat` 在 2323/2324
-开 Debian shell，可选起 `sshd`）。试跑（`PORTS=2325`，PID 1 仍是 busybox）拿到 `13.8`/`iw 6.9`/`apt 3.0.4` ✓
+**现在的板子**：跑 Debian 13.8（PID 1 = Debian init），要回 Android 就**切插座**（BCB 已清）；
+要回 Debian 就 `tools/host/run-image.sh wifi120`（标记文件已 armed）。
 
-**第 8 步的做法（一次改动、一次验证，且默认行为不变）**：
-1. `initramfs/init.c` 里在探针之后加**标记文件门**：
-   `/data/local/root/sbin/init.m7642` 可执行 **且** `/data/local/root/.m7642-switch-root` 存在 ⟹
-   `mount("/data/local/root", "/newroot", NULL, MS_BIND, NULL)` → `busybox switch_root /newroot /sbin/init.m7642`
-2. 重建 `init`（**手工** `aarch64-buildroot-linux-gnu-gcc -static -O2 -o init init.c`，`build-image.sh` 不编它）
-   → `build-image.sh linux-735-wifi wifi119`
-3. 先**不带标记**刷一次 ⟹ 行为必须与 `wifi118` 完全一致（`/trace` 链路、无 `/trace-debian`）
-4. 才 `touch /data/local/root/.m7642-switch-root` 再进我们的内核 ⟹ 2323/2324 上应是 **Debian 的 shell**
-5. 挂了怎么办：切插座 → Android（BCB 已清）→ `su -c 'rm /data/local/root/.m7642-switch-root'` → 仍是 Android
+**先做的两件（按顺序）**：
 
-**风险**：第 4 步一旦挂住就是"没有 2323"（只能靠切插座回 Android），所以**必须按 1→3 先验仪器**。
+1. **`ip link show` / `iw dev` 会挂死** ✗（`ip -V` 正常、`/proc/net/dev` 正常、`timeout 5` 都救不回来）
+   ⟹ 先判是**内核 rtnl dump** 的问题还是 **iproute2 6.15 与 7.3.5 的兼容**问题：
+   * 内核侧：`CONFIG_NETLINK_DIAG`/rtnl 相关先静态查；用 `/proc/net/*` 当对照（已经能读）
+   * 用户侧：`apt-get install net-tools` 走 ioctl（`ifconfig`），或 `busybox ip`（Android 那个是 32 位）
+   * 判据：任一条能给"接口列表"就算通了；**别在挂着的时候判"WiFi 不行"**
+2. **WiFi 的 `0x9830` 超时**（§4）：`usbmon` 对比厂方（`CONFIG_USB_MON` 已编进 `wifi118`/`wifi120`）
+
+**然后**：`iw dev wlan0 scan`（那时 `wlan0` 得先在 `/proc/net/dev` 里出现 —— 这一发没有 ✗）
 
 <details><summary>已完成的第 5、6 步（留作复现）</summary>
 
@@ -67,8 +68,8 @@ printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323      # CHROOT_OK / 13
 | 5 | rootfs 上板 + `/init` 探针 | `/trace-debian` 出 `CHROOT_OK` + 版本号 + `arm64` | ✅ 19:1x（bookworm）/ 20:0x（trixie 13.8） |
 | 6 | 装 `sysvinit-core openssh-server iw wpasupplicant netcat-traditional socat`（**主机 `--include` 打进 rootfs**，板上零网络） | `iw 6.9`/`wpa_supplicant`/`nc`/`init`/`sshd` 可见 | ✅ 20:0x |
 | 7 | `/data/local/root/sbin/init.m7642`（挂 proc/sys/dev/pts/run + socat 开 shell） | 试跑后 2325 上是 Debian shell（`13.8`/`iw 6.9`/`apt`） | ✅ 20:1x |
-| 8 | 才考虑让 `/init` 真的 `switch_root` | 单独一次改动 + 单独验证 | ⬜ |
-| 9 | WiFi：`iw dev wlan0 scan`（那时才有真 `iw`） | 扫到 AP | ⬜（先解 §4 的超时） |
+| 8 | `/init` 标记文件门 → `switch_root` 进 `/data/local/root` | PID 1 = Debian init、`/` = `mmcblk0p26`、2323 是 Debian shell | ✅ 20:3x（`wifi120`） |
+| 9 | WiFi：`iw dev wlan0 scan` | 扫到 AP | ⬜ 先解 `ip`/`iw` 的 netlink 挂死（§1）+ §4 的超时 |
 
 ## 3 电源/刷机的硬规矩（今天一整天换来的；`RULES §2/§6` 之外的补充实测）
 
