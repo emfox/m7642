@@ -2489,6 +2489,14 @@ static void sh_early(void)
 			execl("/bin/sh", "sh", "/etc/load-wifi.sh", (char *)NULL);
 			_exit(127);
 		}
+		/* Wait for it synchronously.  In switch_root mode the root changes
+		 * underneath this child, and it then looks for /lib/modules inside the
+		 * Debian tree, where there is no such directory: measured 2026-12-01,
+		 * a boot where all 19 modules were reported "MISSING" while the very
+		 * same files were demonstrably present in the initramfs.  A few seconds
+		 * of boot time is cheaper than a flaky race. */
+		if (lp > 0)
+			waitpid(lp, NULL, 0);
 	}
 
 	/* The module probe prints happen after boot-dmesg/boot-late were taken, and the
