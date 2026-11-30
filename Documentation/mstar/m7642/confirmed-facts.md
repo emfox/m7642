@@ -9573,3 +9573,22 @@ if (ehci->split_regs) {
    看上去像"设备死了"，其实电视好好的 —— 判断设备死活必须结合功率读数
 4. 判定循环里 `adbup` 单次最坏要 4 分钟（4 轮 × kill-server/connect/getprop 重试），
    50 次循环等于一小时 ⟹ 已重写为 `tools/host/runfast.sh`（单次 connect + 密集轮询，4 分钟内出结论）
+
+## 2026-11-30 18:4x：recovery 状态下的电源动作（实测）
+
+* **单发红外 POWER 在 recovery 状态下不响应** ✗（两次实测：`ir-send` 报 sent ✓ 但电视不动 ✗）
+* 必须**先切插座**再红外：
+  ```
+  插座 off（prop-get siid=2 piid=1 读到 False）→ 等 12 s
+  插座 on （读到 True）→ 等 5 s → 红外 POWER
+  ```
+  实测后 12 s 起 Android ✓（2026-11-30 18:4x）
+* `prop-get siid=2 piid=1` 读的是**插座是否带电** ✓，不是电视的电源状态 ✗
+  （电视关机但插座仍 True，是正常现象 ✓）
+* `action siid=2 aiid=1` 才是切插座 ✓
+
+## 2026-11-30 18:4x：`/init` 清 BCB 的两个前提（实测踩到）
+
+1. `/init` 在 **0.72 s** 跑，`/dev/mmcblk0p6` **1.83 s** 才出现 ⟹ 打开前必须等节点（30×1 s 够 ✓）
+2. misc = **`mmcblk0p6`** ✓；BCB 命令在**偏移 0** ✓（`misc-bcb-readout.md` §二/§六 ✓）
+   手动清：`dd if=/dev/zero of=/dev/mmcblk0p6 bs=32 count=1 conv=notrunc` ✓（实测 `1+0 records out` ✓）
