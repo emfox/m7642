@@ -9592,3 +9592,29 @@ if (ehci->split_regs) {
 1. `/init` 在 **0.72 s** 跑，`/dev/mmcblk0p6` **1.83 s** 才出现 ⟹ 打开前必须等节点（30×1 s 够 ✓）
 2. misc = **`mmcblk0p6`** ✓；BCB 命令在**偏移 0** ✓（`misc-bcb-readout.md` §二/§六 ✓）
    手动清：`dd if=/dev/zero of=/dev/mmcblk0p6 bs=32 count=1 conv=notrunc` ✓（实测 `1+0 records out` ✓）
+
+## 2026-11-30 18:5x：`tvpower.sh` **只发红外，不切插座**（这是我一直失败的原因）
+
+`tools/host/tvpower.sh` 的实现：
+
+```sh
+#   tvpower.sh on --force    press regardless (deliberate standby)
+#   tvpower.sh off           same as `on --force`      ← 完全同一个动作
+```
+
+⟹ `off` 与 `on --force` **都是单次红外 POWER** ✗，脚本里**没有切插座**的代码 ✗
+
+⟹ 所以 `tvpower.sh off; sleep 10; tvpower.sh on --force` = **两次红外** ✗
+⟹ 而 recovery 状态下**单发红外不响应** ✗（同日实测）⟹ 这条组合从未生效 ✗
+
+`RULES.md §2` 写的"断电 **10 s**"指的是**真的断电** ✓（拔电或切插座 ✓），
+不是 `tvpower.sh off` ✗ —— 两者不是一回事 ✗
+
+**有效序列**（同日实测两次，一次 12 s 起 Android、一次用于刷机）：
+
+```sh
+M=~/.local/bin/mihome-ctl; DID=2188570626
+$M action --did $DID --siid 2 --aiid 1     # 切插座
+# 等到 prop-get siid=2 piid=1 由 True 变 False -> 等 12 s -> 再切一次变 True
+# 等 5 s -> $M ir-send --remote 电视 --key POWER
+```
