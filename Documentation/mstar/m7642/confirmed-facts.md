@@ -9618,3 +9618,36 @@ $M action --did $DID --siid 2 --aiid 1     # 切插座
 # 等到 prop-get siid=2 piid=1 由 True 变 False -> 等 12 s -> 再切一次变 True
 # 等 5 s -> $M ir-send --remote 电视 --key POWER
 ```
+
+## 2026-11-30 19:0x：Debian rootfs 送上板的四条实测（阶梯第 5 步成立）
+
+* **`adb push` 到 `/data/local/` 会 `Permission denied`** ✗ —— adb shell 是 `uid=2000(shell)`，
+  而 `/data/local` 是 `root:root 755`；**`/data/local/tmp` 才是 `2000:2000` 可写** ✓
+  ⟹ 推 `/data/local/tmp/rootfs2.tar`：194,150,400 B / **21 s / 8.6 MB/s**，`wc -c` 回读一致 ✓
+* **`adb reboot recovery` 单独用是无效的** ✗ —— Android 起来后 **recovery 槽是原厂镜像**
+  （实测 `dd ... count=16 | md5sum` = `f9263588…` ≠ 我们的 `d9d76660…`；`preflight` 也把
+  "recovery slot == factory" 当基线断言）⟹ 直接 `adb reboot recovery` 5 s 后又回 Android ✗。
+  **必须先 `busybox dd` 把镜像写进 recovery 槽**（`run-image.sh` 的流程）✓
+* **Android 侧可以 `chroot` 进 Debian**（这是本轮最省事的一条）✓
+  * `su` = `uid=0(root)`，**SELinux `Permissive`** ✓；`/vendor/bin/busybox chroot` 可用 ✓
+  * 命令：`su -c 'cd /data/local && rm -rf root && mkdir root && /vendor/bin/busybox tar -xf
+    /data/local/tmp/rootfs2.tar -C /data/local/root; sync'` ⟹ **`tar=0` / 12 s / `du -sm` = 201** ✓
+  * Android 常驻 ⟹ **没有"交接前必须解完"的时间压力** ✓（比在我们的内核里抢窗口稳）
+* **`/init` 的 Debian 探针门槛是 `/data/local/root/bin/sh` 存在**（不是 bootarg）✓
+  ⟹ 重刷 `wifi118` 后 `/trace-debian` 实测：
+
+  ```
+  CHROOT_OK
+  12.15
+  aarch64
+  arm64
+  ls: cannot access '/usr/sbin/iw' … '/sbin/init'      ← minbase 本来就没有
+  ```
+
+  ⟹ **阶梯第 5 步判据成立**：不牺牲仪器（PID 1 仍是 busybox init）也能进 Debian 用户空间 ✓
+* **在 Android 的 chroot 里 `uname -m` 会漏出 Android 的 toybox** ✗（打出 `armv8l` ✗）
+  —— 因为 PATH 没显式设置时会落到 `/system/bin`。**必须 `export PATH=/usr/sbin:/usr/bin:/sbin:/bin`**，
+  并以 `dpkg --print-architecture` = `arm64` 为判据 ✓（我们的 `/init` 探针里路径是对的，打出 `aarch64` ✓）
+* `run-image.sh` 的 `WAIT_S` 对 `wifi118` **不够**：`WAIT_S=200` 报 `NO RETURN after 200s` ✓
+  但板子**一直活着**（2323 可连、`/trace-debian` 可读）——那是 **WiFi 自测循环还没跑完、还没交接** ✗
+  ⟹ 别把这个 `NO RETURN` 当"镜像起不来"（`RULES §7` 已有同类条目）

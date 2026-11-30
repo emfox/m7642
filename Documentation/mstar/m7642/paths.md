@@ -114,11 +114,20 @@ bring-up beacon 要经线性映射写），不要拿它们当构建源。
 
 ## 3 脚本
 
+**当前构建树（2026-11-30；构建只走 `tools/host/build-image.sh <out-tree> <tag>`）**
+
+| 树 | 用途 |
+|---|---|
+| `kernel/linux-735-base` | **基线**（`emmc1`）；`mk-config.sh --check` 必须过，preflight 校验它 |
+| `kernel/linux-735-fs` | 文件系统实验（`mk-config.sh --with-fs`）；`/init` 从 `initramfs/` 打 |
+| `kernel/linux-735-wifi2` | **WiFi 用这棵**（`--with-wifi`）；preflight 尚未纳入（TODO §D） |
+| `kernel/linux-735-wifi` / `linux-735-net` | 旧树：`-wifi` 弃用（preflight 仍在查它）；`-net` 是有线网基线 `net75` 的来源 |
+
 **7.3 构建**
 
 | 路径 | 用途 |
 |---|---|
-| `~/coding/m7642/tools/build-mstar-kernel.sh`（若不在，见 NEXT-SESSION） | **7.3 唯一编译入口**（`KERNEL=~/coding/m7642-build/kernel/linux-main`） |
+| `~/coding/m7642/tools/host/{mk-config.sh,build-image.sh,build-baseline.sh}` | 生成配置 / 构建镜像 / 校验基线 |
 | `~/coding/m7642/probes/ladder/{ladder.S,build.sh}` | 刷屏 blob 源码与构建（`-DCOLOUR= -DSTEP= -DHALT=`） |
 | `~/coding/m7642/probes/ladder/{blue,yellow}.bin` | 已构建的 288 B blob（蓝 `0xcccc` / 黄 `0xffe0`） |
 
