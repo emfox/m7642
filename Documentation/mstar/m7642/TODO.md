@@ -41,7 +41,22 @@
 * **下次打 rootfs 时 `--include` 里要加 `kmod`**（还要 `gcc` 就一起加）—— 但只能主机重打，
   在板上 `apt` 会写死机器 ✗
 
-### B. WiFi（第 9 步）：真因不再是"某个寄存器"，而是 **ep0 整条死掉**
+### B. WiFi（第 9 步）：★ 真因已定位到**我们自己 probe 里的端点复位**
+
+`dump_stack` 抓到的链：`mt7663u_probe` → `usb_reset_endpoint(4..9, 0x84, 0x85)` →
+`ehci_endpoint_reset` → **ClearFeature 控制传输超时(-110)** ⟹ 所谓"读 `0x9830` 超时"只是余波。
+这段是 `mt7615/usb.c:240-249` 我们加的（`mstar: one-off HIF reset in probe`），而 HANDOFF 时代的
+结论本来就是"端点不再 halt、不需要 clear_halt"。
+
+**下一步（单变量）**：加开关/删掉这段 probe 复位 → 重建 → 看 `mcu_init` 之后是否还出现
+`Message 00003eed timeout`；对照档 = `wifi126`（`#346`）。
+
+顺带要修：`load-wifi.sh` 里 `insmod ... 2>/dev/null` 让本次启动的 19 个模块**全部静默失败**
+（`/proc/modules` 空）⟹ 去掉 `2>/dev/null`，把失败写进 kmsg。
+
+<details><summary>（旧结论，保留）</summary>
+
+### B'. 旧的描述：真因不再是"某个寄存器"，而是 **ep0 整条死掉**
 
 实测链（`wifi123`）：`mt7615_start: mcu_init ok` → MCU 事件正常 → **`Message 00003eed (seq 7) timeout`**
 → 厂方 1188 B 扫描请求发出（`send ret 0`）→ **之后 ep0 上读(0x63)/写(0x66) 全部 -110**

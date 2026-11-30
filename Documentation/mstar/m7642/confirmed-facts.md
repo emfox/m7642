@@ -9997,3 +9997,40 @@ scp ... root@192.168.10.61:/root/                              # 传文件也用
 * `ADMA` 这条性能路线**当前不可用**：`ENABLE_FCIE_ADMA 1`（`wifi125`，`#345`）在**第一次 32 MiB 写**时
   整机死（无 panic、网络全无 ⟹ 和 `sg[0]` 越界同一个签名）✗ ⟹ 已回退为 0，
   只保留 `max_segs=1` 的正确性修复 ✓（性能 ≈2 MB/s，厂方 >32 MB/s，见 TODO）
+
+## 2026-12-01 04:0x：★ `0x9830` 的调用者找到了 —— 是**我们自己 probe 里的端点复位**
+
+修好 eMMC 之后终于能在 Debian 里做运行时换模块（`kmod` 已装上），把整套 WiFi 模块
+（crypto → cfg80211 → mac80211 → mt76 链，19 个 `.ko`）在跑着的系统里 `insmod` 后，
+`dump_stack()` 一次性打印出来的调用链是：
+
+```
+Call trace:
+ ehci_endpoint_reset+0x104/0x120 (P)      ← 这里发 ClearFeature(ENDPOINT_HALT) 控制传输
+ usb_hcd_reset_endpoint
+ usb_reset_endpoint
+ mt7663u_probe+0x2b0/0x2cc [mt7663u]      ← probe 自己在复位端点
+ usb_probe_interface → really_probe → __driver_probe_device → driver_attach …
+```
+
+来源是**我们加的代码** `mt7615/usb.c:240-249`（打印 `mstar: one-off HIF reset in probe`）：
+
+```c
+for (e = 4; e < 10; e++)
+	usb_reset_endpoint(interface_to_usbdev(usb_intf), e);
+usb_reset_endpoint(interface_to_usbdev(usb_intf), 0x84);
+usb_reset_endpoint(interface_to_usbdev(usb_intf), 0x85);
+```
+
+⟹ **"`0x9830` 读永远超时"是表象**：真正在超时的是 **probe 里那一串 `usb_reset_endpoint()`
+发出的控制传输**（设备此时不答 ClearFeature）✓ 之后所有 `req:63/66` 的 -110 都是这条链的余波 ✓
+⟹ 而 `HANDOFF` 时代的结论本来就是"端点不再 halt（异步有序发送）⟹ **不需要** `usb_clear_halt`" ✓
+⟹ **下一步（单变量）**：把这段 probe 复位用开关关掉（或删掉），再走一次；看
+`mcu_init` 之后还会不会出现 `Message 00003eed timeout` ✓
+
+### 附带确认
+
+* 这套系统现在**不刷机就能换驱动**：`scp flat.tar` → 按依赖顺序 `insmod` 19 个模块 ⟹ `wlan0` 出现 ✓
+* 启动时的 `load-wifi.sh` **这一次一个模块都没加载**（`/proc/modules` 空、`mt76` 报
+  `Unknown symbol ieee80211_*` ⟹ `mac80211` 没进内核）：脚本里每条 `insmod` 都带 `2>/dev/null`，
+  失败**完全无声** ✗ ⟹ 待查（下一发先把 `2>/dev/null` 去掉/写 kmsg，别让它继续瞒着）
