@@ -10312,3 +10312,30 @@ mt7615-common: skip_set_pm=1 skip_protection=1 legacy_scan=1
   ⟹ 我们把它当失败，`__mt7663_load_firmware` 返回 -11 ⟹ `mcu_init` 失败 ⟹ **没有 `wlan0`** ✗
   ⟹ **下一发要改的**：`mt7663_load_rom_patch` 里把 `-EAGAIN` 当成功（并据 selected_rom 选 n9 变体）✓
 * 另外把 `prefer_offload_fw=0` 写进开机参数后（`wifi152`）回到"能用"的状态（wlan0 up + sw-scan）✓
+
+## 2026-12-01 06:1x：★★ **扫描真的扫到 AP 了** —— 缺的就是被禁掉的 `CHANNEL_SWITCH`
+
+上一轮为了绕开"CHANNEL_SWITCH 不被应答"把它整段写成了 `if (0)` ⟹ **射频从来没离开起始信道**，
+所以扫描"完成"却 0 个 BSS ✓
+
+`mt7615_mcu_set_chan_info()` **本来就是 `wait_resp = false`**（厂方也不等这条应答）⟹ 重新打开即可
+（开关 `chan_switch`，默认开，`wifi153`）：
+
+```
+ip link set wlan0 up                     → up=0, flags=0x1003 ✓
+iw dev wlan0 scan                        → rc=0，set_channel 调用 82 次，**BSS 2 个** ✓
+   BSS 80:ae:54:bd:64:4a  freq 2412  signal -63 dBm  SSID "zzz"  RSN(WPA2)
+   BSS 82:ae:54:bd:64:4a  freq 2412  signal -63 dBm  (无 SSID 的那条)
+```
+
+⟹ **目标的第二段（`iw dev wlan0 scan` 扫到 AP）达成** ✓
+
+### 下一段（关联）的现状与凭据
+
+* `wpa_supplicant` 已装、能起；配置 `zzz` / `zcbm2576`（= 主机自己连的 `zzz_5G` 的 PSK，
+  从 `/etc/NetworkManager/system-connections/` 取）✓
+* 但 wpa_supplicant 拿到的结果是 `Received scan results (0 BSSes)` ✗，`iw dev wlan0 link` = Not connected ✗
+* **RX 极稀疏**：整轮扫描只收到 **3 帧**（`rx ok` 计数），而手动那次能凑出 2 个 BSS
+  ⟹ 关联需要收到 auth/assoc 回帧，以现在的收帧率不可能成功 ✗
+⟹ 下一步：**RX 为什么这么稀疏/会停**（RX 环/URB 是否被回收、是否只在极少数 buffer 上工作），
+   这是关联与拿到 IP 的前提 ✓
