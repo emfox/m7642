@@ -9940,3 +9940,45 @@ scp ... root@192.168.10.61:/root/                              # 传文件也用
   `sysvinit-core,openssh-server,iw,wpasupplicant,netcat-traditional,socat,iproute2,iputils-ping,ca-certificates,bash,kmod`
 
 ⚠️ 但注意上一条：**往这棵树上 `apt install` 会把机器写死** ⟹ 只能**在主机重打 rootfs** 时加包 ✓
+
+## 2026-12-01 03:3x：★★ eMMC 写路径的真 bug —— **`max_segs=32` 但非 ADMA 路径只搬 `sg[0]`**
+
+### 症状（先有对照）
+
+| 场景 | 厂方驱动（Android） | 我们的内核（`wifi123`，修复前） |
+|---|---|---|
+| 20 × 4 KiB `conv=fsync` | 0–1 s 全部 ✓ | initramfs 里也 0–1 s ✓ |
+| **32 MiB 一次写** | 32 MiB + fsync **< 1 s** ✓ | **整机死** ✗（panic 都没有，`ping` 也没了） |
+| Debian 里 `apt-get update` | — | >10 min 后"半死"（ping 通、sshd 卡 banner、2323 不回）✗ |
+
+### 根因
+
+`mstar_mci_v5.c` 的 `max_segs = 32`，但 **ADMA 关掉时**（`ENABLE_FCIE_ADMA 0`）
+`mstar_mci_pre_dma_read()` / `_write()` 只取 `&data->sg[0]`，并用 `sg_dma_len()` 那**一个**段的长度
+去写 `FCIE_JOB_BL_CNT` / `FCIE_MIU_DMA_LEN`。请求里其余段**既不搬、也不检查**，
+而命令仍按 `data->blocks` 向卡要数据 ⟹ **控制器越过那一个缓冲区收发** ⟹ 内存被打坏
+⟹ 轻则"半死"，重则整机立刻死（和"超时"完全不同：**没有 panic、没有日志**）✓
+
+### 修法（`d3219e9a1`）
+
+```c
+#if defined(ENABLE_FCIE_ADMA) && ENABLE_FCIE_ADMA
+	pMMCHost_st->max_segs     = 32;
+#else
+	pMMCHost_st->max_segs     = 1;      /* 只搬 sg[0] ⟹ 只能要一段 */
+	pMMCHost_st->max_seg_size = 65536;
+#endif
+```
+
+### 修复后（`wifi124`，`#344`，同一台板、同一棵树）
+
+| 测试 | 结果 |
+|---|---|
+| 32 MiB 写 + `sync` | **16 s**，回读 md5 `58f06dd5…` = 32 MiB 零的 md5 ✓ |
+| 64 MiB 写 + `sync` | **32 s**，md5 `7f614da9329c` = 期望值 ✓ |
+| 100 × 4 KiB `conv=fsync` | **25 s**，`fail=0` ✓（修复前同一模式就是 apt 那次"半死"） |
+| 板子 | 全程存活、`loadavg` 正常 ✓ |
+
+⟹ **正确性到手**：大 I/O 由块层拆请求，不再越界。**性能还差**：≈2 MB/s（厂方 >32 MB/s），
+因为每请求一段、轮询模式、中断/异步 IO 全关。下一步：开 `ENABLE_FCIE_ADMA`（走全 sg 链）+
+中断模式，再量一次；`wifi124` 是"正确但慢"的对照档 ✓

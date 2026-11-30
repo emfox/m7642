@@ -134,6 +134,12 @@ printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323      # CHROOT_OK / 13
 
 **eMMC**（[emmc.md](emmc.md)、[static/L-ext4-path.md](static/L-ext4-path.md)）
 
+- [x] ★ **`max_segs=32` 但非 ADMA 只搬 `sg[0]`** —— 多段请求越界 DMA（32 MiB 写直接把整机打死、
+      Debian 里 apt "半死"的真因）。已修（`max_segs=1`/`max_seg_size=64 KiB`，`wifi124` 验证：
+      32/64 MiB 回读 md5 一致、100×4 KiB fsync 0 失败）⟹ 现在**正确**，但只有 ≈2 MB/s
+- [ ] **性能**：开 `ENABLE_FCIE_ADMA`（全 sg 链 + `BIT_ADMA_EN`，shim 的 `Chip_Clean_Cache_Range_VA_PA`
+      已是真 clean）+ `ENABLE_eMMC_INTERRUPT_MODE`，再量 32 MiB 与 100 小写；对照档 = `wifi124`
+
 - [ ] 读路径缺厂方的 `if (dmalen >= 0x200)` 保护（写路径已补）——`dmalen<512` 时 `JOB_BL_CNT=0`，控制器"零块完成、不报错"
 - [ ] 四行 `while(1)` 有界化补丁在 `probes/pending/m7642-fcie-stuck-bound.patch`，**还没合进树**
 - [ ] ADMA / 中断 / 异步 IO 三个开关现在是 0（厂方生产是 1）：要不要回到厂方配置没有结论
