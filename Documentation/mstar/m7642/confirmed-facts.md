@@ -10475,3 +10475,25 @@ manual_bss=0
 **下一步（下一轮做）**：在驱动里加一个 **TX 看门狗**——`q->queued > 0` 且 `tail` 在 N×100 ms 内
 没有前进 ⟹ 对所有 OUT 端点做一次 `usb_reset_endpoint`（即厂方的 HIF reset），然后重投挂住的 URB ✓
 判据：连续扫描 10 次都能出 BSS，且 `xmit-queues` 的 `tail` 持续前进 ✓
+
+## 2026-12-01 07:0x：TX 看门狗（端点复位）**没能救活端点** —— 不是 halt，是设备不消费
+
+加了 200 ms 周期的 TX 看门狗（队列有积压且 `tail` 不动 ⟹ 复位所有 OUT 端点 + 重投；`wifi159`）：
+
+```
+stalls=241            ← 看门狗确实在跑、确实判定"卡住"
+queue 4: hw-queued=39  head=44  tail=5      ← 依旧只有 5 帧完成
+v1 bss=6  v2 bss=6  v3 bss=0  v4 bss=0      ← 前两轮好、之后归零（老样子）
+```
+
+⟹ `usb_reset_endpoint()`（=ClearFeature ENDPOINT_HALT）**无效** ⟹ 端点**没有 halt**，
+而是**设备侧不再从那个 OUT 端点取数据**（URB 一直 pending、无 STALL、提交返回 0）✓
+
+**已排除/待查**：
+* 不是 `URB_ZERO_PACKET`（`mt76u_fill_bulk_urb` 没设该标志，且卡住的那帧是 296 字节，非 512 倍数）
+  —— 但**下一轮值得显式加一次 `URB_ZERO_PACKET` 对照**（有些固件对短包敏感）✓
+* 更像"设备侧 TX 环/credit 用尽"：头 5 帧消费完就停 ⟹ 需要对照厂方的 TX 流程
+  （`halTxUSBSendCmd` 0xa0ef8 里那条 `bRequest=0x04, wValue=1, wIndex=1` 是 **chip reset**，
+  也就是说厂方在 TX 卡住时**复位整颗芯片**，而不是复位端点）✓
+⟹ 下一轮：把"卡住 ⟹ 走一次厂方式的 chip reset（`0x04/1/1`）"作为恢复手段试一次；
+   或者查设备侧 TX 环（`MT_UDMA_TX_QSEL` / `MT_TX_RING` 的 credit）是否需要周期性补充 ✓
