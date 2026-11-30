@@ -27,6 +27,22 @@
 | `0001-block-add-a-partition-parser-for-MStar-mboot-tables.patch` | **可直接送**：MStar bootloader 分区表解析器（126 行改动） |
 | `emmc/README.md` | eMMC 补丁集的说明：包含什么、排除什么、送之前要改什么 |
 
+
+## ⛔ 2026-11-30 决定：USB / PHY / mt76 三条**暂缓**
+
+> **WiFi 还没调通，USB 层的行为不能算已经确定。**
+
+具体理由：
+
+* `ehci-mstar.c` 里的 `split_regs` / `mstar_uhc` 两条核心改动，语义是**在 WiFi 调试过程中反推出来的**
+  （§103–§105：寄存器偏移 ×2、`CAPLENGTH=0x10`、PORTSC 不在 0x44/0x88 等）。
+  一旦 WiFi 通了，这些结论可能还要修 ✗ ⟹ 现在送上去会被 review 打回 ✓
+* `mt76` 侧同理：端点排序虽然像真 bug ✓，但它和"端点 halt / 异步发送"是同一堆现象里剥出来的 ✓
+  结论可能变 ✗
+* 唯一**与 USB/WiFi 无关、行为已经确定**的是 **eMMC 分区表解析器** ✓ ⟹ 只有它继续准备 ✓
+
+**恢复条件**：WiFi 扫到 AP 并联上之后，再回头把 USB 层的结论复核一遍 ✓ 那时才整理 B/C 两条系列 ✓
+
 ## mt76（WiFi 侧）的 USB 改动该怎么归类
 
 昨晚/今早调 WiFi 时改动集中在 `drivers/net/wireless/mediatek/mt76/`，
