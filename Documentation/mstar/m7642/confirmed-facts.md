@@ -10122,3 +10122,30 @@ ab0000e0 00000000 00000000 00000000 | 9b0000e0 f0780000 00000000 5b7c9d10   ← 
 `build-image.sh` 里"编模块 + 拷进 initramfs"原来放在 **`vmlinux` 链接之后** ✗ —— initramfs 是在链接时
 内嵌的，所以那一刻拷进去的 `.ko` **只对下一张镜像生效** ⟹ 连续两次构建跑的都是上一版模块（`eid=240`
 的旧打印骗了我一次）✓ 现已挪到链接之前（`85dd3d4`），`wifi130` 是第一个真正带上新模块的镜像 ✓
+
+## 2026-12-01 04:4x：★ 固件断言正文拼出来了 —— **`EMI Wakup Fail (i=10…)`**
+
+`FWDUMP` 的前 8 片（每片 155 B，payload 前 4 字节是描述符，正文从偏移 16 开始）按 ASCII 拼出来是：
+
+```
+frag1  …Wifi ASSERT:\0
+frag2  ../wifi/custom/featu
+frag3  line: #528\0
+frag4  \nAsserted file: ++
+frag5  ../wifi/custom/featu
+frag6  (line #528)\n\n++
+frag7  EMI Wakup Fail (i=10
+frag8  <ASSERT> ../wifi/cus
+```
+
+⟹ 固件在 `../wifi/custom/feature/…:528` 断言，理由是 **EMI（外部存储接口）唤醒失败**（重试到 i=10）
+⟹ 这正是"MCU 起来后不响应命令、只拼命倾倒内存"的根因：**固件在启动早期就 assert 了** ✓
+
+* 两个 n9 固件（445800 / 448440）和两个 patch（05756a5a / de0c93f3）里都**搜不到** `EMI Wakup` 字串
+  ⟹ 这段断言来自**片内 ROM 或压缩段**，不是我们能改的源码 ✓
+* 厂方代码里 EMI 的唯一用法是 `kalSetEmiMpuProtection(gConEmiPhyBase, WIFI_EMI_MEM_OFFSET=0x177000,
+  WIFI_EMI_MEM_SIZE=0xBD000)`（`chips/common/fw_dl.c:288/301`，`include/chips/fw_dl.h:88-90`）——
+  那是**片上/PCIe 变体**"把固件放在主机 EMI 窗口"的做法；USB dongle 形态没有这一步 ✓
+⟹ **假设（待验）**：这块芯片的形态/EEPROM 让固件以为要走 EMI，于是启动即 assert；
+   下一步要么换 n9/patch 组合（445800+05756a5a vs 448440+de0c93f3 各跑一次，看断言是否都出现），
+   要么把 assert 正文再多打几片（n<=40）看它说的地址/大小 ✓
