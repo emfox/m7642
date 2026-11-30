@@ -1,0 +1,4 @@
+#!/bin/bash
+# Restore mains power: switch the smart plug on (no IR here).
+. "$(dirname "$0")/_mihome.sh"
+plug_set True "${1:-40}" && echo "plug: on" || { echo "poweron: plug did not turn on" >&2; exit 1; }

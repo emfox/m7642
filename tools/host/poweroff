@@ -1,0 +1,6 @@
+#!/bin/bash
+# Really cut the TV's power: switch the smart plug off.
+# This is what RULES.md section 2 means by "断电 10 s" -- NOT tvpower.sh off,
+# which only presses the IR key.
+. "$(dirname "$0")/_mihome.sh"
+plug_set False "${1:-40}" && echo "plug: off" || { echo "poweroff: plug did not turn off" >&2; exit 1; }

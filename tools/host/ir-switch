@@ -1,0 +1,5 @@
+#!/bin/bash
+# Press the IR POWER key once.  Only wakes the set from standby; it does NOT
+# power-cycle anything and is ignored while the TV sits in recovery.
+. "$(dirname "$0")/_mihome.sh"
+ir_power

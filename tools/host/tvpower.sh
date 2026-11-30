@@ -9,6 +9,11 @@
 #   tvpower.sh on            press, only if Android is NOT up
 #   tvpower.sh on --force    press regardless (deliberate standby)
 #   tvpower.sh off           same as `on --force`
+#
+# NOTE (2026-11-30): this script is IR ONLY.  It cannot cut mains power, and a
+# POWER press is ignored while the TV sits in the recovery slot.  For a real
+# power cycle use ../powercycle (plug off -> 12 s -> plug on -> 5 s -> IR), or
+# the individual ../poweroff, ../poweron, ../ir-switch.
 set -u
 ADB=${ADB:-/home/emfox/coding/m7642/tools/tv/adb/platform-tools/adb}
 TV=${TV:-192.168.10.61:5555}

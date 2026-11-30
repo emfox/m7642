@@ -1,0 +1,15 @@
+#!/bin/bash
+# The sequence that actually works (measured 2026-11-30):
+#   plug off -> wait 12 s -> plug on -> wait 5 s -> IR POWER
+# Use this from recovery, from standby, or whenever a real cold boot is needed.
+. "$(dirname "$0")/_mihome.sh"
+off_wait=${OFF_WAIT:-12}
+ir_wait=${IR_WAIT:-5}
+
+plug_set False "${1:-40}" || { echo "powercycle: plug did not turn off" >&2; exit 1; }
+echo "plug: off; waiting ${off_wait}s"
+sleep "$off_wait"
+plug_set True "${1:-40}" || { echo "powercycle: plug did not turn on" >&2; exit 1; }
+echo "plug: on; waiting ${ir_wait}s, then IR POWER"
+sleep "$ir_wait"
+ir_power
