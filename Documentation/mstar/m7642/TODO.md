@@ -137,8 +137,11 @@ printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323      # CHROOT_OK / 13
 - [x] ★ **`max_segs=32` 但非 ADMA 只搬 `sg[0]`** —— 多段请求越界 DMA（32 MiB 写直接把整机打死、
       Debian 里 apt "半死"的真因）。已修（`max_segs=1`/`max_seg_size=64 KiB`，`wifi124` 验证：
       32/64 MiB 回读 md5 一致、100×4 KiB fsync 0 失败）⟹ 现在**正确**，但只有 ≈2 MB/s
-- [ ] **性能**：开 `ENABLE_FCIE_ADMA`（全 sg 链 + `BIT_ADMA_EN`，shim 的 `Chip_Clean_Cache_Range_VA_PA`
-      已是真 clean）+ `ENABLE_eMMC_INTERRUPT_MODE`，再量 32 MiB 与 100 小写；对照档 = `wifi124`
+- [x] ★ 验证：**Debian 里 `apt-get update` 现在 7 s 完成**（修复前 >10 min 后整机半死）✓
+- [ ] **性能**：≈2 MB/s（厂方 >32 MB/s）。`ENABLE_FCIE_ADMA 1` 已试（`wifi125`/`#345`）✗
+      —— 第一次 32 MiB 写就整机死，已回退；要么调通 ADMA 描述符路径，要么试
+      `max_seg_size` 调大（仍保持 `max_segs=1`）+ `ENABLE_eMMC_INTERRUPT_MODE`。对照档 = `wifi124`/`wifi126`
+- [ ] 板上**时钟**：Debian 起来是 1970 ⟹ 装包前要 `date -u -s`（或给 init 补一个时间源）
 
 - [ ] 读路径缺厂方的 `if (dmalen >= 0x200)` 保护（写路径已补）——`dmalen<512` 时 `JOB_BL_CNT=0`，控制器"零块完成、不报错"
 - [ ] 四行 `while(1)` 有界化补丁在 `probes/pending/m7642-fcie-stuck-bound.patch`，**还没合进树**

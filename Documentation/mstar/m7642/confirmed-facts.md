@@ -9982,3 +9982,18 @@ scp ... root@192.168.10.61:/root/                              # 传文件也用
 ⟹ **正确性到手**：大 I/O 由块层拆请求，不再越界。**性能还差**：≈2 MB/s（厂方 >32 MB/s），
 因为每请求一段、轮询模式、中断/异步 IO 全关。下一步：开 `ENABLE_FCIE_ADMA`（走全 sg 链）+
 中断模式，再量一次；`wifi124` 是"正确但慢"的对照档 ✓
+
+## 2026-12-01 03:4x：★ 写路径修复在**真实负载**下成立 —— Debian 里 `apt` 不再写死机器
+
+| 场景 | 修复前（`wifi123`） | 修复后（`wifi126`，`#346`，`max_segs=1`） |
+|---|---|---|
+| `apt-get update`（lists 已有缓存） | 卡住 >10 min，随后整机"半死"（ping 通、sshd 卡 banner、2323 不回话）✗ | **7 s，rc=0** ✓ |
+| `apt-get update`（真下载 9.6 MB Packages + 6.5 MB Translation） | 同上 ✗ | 持续下载 **14 min**，`uptime`/`loadavg 0.27` 正常、ssh 全程可用 ✓ |
+| 板子状态 | 需要切插座才能恢复 ✗ | 全程存活 ✓ |
+
+**顺带确认的两件事**：
+* 之前 `apt` 报 `Not live until …`／`signature verification failed` 不是 apt 或证书的问题，是**板上时钟是 1970** ✓
+  ⟹ 在 Debian 里装包前先校时：`ssh root@板 'date -u -s "<主机 UTC 时间>"'`（或补一个 `hwclock`/ntp 客户端）
+* `ADMA` 这条性能路线**当前不可用**：`ENABLE_FCIE_ADMA 1`（`wifi125`，`#345`）在**第一次 32 MiB 写**时
+  整机死（无 panic、网络全无 ⟹ 和 `sg[0]` 越界同一个签名）✗ ⟹ 已回退为 0，
+  只保留 `max_segs=1` 的正确性修复 ✓（性能 ≈2 MB/s，厂方 >32 MB/s，见 TODO）
