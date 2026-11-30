@@ -10149,3 +10149,24 @@ frag8  <ASSERT> ../wifi/cus
 ⟹ **假设（待验）**：这块芯片的形态/EEPROM 让固件以为要走 EMI，于是启动即 assert；
    下一步要么换 n9/patch 组合（445800+05756a5a vs 448440+de0c93f3 各跑一次，看断言是否都出现），
    要么把 assert 正文再多打几片（n<=40）看它说的地址/大小 ✓
+
+## 2026-12-01 05:0x：MCU 不是"某条命令超时"，而是**下载完就没真正起来**
+
+按顺序把每一次都记下来了（`wifi13x`，全部干净启动）：
+
+| 观察 | 结论 |
+|---|---|
+| 固件在 n9 下载后 **1 s** 就 `Wifi ASSERT: ../wifi/custom/feature/…:528 EMI Wakup Fail (i=10…)` | 固件**唤不醒自己的外部存储** ⟹ 不是正常启动 ✓ |
+| 能应答的命令：`0x7`(start_patch)、`0x10`(patch_sem_ctrl)、`0x1`(init_download)、`0x2`、`0x3` | 全是**下载/patch 级**（ROM 或已驻留的 patch 在答）✓ |
+| `0x3eed`(PROTECT_CTRL) 超时 20 s ⟹ 跳过它（`skip_protection`）后，**下一条 `0x7ed`(PM_STATE_CTRL) 同样超时** | **不是某条命令的错**：MCU 在这之后整体不工作 ✓ |
+| `skip_set_pm=0`（不再跳过 set_pm）会让 `0x7ed` 被发出，于是超时点从 `0x3eed` 移到 `0x7ed` | 同上，进一步确认 ✓ |
+
+`0x3eed` 的**真实发送者**（`noinline` + `%pS` 查出来的）：`mt7615/init.c:153`
+`mt76_connac_mcu_set_rts_thresh(&dev->mt76, 0x92b, 0)` ✓ —— 一共三个发送点
+（`mt7615_mcu_set_protection`、`mt7615_set_rts_threshold`、这里），只跳前两个没用 ✓
+
+**下一步的假设（最像）**：厂方在 probe 时用一条 vendor 控制请求把 **WiFi 功能上电**
+（`HAL_WIFI_FUNC_POWER_ON` = `VND_REQ_FEATURE_SET`，wValue=0 / wIndex=1，`include/nic/hal.h:1022`），
+我们**从没发过**；功能没上电 ⟹ 固件跑不起来、EMI 唤不醒 ⟹ 与观测完全吻合 ⟹
+下一发在 `mt7663u_probe` 里补这条请求（数值先在 `ref/vendor-wifi` 的 `wlan_mt76x3_usb.ko`
+里反汇编确认，别猜）。
