@@ -9651,3 +9651,19 @@ $M action --did $DID --siid 2 --aiid 1     # 切插座
 * `run-image.sh` 的 `WAIT_S` 对 `wifi118` **不够**：`WAIT_S=200` 报 `NO RETURN after 200s` ✓
   但板子**一直活着**（2323 可连、`/trace-debian` 可读）——那是 **WiFi 自测循环还没跑完、还没交接** ✗
   ⟹ 别把这个 `NO RETURN` 当"镜像起不来"（`RULES §7` 已有同类条目）
+
+## 2026-11-30 19:2x：**我们内核里 `reboot` / `reboot -f` 都不能当"干净重启"用**
+
+| 动作（`wifi118` 的 2323 shell 里） | 实测 |
+|---|---|
+| `reboot` | **什么都没发生** ✓ —— 网络还在、uptime 继续涨（456 s）、shell 还能连 ✗ |
+| `reboot -f` | 网络**立刻全断**（ping / 2323 / 2324 全 closed）✓，但**屏幕停在最后一帧、没有重启迹象** ✗ ⟹ 复位没生效、内核挂住 ✗（≈3.5 min 后仍然如此） |
+| 恢复 | `tools/host/powercycle`（插座 off → 12 s → on → 5 s → IR）→ **40 s 后 Android 起来** ✓ |
+
+⟹ 判"重启成功"不能看命令返回 ✗，要看 **`ping` 断 → 再起** 这条外部读数 ✓
+⟹ 想回 Android，别在 shell 里 `reboot` ✗：要么等 `/init` 自己交接，要么切插座 ✓
+
+**adb（主机侧）**：`adb` 服务器**随发起它的那条命令一起消失** ✗ —— 每条独立的
+`bash -c` 都会看到 `daemon not running`、之前的 `connect` 也随之失效（表现为
+"刚连上就打 `device not found`"）✗。**每次调用里都要 `adb start-server && adb connect`** ✓，
+或者把整段操作放进同一个**受管后台任务**里 ✓。
