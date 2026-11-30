@@ -26,3 +26,35 @@
 |---|---|
 | `0001-block-add-a-partition-parser-for-MStar-mboot-tables.patch` | **可直接送**：MStar bootloader 分区表解析器（126 行改动） |
 | `emmc/README.md` | eMMC 补丁集的说明：包含什么、排除什么、送之前要改什么 |
+
+## mt76（WiFi 侧）的 USB 改动该怎么归类
+
+昨晚/今早调 WiFi 时改动集中在 `drivers/net/wireless/mediatek/mt76/`，
+**属于 `linux-wireless` 这棵树**，和本目录的 EHCI 系列（`usb` 子系统）不是一个 maintainer ✗。
+
+| 提交 | 内容 | 是否可上游 |
+|---|---|---|
+| `76fd2cd7e` 里的**端点排序** | `mt76u_set_endpoints()` 按端点号排序（原本可能拿到 0x08 而不是 0x04） | ✅ **可以**——这是上游代码里的真 bug，改动小、可独立成 patch（需从该提交里拆出来，去掉所有实验开关） |
+| `76fd2cd7e` 里的 `FW_SCATTER→ep4` | 这颗固件在 AC_BE 上会"吞两块后卡死" | ⚠️ 需要**条件化**（只对这颗芯片/固件生效），否则会改掉其它芯片的行为 ✗ |
+| `bd70ae961` `usb_unlink_urb` | 避免 `usb_kill_urb()` 无限等待 | ❌ 不可——这段代码（我们的异步有序发送器）**上游没有**，无从修起 |
+| `a3182c5b3` 异步有序发送 | 消除端点 halt | ❌ 不可——行为级改动，且是我们自己的实现 |
+| `51ad07447`/`9c39b3bdf` 1000 ms 超时 | 试过、无效、已回退 | ❌ 不可（净改动为零 ✓） |
+| `0edf98b7f` 降噪 | 我自己的调试打印 | ❌ 不可 |
+| `2ea1a39c6`/`540f73aef`/`119a0bcd8` | 探针 / 追踪 / 跳过不支持的命令 | ❌ 不可（bring-up 手段） |
+
+⟹ **mt76 侧只有"端点排序"是干净可送的** ✓；其余要么是我们的实现，要么是实验开关 ✓
+
+## EHCI 系列的一个硬前提
+
+`ehci-mstar.c` **原始 290 行**（提交 `0d13b8ab5` ✓），**现在 407 行** ——
+多出来的 117 行里 38 行是我加的 bring-up 探针（寄存器 dump、延迟工作、ASE 测试、PHY 窗口）✗
+
+**送上游必须用 `0d13b8ab5` 里的干净版本** ✓，不能带任何探针 ✓
+（同理：`cc3ecacb2` 要拆成"PHY 驱动"和"DTS 改"两条 ✗）
+
+## 干净版驱动可以直接取
+
+```bash
+git show 0d13b8ab5:drivers/usb/host/ehci-mstar.c   > /tmp/clean-ehci-mstar.c    # 290 行
+git show cc3ecacb2:drivers/phy/mstar/phy-mstar-m7642-usb2.c > /tmp/clean-phy.c   # 228 行
+```
