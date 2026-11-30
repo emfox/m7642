@@ -9843,3 +9843,85 @@ PRETTY_NAME="Debian GNU/Linux 13 (trixie)" ✓   sshd 在跑 ✓   socat 3 个 �
 "回 Android" 永远不会发生 ✗。⟹ **这一模式下别把 `NO RETURN` 当失败** ✓（与 `RULES §7`
 "NO RETURN 不构成结论"同向：这里它是**模式的签名**，不是证据）。
 判据改成：**2323 上 `cat /etc/debian_version` + `cat /proc/1/cmdline`** ✓
+
+## 2026-11-30 21:1x：改驱动**不需要**刷镜像（两条通道），以及三个假结论的真因
+
+### 模块不从镜像走的两条路
+
+| 通道 | 做法 | 代价 |
+|---|---|---|
+| **运行时换** | 传 `.ko` 到板上 → `rmmod mt7663u mt7663_usb_sdio_common mt7615_common mt76_connac_lib mt76_usb mt76` → 反过来 `insmod` | 0 刷机、0 重启；`insmod mt7663u` 会自动重新 probe（fw 重新下载） |
+| **开机前放** | `adb push *.ko /data/local/kmods/` → 重启进我们的内核 | 一次 push（~150 KB） |
+
+`initramfs/etc/load-wifi.sh` 已改成：先挂 `/data`，**优先 `/data/local/kmods/*.ko`**，没有才用 initramfs 里的快照；
+`tools/host/build-image.sh` 新增 `[2b/3]` 一步，**`make modules` 并把所有 `.ko` 复制进 initramfs**。
+（2026-11-30 之前这一步缺失：`make vmlinux Image` 不编模块、也没人拷，所以"改了驱动、刷了镜像、
+跑的还是旧模块"——白刷两面，`dump_stack` 就是这么丢的。）
+
+### ★ 板子 shell 的 pty 行为（好几次误判都源于它）
+
+板上 2323/2324 是 `socat ... EXEC:/bin/sh,pty`。实测：
+
+* `printf 'cmd\n' | nc -q N` **能用**，但 **N 必须够长**（`-q 2` 会把慢命令的输出截掉 ⟹
+  看起来像"命令挂住/没输出"）✓
+* 用 `{ printf; sleep N; } | nc` 保持 stdin 打开**反而更糟** ✗
+* **慢命令必须 detach 并写文件**（`setsid sh x.sh > log 2>&1 &`），再单独 `cat` 文件 ✓
+* 我因此误判过两次：**"`ip link show` / `iw dev` 的 netlink 挂死"是假的** ✗ ——
+  它们其实都正常（`ip link show` 598 B、`iw dev` 打印出 `wlan0`），只是输出被截断；
+  修正记录见下一条。
+
+### WiFi 当前真状态（`wifi123` 这一发）
+
+```
+ip -br addr  →  lo DOWN / sit0 DOWN / eth0 192.168.10.61/24 (+IPv6) / wlan0 DOWN
+iw dev wlan0 info → MAC 00:0c:43:26:60:00, type managed     ← 芯片没真正初始化
+iw dev wlan0 scan → command failed: Network is down (-100)  ← 因为 wlan0 是 DOWN
+dmesg → mstar: mt7615_start: mcu_init ok
+      → mcu evt eid=240 … 大量事件
+      → Message 00003eed (seq 7) timeout
+      → mcu cmd 0x3 len 1188 / send ret 0            （厂方扫描请求发出去了）
+      → 之后 ep0 全线 -110：off 0x2010/0x20fc/0x22f0/0x234c/0x1140/0x9830（req 63/66 都有）
+```
+
+⟹ **失败点不是某一个寄存器**：是一条 MCU 命令（`0x3eed`）超时之后，**整条 ep0 不再应答**
+（读和写都 -110）✓ 厂商驱动对同样情况的做法是**不重试、整芯片复位**（`GL_RESET_TRIGGER`），
+且它**从不访问 0x9xxx 这类地址**（0x9830 只可能是把 PCIe 的窗口基址 0x8000 用在 USB 设备上算出来的）✓
+⟹ 下一步该查的是"为什么 `0x3eed` 没回"和"ep0 死了为什么不复位"，而不是继续调那个地址。
+
+## 2026-11-30 21:3x：★ Debian 里 `ssh` 已经通了 —— 用它，别再用 nc
+
+树里加了 `root` 的 `authorized_keys`（主机钥 `~/coding/m7642-build/keys/id_m7642`），
+`/sbin/init.m7642` 补了 **`mkdir -p /run/sshd`**（`/run` 是新 tmpfs，缺这个目录时 sshd 直接退出、
+22 口永远不开 —— 这就是之前"有 sshd 进程却没监听"的原因）✓
+
+```sh
+SSH="ssh -F /dev/null -i ~/coding/m7642-build/keys/id_m7642 \
+     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+$SSH root@192.168.10.61 'cat /etc/debian_version; uname -r'    # 13.8 / 7.3.5+ ✓
+scp ... root@192.168.10.61:/root/                              # 传文件也用它 ✓
+```
+
+* **必须带 `-F /dev/null`**：主机的 `/etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf` 权限不对，
+  不加会直接报 `Bad owner or permissions` ✗
+* 至此：**传模块/取文件/跑命令都走 ssh+scp**，`debsh.sh`（2323 的 socat pty）只作 sshd 没起来时的后备 ✓
+* ⚠️ **不要覆盖 `tools/host/tvsh.sh`** —— 那是 **adb** 版的根 shell（preflight / clear-bcb /
+  set-env-rec / run-image 都在调），我 21:2x 误覆盖过一次，preflight 立刻 `STOP (device)` ✓
+  对应地，Debian 侧的工具单独叫 `tools/host/debsh.sh` ✓
+
+## 2026-11-30 21:4x：**在 Debian 里跑 `apt` 会把机器写死**（eMMC/ext4 + 我们自己的驱动）
+
+现象（`wifi123`，已 switch_root 进 Debian）：
+
+1. `apt-get update` 跑了 **>10 min 不返回**（网络是通的：DNS 解析 ✓、ping ✓）
+2. 期间系统"半死"：**`ping` 还通**，但 **sshd 卡在 banner exchange**、2323 上的 shell 也不再回话
+3. 之前同一台机器上还出现过更轻的同类症状：`cat 文件` 正常，而 `ls /`、`stat` **一律挂住**
+
+⟹ 这不是网络问题，是 **eMMC/ext4 写路径在高并发 fsync 下卡死**（`RULES §7` 早有同类：
+"逐条 `fsync` 的介质转储会把机器写死"，65 KB dmesg 切成 164 条 ≈ 5 s 不间断 eMMC 写就死机）✓
+
+**结论（做法）**：
+* **装包不要在我们的内核里做** ✗ ⟹ 一律在**主机**用 `mmdebstrap --include=...` 打进 rootfs
+  （已验证：trixie 206 MB / 445 s），或退回 **Android 的 chroot** 里装（Android 用厂方 eMMC 驱动，稳）✓
+* Debian 里只做**读与小写**（shell、`iw`、编译小文件都行）；**大批量写/apt 不在这里做** ✗
+* 这同时说明：`0x9830` 那条 WiFi 线**别指望在 Debian 里靠重新加载模块迭代**——
+  `insmod/rmmod` 需要 `kmod`，而装 `kmod` 就要 apt ⟹ 死循环。要么预先打进 rootfs，要么用 Android 侧装
