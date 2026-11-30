@@ -10593,3 +10593,26 @@ xmit-queues: queue 2 → hw-queued=11  head=16  tail=5     ← 又"只完成 5 �
    代价最小的验证：把 ping 的 TOS 换一下 / 或让 `mt76` 按 TID 选队列；
 2. 或查出这 5 帧额度由什么补充（厂方 `halTxUSBSendCmd` 里那条 `0x04/1/1` 是 **chip reset**，
    说明厂方遇到 TX 不消费时也是硬复位）✓
+
+## 2026-12-01 07:3x：数据面仍未通 —— 已排除"端点"和"硬件队列号"，剩下**加密/WTBL**
+
+纯实验记录（`wifi163`–`wifi166`，每发都确认过 `wpa_state=COMPLETED`）：
+
+| 实验 | 结果 |
+|---|---|
+| `URB_ZERO_PACKET`（所有 bulk-OUT） | ping 仍 100% 丢、ARP `FAILED` ✗（排除短包/ZLP 猜想）|
+| `all_hcca=1`（全部 TX 队列走 HCCA 端点） | 同上 ✗；**qid 2 依旧只完成 4–5 帧** |
+| `one_queue=1`（所有 AC 用硬件队列 1） | 同上 ✗；qid 2 依旧 4–5 帧 |
+
+⟹ 既然端点、硬件队列号都统一了，`qid 2` 还是停在 4–5 帧 ⟹ **不是端点/队列号**，
+更可能是**这条队列上的帧被设备当成"该丢"**（加密/WTBL 不匹配）——而 `station dump` 显示
+`tx bytes 1618 / rx 1432`、`inactive time 31 s`，即**有去有回但 ARP 不应答** ✓
+
+已排除：TX 状态缺失（已用 `CONNECTION_MONITOR` 绕过）、端点复位（无效）、ZLP、端点映射、队列映射 ✓
+
+**下一步（给下次接手的人）**：
+1. 查 **WTBL/密钥**：`mt7615_mac_set_key()` → `mt7615_mcu_wtbl_update()` 是否真的把 PTK 写进硬件
+   （4 次握手是 wpa_supplicant 侧的，硬件密钥可能没装）——判据：`dmesg` 里没有 WTBL 失败、
+   且用 `iw dev wlan0 station dump` 的 `tx failed` 计数判断；
+2. 用 `ping -I wlan0` 前后对比 `ip -s link show wlan0` 的 `TX packets/errors/dropped`；
+3. 若确认密钥没装，重点看我们跳过的 `mt7615_mcu_set_eeprom`/`skip_*` 开关是否连带影响了 WTBL 初始化 ✓
