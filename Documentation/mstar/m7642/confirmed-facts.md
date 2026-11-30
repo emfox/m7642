@@ -10533,3 +10533,27 @@ wlan0: CTRL-EVENT-SSID-TEMP-DISABLED … reason=CONN_FAILED
 **下一轮**：把 TX 状态打通 —— 先确认 TXS 包到底走哪条队列（MAIN 还是 MCU），
 必要时在 MCU 队列的接收路径里把 `PKT_TYPE_TXS` 转给 `mt7615_mac_tx_free` ✓
 判据：`iw dev wlan0 link` 保持 `Connected`，并且能跑 DHCP 拿到 IP ✓
+
+## 2026-12-01 07:2x：TX 状态事件**一条都没收到**（`type=0`=TXS / `eid=0x0f`=TX_DONE 都没出现）
+
+对照 `mt76_connac_mcu.h` 的事件表与 `mt7603/mac.h` 的包类型表：
+
+| 名字 | 值 | 本机是否见过 |
+|---|---|---|
+| `PKT_TYPE_TXS`（TX 状态包） | **0** | ❌ 从没出现（只见过 `type=2` 普通帧、`type=7` RX_EVENT）|
+| `MCU_EVENT_TX_DONE` | **0x0f** | ❌ 事件里只见过 eid=1/4/13/0xed/0xef/0xf0 |
+| `MCU_EVENT_SCAN_DONE` | 0x0d(=13) | ✅ 见过 |
+
+而 `mt7615_mcu_rx_event()` 的 unsolicited 分支**也没有 TX_DONE 这一档**（只有 ROC/SCAN_DONE/
+BSS_ABSENCE/COREDUMP）⟹ 即使固件发了也会被丢掉 ✓
+TXWI 里我们**是**置了 `MT_TXD5_TX_STATUS_HOST` + PID 的（`mac.c:840`）⟹ 请求是发出去的，
+但固件没回应 ✓
+
+⟹ 这解释了握手成功后 ~1 s 的 `reason=4 locally_generated` 断开：mac80211 的连接监控
+（null-data 探测）要 TX 状态，永远等不到 ⟹ 自己拆链 ✓
+
+**下一轮候选**（按代价排序）：
+1. 在 `mt7615_mcu_rx_unsolicited_event()` 里补 `MCU_EVENT_TX_DONE` 分支（先打印看它到底来不来）；
+2. 抓一次"握手成功后 1 秒"里 dmesg 的 mac80211 侧输出，确认断链是它自己触发的哪一条路径；
+3. 若 TX 状态确实不可能拿到，考虑在断开前抢先拿到 IP（握手刚完成时立刻 `udhcpc`），
+   用"能 ping 通"来证明数据通路 —— 但那是权宜之计，不作为最终结论 ✓
