@@ -10090,3 +10090,35 @@ $SSH root@192.168.10.61 'DEBIAN_FRONTEND=noninteractive apt-get -y -q \
 * 速率约 **2 MB/s**（`max_segs=1` 的代价）⟹ 只装小包；大包（`build-essential` 250 MB）会很慢，
   更要紧的是**别在板上跑重 I/O**，大件仍走主机 `mmdebstrap --include` ✓
 * 装完记得 `sync`（`RULES`：写 `/data` 后回读尺寸）
+
+## 2026-12-01 04:3x：WiFi 现状 —— 固件**不再缺**、probe 复位**已去**，但 MCU 在 `mt7615_start` 后**刷 coredump**
+
+时间线（`wifi130`，干净启动，19 模块、`wlan0` 在）：
+
+```
+68–70 s   每秒数百个 155 B 的 RX 事件（eid=0xf0 = MCU_EVENT_COREDUMP，累计 5500+ 片 ≈ 850 KB）
+82.9 s    Message 00003eed (seq 8) timeout          ← 0x3eed = EXT CID 0xed + ext_id 0x3e = MCU_EXT_CMD_PROTECT_CTRL
+86.1 s    mt7663u_rmw ← mt7615_mac_set_scs ← mt7615_init_work ← mt7663u_init_work：0x22f0 读 -110
+```
+
+coredump 片头（155 B，`head=…`）：
+
+```
+ab0000e0 00000000 00000000 00000000 | 9b0000e0 f0770000 00000000 5b489d10
+ab0000e0 00000000 00000000 00000000 | 9b0000e0 f0780000 00000000 5b7c9d10   ← 索引 +1，末 4 B +0x34
+```
+
+⟹ 不是"偶尔崩一次"，而是**固件在持续倾倒一块内存**（索引/时间戳连续递增），期间**不响应 MCU 命令**
+（`PROTECT_CTRL` 20 s 超时）⟹ `mt7615_init_work` 之后的寄存器访问拿不到应答（-110）✓
+⟹ 之前 `0x9830` 那一串"读超时"只是**同一件事的另一面**：MCU 总线被这次倾倒占住 ✓
+
+**已排除的**：固件缺失（已补 ✓）、probe 端点复位（已关 ✓）、模块加载竞态（已修 ✓）
+**待查**：这次倾倒的触发点 —— 是我们在 `mt7615_start` 里发的哪条命令（`mt7615_mcu_set_mac`？`set_scs`？），
+还是固件/驱动版本不匹配（驱动打印 fw `HW/SW Version: 0x6d702d31`）⟹ 下一步抓 coredump 的**第一片**
+（片头通常含 crash PC/原因）或直接对照厂方 `wlan_lib.c` 的启动顺序。
+
+### 工具链自身的第二个 bug（今天第二次踩）
+
+`build-image.sh` 里"编模块 + 拷进 initramfs"原来放在 **`vmlinux` 链接之后** ✗ —— initramfs 是在链接时
+内嵌的，所以那一刻拷进去的 `.ko` **只对下一张镜像生效** ⟹ 连续两次构建跑的都是上一版模块（`eid=240`
+的旧打印骗了我一次）✓ 现已挪到链接之前（`85dd3d4`），`wifi130` 是第一个真正带上新模块的镜像 ✓
