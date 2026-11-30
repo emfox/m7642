@@ -10218,3 +10218,38 @@ mt76_mcu_get_response ← mt76_mcu_skb_send_and_get_msg ← __m7642_mcu_send_msg
 **下一步**：对照厂方 `wlanDownloadFW` 之后的握手（`wlanCheckWifiFunc` 轮询 `CONN_CFG_ON_BASE+0x140`）
 与我们的 `mt7615_mcu_fw_start`/`mt7615_mcu_init` 时序，重点看"固件 ready"到底以什么为判据、
 以及我们是否在下载后**立刻**发了命令（厂方在下发前会先 `HAL_WIFI_FUNC_READY_CHECK` 轮询最多 5 s）✓
+
+## 2026-12-01 05:4x：★★ **`ip link set wlan0 up` 成功**（目标的第一段达成）—— 三处"自己人"挡路
+
+干净启动 + 下面四条设置后：
+
+```
+up_rc=0    flags=0x1003 (IFF_UP|BROADCAST|MULTICAST)
+mstar: mt7615_start: set_pm skipped
+mstar: mt7615_start: set_mac_enable -> 0        ← MCU 真的回了
+mstar: mt7615_start: set_chan_info -> 0 (done)
+```
+
+| 必须做的 | 为什么 |
+|---|---|
+| 厂方 `bRequest=0x04 / wValue=0 / wIndex=1` 上电请求（`mstar_wifi_power_on`） | 不发 ⟹ 固件 `Wifi ASSERT … EMI Wakup Fail` ⟹ MCU 全程哑 ✗ |
+| `skip_protection=1` | `PROTECT_CTRL(0x3eed)` 没人答，20 s 卡死 start ✗ |
+| `skip_set_pm=1` | `PM_STATE_CTRL(0x7ed)` 没人答；**两处**调用（`mt7615_mcu_ctrl_pm_state` 与 `mt7615_start` 里的直接调用）都要跳 ✓ |
+| `start_scan=0`（默认） | **我们自己**在 `mt7615_start` 里注入的 1188 字节 legacy 扫描，发完 MCU 就哑 ✗ |
+
+⟹ 之前几轮"MCU 下载完就不应答"的真凶之一就是**我们自己的扫描注入**（`mt7615_start` 里那段），
+不是固件有问题 ✓
+
+## 2026-12-01 05:5x：扫描能跑、但**一个 BSS 都报不出来**（下一步）
+
+| 观察 | 数据 |
+|---|---|
+| `iw dev wlan0 scan` | **rc=0**（完成），`BSS` 行 **0** 条 ✗ |
+| 扫描过程 | 驱动正常逐信道跳：`5765→5785→5805→5825→2412`，每跳 ~320 ms ✓ |
+| 不扫描时收帧 | `mstar: rx ok len=390/393/447/709`（beacon 级、`fill_rx` 返回 0 并交给 `mt76_rx`）✓ |
+| **扫描期间**收帧 | `dmesg -C` 后清空再扫，`rx ok`/`fill_rx` 计数 **0** ✗ |
+| 单信道扫（`freq 2412`） | 同样 rc=0、0 BSS、0 帧 ✗ |
+
+⟹ RX 在**扫描窗口内完全停**（不是在跳信道时偶尔漏几帧）⟹ 下一步查
+`mt7615_firmware_offload()` 为真还是假：若为假则走 **sw-scan**，而 sw-scan 依赖驱动在每次
+`set_channel` 后继续收帧；若为真则应走 **hw_scan**（固件扫、驱动只收结果）✓
