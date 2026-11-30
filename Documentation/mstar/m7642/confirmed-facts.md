@@ -10170,3 +10170,51 @@ frag8  <ASSERT> ../wifi/cus
 我们**从没发过**；功能没上电 ⟹ 固件跑不起来、EMI 唤不醒 ⟹ 与观测完全吻合 ⟹
 下一发在 `mt7663u_probe` 里补这条请求（数值先在 `ref/vendor-wifi` 的 `wlan_mt76x3_usb.ko`
 里反汇编确认，别猜）。
+
+## 2026-12-01 05:3x：★ 补上厂方"WiFi 上电"请求后，固件不再 assert —— 但 **MCU 下载完就不应答命令**
+
+### 厂方那条请求（反汇编 `wlan_mt76x3_usb.ko` 得到，不是猜的）
+
+`halWakeUpWiFi`（符号地址 0xa3060）里：
+
+```
+w3 = 0x4    ; bRequest      = 4
+w2 = 0x40   ; bRequestType  = OUT | VENDOR
+w4 = 0x0    ; wValue        = 0      (上电；1 = chip reset)
+w5 = 0x1    ; wIndex        = 1
+len = 0
+```
+
+⟹ 在 `mt7663u_probe` 里补 `mt76u_vendor_request(dev, 0x04, OUT|VENDOR, 0, 1, NULL, 0)`
+（开关 `mstar_wifi_power_on`，默认开）✓
+
+### 结果（`wifi140` 起）
+
+| 指标 | 补之前（`wifi139`） | 补之后（`wifi140`+） |
+|---|---|---|
+| 固件 `Wifi ASSERT: … EMI Wakup Fail` coredump | 1 次/每次启动 ✗ | **0 次** ✓ |
+| `failed:-110` | 8–16 | **0** ✓ |
+| `mcu_init ok` | 有 | 有 |
+| 之后能否 `ip link set wlan0 up` | 卡 20 s+ 超时 | **仍然卡** ✗ |
+| MCU 应答统计 | — | `mcu send` **648** 条 vs `mcu rsp` **7** 条 ✗ |
+
+卡住的位置（`/proc/<pid>/stack` 直接读出来的，逐层往后挪）：
+
+```
+mt76_mcu_get_response ← mt76_mcu_skb_send_and_get_msg ← __m7642_mcu_send_msg
+  ← mt76_connac_mcu_set_pm      ← mt7615_mcu_ctrl_pm_state  ← mt7615_start   (skip_set_pm 未生效时)
+  ← mt76_connac_mcu_set_mac_enable (0x46ed)                  ← mt7615_start   (drop_set_pm=1 之后)
+```
+
+⟹ **不是某一条命令的问题**：下载完成后的**所有**固件级命令（`0x3`、`0x47ed`、`0x46ed`、`0x7ed`、`0x3eed`）
+一律无应答 ⟹ 固件没有真正进入工作状态 ✓
+
+### 顺带修掉的两个自己的 bug
+
+* `skip_set_pm` 的注释写着"2 s 预算"，代码里 `old` 取了却**从没设过** `mcu.timeout` ⟹ 每次还是干等 20 s ✗
+  现已真的设成 `2 * HZ`；另加 `drop_set_pm`（彻底不发）✓
+* `build-image.sh` 的模块复制顺序（见下）✓
+
+**下一步**：对照厂方 `wlanDownloadFW` 之后的握手（`wlanCheckWifiFunc` 轮询 `CONN_CFG_ON_BASE+0x140`）
+与我们的 `mt7615_mcu_fw_start`/`mt7615_mcu_init` 时序，重点看"固件 ready"到底以什么为判据、
+以及我们是否在下载后**立刻**发了命令（厂方在下发前会先 `HAL_WIFI_FUNC_READY_CHECK` 轮询最多 5 s）✓
