@@ -10367,3 +10367,36 @@ RX 环；每来一次就少一个，最终 RX 完全停 ⟹ 与我们看到"先�
 
 **下一步（下一轮第一件事）**：把 `-EPROTO`（以及其它可恢复错误）改成"记一次、然后重新提交这个 URB"，
 而不是直接 return；判据：连续扫 10 次，`rx ok`/`rx urb` 计数持续增长、`BSS` 每次 ≥1 ✓
+
+## 2026-12-01 06:4x：★★ 丢帧真因 = `phy->chfreq` 与帧里的信道号不一致（现在归零）；**关联动作已经发出**
+
+上一轮的"RX 会停"判断是**错的**（URB 一直健康：`census ok=4000 eproto=0 timeout=0 other=0`）✗
+真正的丢帧点是 `mt7615_mac_fill_rx()` 第 516 行：
+
+```c
+if (!mt7615_firmware_offload(dev) && chfreq != phy->chfreq)
+	return -EINVAL;          /* 120 次/一轮扫描 */
+```
+
+`phy->chfreq` 原来取自寄存器 `MT_CHFREQ`，实测 **`reg=36` 而实际信道是 1** ✗ —— 寄存器给的是**过期值**，
+于是每一帧的 `chfreq` 都对不上、全被丢掉（beacon 恰好是 453 字节那类帧）✓
+改成**按 chandef 的 `hw_value`** 填（开关 `chfreq_from_reg`，默认关）：
+
+| 指标 | 修前 | 修后 |
+|---|---|---|
+| `fill_rx EINVAL` | 120 / 一轮扫描 | **0** ✓ |
+| 一次扫描的 BSS | 2（且越扫越少） | **5** ✓ |
+| 连续扫描 | 2 → 2 → 0 | 5 → 5 → 1 → 0（前两次稳定）|
+
+### 关联已经发出（下一步就是"AP 不回 AUTH"）
+
+`wpa_supplicant`（`zzz` / `zcbm2616`… 实为 `zcbm2576`）现在会：
+
+```
+wlan0: SME: Trying to authenticate with 68:dd:b7:0c:83:3b (SSID='zzz' freq=2412 MHz)
+BSSID 68:dd:b7:0c:83:3b ignore list count incremented to 2, ignoring for 10 seconds
+wlan0: SME: Trying to authenticate with 80:ae:54:bd:64:4a (SSID='zzz' freq=2412 MHz)
+```
+
+⟹ **AUTH 帧发出去了**，但 AP 不回（超时进 ignore list）✗ ⟹ 下一步查管理帧发送
+（速率/格式/加密位）或 AP 侧的响应是否根本没被我们的 RX 收上来 ✓
