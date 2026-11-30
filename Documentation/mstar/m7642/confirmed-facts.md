@@ -10280,3 +10280,35 @@ mt7615-common: skip_set_pm=1 skip_protection=1 legacy_scan=1
 1. **弄清 `dev->fw_ver`**（现在被判成 ≤ V2，所以 offload 为假）：打印它，看是不是我们的版本解析把它判低了；
    若固件确实是 V1/V2，就走第 2 条；
 2. **修 sw-scan 期间不收帧**：对照厂方 sw-scan（或让 `set_channel` 之后重新武装 RX 队列）✓
+
+## 2026-12-01 06:1x：★ 扫描收不到 BSS 的根因锁定 —— **换一次信道，RX 就死**
+
+干净启动（`wifi152`：rebb 固件 + sw-scan + 已知可用的那组开关）实测：
+
+| 步骤 | 结果 |
+|---|---|
+| `ip link set wlan0 up` | `up=0`、`flags=0x1003` ✓ |
+| 不扫描时收帧 | `rx ok` 计数 **9**（390–709 B，`fill_rx` 通过）✓ |
+| 手动 `iw dev wlan0 set channel 6` 之后 | 仍有帧（`rx=9` 未归零）—— 单次换信道不致死 |
+| **扫描**（`iw scan freq 2412`，只需设一次同一信道） | `dmesg -C` 后 **`rx=0`**、`BSS=0`、`rc=0` ✗ |
+| 扫描日志 | `mstar: set_channel 2412 MHz …` 出现，之后**再也没有 `rx ok`** ✗ |
+
+⟹ 扫描路径（mac80211 sw-scan）里的 `set_channel` 之后 **RX 整个停**，所以扫描"完成"但 0 个 BSS ✓
+⟹ 这就是"扫描收不到 AP"的根因（不是射频、不是固件、也不是关联阶段）✓
+
+**待查**：`mt7615_set_channel` 里哪一步把 RX 停了 —— 重点看
+`mt76_connac_power_save_sched`/PM 与 `mt7615_mcu_set_chan_info` 之后是否需要**重新武装 RX 队列**
+（厂方 `asicSetChannel` 之后会重开 RX）✓
+
+## 2026-12-01 06:0x：offload 固件（固件扫描）这条路：**patch 加载成功但回落判错**
+
+* 上游用 **文件名** 决定 offload：`mt7663pr2h.bin` + `mt7663_n9_v3.bin` ⟹ `fw_ver = V3` ⟹
+  `mt7615_firmware_offload()` 真 ⟹ `hw_scan` 走固件扫描 ✓（`fw-official/` 里正好有这两个文件）
+* 但固件是在 **initramfs 阶段**加载的（`/init` 跑 `load-wifi.sh` 时还没 `switch_root`）⟹
+  把文件放到 `/data` 的 Debian 树里**没用** ✗，必须放进 `initramfs-mt76/lib/firmware/mediatek/` ✓
+  （已放，`wifi151` 起镜像里就有）
+* 实测 `wifi151`：`mediatek/mt7663pr2h.bin not found, switching to mt7663pr2h_rebb.bin` →
+  回落加载拿到 **`-11 (EAGAIN)`**（`EAGAIN` 在 `mt7615_load_patch` 里是"**ROM 已经打过 patch、不需要再打**"）
+  ⟹ 我们把它当失败，`__mt7663_load_firmware` 返回 -11 ⟹ `mcu_init` 失败 ⟹ **没有 `wlan0`** ✗
+  ⟹ **下一发要改的**：`mt7663_load_rom_patch` 里把 `-EAGAIN` 当成功（并据 selected_rom 选 n9 变体）✓
+* 另外把 `prefer_offload_fw=0` 写进开机参数后（`wifi152`）回到"能用"的状态（wlan0 up + sw-scan）✓
