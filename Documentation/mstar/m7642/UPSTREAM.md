@@ -8306,3 +8306,41 @@ image up7 md5  FAIL  missing != 45525a459c6f005d29c49340a9a70f7a
 2. 刷**基线镜像**（`up7` ✓）验证仪器：`M764` + `Run /init as init process` ✓
 3. 刷**基线 + 仅 `/init` 改动**（默认为关 ✓）验证仪器仍能跑 ✓
 4. 只有第 3 步通过，才在 bootargs 里加 `m7642_debian_root=1` 做那次实验 ✓
+
+### 139.8 安全版实现（已完成，未刷机）
+
+`/init` 里**删掉了 `switch_root`** ✗（`grep -c switch_root init.c` = **0** ✓），
+改成 `m7642_debian_root=1` 开启的**子进程 chroot 探针**：
+
+```c
+	if (cmdline_has("m7642_debian_root=1")) {
+		pid_t dp = fork();
+		if (dp == 0) {
+			/* 挂 /data（20×1 s 重试）→ bind /proc /sys /dev 进目标 */
+			fd = open("/trace-debian", O_WRONLY|O_CREAT|O_TRUNC, 0644);
+			dup2(fd, 1); dup2(fd, 2);
+			if (chroot("/data/local/root") == 0 && chdir("/") == 0)
+				execl("/bin/sh", "sh", "-c",
+				      "PATH=/usr/sbin:/usr/bin:/sbin:/bin;"
+				      " echo CHROOT_OK; cat /etc/debian_version;"
+				      " uname -m; dpkg --print-architecture;"
+				      " ls -l /usr/sbin/iw /sbin/wpa_supplicant /bin/nc /sbin/init", NULL);
+			_exit(127);
+		}
+	}
+```
+
+⟹ **PID 1 始终是 busybox init** ✓ ⟹ 无论 Debian 用户空间好坏，仪器都活着 ✓
+⟹ 默认（无该 bootargs）**一行都不执行** ✓ ⟹ 与已验证镜像行为一致 ✓
+⟹ 结果写 `/trace-debian`（ramfs ✓）⟹ 从 shell 里 `cat` 即可 ✓
+
+源码已入库（`initramfs/init.c` ✓，提交见 git log）。
+
+### 139.9 板子救回后的阶梯（更新）
+
+| 步 | 镜像 | 期望 |
+|---|---|---|
+| 1 | 归档基线 `up7`（需先从 tag 重建 ✗ 我删了 ✗） | `M764` + `Run /init as init process` ✓ |
+| 2 | 基线 + 本 `/init`（**默认关**） | 与第 1 步**完全一样** ✓ |
+| 3 | 第 2 步 + bootargs `m7642_debian_root=1` | shell 仍在 ✓，`cat /trace-debian` 有 `CHROOT_OK` ✓ |
+| 4 | 只有第 3 步 OK 之后，才讨论"真的 switch_root" | 那时再单独改、单独验 ✓ |
