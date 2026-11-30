@@ -35,7 +35,7 @@ done
 grep -qx "# CONFIG_STRICT_DEVMEM is not set" "$K/.config" || { echo "ABORT: STRICT_DEVMEM is on"; exit 1; }
 grep -q '^CONFIG_INITRAMFS_SOURCE="' "$K/.config" || { echo "ABORT: no built-in initramfs"; exit 1; }
 
-echo "== [1/3] dtbs   (must be a separate make: the built-in DTB is .incbin'ed"
+echo "== [1/4] dtbs   (must be a separate make: the built-in DTB is .incbin'ed"
 echo "          via arch/arm64/kernel/m7642-dtb.o, and a combined make races)"
 # The .incbin'ed DTB only picks up a new .dtb when this object is rebuilt, and
 # make does not notice the dependency - so delete it unconditionally.  Cost of
@@ -46,18 +46,15 @@ rm -f "$K"/arch/arm64/boot/dts/mstar/*.dtb
 make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
 	-j"$(nproc)" dtbs 2>&1 | tail -5 || { echo "ABORT: dtbs failed (a stale .dtb would be embedded silently)"; exit 1; }
 
-echo "== [2/3] vmlinux Image"
-make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
-	-j"$(nproc)" vmlinux Image 2>&1 | tail -3
-
-# Modules have to be built and copied into the initramfs *here*, because the
-# initramfs only holds a snapshot of them: `make vmlinux Image` does not touch
-# *.ko, and nothing used to copy the fresh ones in.  Cost of forgetting
+# Modules have to be built and copied BEFORE the vmlinux link: the initramfs is embedded during
+# that link, so a copy made afterwards only reaches the *next* image (measured
+# 2026-12-01: two builds in a row ran the previous module build, which silently
+# undid a driver change).  Cost of forgetting
 # (2026-11-30): a driver change was built, an image was flashed, the box booted
 # the old module, and the run "proved" the change had no effect.
 INIRD=$(sed -n 's/^CONFIG_INITRAMFS_SOURCE="\(.*\)"/\1/p' "$K/.config")
 if [ -n "$INIRD" ] && [ -d "$INIRD" ] && grep -qx 'CONFIG_MODULES=y' "$K/.config"; then
-	echo "== [2b/3] modules -> $INIRD/lib/modules"
+	echo "== [2/3] modules -> $INIRD/lib/modules"
 	make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
 		-j"$(nproc)" modules 2>&1 | tail -3
 	MDIR=$(ls -d "$INIRD"/lib/modules/* 2>/dev/null | head -1)
@@ -69,6 +66,10 @@ if [ -n "$INIRD" ] && [ -d "$INIRD" ] && grep -qx 'CONFIG_MODULES=y' "$K/.config
 	echo "   $n modules copied (were stale snapshots before)"
 fi
 
+echo "== [3/4] vmlinux Image"
+make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
+	-j"$(nproc)" vmlinux Image 2>&1 | tail -3
+
 IMG=$K/arch/arm64/boot/Image
 python3 - "$IMG" <<'PY'
 import sys
@@ -77,7 +78,7 @@ assert d[:2]==b'MZ', "Image is not a bare arm64 Image (container-in-container?)"
 print("   Image %d bytes, bare arm64 ok" % __import__('os').path.getsize(sys.argv[1]))
 PY
 
-echo "== [3/3] hand-over container"
+echo "== [4/4] hand-over container"
 PANIC=$(awk '$3=="panic"{print $1}' "$K/System.map" | head -1)
 [ -n "$PANIC" ] || { echo "ABORT: no panic symbol"; exit 1; }
 POFF=$(python3 -c "print(hex(int('$PANIC',16) - $KI_VADDR))")
