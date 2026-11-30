@@ -9750,3 +9750,34 @@ arm64
   `grep -c " $R/" /proc/mounts` == 0 ✓
 * 另一条小坑：`chroot` 里 `uname -m` 打出 `armv8l`（Android 用户空间是 32 位、personality 被继承）✗
   ⟹ **体系判据用 `dpkg --print-architecture` = `arm64`** ✓；我们的 `/init` 探针（64 位）打出 `aarch64` ✓
+
+## 2026-11-30 20:1x：阶梯第 7 步成立 —— Debian 的 `/sbin/init` 原型跑起来了
+
+脚本：`/data/local/root/sbin/init.m7642`（源在 `~/coding/m7642-build/debian-arm64/init.m7642`）。
+做法是**不刷机、不动 PID 1**：在我们的 initramfs shell 里用另一个端口试跑它，再从外面连进去看：
+
+```sh
+# 板上（我们的内核 shell，root）
+chroot /data/local/root /bin/sh -n /sbin/init.m7642          # 语法 rc=0 ✓
+busybox setsid env PORTS=2325 chroot /data/local/root /bin/sh /sbin/init.m7642 > /tmp/init-test.log 2>&1 < /dev/null &
+# 主机
+printf "sh -c 'cat /etc/debian_version; …'\n" | nc -q 15 192.168.10.61 2325
+```
+
+实测输出（2325 上就是 **Debian 的 shell**）：
+
+```
+Linux m7642-debian 7.3.5+ #338 …            ← 主机名被 init 设成 m7642-debian ✓
+13.8                                        ← debian_version ✓
+iw version 6.9                              ✓
+-rwxr-xr-x /usr/sbin/sshd  592664           ✓
+apt 3.0.4 (arm64)                           ✓
+gcc: not found                              （没装 build-essential，按需）
+```
+
+* **PID 1 始终是 `/init`（busybox）** ✓ ⟹ 试跑不会破坏仪器 ✓
+* 板上 busybox **没有 `nohup`** ✗、**有 `setsid`** ✓ ⟹ 后台化用 `busybox setsid`
+* `socat TCP-LISTEN:$p,fork,reuseaddr EXEC:/bin/sh,pty,setsid,stderr` 给的是**带 pty 的 shell** ✓
+  （`netcat-openbsd` 没有 `-e`，所以用它）；`can't access tty; job control turned off` 是
+  从**外层** nc 打进来的第一行，正常 ✓
+* 收尾：`kill <socat pid>`；**别用 `pkill -f init.m7642`**（会把自己那条命令也算进去）✗
