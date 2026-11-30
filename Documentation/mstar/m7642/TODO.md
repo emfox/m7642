@@ -26,21 +26,34 @@
 > （那时 PID 1 变成 `/bin/sh /sbin/init.m7642`）。**删掉标记 + 切一次插座，就回到"探针模式"**。
 > ⚠️ **要进我们的内核，必须先 `dd` 镜像进 recovery 槽**（Android 起来后 recovery 槽会被恢复成原厂）。
 
-## 1 ★ 下一步（阶梯第 9 步）：WiFi —— 但先解决 `iw`/`ip` 的 netlink 挂死
+## 1 ★ 下一步：两条线各剩一件事
 
-**现在的板子**：跑 Debian 13.8（PID 1 = Debian init），要回 Android 就**切插座**（BCB 已清）；
-要回 Debian 就 `tools/host/run-image.sh wifi120`（标记文件已 armed）。
+### A. 通道与纪律（刚立好，先用它）
 
-**先做的两件（按顺序）**：
+* **进 Debian 就用 ssh**：`ssh -F /dev/null -i ~/coding/m7642-build/keys/id_m7642 root@192.168.10.61`
+  （`-F /dev/null` 必须带；`scp` 同一套参数）✓
+* **`tools/host/tvsh.sh` 是 adb 版**，**不要覆盖**（preflight / clear-bcb / set-env-rec 都在调）；
+  Debian 侧的 nc 工具叫 `tools/host/debsh.sh` ✓
+* **不要在我们的内核里 `apt`** ✗ —— 实测 >10 min 不返回，随后系统半死（`ping` 通、sshd 卡 banner、
+  2323 不回话）⟹ 装包走**主机 `mmdebstrap --include`** 或 **Android 的 chroot** ✓
+* 模块迭代不需要刷镜像：`rmmod/insmod`（板上 busybox 的 `insmod` 可用：`/vendor/bin/busybox insmod`），
+  或 push 到 `/data/local/kmods` 后重启（`load-wifi.sh` 已优先用那里）✓
 
-1. **`ip link show` / `iw dev` 会挂死** ✗（`ip -V` 正常、`/proc/net/dev` 正常、`timeout 5` 都救不回来）
-   ⟹ 先判是**内核 rtnl dump** 的问题还是 **iproute2 6.15 与 7.3.5 的兼容**问题：
-   * 内核侧：`CONFIG_NETLINK_DIAG`/rtnl 相关先静态查；用 `/proc/net/*` 当对照（已经能读）
-   * 用户侧：`apt-get install net-tools` 走 ioctl（`ifconfig`），或 `busybox ip`（Android 那个是 32 位）
-   * 判据：任一条能给"接口列表"就算通了；**别在挂着的时候判"WiFi 不行"**
-2. **WiFi 的 `0x9830` 超时**（§4）：`usbmon` 对比厂方（`CONFIG_USB_MON` 已编进 `wifi118`/`wifi120`）
+### B. WiFi（第 9 步）：真因不再是"某个寄存器"，而是 **ep0 整条死掉**
 
-**然后**：`iw dev wlan0 scan`（那时 `wlan0` 得先在 `/proc/net/dev` 里出现 —— 这一发没有 ✗）
+实测链（`wifi123`）：`mt7615_start: mcu_init ok` → MCU 事件正常 → **`Message 00003eed (seq 7) timeout`**
+→ 厂方 1188 B 扫描请求发出（`send ret 0`）→ **之后 ep0 上读(0x63)/写(0x66) 全部 -110**
+（off `0x2010/0x20fc/0x22f0/0x234c/0x1140/0x9830`）⟹ `wlan0` 恒为 DOWN、`iw scan` 报 `Network is down`
+
+厂方对照（子代理读 MT7663_AARCH 源码）：**USB 侧只有 1 次重试，失败就整芯片复位**
+（`GL_RESET_TRIGGER`）；且厂方**从不访问 0x9xxx**（0x9830 只可能是把 PCIe 的 PLE 窗口 0x8000
+用在 USB 设备上算出来的）✓
+
+⟹ 下一发要回答的两个问题（按代价排序）：
+1. `0x3eed` 是什么命令、为什么没人回（查 `mt76_connac_mcu` 的 CID 表 + 我们发的内容）
+2. ep0 死了以后**为什么我们不复位**（厂方是 `usb_reset_device`/整芯片复位；我们是永远重试）
+
+**不要**再花时间调 `0x9830` 那个地址本身 ✗
 
 <details><summary>已完成的第 5、6 步（留作复现）</summary>
 
@@ -69,7 +82,7 @@ printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323      # CHROOT_OK / 13
 | 6 | 装 `sysvinit-core openssh-server iw wpasupplicant netcat-traditional socat`（**主机 `--include` 打进 rootfs**，板上零网络） | `iw 6.9`/`wpa_supplicant`/`nc`/`init`/`sshd` 可见 | ✅ 20:0x |
 | 7 | `/data/local/root/sbin/init.m7642`（挂 proc/sys/dev/pts/run + socat 开 shell） | 试跑后 2325 上是 Debian shell（`13.8`/`iw 6.9`/`apt`） | ✅ 20:1x |
 | 8 | `/init` 标记文件门 → `switch_root` 进 `/data/local/root` | PID 1 = Debian init、`/` = `mmcblk0p26`、2323 是 Debian shell | ✅ 20:3x（`wifi120`） |
-| 9 | WiFi：`iw dev wlan0 scan` | 扫到 AP | ⬜ 先解 `ip`/`iw` 的 netlink 挂死（§1）+ §4 的超时 |
+| 9 | WiFi：`iw dev wlan0 scan` | 扫到 AP | ⬜ `wlan0` 仍 DOWN：ep0 在 `0x3eed` 超时后整条死掉（§1·B） |
 
 ## 3 电源/刷机的硬规矩（今天一整天换来的；`RULES §2/§6` 之外的补充实测）
 
