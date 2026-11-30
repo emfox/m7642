@@ -9832,3 +9832,14 @@ PRETTY_NAME="Debian GNU/Linux 13 (trixie)" ✓   sshd 在跑 ✓   socat 3 个 �
 但 `ip link show`、`ip -o -4 addr show`、`iw dev` **一律无输出、不返回**（连 `timeout 5` 都不回）✗
 ⟹ **第 9 步（`iw dev wlan0 scan`）会先撞上这个**；先查内核 netlink/rtnl dump（或换 `net-tools`
 的 ioctl 路线）再谈扫 AP ✓。另：这一发 `/proc/net/dev` 里**没有 `wlan0`**（WiFi 测试仍在 §4 那个超时上）✓
+
+## 2026-11-30 20:3x：**在 switch_root 模式下，`run-image.sh` 报 `NO RETURN` 是预期**
+
+`wifi120` 那一发（标记 armed）：`slot head verified` → `adb reboot recovery` → 设备正常掉线 →
+`== NO RETURN after 200s` ✓，而板子**已经稳定跑在 Debian 里**（uptime 152 s → 215 s 连续增长、
+2323 是 Debian shell、`13.8`）✓
+
+原因：`switch_root` 之后**不再有交接**（`sw_reset` 那段永远走不到）⟹ `run-image.sh` 等的
+"回 Android" 永远不会发生 ✗。⟹ **这一模式下别把 `NO RETURN` 当失败** ✓（与 `RULES §7`
+"NO RETURN 不构成结论"同向：这里它是**模式的签名**，不是证据）。
+判据改成：**2323 上 `cat /etc/debian_version` + `cat /proc/1/cmdline`** ✓
