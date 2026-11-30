@@ -10497,3 +10497,39 @@ v1 bss=6  v2 bss=6  v3 bss=0  v4 bss=0      ← 前两轮好、之后归零（�
   也就是说厂方在 TX 卡住时**复位整颗芯片**，而不是复位端点）✓
 ⟹ 下一轮：把"卡住 ⟹ 走一次厂方式的 chip reset（`0x04/1/1`）"作为恢复手段试一次；
    或者查设备侧 TX 环（`MT_UDMA_TX_QSEL` / `MT_TX_RING` 的 credit）是否需要周期性补充 ✓
+
+## 2026-12-01 07:1x：★★★ **关联 + 4 次握手都成功了** —— mgmt 队列必须走 `MT_EP_OUT_HCCA`
+
+### 根因：mgmt 队列被塞进 BE 端点，设备只消费 5 帧就停
+
+`mt76u_ac_to_hwq()` 的 `case 0x7663` 分支里**没有**给 `MT_TXQ_PSD`（mgmt）单独分配端点
+（其它芯片的 case 都有 `qid == MT_TXQ_PSD ? MT_EP_OUT_HCCA : ...`）⟹ mgmt 帧全挤在 BE 端点上 ✓
+
+实测（`wifi160`）：`tx done` 只有 **5** 次（`status 0 len 296`），之后 bulk-OUT 永远不完成、
+`tx_free` 事件一条不来（`mt7615_mac_tx_free` 从未被调用）、`queue 4` 越堆越多 ✓
+
+改成 mgmt 走 **`MT_EP_OUT_HCCA`**（开关 `mgmt_on_hcca`，默认开，`wifi161`）：
+
+| 指标 | 改前（`wifi160`） | 改后（`wifi161`） |
+|---|---|---|
+| `tx done` 次数 | **5** | **24** ✓ |
+| `wpa_supplicant` | `Trying to authenticate` 后进 ignore list ✗ | **`Associated with 68:dd:b7:0c:83:3b`** ✓ |
+| 4 次握手 | — | **`WPA: Key negotiation completed [PTK=CCMP GTK=CCMP]`** ✓✓ |
+| 扫描 | 6–13 个 BSS | 13 个 BSS ✓ |
+
+### 紧接着的问题：握手完成后 1 秒内**自己断开**
+
+```
+wlan0: CTRL-EVENT-CONNECTED - Connection to 68:dd:b7:0c:83:3b completed
+wlan0: WPA: Key negotiation completed [PTK=CCMP GTK=CCMP]
+wlan0: CTRL-EVENT-DISCONNECTED bssid=… reason=4 locally_generated=1
+wlan0: CTRL-EVENT-SSID-TEMP-DISABLED … reason=CONN_FAILED
+```
+
+`reason=4`（disassociated due to inactivity）+ `locally_generated` ⟹ **我们自己这边判定链路丢了** ✓
+最可能的原因与本轮已确认的事实一致：**固件从不发 `tx_free`/TX 状态事件**
+（`mt7615_mac_tx_free` 一次都没被调用）⟹ mac80211 收不到 null-data/数据的 TX 状态 ⟹ 触发连接监控断开 ✓
+
+**下一轮**：把 TX 状态打通 —— 先确认 TXS 包到底走哪条队列（MAIN 还是 MCU），
+必要时在 MCU 队列的接收路径里把 `PKT_TYPE_TXS` 转给 `mt7615_mac_tx_free` ✓
+判据：`iw dev wlan0 link` 保持 `Connected`，并且能跑 DHCP 拿到 IP ✓
