@@ -9925,3 +9925,18 @@ scp ... root@192.168.10.61:/root/                              # 传文件也用
 * Debian 里只做**读与小写**（shell、`iw`、编译小文件都行）；**大批量写/apt 不在这里做** ✗
 * 这同时说明：`0x9830` 那条 WiFi 线**别指望在 Debian 里靠重新加载模块迭代**——
   `insmod/rmmod` 需要 `kmod`，而装 `kmod` 就要 apt ⟹ 死循环。要么预先打进 rootfs，要么用 Android 侧装
+
+## 2026-11-30 21:5x：这套 trixie 树里**没有 `insmod`/`rmmod`**（`kmod` 没装）
+
+实测（ssh 进 Debian）：`/sbin/insmod`、`/usr/sbin/insmod`、`/sbin/rmmod` **都不存在** ✗
+（minbase 不带 `kmod`），所以"运行时换模块"这条路在**没有 kmod 的树**上走不通 ✗
+
+两条可行替代：
+* **板上的 busybox 已经能 `insmod`**：`/vendor/bin/busybox insmod <ko>`（32 位 ARM，
+  内核有 `CONFIG_COMPAT` ✓ —— initramfs 的 `load-wifi.sh` 一直就是这么加载的）✓
+  把 Android 的 `/vendor/bin/busybox` 拷进树里即可（`cp /system/bin/../vendor/bin/busybox` 或 adb push）
+* **下次打 rootfs 时把 `kmod` 加进 `--include` 列表**（推荐；同时把 `make`/`gcc` 按需加）
+  ⟹ 以后的 `--include` 至少是：
+  `sysvinit-core,openssh-server,iw,wpasupplicant,netcat-traditional,socat,iproute2,iputils-ping,ca-certificates,bash,kmod`
+
+⚠️ 但注意上一条：**往这棵树上 `apt install` 会把机器写死** ⟹ 只能**在主机重打 rootfs** 时加包 ✓

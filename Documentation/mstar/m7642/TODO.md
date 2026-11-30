@@ -36,8 +36,10 @@
   Debian 侧的 nc 工具叫 `tools/host/debsh.sh` ✓
 * **不要在我们的内核里 `apt`** ✗ —— 实测 >10 min 不返回，随后系统半死（`ping` 通、sshd 卡 banner、
   2323 不回话）⟹ 装包走**主机 `mmdebstrap --include`** 或 **Android 的 chroot** ✓
-* 模块迭代不需要刷镜像：`rmmod/insmod`（板上 busybox 的 `insmod` 可用：`/vendor/bin/busybox insmod`），
+* 模块迭代不需要刷镜像：`/vendor/bin/busybox insmod`（**树里没有 `insmod`/`kmod`**，这条是硬约束），
   或 push 到 `/data/local/kmods` 后重启（`load-wifi.sh` 已优先用那里）✓
+* **下次打 rootfs 时 `--include` 里要加 `kmod`**（还要 `gcc` 就一起加）—— 但只能主机重打，
+  在板上 `apt` 会写死机器 ✗
 
 ### B. WiFi（第 9 步）：真因不再是"某个寄存器"，而是 **ep0 整条死掉**
 
