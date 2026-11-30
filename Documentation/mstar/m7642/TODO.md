@@ -8,92 +8,43 @@
 > ｜镜像台账 [BASELINES.md](BASELINES.md)｜逐轮记录 [UPSTREAM.md](UPSTREAM.md)
 > （**§136–§143 = 当前任务线**）｜路径与工具 [paths.md](paths.md)｜文档索引 [index.md](index.md)
 
-## 0 现在在这里（2026-11-30 20:0x 实测）
+## 0 现在在这里（2026-12-01 07:4x 实测，停在这里）
 
 | 项 | 状态 |
 |---|---|
-| 板子 | ✅ 活着，跑 `m7642-wifi120.img`（`#339`，从 **`linux-735-net`** 建），shell 在 **2323/2324** |
-| 板子 IP | `192.168.10.61`；主机 `192.168.10.100` |
-| `preflight.sh` | ✅ 全 PASS（`OK -- safe to flash`） |
-| env（`recoverycmd`/`stagecmd`） | ✅ 已恢复；`tvstate` 0 MISMATCH |
-| BCB | ✅ 干净；`/init` 每次开机自动清（先等 30×1 s 等分区节点）∴ 不会再锁死；**要回 Android 就切插座** |
-| `/data/local/root` | ✅ **Debian ▪ trixie 13.8 / arm64**（212 MB），`/init` 探针出 `CHROOT_OK` + `13.8`；`iw 6.9`、`wpa_supplicant`、`sshd`、`sysvinit`、`nc`、`socat` 全在 ⟹ **阶梯第 5、6 步成立** |
-| 现在跑的 | ✅ **Debian trixie 13.8 直接从 `/data` 起来**：PID 1 = `/bin/sh /sbin/init.m7642`，`/` = `/dev/mmcblk0p26`，2323/2324 是 Debian 的 shell，`sshd` 在跑 ⟹ **阶梯第 8 步成立**（`wifi120` + 标记文件） |
+| 板子 | ✅ 跑 Debian trixie（ssh 可用），镜像 **`wifi167`**（= 已知最好的一组开关，见下） |
+| 固件/MCU | ✅ 下载成功、MCU 运行、`failed:-110` **0 条** |
+| `ip link set wlan0 up` | ✅ `up=0`、`flags=0x1003` |
+| **`iw dev wlan0 scan`** | ✅ **6–13 个 AP**（`zzz` ch1 -63 dBm 等） |
+| **关联 + 4 次握手** | ✅ `wpa_state=COMPLETED`、`WPA: Key negotiation completed [PTK=CCMP GTK=CCMP]` |
+| 链路保持 | ✅ `Connected to 68:dd:b7:0c:83:3b`、`RX 1399 B (10 pkts)`、`TX 1760 B (24 pkts)`、`signal -23 dBm` |
+| **数据面（DHCP / ping）** | ❌ **`ping -I wlan0 192.168.10.1` 100% 丢、`ip neigh` 为 `FAILED`** |
 
-> 探针门槛（`initramfs/init.c`）：**`/data/local/root/bin/sh` 存在即触发**，不需要 `m7642_debian_root=1`；
-> 探针在子进程 `chroot` 跑几条命令写 `/trace-debian`（**PID 1 仍是 busybox init**）。
-> 另有**标记文件门** `/data/local/root/.m7642-switch-root`：存在 ⟹ `/init` 直接 `switch_root` 进去
-> （那时 PID 1 变成 `/bin/sh /sbin/init.m7642`）。**删掉标记 + 切一次插座，就回到"探针模式"**。
-> ⚠️ **要进我们的内核，必须先 `dd` 镜像进 recovery 槽**（Android 起来后 recovery 槽会被恢复成原厂）。
-
-## 1 ★ 下一步：两条线各剩一件事
-
-### A. 通道与纪律（刚立好，先用它）
-
-* **进 Debian 就用 ssh**：`ssh -F /dev/null -i ~/coding/m7642-build/keys/id_m7642 root@192.168.10.61`
-  （`-F /dev/null` 必须带；`scp` 同一套参数）✓
-* **`tools/host/tvsh.sh` 是 adb 版**，**不要覆盖**（preflight / clear-bcb / set-env-rec 都在调）；
-  Debian 侧的 nc 工具叫 `tools/host/debsh.sh` ✓
-* **不要在我们的内核里 `apt`** ✗ —— 实测 >10 min 不返回，随后系统半死（`ping` 通、sshd 卡 banner、
-  2323 不回话）⟹ 装包走**主机 `mmdebstrap --include`** 或 **Android 的 chroot** ✓
-* 模块迭代不需要刷镜像：`/vendor/bin/busybox insmod`（**树里没有 `insmod`/`kmod`**，这条是硬约束），
-  或 push 到 `/data/local/kmods` 后重启（`load-wifi.sh` 已优先用那里）✓
-* **下次打 rootfs 时 `--include` 里要加 `kmod`**（还要 `gcc` 就一起加）—— 但只能主机重打，
-  在板上 `apt` 会写死机器 ✗
-
-### B. WiFi（第 9 步）：★ 真因已定位到**我们自己 probe 里的端点复位**
-
-`dump_stack` 抓到的链：`mt7663u_probe` → `usb_reset_endpoint(4..9, 0x84, 0x85)` →
-`ehci_endpoint_reset` → **ClearFeature 控制传输超时(-110)** ⟹ 所谓"读 `0x9830` 超时"只是余波。
-这段是 `mt7615/usb.c:240-249` 我们加的（`mstar: one-off HIF reset in probe`），而 HANDOFF 时代的
-结论本来就是"端点不再 halt、不需要 clear_halt"。
-
-**已做**（`246ea3f`）：加 `mstar_hif_reset_in_probe` 开关、默认关 ⟹ **`failed:-110` 归零** ✓
-再往下露出来的两层也修了：`load-wifi`/`switch_root` 抢跑（`781fee9`，现在 19 个模块都加载）✓
-固件不在 Debian 树里（`-2`）⟹ scp 到 `/lib/firmware/mediatek/` 后**固件下载成功、MCU 跑起来** ✓
-
-**下一步（单变量）**：`mt76_usb.m7642_mcu_dbg=0` 关掉 MCU 事件刷屏（`eid=240` 每 3.7 ms 一条，
-把 ring 冲没了），再看 `start_firmware` / `MT7615_START` 到哪一步；对照档 = `wifi128`（`#348`）。
-
-顺带要修：`load-wifi.sh` 里 `insmod ... 2>/dev/null` 让本次启动的 19 个模块**全部静默失败**
-（`/proc/modules` 空）⟹ 去掉 `2>/dev/null`，把失败写进 kmsg。
-
-<details><summary>（旧结论，保留）</summary>
-
-### B'. 旧的描述：真因不再是"某个寄存器"，而是 **ep0 整条死掉**
-
-实测链（`wifi123`）：`mt7615_start: mcu_init ok` → MCU 事件正常 → **`Message 00003eed (seq 7) timeout`**
-→ 厂方 1188 B 扫描请求发出（`send ret 0`）→ **之后 ep0 上读(0x63)/写(0x66) 全部 -110**
-（off `0x2010/0x20fc/0x22f0/0x234c/0x1140/0x9830`）⟹ `wlan0` 恒为 DOWN、`iw scan` 报 `Network is down`
-
-厂方对照（子代理读 MT7663_AARCH 源码）：**USB 侧只有 1 次重试，失败就整芯片复位**
-（`GL_RESET_TRIGGER`）；且厂方**从不访问 0x9xxx**（0x9830 只可能是把 PCIe 的 PLE 窗口 0x8000
-用在 USB 设备上算出来的）✓
-
-⟹ 下一发要回答的两个问题（按代价排序）：
-1. `0x3eed` 是什么命令、为什么没人回（查 `mt76_connac_mcu` 的 CID 表 + 我们发的内容）
-2. ep0 死了以后**为什么我们不复位**（厂方是 `usb_reset_device`/整芯片复位；我们是永远重试）
-
-**不要**再花时间调 `0x9830` 那个地址本身 ✗
-
-<details><summary>已完成的第 5、6 步（留作复现）</summary>
+### 让 WiFi 走到这一步的四件事（缺一不可，全部已进镜像）
 
 ```sh
-# 主机（forky）：suite 是位置参数；arm64 需要 qemu binfmt（重启会丢，见 confirmed-facts）
-mmdebstrap --arch=arm64 --variant=minbase --skip=check/qemu \
-  --include="sysvinit-core,openssh-server,iw,wpasupplicant,netcat-traditional,socat,iproute2,iputils-ping,ca-certificates,bash" \
-  trixie rootfs-trixie.tar                     # 206,589,440 B / 445 s
-adb push rootfs-trixie.tar /data/local/tmp/     # 19.7 s @ 10 MB/s
-# 板上（Android, root）——**先 umount 三个挂载点再 rm -rf**（不然会删掉 Android 自己的 /dev）
-su -c 'R=/data/local/root; BB=/vendor/bin/busybox
-  $BB umount $R/dev; $BB umount $R/sys; $BB umount $R/proc
-  $BB rm -rf $R; $BB mkdir -p $R
-  $BB tar -xf /data/local/tmp/rootfs-trixie.tar -C $R; $BB sync'   # 11 s, 212 MB
-FAST=1 WAIT_S=180 tools/host/run-image.sh wifi118
-printf 'cat /trace-debian\n' | nc -q 20 192.168.10.61 2323      # CHROOT_OK / 13.8 / aarch64 / arm64
+# initramfs/etc/load-wifi.sh 里传给模块的参数
+mt7615-common: skip_set_pm=1 skip_protection=1 legacy_scan=0 prefer_offload_fw=0 mstar_hif_reset_in_probe=1
+mt76-usb:      m7642_mcu_dbg=0
 ```
 
-</details>
+1. probe 里**先发厂方的 WiFi 上电请求**（`0x04 / wValue 0 / wIndex 1`），否则固件 `EMI Wakup Fail`、MCU 全程哑；
+2. `skip_protection` / `skip_set_pm`：这两条 MCU 命令固件不答，会各卡 20 s；
+3. **mgmt 队列走 `MT_EP_OUT_HCCA`**（`mgmt_on_hcca`，默认开）——否则设备只消费 5 帧、AUTH 发不出去；
+4. **`IEEE80211_HW_CONNECTION_MONITOR`**（`conn_monitor`，默认开）——固件不发 TX 状态，否则握手后 1 s 自己拆链。
+
+## 1 ★ 下一步（就剩"数据面能通"这一件事）
+
+已在真机上排除：`URB_ZERO_PACKET`、`all_hcca`、`one_queue`（qid 2 仍只完成 4–5 帧）、端点复位。
+
+**最可能剩下的是 WTBL / 硬件密钥没装**（4 次握手是 wpa_supplicant 侧完成的，硬件侧可能没写 PTK）：
+
+1. 看 `mt7615_mac_set_key()` → `mt7615_mcu_wtbl_update()` 的返回与 `dmesg`（有没有 WTBL 失败）；
+2. `ping -I wlan0` 前后对比 `ip -s link show wlan0` 的 `TX packets / errors / dropped`；
+3. 若确认密钥没装，重点查我们跳过的 `mt7615_mcu_set_eeprom` / `skip_*` 是否连带影响 WTBL 初始化；
+4. 对照厂方 `nicSerStartTxRx`（= `halSerHifReset`）之外的 TX 侧初始化顺序 ✓
+
+**判据**：`ip neigh` 里网关从 `FAILED` 变 `REACHABLE` + `ping -I wlan0 192.168.10.1` 有回包 ✓
 
 ## 2 阶梯总表（每步都有判据）
 
