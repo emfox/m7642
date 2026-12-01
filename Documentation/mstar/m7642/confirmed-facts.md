@@ -11220,3 +11220,27 @@ WTBL 的 w5 里有固件维护的 MPDU 计数（`MT_WTBL_W5_MPDU_OK_COUNT` bits 
 ⟹ 下一步（下一轮第一件事）：
 1. 给 `mt7615_mac_set_rates()` 插桩（返回值 + 写入的 w5/w27/RIUCR 值）；
 2. 关联后把站点 WTBL 的 w4..w7 + RI UCR 全 dump 出来，与厂方 `asicSetStationRate/asicUpdateWtblRateInfo` 的期望对照 ✓
+
+## 2026-12-01 13:5x：★ **更正上一条**——MPDU 计数器不是"不动"，是被驱动清掉了
+
+上一轮据"`sta1 w5=…ok=0 fail=0` 一直不变"推断"固件没发帧"，**这条推断是错的**：
+
+* `mt7615_mac_sta_poll()` 读完 w5 的 `MPDU_OK/FAIL_COUNT` 后会用
+  `MT_WTBL_UPDATE_*_COUNT_CLEAR` **清零** ✓
+* 而 `iw dev wlan0 station dump` 里报出的 **`tx retries 10 / tx failed 4`** 正是这些计数器
+  （驱动读出来再报给 mac80211）⟹ **固件确实在计数、帧确实发了、而且重传过** ✓
+* 我们的采样（每 ~0.4 s）恰好落在清零之后，所以总读到 0 ✗
+
+⟹ 结论回到：**帧发出去了、被重传、AP 不 ACK** ✓（不是"固件没发"）
+
+### 同时确认：速率表**有**被正确编程
+
+插桩 `mt7663_usb_sdio_set_rates()`（`wifi212`）：
+
+```
+set_rates wcid=1 bw=0 probe=128 val0=128 val1=128 w5=000000e0 w27=00000000
+```
+128 = 0b10000000 → `TX_RATE_MODE=HT(2)`、`IDX=0`、`NSS=0` ⟹ **HT MCS0 1SS** ✓ 合法
+站点 WTBL `w4..w11 = 0 000000e0 80080288 00800800 08008008 00000003 00010000 0` ⟹ 速率表已写入 ✓
+
+⟹ "WTBL 速率表没写"这条也排除 ✗
