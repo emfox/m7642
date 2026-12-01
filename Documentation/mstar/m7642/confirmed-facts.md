@@ -12568,3 +12568,54 @@ q4 ep=5 hw=1 head=26 tail=26 queued=0     ← 管理队列
    就说明是这一类自动帧触发；若也不能，则固件对数据面整体关闭。
 2. 对照厂方在关联后立刻发的命令序列（`0x1d` 的真实布局、`EXT_CMD_ID_AC_QUEUE_CONTROL=0x31`），
    尤其是"AC 队列使能"这条 —— mt76 从未发送。
+
+## 2026-12-02 01:1x：★ 从反汇编解出 `0x1d` 的真实布局（不再猜），并首次看到 done 增长
+
+### 布局来源（静态、确定）
+
+`mqmFillAcQueParam` @ `0x38ce4` 每个 AC 填 **10 字节**到 `BSS_INFO+0xfc + ac*10`：
+
+```
++0  u16 cwmax = (1<<exp)-1
++2  u16 cwmin = (1<<exp)-1
++4  u16 txop   = [src+12] | [src+13]<<8
++6  u16 aifsn  = src[10] & 0xf
++8  u8  rsv    = 0
++9  u8  acm    = (src[10]>>4) & 1
+```
+
+`mqmUpdateEdcaParameters` @ `0x38d70`：`add x20, x22, #0xfc`，循环 `ac=0..3`，每次 `x20 += 0xa`，
+调用 `mqmFillAcQueParam(ac)` ⟹ **AC 顺序 = WMM ACI 0..3（BE, BK, VI, VO）**。
+其余字节：`buf[40] = bss_idx`，41/42 来自厂方 BSS_INFO 的两个标志位，43 保留。
+
+### 用它重写 `0x1d` 后的实测（单帧协议）
+
+```
+mstar: wmm_parms (0x1d) -> 0
+before: submit 33 done 33
+after : submit 39 done 34      ← 首次出现 done 增长（此前一直是 +0）
+```
+
+仍有 5 帧卡住，`m7642_txlog` 现在可读（头偏移 +68 已修正）：
+
+```
+STUCK len=116 qid=2 fc=8841 a1=68:dd:b7:0c:83:3b   ← 单播 ICMP
+STUCK len=96   qid=2 fc=8841 a1=68:dd:b7:0c:83:3b
+STUCK len=124  qid=2 fc=8841 a1=68:dd:b7:0c:83:3b
+STUCK len=96   qid=2 fc=8841 a1=68:dd:b7:0c:83:3b
+STUCK len=40   qid=2 fc=d000 a1=68:dd:b7:0c:83:3b   ← **Null data 帧**（mac80211 关联后自动发）
+```
+
+### 重要观察
+
+卡住的队列里包含 **fc=d000 的 Null 数据帧**（关联后 mac80211 必发的"我在线"帧）。
+它在提交序列里是**最后一个**，所以不是队头阻塞者；但说明固件连 Null 帧也不回收。
+
+⟹ 下一步优先级：
+1. 把 `0x1d` 的字节 41/42（厂方取自 BSS_INFO+195/+340 的两个标志）也搞清；很可能是
+   `ucWmmIndex`/`fgWmmEnable` 之类，填错会让固件认为"没有 WMM 队列"。
+2. 试 **Null 帧不发**：临时把 `IEEE80211_CONF_PS` / 关掉 mac80211 的 nullfunc（用
+   `iw dev wlan0 set power_save off` 已确认是 off，但 nullfunc 仍会发），
+   或者观察"先发 Null 再发数据"与"只发数据"的差别。
+3. 重新审视 `fc=d000`：**ToDS=0** 的 Null 帧对 STA 来说本身就是异常的（应为 0xd1/0xd4），
+   值得确认是不是我们让它以错误的方式发出。
