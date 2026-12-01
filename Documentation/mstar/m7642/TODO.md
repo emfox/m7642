@@ -49,6 +49,12 @@
   原始命令：在 Debian 里 `printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc` + 切插座
   ⟹ 90 s 回到同一内核；**只改 `wpa.conf`/脚本时不需要刷机**（LAN 驱动慢，`scp` 32 MB 要几十秒，别用在线 dd）
 
+### 2026-12-01 13:0x 新基线（`wifi204`）
+
+* **不再用假 eeprom**：`mt7663_eeprom.bin` 已删除 ⟹ 驱动读芯片 efuse ⟹
+  **MAC = `b8:ab:62:09:23:7c`（真）**、校准也是芯片的 ✓
+* `mt7615_mcu_set_eeprom()` 仍然**不能调**（一调就打死 MCU：`0x21ed`/`0x46ed` timeout）⟹ 保持 skip ✓
+
 ### 已排除（都有实测，别再重复）
 
 端点（`all_hcca`）、硬件队列号、WTBL 密钥（回读逐字节一致、CCMP）、PN、带宽（HT20）、速率（`fix_rate=1` 固定 1 Mbps）、
