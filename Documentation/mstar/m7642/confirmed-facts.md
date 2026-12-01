@@ -10908,3 +10908,29 @@ but: tx packets 20 / tx retries 10 / tx failed 4   ← AP 依旧不 ACK ✗
 1. 把 **WTBL 表项**（`mt7615_mac_wtbl_addr(1)` 起的 32 字节）读出来，比对驱动写入的 key/cipher 是否真落地；
 2. A/B：用 **TKIP** 或 **开放网络**（无加密）关联后 ping —— 若开放网络能通，问题锁死在 CCMP/密钥这一层；
 3. 查 `mt7615_mac_wtbl_update_pk` 之后的 `MT_WTBL_UPDATE` 是否真的提交（`mt76_poll` 返回 0 但可能读的是缓存视图）✓
+
+## 2026-12-01 12:2x：密钥字节与 WTBL 表项都核对过了，PN 也修了，仍然不 ACK
+
+### WTBL 回读（`wifi193`，用 `mt76_rr_copy`，与写入同一条窗口）
+
+```
+wtbl[1] w24 00000000 00000d48 000000ec 00000002 ffffa19c ffffffff ceaaf409 849f10d9
+wtbl[1] key 09f4aaced9109f844b74e1ba84fccc33     ← 与驱动写入的 PTK 逐字节一致 ✓
+wrote       09f4aaced9109f844b74e1ba84fccc33 (cipher=4 keyidx=0 len=16)   ← cipher 4 = CCMP ✓
+w02 = 0x40000000                                  ← MT_WTBL_W2_KEY_TYPE = 4 ✓
+```
+
+注意：`mt76_rr()` 与 `mt76_rr_copy()` 读同一地址会给出**不同字节**（前者走寄存器窗口），
+所以后续核对一律用 `rr_copy` ✓
+
+### 假设 + 修复尝试：PN 全 1 ⟹ 每帧都被 AP 当重放丢掉
+
+`w28=0xffffa19c w29=0xffffffff`（PN 字段全 1）⟹ 在 `mt7615_mac_wtbl_update_key()` 写密钥后
+把 PN 清零（`wifi194`）。修后回读：`w28=00000000 w29=00000000` ✓ 但 **ping 仍然 100% 丢、`ip neigh INCOMPLETE`** ✗
+
+⟹ PN 不是（唯一）原因；密钥、cipher、PN、端点、帧头（`fc=8841` protected ✓）都已核对无误 ✓
+
+**下一步唯一能一锤定音的对照**：把路由器 2.4G 的 `zzz` 临时改成**开放（无密码）**，
+让驱动走"不加密"路径关联后 ping：
+* 若通 ⟹ 问题 100% 锁在"固件加密/AP 解密"这一层，可以专门攻它；
+* 若也不通 ⟹ 和数据帧本身的发送格式有关（与加密无关）✓
