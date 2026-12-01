@@ -641,3 +641,19 @@ mstar: set_key … wcid_idx=1 sta=1 keyidx=0 flags=0x8      ← PTK
 
 > ⚠ **收工时恢复槽里放的是 `wifi233`（坏的）**。下次开工先从 Android 刷 `wifi232`。
 > `initramfs/etc/load-wifi.sh` 已改回 `prefer_offload_fw=0`（构建默认值可用）。
+
+## 2026-12-01 20:0x  ★ 从 userdata 文件启动（新的迭代基线）
+
+`recoverycmd` 已改成从 **p26 的 ext4 文件**读镜像（`bootcmd` 未动）：
+
+```
+mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/boot/our.img; run stagecmd; bootm 0x45000000
+```
+
+一轮迭代 = `tools/host/build-image.sh`（10 s）+ `tools/host/boot-file.sh <tag>`（放文件 + 打 BCB + 切插座 + 等 Debian，2–3 min）。
+**recovery 槽不再是我们的镜像**；镜像坏了最坏代价 = 再切一次插座。
+
+| 镜像 | md5 | 说明 |
+|---|---|---|
+| `wifi237` | `0bd330fb753525674f95eff42b26885d` | 带 `m7642_wtbl_poke`；第一张用 ext4load 启动成功的镜像（实测 178 s 进 Debian）|
+| **`wifi238`** | `295aa3e3b2d2271d2318c5990fded4e5` | + `wtbl_w0_mask`（默认 `0x12000000`）；**当前 `/local/boot/our.img`**，实测 130 s 起来 ✓ |
