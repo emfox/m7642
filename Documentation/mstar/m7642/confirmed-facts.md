@@ -10638,3 +10638,41 @@ iw station dump:   tx packets 24   tx retries 0   tx failed 2
 ssh root@板 'iw dev wlan0 station dump | grep -E "tx failed|signal"; dmesg | grep -i wtbl | tail'
 ```
 然后按 [TODO.md](TODO.md) §1 的三步查 `mt7615_mac_set_key()` → `mt7615_mcu_wtbl_update()` 的返回值 ✓
+
+## 2026-12-01 09:0x：换到异地远程后"起不来"的静态核对（**镜像没传坏**，是内核跑完 /init 就没了）
+
+### 1. 传输没问题（对照 FAST=1）
+
+| 检查 | 值 |
+|---|---|
+| 主机 `out/m7642-wifi168.img` | 33,554,432 B，md5 `ef0ca4d3…`，前 4 MiB `0dbbb13e…` |
+| 板上 recovery 槽（08:52 读） | `7c2f467b…` ＝ **`backups/partitions/rec/recovery_full.bin`（原厂 recovery）** |
+| 用 `FAST=0` 再刷一次 | `dd: 33554432 bytes copied` + **`slot verified`（整槽 md5 一致）** ✓ |
+
+⟹ **不是"镜像没传完整"** ✓（`FAST=1` 只验 4 MiB 是个隐患，但这次整槽验过也对）
+⟹ 槽里的内容会被**下一次 Android 启动**恢复成原厂 recovery（`7c2f467b…` ×2 读数稳定）⟹ 每次都得重刷 ✓
+
+### 2. 我们的内核**确实跑了**（介质黑匣子，boot 64–67）
+
+```
+boot 67  47.0 s  dmesg: dumping 64636 filtered bytes to the medium
+boot 67  52.0 s  handover: sw_reset now, watchdog left armed as fallback
+boot 67  67.0 s  shell: starting two supervisors (tcp/2323 and tcp/2324), watchdog disarmed
+boot 67  67.1 s  cleared the boot-recovery command in misc
+boot 67  67.2 s  step8: switch_root into /data/local/root
+!! boot 67: step 42644 never returned
+```
+
+* `eth0` 在 ~40 s 就拿到 `192.168.10.61` ✓（网络配置是好的）
+* 抓到的内核 dmesg 到 47 s 为止**干净**（无 USB/eMMC 报错）✓
+* 之后**整机消失**（`ping` 不通、2323/22/5555 全闭），**不带 switch_root 也一样**（标记已删、整槽校验通过的那一发同样没起来）✗
+
+⟹ 结论：**内核跑到了 `/init` 的最后一段（shell 起来之后、`sw_reset` 前后），然后整机死掉**，
+和 Debian/`switch_root` 无关 ✓ —— 今天 07:42 同镜像还能起来，08:20 之后每次都这样 ✓
+
+### 3. 待确认的一条（需要"眼睛"或一次受控实验）
+
+`sw_reset()`（AEON 复位）在 67 s 被调用，**这一次可能真的生效了**，而复位后电视进了 PM51 待机
+（屏幕黑、无网络、红外也不响应）——与观测完全一致 ✓
+最省的判据：**看一眼电视屏幕**（黑屏/待机 or 卡住的画面 or Android 桌面）；
+或者做一次单变量实验：把 `sw_reset()` 关掉（让 `/init` 常驻、shell 保住），看 2323 能否稳定在线 ✓
