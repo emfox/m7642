@@ -11809,3 +11809,63 @@ set_key   idx=127          ← 组播密钥（sta == NULL）走 mvif->sta.wcid
 影响：组播/广播帧按 `bmc_tx_wlan_idx`(=1) 找密钥，而 GTK 在 127 ⟹ **广播帧会用错密钥**（这正好是我们 airtest 的判据帧）。
 下一步（很便宜）：在 `mt7615_mcu_add_bss()` 与 `mt7615_set_key()` 里同时打印
 `mvif->sta.wcid.idx`、`mvif->mt76.idx`、`mt7615_wtbl_size(dev)`、`dev->mt76.wcid[1]`/`[127]` 指针，把这四个数钉死。
+
+## 2026-12-01 17:1x–17:5x：★ 我们其实跑在**非 offload** 固件路径上（与厂方相反）；offload 路径 `up` 直接 EIO
+
+### 1 ★★ `wtbl_size=128` 暴露的事实：我们是 **fw_ver V2 / `sta_update_ops` / 非 offload**
+
+新仪器（`mt7615_mcu_add_bss()` 里打印）在关联时给出：
+
+```
+mstar: add_bss vif=… mvif=… link_idx=0 mt76_idx=0 omac=1 wcid_idx=127 wtbl_size=128 bmc_fix=1
+mstar: set_key vif=… mvif=… mt76_idx=0 wcid_idx=1 wcid=… sta=1 keyidx=0 flags=0x8
+```
+
+`mt7615_wtbl_size()` 只有 `is_mt7663() && mt7615_firmware_offload()` 才返回 **32**；这里是 **128** ⟹
+`mt7615_firmware_offload()` = false ⟹ **`dev->fw_ver == MT7615_FIRMWARE_V2`** ⟹ `dev->mcu_ops = &sta_update_ops`（非 offload）。
+
+原因在 `mt7663_load_rom_patch()`：`prefer_offload_fw=0`（`initramfs/etc/load-wifi.sh` 一直在传）会把 primary/secondary 对调 ⟹
+驱动优先加载 **`mt7663pr2h.bin`**（非 offload patch）⟹ `selected_rom != MT7663_OFFLOAD_ROM_PATCH` ⟹ V2 + `sta_update_ops`。
+
+**而厂方/Android 跑的是 offload**：`WIFI_RAM_CODE_MT7663.bin` + `mt7663_patch_e2_hdr.bin` = 我们 initramfs 里的
+`mt7663_n9_rebb.bin` + `mt7663pr2h_rebb.bin` 那一对 ⟹ fw_ver V3、`uni_update_ops`、**WTBL 32 项、STA 记录由固件管**。
+
+⟹ 也就是说：**我们一直在用"驱动自己写 WTBL / 自己发 STA 记录"的半套，去驱动一份厂方按 offload 方式用的固件。**
+  这解释了为什么"驱动↔固件交接面逐项核对都对"却仍不通 —— 核对的是**非 offload** 那一套的语义 ✓
+
+### 2 offload 路径（`prefer_offload_fw=1`，`wifi233`）：`wlan0 up` 直接 EIO，随后整机失联
+
+```
+wifi-load: loaded mt7615-common (… prefer_offload_fw=1 …)
+mt7663u 1-1:1.2: Direct firmware load for mediatek/mt7663_eeprom.bin failed with error -2
+mstar: mt7663u_init_work enter / mt7663u_mcu_init enter, power_off=1
+…（开机正常，wlan0 注册，HIF reset after firmware load SKIPPED，无 ordered send timeout）
+ip link set wlan0 up → RTNETLINK answers: Input/output error
+随后 ping 通但 sshd 不再应答（banner exchange timeout），load average 2.4
+```
+
+⟹ 这条路**现在不可用**，但它最接近厂方的分工，仍是下一步的重点；只是**必须先把"up 失败原因"的日志提前落到介质**
+（`/init` 的 `/tmp/boot-late.txt`、`m7642_bblog`，或 `cat /proc/kmsg > /tmp/k.txt &` 之后再 `up`）。
+
+### 3 `bmc_fix`：那条"`bmc_tx_wlan_idx=1` 与 GTK@127 不一致"是**误判**
+
+带仪器的读数：`add_bss` 的 `wcid_idx = 127`、`set_key`(PTK) 的 `wcid_idx = 1`（`flags=0x8` = PAIRWISE）
+⟹ BSS 表项的 `bmc_tx_wlan_idx`(=127) 与 GTK 所在表项**本来就是同一个** ✓
+（先前那条 `bss_info … wcid=1` 是另一次调用的读数，别再据此推"广播用错密钥"。）
+`bmc_fix=1`（强制成 `wtbl_size-1`）在本机等于原值 127，A/B 结果为 0/13，属**无效对照**。
+
+### 4 `initramfs/etc/load-wifi.sh` 的两处陈旧配置（已改回/待清）
+
+| 项 | 现状 | 说明 |
+|---|---|---|
+| `mt7663u: mstar_hif_reset_in_probe=1` | **与源码注释矛盾**：`mt7615/usb.c` 的注释写"这个 reset 就是 `req:63 off:9830 failed:-110` 风暴的来源，已默认关闭"，但脚本又把它打开 | 该 reset 在好开机里没造成致命问题，但它是"可疑变量"；下次做 A/B 应显式对比 |
+| `mt7663u: no_qos=1` | **参数不存在**（`mt7663u: unknown parameter 'no_qos' ignored`）—— `no_qos` 在 `mt7615-common` 里 | 无害，但会误导"我设了 no_qos"这类判断 |
+
+### 5 这一段的镜像
+
+| tag | md5 | 内容 / 结果 |
+|---|---|---|
+| `wifi232` | `97b2fd84c47c189d8641ee4f357aa177` | `wifi231` + `bmc_fix` / `add_bss`/`set_key` 仪器；开机正常、关联 5 s、airtest 0/13 ✓ |
+| `wifi233` | `c3bf37a966f608f776cfa336f55a0218` | `prefer_offload_fw=1`；**`up` → EIO，整机失联** ✗ |
+
+> ⚠ 收工时**恢复槽里是 `wifi233`**（坏的那张）。下次开工第一件事：从 Android 刷 `wifi232`（或 `wifi231`）。

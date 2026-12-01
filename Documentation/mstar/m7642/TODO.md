@@ -8,7 +8,21 @@
 > ｜镜像台账 [BASELINES.md](BASELINES.md)｜逐轮记录 [UPSTREAM.md](UPSTREAM.md)
 > （**§136–§143 = 当前任务线**）｜路径与工具 [paths.md](paths.md)｜文档索引 [index.md](index.md)
 
-## 0 现在在这里（2026-12-01 17:0x）
+## 0 现在在这里（2026-12-01 17:5x，收工）
+
+> ### ⚠ 下次开工的头两件事
+> 1. **恢复槽里现在是 `wifi233`（坏的那张：offload 路径，`up` 直接 EIO）** ⟹ 从 Android 刷 **`wifi232`**
+>    （`FAST=1 WAIT_S=170 tools/host/run-image.sh wifi232`，槽里那张刷完即可用）。
+> 2. 开工前按老规矩跑 `tools/host/preflight.sh` + `tools/host/tvpower.sh status`（要 `android: up`）。
+>
+> ### ★ 本轮最重要的一条（下一轮的主线）
+> **我们一直跑在"非 offload"路径**：`prefer_offload_fw=0` ⟹ 加载 `mt7663pr2h.bin` ⟹ `fw_ver=V2`、
+> `mcu_ops=sta_update_ops`、WTBL 128 项（`add_bss` 仪器直接打印 `wtbl_size=128`）。
+> 而**厂方/Android 跑的是 offload 路径**（`_rebb` 那一对补丁+N9 ⟹ `fw_ver=V3`、`uni_update_ops`、WTBL 32 项、STA 记录由固件管）。
+> 也就是说：前面把"驱动↔固件交接面"逐项核对都对，核对的其实是**非 offload** 那套的语义。
+> `prefer_offload_fw=1` 这一发（`wifi233`）**开机正常但 `wlan0 up` 报 EIO，随后整机失联** ⟹ 这条路要走通，
+> 得先能拿到"up 失败那一刻"的 dmesg（提前 `cat /proc/kmsg > /tmp/k.txt &`、或靠介质黑匣子）。
+
 
 **WiFi 里程碑 1–3 全达成**（`wlan0` up ✓ / 扫描 ✓ / 关联+4 次握手+链路保持 ✓），
 **第 4 步（拿 IP / ping）卡在"固件把数据帧交给 MAC 后空口上没有出现可接收的帧"** ✗

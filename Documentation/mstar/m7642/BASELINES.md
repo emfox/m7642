@@ -621,3 +621,23 @@ tools/host/wifi-airtest.sh
 | `fix_rate`（`mt7615-common`） | 0 | 1=CCK 1M、2=OFDM 6M、3=TXWI 不带速率（固件用 WTBL 表）|
 
 > 注意：这三个参数**只有 `fix_rate`/`tx_vendor` 能在线改**（每帧都读）；`mstar_hif_reset_after_dl` 只在固件下载时读一次，改它必须重启。
+
+## 2026-12-01 17:1x–17:5x  WiFi：`wifi232`（可用）/ `wifi233`（offload 路径，不可用）
+
+| 镜像 | md5 | 说明 |
+|---|---|---|
+| `wifi232` | `97b2fd84c47c189d8641ee4f357aa177` | `wifi231` + `bmc_fix` 开关与 `add_bss`/`set_key` 仪器。开机正常、关联 5 s、airtest 0/13 ✓ |
+| `wifi233` | `c3bf37a966f608f776cfa336f55a0218` | `prefer_offload_fw=1`（厂方那套 offload 分工）。**开机正常，但 `ip link set wlan0 up` → EIO，随后整机失联** ✗ |
+
+`wifi232` 的关键读数（用来判"我们在哪条路径上"）：
+
+```
+mstar: add_bss … omac=1 wcid_idx=127 wtbl_size=128 bmc_fix=…
+mstar: set_key … wcid_idx=1 sta=1 keyidx=0 flags=0x8      ← PTK
+```
+
+`wtbl_size=128` ⟹ `mt7615_firmware_offload()` = false ⟹ **非 offload 路径**（`fw_ver` V2、`sta_update_ops`）。
+厂方/Android 是 offload（`_rebb` 固件对、WTLB 32 项、`uni_update_ops`）。见 confirmed-facts 最后一节。
+
+> ⚠ **收工时恢复槽里放的是 `wifi233`（坏的）**。下次开工先从 Android 刷 `wifi232`。
+> `initramfs/etc/load-wifi.sh` 已改回 `prefer_offload_fw=0`（构建默认值可用）。
