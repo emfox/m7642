@@ -11519,3 +11519,28 @@ BSS 记录里还有 `ucWmmSet`；而 **mt76 全树里没有任何 WMM/EDCA 下�
 （只有 mt7921 的 `MCU_CE_CMD(SET_EDCA_PARMS)`，另一代芯片）✓
 ⟹ 若这颗固件靠该命令建立 TID→AC 映射，缺失就会导致"QoS 数据帧无法归类 ⟹ 丢弃"，
    正好解释"管理帧能发、数据帧不能" ✓
+
+## 2026-12-01 15:1x：非 QoS 也不是门 —— 现在能确定"只有 wcid 0（管理帧）能发"
+
+| 实验（都用 eth0 抓包判定） | 来自 wlan0 MAC 的 ARP | 排除 |
+|---|---|---|
+| HW 加密 + QoS（`wifi222`）| 0 | — |
+| **明文**数据帧（`sw_crypto=1`）| 0 | **加密** ✗ |
+| **非 QoS**数据帧（`no_qos=1`，`sta->wme=false`，实测 `clearing sta->wme` 生效）| 0 | **QoS/TID** ✗ |
+| `all_hcca` 0/1 | 0 / 0 | 端点 ✗ |
+
+⟹ **剩下的唯一差别是 wcid**：管理帧走 **wcid 0（global）能发**；
+   数据帧走 wcid 1（单播 station）或 127（BSS/BMC）**都发不出去** ✓✓
+
+### 与这个结论吻合的未解点
+
+mt76 的 WTBL 写法是为 **PCIe** 设计的（表项在芯片内存里、MAC 直接读）；对 **USB(mt7663)**
+来说表项在**固件内存**里，可能需要额外"提交"。我们写了表项（回读一致）并用了
+`MT_WTBL_UPDATE_RXINFO_UPDATE` / `RATE_UPDATE` / `ADM_COUNT_CLEAR` 这几种模式，
+但**没有任何一种模式是"整表提交"**（regs.h 里只有 RXINFO/ADM/RATE/TXCOUNT 四个位）✓
+⟹ 若固件只认它自己那份拷贝，就会出现"表项内容对、但固件不按它发帧"的现象 ✓
+
+### 下一步（下一轮）
+
+反汇编厂方 `halTxUSBSendData` / `nicTxMsduInfo`，找它在**发送前**对站点/WTBL 状态做的检查
+（例如是否需要某个"站点点已启用/资源已分配"的标志），这是目前唯一还没有读过的代码路径 ✓
