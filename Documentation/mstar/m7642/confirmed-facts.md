@@ -12294,3 +12294,38 @@ airtest: 来自我们 MAC 的 ARP 0，对照 8   ⟹ 仍然不上空口 ✗
 **交给固件且 URB 完成**、**WTBL 表项与厂方 32 项映射一致**、厂方命令集齐发并被接受 —— 空口上仍无可接收帧。
 
 ⟹ 下一步只有**空口观测**（额外硬件）能给出新信息；继续在驱动侧做"厂方对齐"已经没有可验证的假设了。
+
+## 2026-12-01 22:1x：★ "纯厂方命令、不走 TLV" 的实测 —— **TX 直接垮掉**（不是"没数据"）
+
+用户追问"纯厂方里有没有速率和密钥"，先答：**有，两者都是驱动侧独立的**。
+跳过 TLV 记录后，本发日志仍完整可见：
+
+```
+mstar: 0xED bss_info SKIPPED (no_tlv_bss=1)
+mstar: 0xED sta record SKIPPED (no_tlv_sta=1)
+mstar: set_rates wcid=1 bw=0 probe=128 val0=128 val1=128 w5=000000e0 w27=00000002   ← 速率表 → WTBL ✓
+mstar: set_key idx=1   cipher=4 upd_key=0 upd_pk=0                                   ← 单播 PTK ✓
+mstar: set_key idx=127 cipher=4 upd_key=0 upd_pk=0                                   ← 组播 GTK ✓
+mstar: bss_activate / set_bss_info / bss_connected / flat sta_rec                     ← 厂方命令 ✓
+ASSOC 10 s（混合模式是 5 s ⟹ 固件内部路径确实变了）
+```
+
+### 但接着 TX 通路崩了
+
+```
+[172.4] mt7663u 1-1:1.2: timed out waiting for pending tx
+         随后 wpa_state=INTERFACE_DISABLED、wlan0 消失
+```
+
+⟹ **我们驱动的 TX 队列依赖那两条 0xED 记录**：固件没有它们建立的 bss/sta 上下文，
+   就不消费 TX 队列 / 不回 URB ⟹ `mt76u_wait_tx_pending` 超时 ⟹ 接口被拆。
+
+### 结论（这条线正式关闭）
+
+1. "只用厂方 legacy 命令（0x11/0x12/0x16/0x13）、完全不用 TLV" 在本驱动里**不成立**（TX 先垮）。
+2. "混合两套"能跑（关联 5 s）但**数据帧仍不上空口**（上一节）。
+3. 速率与密钥在两种模式下都装好了（WTBL 回读一致）⟹ 不是它们的问题。
+
+⟹ 驱动侧已无"厂方对齐"类的假设可做了。要把这个方向再推进，只有：
+   * 取真·厂方序列的**运行期**证据（Android 侧无 kprobe/usbmon/ftrace，已排除）；
+   * 或 **空口观测**（额外硬件）。

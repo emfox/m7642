@@ -1,18 +1,16 @@
-docs: the vendor's whole legacy command set is now sent -- and it changes nothing
+docs: pure-vendor mode (no 0xED TLV at all) kills our TX path, and rates/keys are driver-side
 
-Sent at AUTHORIZE, in the vendor's own order, all accepted with ret 0: 0x11
-CMD_BSS_ACTIVATE_CTRL (12 B), 0x12 CMD_SET_BSS_INFO (116 B, conn_state=2,
-enc_status=1, phy_type_set=0x13, RLM block), 0x16 CMD_INDICATE_PM_BSS_CONNECTED
-(12 B) and the flat 136-byte STA record 0x13 (ucStaState=2).  The station still
-associates in 5 s and the AP's bridge still shows zero ARP frames from our MAC,
-so the "vendor command set / station state" line is closed.
+Answering the question "does pure-vendor mode still set rates and keys": yes, both
+are driver-side and unaffected -- the log still shows set_rates (WTBL rate table +
+RIUCR) and set_key for the PTK (idx 1) and GTK (idx 127), and the four vendor
+commands (0x11/0x12/0x16/0x13) are accepted.  Association takes 10 s instead of 5 s,
+so the firmware is visibly on a different internal path.
 
-What is left of that line is 0x1d (WMM/EDCA, whose 44-byte payload turns out to
-be a 43-byte copy out of the driver's own BSS_INFO+0xfc) and 0x6 (desired rates,
-68 B, no struct in the headers) -- both need more reversing and, given four
-command sets already made no difference, look like poor value.
+But TX then dies: "mt7663u 1-1:1.2: timed out waiting for pending tx" followed by
+wlan0 disappearing.  So our TX queue depends on the 0xED bss/sta records: without
+the firmware-side context they create, the firmware stops consuming the queue and
+the URBs never complete.
 
-The careful conclusion: everything the driver side can prove is proven (correct
-frame, hw key, accepted by the firmware, WTBL mapping matches the vendor's 32
-entries, whole vendor command set sent), and still nothing appears on the air.
-Only an over-the-air capture can produce new information now.
+That closes the vendor-parity line: mixed mode runs but no data frame reaches the
+air; pure-vendor mode cannot even keep TX alive; and rates/keys are correct in both.
+Only an over-the-air capture can add information now.
