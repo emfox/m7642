@@ -11937,3 +11937,71 @@ iwpriv wlan0 driver "get_mcr 0x820e0000"  → 0x00000000
 | `wifi234` | `0c2df2e2ae2e0b8ddc5cc612340c80df` | marker 机制（`prefer_offload_fw` 免刷切换）|
 | `wifi235` | `284cbe9770c026f3b4ab8c34bc4af9d1` | `/data` 模块也走 OPTS |
 | **`wifi236`** | `7445b8245148d2c4e5081ad613ec5766` | + `m7642-extra-opts`；**当前可用基线**（开机正常、关联 5 s、airtest 0）|
+
+## 2026-12-01 19:0x–20:0x：新工具（WTBL poke / 插座功率观测）与逐位扫描法
+
+### 1 状态观测：**插座功率**能分开"待机 / 卡 logo / 跑起来"
+
+`mihome-ctl prop-get --did 2188570626 --siid 3 --piid 1` 读的是**功率（W）**：
+
+| 状态 | 功率 | 备注 |
+|---|---|---|
+| 待机（PM51 已切电） | 明显更低（用户经验；本轮没采到干净样本） | 插座 `siid=2 piid=1` 仍是 `True`（那是**带电**，不是电视状态）|
+| **卡在 logo** | **11.5 W** | 本轮实测到的就是这种 |
+| 跑起来 | 更高（本轮没采到干净样本，下次开工时顺手记一条） | |
+
+⟹ 以后判断"是不是挂死了"除了 ping/ssh，还有一个**不依赖板子**的判据 ✓
+
+### 2 ★ 一条纪律：**红外 POWER 是 toggle，绝不能连按**
+
+19:1x 那次我把机器弄丢的完整过程：
+1. `powercycle`（插座 off 12 s → on 5 s → IR POWER）→ 电视起来，但我们内核那一发在 logo 卡住；
+2. 我以为"待机"，**又按了一次 IR**（19:15:59）→ 它本来在 logo，这一下把它**关了**；
+3. 再按一次（19:18:16）→ 又开，继续卡 logo；
+4. 再按一次（19:20:32）→ 又关。
+
+⟹ 规矩（与 RULES §2 一致，这里记的是**代价**）：**一次实验只允许一次 IR**；
+   要重来就整条走 `tools/host/powercycle`（断电 → 上电 → 只按一次 IR），不要用"再按一下看看"来试错。
+   判断"到底在哪一步"用 §1 的功率读数，不要用 IR 试。
+
+### 3 新工具：`m7642_wtbl_poke`（debugfs，可在任意时刻改 WTBL 任意字）
+
+```
+mount -t debugfs none /sys/kernel/debug
+echo "1 0 0x16000000" > /sys/kernel/debug/ieee80211/phy0/mt76/m7642_wtbl_poke   # <idx> <word> <value>
+cat  /sys/kernel/debug/ieee80211/phy0/mt76/m7642_wtbl_poke                       # 上次写入的值
+dmesg | grep poke        →  mstar: poke wtbl[1] w0 = 0x16000000
+```
+
+它写完后会做一次 `MT_WTBL_UPDATE_ADM_COUNT_CLEAR`（提交）。**用途**：不用重新关联就能逐位试 WTBL，
+配合 `tools/host/wifi-airtest.sh` 的判据，把"哪个位是发射门"变成可自动搜索的问题（脚本 `/home/emfox/coding/m7642-sweep.sh`）。
+
+我们两个表项的真实基值（`wifi237` + `wtbl32=1`，关联后 dmesg 实测）：
+
+```
+wtbl[1]  (STA) w0=16000000 w1=00000000 w2=00000040 w3=00000000
+               w4..w11 = 0 000000e0 80080080 00800800 08008008 00000005 00030000 00000000
+wtbl[31] (BSS) w0=16800000 w1=00000000 w2=00000040 w3=30000000
+               w8..w10 = 0 00000016 00160000
+```
+
+### 4 厂方 `secPrivacyDumpWTBL` 的内容（把 RSN 调试开到 0xff 后重连才有）
+
+```
+secPrivacyDumpWTBL:(RSN INFO) The Wlan index
+  #1 Used=1 BSSIdx=4 keyid=255 P=0 STA=254 Addr=ba:ab:62:09:23:7c
+  #2 Used=1 BSSIdx=1 …
+  #3 Used=1 BSSIdx=2 … Addr=be:ab:62:09:23:7c
+  #4 Used=1 BSSIdx=0 … Addr=b8:ab:62:09:23:7c
+secPrivacySeekForBcEntry:(RSN INFO) [Wlan index] BSS#0 keyid#255 P=0 use WlanIndex#4 STAIdx=254
+```
+
+⟹ 这是**厂方 host 侧影子表**（`WLAN_TABLE`，11 字节步长），不是硬件字；但它给了索引分配：
+**每个 BSS 一个 wlan index（1..4），GTK 就装在该 BSS 自己的表项里**（"Always install gtk in same wtbl"）✓
+⟹ 与我们的做法一致（BSS/vif 表项持有 GTK），不是新信息，但排除了"厂方另有 BMC 表项"这种猜测 ✓
+
+### 5 固件镜像**不可静态反汇编**
+
+`mt7663_n9_rebb.bin`（445800 B）：熵 **7.96**、>=8 字符的可打印串只有 116 个且全是随机乱码 ⟹
+这是**压缩/加密**镜像（由芯片 ROM 解包）⟹ "反汇编固件找 WTBL 位定义"这条路走不通 ✓
+（`mt7663pr2h_rebb.bin` 是 patch，先跑的那一段，量太小且不含数据帧发射路径，也不值得挖。）
