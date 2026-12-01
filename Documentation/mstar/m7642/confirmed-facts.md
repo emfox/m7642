@@ -11598,3 +11598,27 @@ Rate index[0] [Last TX Rate] NSS2_MCS9, BW80, LGI, VHT  LDPC
 查 5 GHz 的 RX 通路：`mt7615_mcu_set_chan_info()` 里 `channel_band` 字段怎么填、
 以及 `mt7615_mac_set_scb`/`mt7615_phy_init` 是否需要按 band 区分；
 判据：`iw dev wlan0 scan freq 5180` 能出 ≥1 个 BSS ✓
+
+## 2026-12-01 15:4x：★ 拿到**厂方在 2.4 GHz 上能工作时的 WTBL 参考值**（存档 `refs/vendor-wtbl-2g.txt`）
+
+按用户建议把 Android 的 WiFi 切到 2.4 GHz（`wpa_cli -p /data/vendor/wifi/wpa/sockets -i wlan0`
++ `scan_freq=2412`），实测 `freq=2412 ssid=zzz wpa_state=COMPLETED` ✓
+（eth0 一直是通的，切换不影响远程访问 ✓）
+
+厂方驱动（**同一颗芯片、2.4 GHz、能正常上网**）的 WTBL：
+
+| 索引 | 角色 | 关键字段 |
+|---|---|---|
+| 4 | BSS 表项 | `Addr=68:dd:b7:0c:83:3b`、`MUAR_Idx=14`、`rc_a1/rc_a2:1/1`、`KID:1 RKV:1 RV:1 WPI_FLAG:1`、`BA Enable:0x0`、**`QoS Enable:0`**、rate 1M CCK |
+| 5 | 站点表项 | 同 `Addr`、`KID:0 RKV:1 RV:1 WPI_FLAG:1`、**`BA Enable:0x81`**、**`QoS Enable:1`**、`wpi_even:1`、`AAD_OM/CipherSuit:0/4`、`af:3`、`ToDS:1`、**rate NSS2_MCS15 BW40 LDPC** |
+
+对比我们的表项（`wtbl[1]` / `wtbl[127]` 的原始字）：
+
+* `w0`：我们有 `RKV`(bit26) + `KID`(bit23/24) ✓，与厂方 `RKV:1/KID:0or1` 一致 ✓
+* `w2`：`0x00000040` ⟹ `KEY_TYPE=4`(CCMP) ✓ 与厂方 `cipher_suit:4` 一致 ✓
+* **`w1`：我们恒为 `0x00000000`**，而厂方站点表项里 `QoS Enable:1`、`BA Enable:0x81`、`wpi_even:1`、`ToDS:1` 等字段必然落在非零字里 ✓
+* 厂方 BSS 表项还有 **`MUAR_Idx=14`**，而我们只对 repeater 型 BSSID 配 MUAR ✗
+
+⟹ 仍未定位到"发射门"，但**第一次有了同频段、可用系统的逐字段参考** ✓
+   下一步可以按这份参考逐项补齐（QoS Enable / BA Enable / MUAR / wpi_even / af），
+   每一项都用 `tools/host/wifi-airtest.sh` 判定是否让数据帧上 air ✓

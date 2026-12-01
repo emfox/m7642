@@ -1,0 +1,80 @@
+# 厂方驱动在 **2.4 GHz**（ssid=zzz, freq=2412）关联状态下的 WTBL 参考值
+# 采集：2026-12-01T15:36:14+08:00
+# 方法：adb shell su -c '/vendor/bin/iwpriv wlan0 driver "get_wtbl N"'
+
+########## WLAN_IDX = 4
+wlan0     driver:
+
+wtbl:
+Dump WTBL info of WLAN_IDX	    = 4
+	Addr=68:dd:b7:0c:83:3b
+	MUAR_Idx	 = 14
+	rc_a1/rc_a2:1/1
+	KID:1/RCID:1/RKV:1/RV:1/IKV:0/WPI_FLAG:1
+	GID_SU:NA	sw/DIS_RHTR:0/0
+	HT/VHT/HT-LDPC/VHT-LDPC/DYN_BW/MMSS:0/0/0/0/0/0
+	FCAP/G2/G4/G8/G16/CBRN:0/0/0/0/0/0
+	HT-TxBF(tibf/tebf):0/0, VHT-TxBF(tibf/tebf):0/0, PFMU_IDX=0
+	SPE_IDX=NA
+	BA Enable:0x0, BAFail Enable:0
+	QoS Enable:0
+	partial_aid:0
+	wpi_even:1
+	AAD_OM/CipherSuit:0/4
+	af:0
+	rdg_ba:0/rdg capability:0
+	cipher_suit:4
+	FromDS:0
+	ToDS:0
+	RSSI = 0 0 0 0
+	Rate Info
+	Rate index[0] [Last TX Rate] 1M, BW20, LP, CCK  BCC
+	Rate index[1]                1M, BW20, LP, CCK  BCC
+	Rate index[2]                1M, BW20, LP, CCK  BCC
+	Rate index[3]                1M, BW20, LP, CCK  BCC
+	Rate index[4]                1M, BW20, LP, CCK  BCC
+	Rate index[5]                1M, BW20, LP, CCK  BCC
+	Rate index[6]                1M, BW20, LP, CCK  BCC
+	Rate index[7]                1M, BW20, LP, CCK  BCC
+
+
+########## WLAN_IDX = 5
+wlan0     driver:
+
+wtbl:
+Dump WTBL info of WLAN_IDX	    = 5
+	Addr=68:dd:b7:0c:83:3b
+	MUAR_Idx	 = 1
+	rc_a1/rc_a2:1/1
+	KID:0/RCID:1/RKV:1/RV:1/IKV:0/WPI_FLAG:1
+	GID_SU:NA	sw/DIS_RHTR:0/0
+	HT/VHT/HT-LDPC/VHT-LDPC/DYN_BW/MMSS:1/0/1/0/0/0
+	FCAP/G2/G4/G8/G16/CBRN:1/0/0/0/0/5
+	HT-TxBF(tibf/tebf):0/0, VHT-TxBF(tibf/tebf):0/0, PFMU_IDX=0
+	SPE_IDX=NA
+	BA Enable:0x81, BAFail Enable:1
+	QoS Enable:1
+		BA WinSize: TID 0 - 7, TID 1 - 0
+		BA WinSize: TID 0 - 0, TID 1 - 0
+		BA WinSize: TID 0 - 0, TID 1 - 0
+		BA WinSize: TID 0 - 0, TID 1 - 7
+	partial_aid:0
+	wpi_even:1
+	AAD_OM/CipherSuit:0/4
+	af:3
+	rdg_ba:0/rdg capability:0
+	cipher_suit:4
+	FromDS:0
+	ToDS:1
+	RSSI = -32 -28 0 0
+	Rate Info
+	Rate index[0] [Last TX Rate] NSS2_MCS15, BW40, LGI, MM  LDPC
+	Rate index[1]                NSS2_MCS13, BW40, LGI, MM  LDPC
+	Rate index[2]                NSS2_MCS12, BW40, LGI, MM  LDPC
+	Rate index[3]                NSS2_MCS11, BW40, LGI, MM  LDPC
+	Rate index[4]                NSS2_MCS10, BW40, LGI, MM  LDPC
+	Rate index[5]                NSS2_MCS2, BW40, LGI, MMSTBC LDPC
+	Rate index[6]                NSS2_MCS1, BW40, LGI, MMSTBC LDPC
+	Rate index[7]                6M, BW40, OFDM  LDPC
+
+
