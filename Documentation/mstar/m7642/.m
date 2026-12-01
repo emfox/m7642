@@ -1,16 +1,13 @@
-docs: the real 0x1d layout from the disassembly, and the first completion in days
+docs: 0x1d is necessary but not sufficient -- timing and WMM set make no further difference
 
-mqmFillAcQueParam (0x38ce4) fills one ten-byte record per access category into
-BSS_INFO+0xfc+ac*10 as {cwmax, cwmin, txop, aifsn, rsv, acm} and
-mqmUpdateEdcaParameters (0x38d70) loops ac = 0..3 in WMM ACI order (BE, BK, VI, VO),
-so the guesswork about the 44-byte payload is over: the layout is now read out of the
-vendor binary, together with the fact that byte 40 is the BSS index.
+Sent at AUTHORIZE (real layout): submit 33/done 33 -> 39/34, the first completions in a
+long time.  Sending it as well at sta_add (the vendor's timing, wmm_early) gives the same
++2, and putting the vif's wmm_idx into byte 41 (so the parameters describe the WMM set the
+TXWI actually uses, wmm_idx*4+ac) gives the same +2 again.
 
-Sending 0x1d built that way is the first change in a long time that moves the needle:
-with one unicast frame the counters go from submit 33 / done 33 to submit 39 / done 34,
-where every previous configuration gave +0 completions.
+So 0x1d is one of the necessary pieces -- without it no data frame ever completed -- but
+far from sufficient: five of every seven submitted frames still never come back.
 
-The submit log is now readable too (the 802.11 header sits at +68): the frames that stay
-queued are the unicast ICMP frames and a Null data frame (fc=d000) that mac80211 sends
-after association.  The null frame is last in the sequence, so it is not what blocks the
-head -- but it does show the firmware will not recycle even that.
+Next suspects: EXT_CMD_ID_AC_QUEUE_CONTROL (0x31), which mt76 never sends and whose send
+path is not the MCU extension command helper, and the fc=d000 action/null frame that sits
+behind the data frames in the queue.
