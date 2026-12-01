@@ -1,5 +1,11 @@
 # 在线读取 m7642 显示寄存器：方法与实测数据
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>`
+> 从 userdata 的 `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。
+> **本文描述的 mboot / BCB / 槽位机制仍然有效**；旧的上机流程见
+> [OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
+
 日期 2026-11-17。目标：不刷机、不重启、不插 U 盘，从运行中的厂商内核里把显示子系统的真实数据读出来。
 
 ## 一、先说结论

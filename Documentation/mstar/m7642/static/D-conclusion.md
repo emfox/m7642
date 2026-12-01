@@ -1,5 +1,11 @@
 # 静态结论（2026-11-27 16:2x）：把下一次上机的次数从 4 次压到 2 次
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>` 从
+> `/boot/our.img` 启动（[RULES.md](../RULES.md) §1）。本文里"把镜像弄上板"的步骤属于**旧做法**
+> （刷 recovery 槽 + BCB），已统一存档在 [OLD-recovery-slot.md](OLD-recovery-slot.md)；
+> 本文其余内容（原理 / 判据 / 当轮记录）不受影响。
+
+
 > 本文件是**行动单**。细节在 `static/A-container-audit.md`（容器审计）、
 > `static/B-ladder-design.md`（检查点阶梯设计）、`static/C-recovery.md`（恢复路径）、
 > **`static/E-implementation.md`（实现规格，已修正 B 的三处常量）**。

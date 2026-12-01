@@ -1,5 +1,10 @@
 # 基线清单与回退手册（BASELINES）
 
+> **⚠ 本文是镜像台账**：历史条目里写 `run-image.sh <tag>`（刷 recovery 槽）的都是**当时**的做法。
+> 现在的唯一入口是 `tools/host/boot-file.sh <tag>`（从 `/boot/our.img` 启动），见 [RULES.md](RULES.md) §1；
+> 旧流程存档在 [static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
+
 > 目的：**任何时候都有一个"已知能跑"的台阶可以退回去**。新实验出问题就退到最近基线，
 > 再出问题再退上一个。每个基线都记清楚：镜像是什么（md5）、内核代码是什么（git 提交）、
 > 配置是什么（config 文件 + md5）、以及**怎么用它**（怎么跑、怎么读 dmesg、怎么换 `/init`）。
@@ -50,7 +55,7 @@
 |---|---|
 | `adb connect 192.168.10.60:5555` | 可连 |
 | `getprop sys.boot_completed` | `1`（adb 走 WiFi，**只有 Android 完整起来才有**） |
-| 单 adb 属主 | `/tmp/m7642-adb.pid`（`run-image.sh` 串行化） |
+| 单 adb 属主 | `/tmp/m7642-adb.pid`（`run-image.sh` 串行化）；`boot-file.sh`/`test-file-boot.sh` 统一用 bundled adb 且每次先 `connect` |
 | 电源/红外 | `~/.local/bin/mihome-ctl`，插座 `--did 2188570626`，遥控名 `电视` |
 
 ### 4. 执行前检查（可复用）
@@ -62,7 +67,8 @@ tools/host/tvstate.sh --full   # 再加整槽 md5（约 50 s）
 tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 md5，FAIL 即拒绝刷写
 ```
 
-`run-image.sh` / `ladder-down.sh` / `wifi-round.sh` 开头都调用 `preflight.sh`。
+`run-image.sh`（旧）/ `ladder-down.sh` / `wifi-round.sh` 开头都调用 `preflight.sh`；
+`boot-file.sh` 与 `test-file-boot.sh` 不调用它，改用 `test-file-boot.sh preflight` 做启动链自检。
 
 ### 5. 已知的"场地"负结论（别再重复）
 
@@ -186,40 +192,18 @@ tools/host/preflight.sh        # 总闸：构建机 + 电视侧 + 归档镜像 m
 
 ```sh
 cd ~/coding/m7642
-tools/host/run-image.sh bl2            # 刷写→整槽校验→启动→读回→判定
-WAIT_S=200 tools/host/run-image.sh bl2 # 缩短等待（正常 20 s 就回来；挂死别等满 430 s）
+tools/host/build-image.sh linux-735-net wifiNNN    # 编，10 s
+tools/host/boot-file.sh wifiNNN                    # 上机：/boot/our.img → 打 BCB → 切插座，2–3 min
+ssh root@192.168.10.61 'dmesg | grep -E "mstar:|m7642:"'   # 直接读，不再读回 DRAM
+tools/host/test-file-boot.sh all                   # 动过 env / 启动链之后必须全绿
 ```
 
-它做的四件事（**每一步失败都中止，不给结论**）：
-
-1. `adb push` 镜像（先验大小再验 md5，`adb push` 会静默失败）
-2. `/vendor/bin/busybox dd` 写 recovery 槽 + **整槽 md5 复核**
-3. `adb reboot recovery` → 我们的内核启动 → `/init` 落 dmesg 到固定页 → SysRq crash →
-   panic 被 **tramp** 截住 → 交接给厂内核 → Android 起来
-4. 用 `probes/probeRW` 读回两页并给判据
-
-**读回的两页**（跨启动唯一可靠的通道）：
-
-| 物理地址 | 内容 |
-|---|---|
-| `0x23081000` | 报告页：`magic="M764"(0x4d373634)` + `ver` + **`+0x20` = dmesg 长度** |
-| `0x23082000` | 日志页：dmesg 正文（最长 64 KiB） |
-
-两页在 DTS 里是 `reserved-memory`（mapped，非 no-map），所以内核自己的信标也能安全写。
-`ver=3` 是 `/init` 写的，`ver=4` 是**内核侧信标**写的（见第四节）。
-
-### 手工读回（`run-image.sh` 失败时用）
-
-```sh
-ADB=~/coding/m7642/tools/tv/adb/platform-tools/adb
-sh_(){ $ADB -s 192.168.10.60:5555 shell "su -c '$1'" </dev/null 2>&1 | tr -d '\r'; }
-sh_ "insmod /data/local/tmp/probeRW.ko addr=0x23081000 len=0x40 op=r"
-sleep 1; sh_ "rmmod probeRW"; sleep 1; sh_ "cat /data/local/tmp/probeRW.out"
-# +0x20 那 4 字节（小端）就是长度 L；再用 addr=0x23082000 len=L 读一次
-```
-
-坑（都踩过）：`rmmod` 必须用 **toybox**（busybox 的 rmmod 在这台机器上坏）；
-`su -c` 内层要单引号；读回空**不等于**失败，重试 3 次；`addr` 用 `op=r`/`op=r32`，别用字节读。
+* 判据：**ssh 进 Debian**（`head -1 /etc/debian_version` 出 `13.x`）**且** debugfs 里有
+  `m7642_wtbl_poke`（证明起来的是我们这张镜像）。
+* 失败：坏镜像**同一次上电就回 Android**（实测），不需要额外上电。
+* **旧流程**（`run-image.sh` 刷 recovery 槽、`M764` 报告页 + `probeRW` 读回、SysRq 交接给厂内核）
+  已统一存档在 [static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+  台账里历史条目的 `run-image.sh <tag>` 仍然照原样可读 —— 那时确实是这样跑的。
 
 ## 三、`/init` 是怎么产生 dmesg 的（以及怎么替换它）
 

@@ -1,5 +1,11 @@
 # 路径清单
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>`
+> 从 userdata 的 `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。
+> **本文描述的 mboot / BCB / 槽位机制仍然有效**；旧的上机流程见
+> [OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
+
 > **本文件是必读**（找不到东西时先看这里）。
 > 纪律在 [discipline.md](discipline.md)，事实在 [confirmed-facts.md](confirmed-facts.md)。
 
@@ -135,7 +141,9 @@ bring-up beacon 要经线性映射写），不要拿它们当构建源。
 
 | 路径 | 用途 |
 |---|---|
-| `~/coding/m7642/tools/host/mk-rung-419.py` | 打三级检查点并包成 recovery 槽镜像 |
+| `tools/host/boot-file.sh <tag>` | **上机（唯一入口）**：镜像放 `/boot/our.img` → 打 BCB → 切插座 → 等 Debian；`--env` / `--env-factory` / `--env-check` / `--state`，Debian 与 Android 两种状态都能跑 |
+| `tools/host/test-file-boot.sh all` | 启动链自测：preflight（env CRC / 两份副本 / bootcmd 未改 / 镜像在位）+ 好镜像 + 坏镜像回落 + 恢复现场 |
+| `tools/host/run-image.sh <tag>` | **旧**：刷 recovery 槽 + probeRW 读回（存档流程，见 [static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)）|
 
 **设备操作**
 

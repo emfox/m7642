@@ -14,19 +14,32 @@
 
 ## 1 跑镜像（唯一路径）
 
-- `tools/host/run-image.sh <tag>`：push → **busybox dd**（toybox dd 会静默不写）→ 槽校验 →
-  `adb reboot recovery` → 交接收回 → `probeRW` 读回。
-- 迭代用 `FAST=1 WAIT_S=150`；**结论性的一跑关掉 FAST**（整槽校验）。
-- 判据只有两条：报告页 `M764` 魔数 + 日志页长度；**`Run /init as init process`** 才算到用户态。
-- 每发收尾会自动 `clear-bcb.sh`；若中途失败（没读回），手动补一次。
+- **`tools/host/build-image.sh <out-tree> <tag>` 编，`tools/host/boot-file.sh <tag>` 上机**：
+  它把镜像放到 userdata 的 `/boot/our.img`（mboot 视角 `/local/root/boot/our.img`，Android 视角
+  `/data/local/root/boot/our.img`）→ 打 BCB → 切插座 → 等 Debian 起来，**约 2–3 min**。
+  两个脚本 Debian / Android 两种状态都能跑（`--state` 自己判断）。
+- **recovery 槽永远是原厂的**，不再往里写镜像。启动靠 mboot 自己的 `ext4load`
+  （mboot 是 U-Boot 同族，`setenv`/`saveenv`/`itest`/`bootm` 都有）：
+  `recoverycmd = mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x45000000`
+  —— **`bootcmd` 不许动**。
+- **动过 env / 启动链之后必须** `tools/host/test-file-boot.sh all` 全绿
+  （preflight + 好镜像起得来 + 坏镜像回落 + 恢复现场）。
+- 判据：ssh 进 Debian（`head -1 /etc/debian_version` 出 `13.x`）**且** debugfs 里有 `m7642_wtbl_poke`
+  （后者证明起来的是我们这张镜像，而不是"某个能起来的系统"）。
+- 失败：坏镜像**同一次上电就回 Android**（实测），不需要额外上电；**只有 env 写坏才需要救砖**。
+- 旧做法（`run-image.sh` 刷 recovery 槽 + BCB 反复写镜像）**已存档**：[static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+  只有在 env 被恢复成出厂写法（例如救砖之后）才可能用到它。
 
 ## 2 电源与恢复
 
-- 断电 **10 s** → 上电 → **3 s** → 红外 `POWER`（`tvpower.sh` 默认拒绝按电源，需 `--force`）。
-- **`boot` / `recovery` 都是单向车道**：刷坏了按电源键只是重播同一段。
-- **BCB 是非消费式的**：`boot-recovery` 写进 `misc` 后每次开机都进 recovery ⟹ 镜像挂了 = 锁死。
-- 解药是 env 里的**自愈前缀** `mmc erase.p misc;`（`mboot-env.md` §7）：本次仍进 recovery，
-  下一次上电自动回 Android。**任何救援/整机刷写之后必须重做**（`tools/host/set-env-rec.sh`）。
+- 断电 **10 s** → 上电 → **3 s** → 红外 `POWER`，**一次**（`tvpower.sh` 默认拒绝按电源，需 `--force`）。
+  **IR 是 toggle**：连按会把自己刚起来的机器关掉（2026-12-01 19:1x 代价）。判断卡在哪一步用
+  **插座功率**（logo ≈ 11.5 W）和 ping，不要用 IR 试错。
+- **BCB 只用来选"这一次从 recovery 路径启动"**，而且 `recoverycmd` 的**第一条**就是
+  `mmc erase.p misc;` ⟹ 它永远是单次的：本次进我们的镜像，下一次冷启动自动回 Android。
+  不要手工往 `misc` 里写别的东西。
+- 任何救援/整机刷写之后 env 会被重写回原厂写法 ⟹ **必须重做**：
+  `tools/host/boot-file.sh --env`（先存回滚块），然后 `test-file-boot.sh preflight` 确认。
 - **禁止用 sysrq 软复位**：不 umount、不等写缓存，三次把设备送进「logo → 3 秒 → 待机」。
 - 不要反复"按一下看看"：回待机 = PM51 切电 = 硬断电，会伤 `/data`。
 - 等待窗口：交接 + `boot_completed` 约 55–60 s；**120 s 没起来判 ❌**，不要长等。

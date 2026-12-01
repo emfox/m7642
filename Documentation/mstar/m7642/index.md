@@ -12,9 +12,13 @@
 | 2 | [confirmed-facts.md](confirmed-facts.md) | **确证事实**（分 实测 / 对照 / 推测）+ **§H 已否定的假设**。不读会重走死路。 |
 | 3 | [paths.md](paths.md) | **路径清单**。代码树、产物、脚本、备份、设备地址各在哪。 |
 
-**当前主线**：把 Debian arm64 用户空间放上板（`/data/local/root`，阶梯见 TODO §1–§2）；
-WiFi 关联仍未通，只剩 `MT_VEND_READ_EXT/0x63` 读 `0x9830` 超时一条（TODO §4）。
+**当前主线**：Debian arm64 用户空间已在板上跑（`/data/local/root`），
+内核**从 userdata 的文件启动**（`tools/host/boot-file.sh <tag>`，recovery 槽保持原厂；见 [RULES.md](RULES.md) §1）。
+WiFi 里程碑 1–3 已达成（`wlan0` up / 扫描 / 关联+4 次握手），**第 4 步（数据帧上不了空口）未通**，见 [TODO.md](TODO.md) §1。
 有线网（RJ45）已通，基线 `net75`；eMMC + ext4 + 4 核已并入 `base5`。
+
+> 旧的"刷 recovery 槽 + BCB"跑镜像流程**已存档**：[static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+> 只有 env 被恢复成出厂写法（例如 U 盘救砖之后）才可能需要它。
 
 ⚠️ **颜色判据已作废，别再用屏幕定等级。** 面板只读每 32 位字的低 16 位、且屏幕内容与
 mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据改成了"设备是否卡死"。

@@ -1,5 +1,11 @@
 # 红外、电源与"远程救砖"的真实边界
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>`
+> 从 userdata 的 `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。
+> **本文描述的 mboot / BCB / 槽位机制仍然有效**；旧的上机流程见
+> [OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
+
 2026-11-17 实测。回答一个具体问题：**能不能靠红外遥控器触发重启，从而不必有人在电视前？**
 
 结论先说：**不能，而且不需要。** 但同一次调查里找到了一条真正可用的路径。

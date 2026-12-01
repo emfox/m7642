@@ -1,5 +1,11 @@
 # B 阶梯设计：一次上电拿到 R2/R3/R4（静态分析，无硬件）
 
+> **⚠ 跑镜像的流程已于 2026-12-01 20:0x 变更。** 现在的唯一入口是
+> `tools/host/boot-file.sh <tag>`（从 userdata 的 `/boot/our.img` 启动，见 [RULES.md](../RULES.md) §1）。
+> 本文里凡是"怎么把镜像弄上板"的步骤都属于**旧做法（刷 recovery 槽 + BCB）**，
+> 已统一存档在 [OLD-recovery-slot.md](OLD-recovery-slot.md)；其余内容（原理、判据、历史记录）不受影响。
+
+
 > 2026-11-27 16:2x。**全部结论只来自读文件 + 离线汇编/反汇编**，没有上机、没有跑
 > `run-image.sh`/`preflight.sh`/`ladder-down.sh`、没有 adb/红外/网络。构建树里除本文件与
 > `/home/emfox/coding/m7642-build/tmp/` 下的临时产物外，**没有改动任何东西**。

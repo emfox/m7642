@@ -1,5 +1,11 @@
 # N — MT7663 USB bulk 整机硬挂：我们删掉了厂方的 MIU 写管道冲刷
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>` 从
+> `/boot/our.img` 启动（[RULES.md](../RULES.md) §1）。本文里"把镜像弄上板"的步骤属于**旧做法**
+> （刷 recovery 槽 + BCB），已统一存档在 [OLD-recovery-slot.md](OLD-recovery-slot.md)；
+> 本文其余内容（原理 / 判据 / 当轮记录）不受影响。
+
+
 2026-11-28。静态审计结论（未上机）。引用 `linux-git` 的 file:line 与厂方 4.9 树对照。
 
 ---

@@ -1,5 +1,11 @@
 # USB 栈上游化结果（USB-UPSTREAM）
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>` 从
+> `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。本文里"把镜像弄上板"的步骤属于**旧做法**
+> （刷 recovery 槽 + BCB），已统一存档在 [OLD-recovery-slot.md](static/OLD-recovery-slot.md)；
+> 本文其余内容（原理 / 判据 / 当轮记录）不受影响。
+
+
 > 对应 [UPSTREAM-PLAN.md](UPSTREAM-PLAN.md) 的执行结果。2026-11-26 22:5x 定稿。
 > 分支：`~/coding/m7642-build/kernel/linux-git` 的 **`m7642-usb-upstream`**（base `m7642-7.3.5`）。
 > 旧的整体移植分支 `m7642-usb-mstar`（2.2 万行）保留在 tag `vstack-20261126`，仅作参照与回退。

@@ -1,5 +1,11 @@
 # 自建恢复 U 盘：把"改了就回不来"变成"插盘就回来"
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>`
+> 从 userdata 的 `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。
+> **本文描述的 mboot / BCB / 槽位机制仍然有效**；旧的上机流程见
+> [OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
+
 > 结论先行：mboot 的 U 盘升级文件是一个**纯文本 MBOOT 脚本 + 若干分区镜像**。脚本里能
 > `mmc write.p` 任意分区。所以**我们可以自己做一张救援盘**，把原厂 misc/dtb/boot/recovery
 > 写回去。这是目前唯一能在"内核不跑"的情况下把机器救回来的手段，而且它的有效性可以用

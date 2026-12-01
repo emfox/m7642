@@ -1,5 +1,11 @@
 # 有线网口的上游化路线（2026-11-29 决定：**走 B，`macb` glue**）
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>` 从
+> `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。本文里"把镜像弄上板"的步骤属于**旧做法**
+> （刷 recovery 槽 + BCB），已统一存档在 [OLD-recovery-slot.md](static/OLD-recovery-slot.md)；
+> 本文其余内容（原理 / 判据 / 当轮记录）不受影响。
+
+
 > 结论先行：**B —— 把 m7642 的 EMAC 做成上游 `drivers/net/ethernet/cadence/macb` 的一个平台 glue**，
 > 而不是长期维护现在这 9.2k 行的独立驱动（C）。现有独立驱动继续作为**出货基线 + 参照实现**，
 > 直到 B 的原型跑通为止。

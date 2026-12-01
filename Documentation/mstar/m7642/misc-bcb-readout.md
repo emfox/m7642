@@ -1,5 +1,11 @@
 # misc / BCB 判读卡（2026-11-19 19:2x 实测）
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>`
+> 从 userdata 的 `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。
+> **本文描述的 mboot / BCB / 槽位机制仍然有效**；旧的上机流程见
+> [OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
+
 只写这次量到的东西，不重新发明结论。
 
 ---

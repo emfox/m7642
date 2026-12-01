@@ -1,6 +1,16 @@
 #!/bin/bash
 # run-image.sh <tag> [--no-readback]
 #
+# LEGACY (2026-12-01 20:0x): this writes our image into the **recovery slot** and
+# boots it through the BCB.  The normal way to run an image now is
+#   tools/host/boot-file.sh <tag>
+# which loads /boot/our.img from userdata through mboot's own ext4load, keeps the
+# recovery slot factory, and needs no 32 MiB slot write.  See RULES.md section 1
+# and Documentation/mstar/m7642/static/OLD-recovery-slot.md.
+# Keep this script for the one case it is still good for: after a rescue stick
+# rewrote the mboot env back to factory (so recoverycmd no longer points at the
+# file), or when the box must come up through the probe/hand-off path.
+#
 # The ONE verified run loop as of 2026-11-26 11:23 (see baseline.md):
 #   adb reboot recovery  ->  our kernel -> dmesg dumped to PA 0x23082000
 #                        ->  panic probe hands over to the factory kernel

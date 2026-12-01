@@ -1,4 +1,10 @@
 # ⚠ **2026-11-27 20:4x 更正**：`recoverycmd` 里**不要**有 `mmc read.p 0x23000000 dtb …`（它把厂方 DTB 搬进
+
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>`
+> 从 userdata 的 `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。
+> **本文描述的 mboot / BCB / 槽位机制仍然有效**；旧的上机流程见
+> [OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
 # 0x23000000，内核先吃它 ⟹ 拿到厂方 bootargs ⟹ `/init` 不动 ⟹ 静默挂死），装载地址也**不能**用
 # `0x25000000`（盖住 mboot 的 logo/LDM 缓冲）。标准值见 `tools/host/set-env-rec.sh`。
 # mboot 环境变量(ENV):位置、格式、启动路径

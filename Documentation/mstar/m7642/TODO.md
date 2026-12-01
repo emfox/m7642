@@ -49,7 +49,8 @@
 > 3. 反汇编厂方 `.ko` 拿到**完整 TXD 布局**，把四处"只在数据帧上不同"的字段做成 `tx_vendor` 位 —— **六档 A/B 全部阴性**。
 >    其中 `fix_rate=1` 让数据帧 PHY 与"能通的管理帧"完全一致仍不上空口 ⟹ **速率/PHY/带宽/WTBL 速率表都不是门**。
 >
-> 当前干净基线：**`wifi231`**（md5 `e99cb201c9b434017c34984ce09c2904`），开机正常、关联 5 s、airtest 0/6。
+> 当前干净基线：**`wifi238`**（md5 `295aa3e3b2d2271d2318c5990fded4e5`），就是 `/boot/our.img` 里那一张
+> （从文件启动、开机正常、关联 5 s、airtest 0）；`wifi231`/`wifi237` 是同一条线的前几级。
 
 > 历史：08:20 那次"刷完起不来"**已查明**是 `/init` 没配默认路由（远程主机跨网段回不来），
 > 已在 Debian 的 `init.m7642` 里补 `ip route add default via 192.168.10.1` 修好 ✓
@@ -150,8 +151,9 @@ TXWI 各字段 / 带宽 / 监管域 / MAC / 校准 / 固件版本）已全部核
 3. `prop-get siid=2 piid=1` 读的是**插座带电**，不是电视电源状态。
 4. **写到 `/data` 后必须 `sync` + 回读尺寸**，否则断电后文件变 **0 字节**（两次 194 MB 白传的根因，不是 Android 清理）。
 5. `/init` 在 **0.72 s** 跑，分区节点 **1.83 s** 才出现 ⟹ 碰分区前自己等（`wifi116` 就是这么废掉的）。
-6. 判"起不来"必须有**介质读数**（`bb-read.sh` 的 boot 号 / `M764` 魔数），不拿 `NO RETURN` 当结论。
-7. **不要再提串口**（`RULES §7`）；**不要改 `RULES.md`**（事实写 `confirmed-facts.md`）。
+6. 判"起不来"必须有**独立读数**：现在 = ssh 进得去 + debugfs 里有 `m7642_wtbl_poke`（证明是我们这张镜像）；
+   拿不到就用插座功率（logo ≈ 11.5 W）区分"卡在 logo"与"跑着但失联"。旧的 DRAM `M764` 报告页判据属于存档流程。
+7. **不要再提串口**（`RULES §7`）；规则改在 `RULES.md`（它现在也随流程更新），事实写 `confirmed-facts.md`。
 
 ## 4 WiFi 现状（调了一整夜，只剩一个超时）
 
@@ -168,7 +170,9 @@ TXWI 各字段 / 带宽 / 监管域 / MAC / 校准 / 固件版本）已全部核
 
 | 东西 | 位置 |
 |---|---|
-| 最新镜像（干净基线） | `~/coding/m7642-build/out/m7642-wifi231.img`（md5 `e99cb201…`；`mstar_hif_reset_after_dl` 默认 0、`tx_vendor`/`fix_rate` 两个开关默认 0） |
+| 最新镜像（干净基线） | `~/coding/m7642-build/out/m7642-wifi238.img`（md5 `295aa3e3…`），同时就是板上的 `/boot/our.img` |
+| **上机 / 回归** | `tools/host/boot-file.sh <tag>`（放 `/boot/our.img` + 打 BCB + 切插座，2–3 min）／`tools/host/test-file-boot.sh all`（启动链自测，必须全绿） |
+| 旧流程（存档） | [static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)：`run-image.sh` 刷 recovery 槽 + `M764`/probeRW 读回 |
 | **快速迭代（不刷机）** | 编模块 → 推到 **p26 的 `/local/kmods`** → `tools/host/wifi-reboot.sh`（~2.5 min）。Debian 里 `findmnt /` = `mmcblk0p26[/local/root]`，所以要先 `mount /dev/mmcblk0p26 /mnt/p26` 再写 `/mnt/p26/local/kmods/`（**直接写 `/data/local/kmods` 会写进 Debian 自己的根，静默无效**）。用完必须删掉，否则一直盖住镜像里的模块 |
 | 厂方反汇编报告 | `~/coding/m7642-build/ref/vendor-wifi/analysis/{vendor-tx-desc,vendor-wtbl-bits}.md` |
 | 已验证基线 | `m7642-net75.img`（md5 `ab329e75…`，preflight 只认它） |

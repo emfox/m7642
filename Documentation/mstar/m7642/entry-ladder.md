@@ -1,5 +1,11 @@
 # 入口阶梯：一次刷机读出「镜像有没有被进入」和「内核跑到哪」
 
+> **⚠ 跑镜像的流程已于 2026-12-01 20:0x 变更。** 现在的唯一入口是
+> `tools/host/boot-file.sh <tag>`（从 userdata 的 `/boot/our.img` 启动，见 [RULES.md](RULES.md) §1）。
+> 本文里凡是"怎么把镜像弄上板"的步骤都属于**旧做法（刷 recovery 槽 + BCB）**，
+> 已统一存档在 [OLD-recovery-slot.md](static/OLD-recovery-slot.md)；其余内容（原理、判据、历史记录）不受影响。
+
+
 ## 这个实验回答什么
 
 用户的核心问题：**新内核到底有没有执行过一条指令**。

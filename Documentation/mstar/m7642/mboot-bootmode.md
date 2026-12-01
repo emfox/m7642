@@ -1,5 +1,11 @@
 # mboot 的启动模式与「能不能远程救砖」
 
+> **⚠ 跑镜像的入口变了（2026-12-01 20:0x）**：现在用 `tools/host/boot-file.sh <tag>`
+> 从 userdata 的 `/boot/our.img` 启动（[RULES.md](RULES.md) §1）。
+> **本文描述的 mboot / BCB / 槽位机制仍然有效**；旧的上机流程见
+> [OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
+
+
 2026-11-17 对 `fw/mboot/mboot.bin`（2 958 848 字节，2.9 MB）的静态分析。
 
 **结论：不存在纯软件的救砖路径。** 下面把三条独立的证据链摆出来，以及顺带挖到的、对后续真正有用的东西。

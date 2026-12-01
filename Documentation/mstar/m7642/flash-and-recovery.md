@@ -1,5 +1,11 @@
 # 实机刷机与恢复：五张 U 盘盘符，一条命令
 
+> **⚠ 跑镜像的流程已于 2026-12-01 20:0x 变更。** 现在的唯一入口是
+> `tools/host/boot-file.sh <tag>`（从 userdata 的 `/boot/our.img` 启动，见 [RULES.md](RULES.md) §1）。
+> 本文里凡是"怎么把镜像弄上板"的步骤都属于**旧做法（刷 recovery 槽 + BCB）**，
+> 已统一存档在 [OLD-recovery-slot.md](static/OLD-recovery-slot.md)；其余内容（原理、判据、历史记录）不受影响。
+
+
 > 结论先行：这台机器**不需要串口也能做到**「刷到内核 → 看结果 → 三十秒退回 Android」。
 > 关键是把 U 盘升级 BIN 做成**只写 `misc`**（20 KB）和**只写 `misc`+`recovery`**（5.8 MB）两种，
 > 而不是每次都刷 3.3 GB 的全量包。全量包会 `mmc erase.p userdata`，代价是用户数据全丢。
