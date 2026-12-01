@@ -11357,3 +11357,25 @@ Android 证明"硬件+固件+AP 都没问题、这颗芯片能正常加密收发
 * Android 是可用参照，但它的寄存器窗口（WTBL）不经 `mcr` 暴露
 
 ⟹ 结论没变：**外部观察一次（开放 AP 或 2.4G 抓包）比继续反汇编的性价比高一个数量级** ✓
+
+## 2026-12-01 14:1x：BSS 的 cipher **确实**下发给固件了（值 5 = MCU 侧的 CCMP）
+
+在 `mt76_connac_mcu_bss_basic_tlv()` 里 `bss->cipher = mvif->cipher` 处插桩（`wifi216`）：
+
+```
+[154.09] mstar: bss_info enable=1 omac=1 wcid=1 cipher=0 type=0x10000    ← 关联时（还没密钥）
+[154.18] mstar: bss_info enable=1 omac=1 wcid=1 cipher=5 type=0x10000    ← 装 GTK 之后重发
+```
+
+* `cipher=5` = `MT_CIPHER_AES_CCMP`（**MCU 侧**枚举；WTBL 侧 CCMP 是 4，两个枚举不同，都对）✓
+* ⟹ "固件不知道 BSS 用 CCMP"这条**排除** ✓
+* 顺带确认 `type=0x10000` = `CONNECTION_INFRA_STA`（station 模式正确）✓
+
+### 至此，驱动/固件交接面的每一项都已核对
+
+STA 记录（`CONN_STATE_PORT_SECURE=2`、`mcu_sta_add -> 0`）/ WTBL 密钥（逐字节）/ WTBL cipher=4 /
+BSS cipher=5 / 速率表（HT MCS0，w4–w11 已写）/ TXWI 保护位 / 端点 / 队列号 / 带宽 / MAC（efuse）/
+固件三件套（与 Android 完全一致）/ PN / 省电 / PMF / FT —— **全部正确** ✗ 而加密帧仍不被 ACK。
+
+⟹ 唯一剩下的差别只可能在"**固件把加密帧交给 MAC 发射**"这一步内部，这需要外部观察才能定位 ✓
+   （开放 AP 对照，或 2.4G monitor 抓包）
