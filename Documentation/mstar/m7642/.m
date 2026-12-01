@@ -1,21 +1,24 @@
-docs: the three real data-path blocks, found and measured
+docs: 0x1d, wlan-index swap and every data endpoint -- all negative, scope narrowed
 
-1. The air capture finally shows one of our data frames -- with FromDS=1 and SA=the
-   TV, i.e. the AP relayed it.  So broadcast + GTK works and every earlier "never
-   reaches the air" conclusion came from the eth0 criterion's blind spot.
+Implemented and sent CMD_UPDATE_WMM_PARMS (0x1d) with a standard 802.11 EDCA set:
+the firmware accepts it (ret 0) but data frames still never complete their URB, and
+a wrong payload once hung the firmware (ordered send timeout, then association
+timeouts), so it stays off by default.
 
-2. Data URBs were submitted to an endpoint the firmware never consumes.  q->ep is an
-   *index* into dev->usb.out_ep[] (= [4 5 6 7 8 9] here), and the mt7663 branch sets
-   it to hw_idx + 1: management (index 5 -> endpoint 9) works, data (index 2 ->
-   endpoint 6) never completes.  Because mt76u_tx_status_worker retires entries
-   strictly in order, a single missing completion blocks the queue for ever
-   (measured: tail frozen at 5 while hw-queued climbed).
+Then the two structural alternatives:
+ o force_wcid (new module param) sends data frames with another WTBL entry -- the
+   station entry, the BSS entry (31/127, the one broadcast uses) and entry 0 all
+   behave identically: queue grows, no ACK.  So it is not the WTBL entry.
+ o force_ep_idx 0..5 covers endpoints 4 (MCU), 5, 6 (driver default) and 9
+   (management, which completes fine): every one of them wedges on data frames.  So
+   it is not the endpoint.
 
-3. A diagnostic workaround (unlink_ms, 1500) unlinks a URB that has not completed, so
-   the queue moves again (tail 5 -> 12, seven "stuck entry" messages).
+Also verified the TXWI FRAME_TYPE encoding matches the vendor's (type<<4|subtype):
+our data frame's DW2 low byte is 0x28 = data/0/multicast.
 
-With the endpoint that does transmit (index 1 -> endpoint 5) the firmware counts the
-attempts (tx failed 4 -> 17) but the AP never ACKs, and the retest of fix_rate
-1/2/3, tx_vendor 1/4/8, q0 and retry1 now that frames really go out shows no change
-at all -- so descriptor, rate and queue numbering are not the gate.  What is left is
-the encrypted-frame layer: GTK broadcast is decrypted by the AP, PTK unicast is not.
+Net picture: management frames go out on the same endpoint, with the same TXWI
+format and through the same USB path; data frames are refused by the firmware for
+any wcid, endpoint, rate or TX-status setting.  What is left is firmware-internal
+data-path state -- either an initialisation we still do not send (0x1d's real layout
+has to come out of the disassembly rather than a guess, and the other STA-related
+commands 0x25/0x28 were never compared) or a pre-transmit check of its own.
