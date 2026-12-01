@@ -175,3 +175,54 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 | `ping_group_range` | `/init` 运行时 | 打开后才能用内核 ICMP（见 §7 对应行） |
 
 > 基线 = `--with-net` + `initramfs-mt76`；**不要**在这个 profile 上再叠加 `--with-wifi`，两者目前没做过联合验证。
+
+---
+
+## 10 WiFi（MT7663 USB）专项 —— 2026-12-01 一天换来的规矩
+
+> 这一段是当天 WiFi 工作的沉淀。**结论性事实**在 [confirmed-facts.md](confirmed-facts.md)，
+> 现状与下一步在 [TODO.md](TODO.md) §1。
+
+### 10.1 判据（先看这里，别再用间接指标）
+
+| 想判的事 | **唯一可信的判据** | 不要用 |
+|---|---|---|
+| 帧到底有没有发上 air | `tools/host/wifi-airtest.sh`：AP 是桥，广播帧会被泛洪到板子自己的 eth0 ⟹ 抓到来自 wlan0 MAC 的 ARP = 发出了 ✓ | `tx_packets`（含"交给驱动但没发"）、`xmit-queues` 的 `tail`（固件从不发 `tx_free`，tail 冻结是**假象**）、`ip -s link` 的 TX 计数 |
+| 关联是否真的完成 | `wpa_cli status` = `COMPLETED` **且** `iw dev wlan0 station dump` 里 `authorized: yes` | 只看 wpa_supplicant 的日志 |
+| 密钥是否进了硬件 | 用 `mt76_rr_copy()` 回读 WTBL 表项（**不要用 `mt76_rr`**，两者读同一地址会给出不同值） | 只看 `set_key` 的返回值 |
+| 固件是否收到 TX 帧 | USB URB 的完成状态（`tx done status 0` = 设备收下了）+ MCU 命令的 `send ret` | 包计数、队列 head/tail |
+| 厂方在同一颗芯片上表现如何 | Android 侧：`/vendor/bin/iwpriv wlan0 driver "get_wtbl N"`、`/proc/net/wlan/efuse_dump`、`dmesg`（开 `/proc/net/wlan/dbgLevel`） | 猜 |
+
+### 10.2 迭代手法
+
+* **免刷机重启**（只改树里的配置/脚本时）：`tools/host/wifi-reboot.sh`
+  （在 Debian 里 `printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc` 再切插座，约 90 s 回同一内核）。
+  只有改**内核代码**才需要 `run-image.sh wifiNNN`（要先回 Android）。
+* **同一次 boot 内重新关联几乎必失败**（此后常年 `SCANNING`/`INTERFACE_DISABLED`）⟹ 任何 A/B 先 reboot。
+* **在线换 `.ko` 会把机器打死**（`rmmod` 整栈后 `insmod mt7663u.ko`，芯片重新 probe 就挂）⟹ 驱动改动只能换镜像。
+* 一条命令抓全诊断：`tools/host/wifi-diag.sh`。
+
+### 10.3 已排雷
+
+| 试过的 | 结论 |
+|---|---|
+| 以为"设备能收 kmsg 就随时能换模块" | USB WiFi 芯片**重新 probe 会挂死**，必须重启（切插座） |
+| `sw_crypto=1` 当"软件加密" | 它让 `set_key` 返回 `-EOPNOTSUPP`，mac80211 **干脆不装密钥** ⟹ 帧是**明文**出去 ⟹ 这个实验只能证明"明文也不通"，**不能**用来排除硬件加密 |
+| `no_qos=1`（清 `sta->wme`）想让 mac80211 发非 QoS 帧 | 能生效（`tx.c: wme_sta = sta->sta.wme`），但**明文也不行** ⟹ QoS 不是门 |
+| 以为 `basic->qos` 没设 | 其实 `mt76_connac_mcu.c:494` 有 `basic->qos = link_sta->sta->wme` ✓ |
+| `MT_TXD0_TX_BYTES` 怀疑被截断 | 对得上：`MT_USB_TXD_SIZE=64`，110 字节帧 ⟹ `TX_BYTES=174=0xae` ✓ |
+| 以为 mt7615 会收到 mac80211 的 ASSOC/AUTHORIZED 通知 | **不会**：`mt7615_ops` 用的是**旧** `.sta_add/.sta_remove`，`mt76_sta_state()` 的 `AUTHORIZE` 分支是死代码。改成 `.sta_state` 后钩子才被调用（见下条） |
+| 同时注册 `.sta_state` 和 `.sta_add/.sta_remove` | mac80211 有 `WARN_ON(ops->sta_state && (ops->sta_add \|\| ops->sta_remove))` ⟹ `ieee80211_alloc_hw()` 返回 NULL ⟹ 探针报 **`-ENOMEM`**（`mt7663u probe failed with error -12`）⟹ 二者只能留一个 |
+| 用 `EEPROM_MT7663.bin` 里的 MAC | 那是**占位值** `00:0c:43:26:60:00`；真 MAC 在 **efuse 偏移 0x004**（Android 的 `/proc/net/wlan/efuse_dump` 可读）⟹ 删掉该文件让驱动读 efuse，MAC 才是 `b8:ab:62:09:23:7c` |
+| 把 WiFi 固件放进 `/data` 的 Debian 树 | **无效**：驱动在 **initramfs 阶段**加载，固件必须在 `initramfs-mt76/lib/firmware/mediatek/` |
+| `mt7615_mcu_set_eeprom()`（`EFUSE_BUFFER_MODE` 整块 1536 字节下发） | 本固件**当场不响应**（`0x46ed`/`0x47ed` timeout）。厂方的 eeprom 访问是 `EXT_CMD_ID_EEPROM_ACCESS {u2Offset,u2Data}` 4 字节读，文件只给驱动做校准 ⟹ **保持 skip** |
+| 缺 `regulatory.db` 也能上 5 GHz | 不行：cfg80211 会用 **world** 域 ⟹ 5 GHz 全信道 `no IR` ⟹ 不能主动扫描/关联。且 Debian 签名的那份内核不认，要用 **`regulatory.db-upstream` + `.p7s-upstream`** |
+| 固件版本随便换 | 厂方真正用的是 `/vendor/firmware/WIFI_RAM_CODE_MT7663.bin`（**445800** B，md5 `4fdb777b…`）+ `mt7663_patch_e2_hdr.bin`（md5 `05756a5a…`）；源码包 `FW/` 里那份（448440）**不是**它 |
+| 以为"厂方用 CAM，我们用 WTBL" | 厂方也是 WTBL（dmesg 有 `Always install gtk in same wtbl`）✓ |
+| 以为 `iwpriv get_wtbl` 之类只在厂方源码里有 | 二进制里就有，Android `/vendor/bin/iwpriv wlan0 driver "get_wtbl N"` 可用，字段名齐全（见 [refs/vendor-wtbl-2g.txt](refs/vendor-wtbl-2g.txt)） |
+
+### 10.4 当前卡点（一句话）
+
+里程碑 1–3 全达成（`wlan0 up` / 扫描 / 关联+4 次握手）；
+**第 4 步：固件把数据帧交给 MAC 后，空口上没有出现可接收的帧**（管理帧正常）。
+驱动↔固件交接面已逐项核对且与上游 v6.12 / 厂方一致；下一步见 [TODO.md](TODO.md) §1.5。

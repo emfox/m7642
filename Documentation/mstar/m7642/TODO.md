@@ -4,7 +4,7 @@
 > `NEXT-SESSION.md` / `PROGRESS-REVIEW.md` 已**清理**：还有用的并到这里，其余删除
 > （旧文本在 git 历史里：`git log --diff-filter=D -- Documentation/mstar/m7642/`）。
 >
-> 规则 [RULES.md](RULES.md)（**不改**）｜事实 [confirmed-facts.md](confirmed-facts.md)
+> 规则 [RULES.md](RULES.md)（**§10 是 WiFi 专项，动手前必看**）｜事实 [confirmed-facts.md](confirmed-facts.md)
 > ｜镜像台账 [BASELINES.md](BASELINES.md)｜逐轮记录 [UPSTREAM.md](UPSTREAM.md)
 > （**§136–§143 = 当前任务线**）｜路径与工具 [paths.md](paths.md)｜文档索引 [index.md](index.md)
 
