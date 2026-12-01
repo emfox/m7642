@@ -11270,3 +11270,38 @@ set_rates wcid=1 bw=0 probe=128 val0=128 val1=128 w5=000000e0 w27=00000000
 一条命令抓全：板子/内核版本、`wlan0` MAC/状态、wpa 状态、`iw link/info`、station 计数器、
 netdev 统计、**所有模块参数**、mt76 队列、dmesg 关键行、最近 12 条 MCU 命令 ✓
 （只读，随时可跑；配合 `wifi-test.sh` / `wifi-reboot.sh` 构成完整迭代链）
+
+## 2026-12-01 14:0x：★★★ **Android 在同一块板上用厂方驱动连上了、还拿到了 IP**
+
+```
+Android 侧：wlan0 UP，MAC b8:ab:62:09:23:7c，inet 192.168.10.60/24   ← DHCP 成功 ✓
+           lsmod: wlan_mt76x3_usb（厂方驱动），固件来自 /vendor/firmware/
+```
+
+⟹ **硬件、固件、AP、以及"这颗芯片能加密收发"全部没问题** ✓✓✓
+⟹ 问题 100% 在我们的驱动与厂方驱动的差异上 ✓
+
+### 顺带纠正我最近两轮的一个错误：固件文件被我换错了
+
+| 文件 | **Android 实际用的（正确）** | 我 wifi205–213 用的（错误） |
+|---|---|---|
+| N9 | `WIFI_RAM_CODE_MT7663.bin` **445800** B，md5 `4fdb777b…` | 厂方 *源码包* `FW/` 里的 **448440** B ✗ |
+| patch | `mt7663_patch_e2_hdr.bin` 278558 B，md5 **`05756a5a…`** | 包里那份 `de0c93f3…` ✗ |
+| EEPROM | `EEPROM_MT7663.bin` md5 `74eb2ca8…` | 被我删掉 ✗（后来用 efuse）|
+
+⟹ 三个文件**就是我们最早那一套**；wifi205–213 的"换厂方固件"实验因此**全部无效** ✓
+（`wifi214` 已还原成 Android 那一套 + 文件做校准 + 不下发：`assoc=COMPLETED`，数据面仍不通 ✗）
+⟹ 也就是说"固件版本"这条从来不是原因 ✓（`wifi204` 当时就是这套 → 也不通）
+
+### 另一条确证：EEPROM **不该整块下发**
+
+厂方的 eeprom 访问命令是 `EXT_CMD_ID_EEPROM_ACCESS (0x03)`，结构 `{u2Offset, u2Data}` = **4 字节读**；
+`EEPROM_MT7663.bin` 只在**驱动里**用于校准，固件自己从芯片 efuse 取 ✓
+而 mt76 走的是 `MCU_EXT_CMD(EFUSE_BUFFER_MODE)` + 1536 字节整块下发 ⟹ **本固件会当场不响应**
+（实测 `0x46ed`/`0x47ed` timeout）✓ ⟹ 保持 skip 是对的 ✓
+
+### 现在最有价值的资产：Android = 可用的参照实现
+
+同一块板、同一颗芯片、同一份固件，厂方驱动能上网 ✓
+下一轮可以直接对比（例如把厂方驱动在关联后的 `/proc/net/wireless`、`dumpsys wifi`、
+以及它能读到的 WTBL/寄存器状态与我们驱动的做差）✓
