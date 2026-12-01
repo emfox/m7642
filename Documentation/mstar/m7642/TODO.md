@@ -37,18 +37,33 @@
 
 **恢复手段**：只能切插座（`tools/host/powercycle`，~60 s 回 Android，5555 通）。
 
-## 1 ★ 下一步（就剩"数据面能通"这一件事）
+## 1 ★ 下一步（WiFi 只剩"加密数据帧"这一步）
 
-已在真机上排除：`URB_ZERO_PACKET`、`all_hcca`、`one_queue`（qid 2 仍只完成 4–5 帧）、端点复位。
+### 已完成（1→3 段 + 远程可用）
 
-**最可能剩下的是 WTBL / 硬件密钥没装**（4 次握手是 wpa_supplicant 侧完成的，硬件侧可能没写 PTK）：
+* 固件/MCU + `ip link set wlan0 up` ✓、`iw dev wlan0 scan` 6–13 个 AP ✓
+* 关联 + 4 次握手 + 链路保持 ✓（`COMPLETED`、`[PTK=CCMP GTK=CCMP]`、`-26 dBm`）
+* **远程 ssh 可用** ✓（根因：`/init` 没配默认路由；已在 Debian init 里补 `ip route add default via 192.168.10.1`）
+* **免刷机迭代** ✓：在 Debian 里 `printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc` + 切插座
+  ⟹ 90 s 回到同一内核；**只改 `wpa.conf`/脚本时不需要刷机**（LAN 驱动慢，`scp` 32 MB 要几十秒，别用在线 dd）
 
-1. 看 `mt7615_mac_set_key()` → `mt7615_mcu_wtbl_update()` 的返回与 `dmesg`（有没有 WTBL 失败）；
-2. `ping -I wlan0` 前后对比 `ip -s link show wlan0` 的 `TX packets / errors / dropped`；
-3. 若确认密钥没装，重点查我们跳过的 `mt7615_mcu_set_eeprom` / `skip_*` 是否连带影响 WTBL 初始化；
-4. 对照厂方 `nicSerStartTxRx`（= `halSerHifReset`）之外的 TX 侧初始化顺序 ✓
+### 已排除（都有实测，别再重复）
 
-**判据**：`ip neigh` 里网关从 `FAILED` 变 `REACHABLE` + `ping -I wlan0 192.168.10.1` 有回包 ✓
+端点（`all_hcca`）、硬件队列号、WTBL 密钥（回读逐字节一致、CCMP）、PN、带宽（HT20）、速率（`fix_rate=1` 固定 1 Mbps）、
+`URB_ZERO_PACKET`、`sw_crypto`（这个实验本身无效）✓
+
+### 下一步（按性价比）
+
+1. **把路由器 2.4G 的 `zzz` 临时改成开放（无密码）**，关联后 ping：
+   - 通 ⟹ 锁死"固件加密/AP 解密"，查 `mt7615_mcu_add_bss_info()` 的 `wlan_info.cipher` 是否真送达固件；
+   - 不通 ⟹ 与加密无关，转查数据帧的 TXWI 与厂方差异（反汇编 `vnd_txwi`）✓
+2. 若拿到开放网络仍不通：拿厂方 `wlan_mt76x3_usb.ko` 的 TX 描述符逐字段对照 ✓
+
+### 环境坑（已记录，别再踩）
+
+* 在线换 `.ko` ⟹ 芯片重新 probe 会挂死，**必须重启**；
+* 同一 boot 内**重新关联极不稳定**（第一次之后常年 `SCANNING`）⟹ 改完配置要重启；
+* `xmit-queues` 的 `tail` 不动是**假象**（固件不发 `tx_free`）✓
 
 ## 2 阶梯总表（每步都有判据）
 
