@@ -11093,3 +11093,17 @@ wlan0 起不来（`HW/SW Version` 仍是 `2006030247debug`，说明没真正换�
 ⟹ 厂方固件（2023）+ 上游驱动 + 真 MAC/校准 + 关联成功 ⟹ **加密数据帧仍不被 ACK** ✓
 ⟹ 结论进一步收敛：**厂方固件期望厂方驱动在 TX/加密侧做的某件事**，而上游驱动没做 ✓
    （下一步要么反汇编厂方 TX 路径逐字段对照，要么用开放 AP 做外部对照）
+
+## 2026-12-01 13:3x：5 GHz 与省电两条也排除了
+
+1. **5 GHz 做不了对照**：`iw phy phy0 info` 确实注册了 **两个 band**（Band 1/2）✓，但
+   指向 5G 的扫描/关联都不生效：
+   ```
+   wpa.conf freq_list/scan_freq = 5180…5825 → assoc=SCANNING
+   iw dev wlan0 info → 没有 channel 行；dmesg 里 set_channel 最后仍是 "2412 MHz, band 0"
+   ip -s link → TX carrier 错误 6
+   ```
+   ⟹ 扫描根本没切到 5G 信道（`set_channel` 只见到 band 0）⟹ 要么 5G 无覆盖，要么我们 5G 调谐/扫描有 bug
+   （后者本身是另一个待查项，但对当前目标不是必须）✓
+2. **省电不是原因**：`iw dev wlan0 get power_save` → **off**（本来就是关的），
+   且我们发的帧 FC 里 PS 位=0 ✓ ⟹ "AP 以为我们在省电所以不给我们下行"这条排除 ✓
