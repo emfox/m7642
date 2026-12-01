@@ -24,7 +24,18 @@
 > * 唯一不可恢复的是把 **env** 写坏（mboot 会回落到内置默认 env，起不来）⟹ 只用
 >   `tools/host/boot-file.sh --env` 写（它先备份回滚块），并留着 U 盘救援包。
 >
-> 板子当前状态：跑着我们内核的 Debian（`wifi237`，从文件启动），`/local/boot/our.img` 就是它。
+> 镜像路径已改成 **`/boot/our.img`**（Debian 视角；mboot 视角是 `/local/root/boot/our.img`）。
+>
+> **自测（每次动过 env / 启动链之后都跑一遍）**
+> ```sh
+> tools/host/test-file-boot.sh all      # preflight + 好镜像起得来 + 坏镜像回落 + 恢复现场
+> ```
+> 实测结论（2026-12-01 20:5x）：装一个 4 KiB 随机文件当内核、打 BCB、切插座 ⟹ **同一次上电就回到 Android**，
+> 且 `misc` 被清（证明 `recoverycmd` 跑过、`ext4load`/`bootm` 失败后 mboot 自己回落 `bootcmd`）。
+> ⟹ **坏镜像的代价 = 0 次额外上电**。
+>
+> 两个工具（`boot-file.sh` / `test-file-boot.sh`）**Debian 和 Android 两种状态都能用**。
+> 注意：统一用仓库自带的 adb，且每次调用前要 `adb connect`（两个 adb 会互相杀 server）。
 > `--env-factory` 可以把 `recoverycmd` 换回原厂写法。
 
 **WiFi 里程碑 1–3 全达成**（`wlan0` up ✓ / 扫描 ✓ / 关联+4 次握手+链路保持 ✓），

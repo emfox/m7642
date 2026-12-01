@@ -12112,3 +12112,70 @@ WTBL 里还是老值。要重装密钥只能**重新关联（disconnect/reconnec
 要再往下只有两条：
 1. `w3..w7`（BSS 表项 w3=0x30000000 还没动过；速率表 w4..w11 已排除）；
 2. **空口观测**（仍是最有信息量的一条，需要额外硬件）。
+
+## 2026-12-01 20:2x–20:5x：把"文件启动 + 坏镜像回落"做成**自测**（并更正一条结论）
+
+### 1 路径改成 `/boot/our.img`（用户建议，采纳）
+
+Debian 的 `/` 就是 `p26[/local/root]`，所以同一个文件有三个视角：
+
+| 视角 | 路径 |
+|---|---|
+| Debian | `/boot/our.img`（像正常 Linux）|
+| mboot（它读的是 ext4 根） | `/local/root/boot/our.img` |
+| Android | `/data/local/root/boot/our.img` |
+
+`recoverycmd` 现在是：
+
+```
+mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x45000000
+```
+
+好处：Debian 里换内核就是 `cp` 到 `/boot/`，**不用再挂 p26**（本轮就是因为路径混了白踩一次）。
+
+### 2 ★★ 更正：坏镜像的代价是 **0 次**额外上电，不是 1 次
+
+前面（20:0x 那节）我写的是"最坏 = 再切一次插座"。自测实测**更好**：
+
+```
+装一个 4 KiB 随机内容当 our.img → 打 BCB（回读确认 misc 里是 "boot-recovery"）→ 切插座
+  ⟹ 同一次上电**直接起来 Android**，且 misc 已被清零
+```
+
+`misc` 被清零是证人：`recoverycmd` 的**第一条** `mmc erase.p misc` 执行过了 ⟹
+`ext4load`/`bootm` 在坏文件上失败后，**mboot 自己回落到了 `bootcmd`（Android）** ✓
+
+⟹ 也就是说：**坏镜像 = 同一次上电就回到 Android，不需要人再做任何事**（比我原来的判断好一档）。
+   自测脚本已按这个行为断言（并保留"没起来 → 下一次冷启动必须进 Android"的分支）。
+
+### 3 自测工具 `tools/host/test-file-boot.sh`
+
+```sh
+tools/host/test-file-boot.sh preflight   # env CRC / 两份副本一致 / bootcmd 未被改 / recoverycmd 对 / 镜像在位
+tools/host/test-file-boot.sh good        # 好镜像真的能从文件起来（Debian + m7642_wtbl_poke 在场）
+tools/host/test-file-boot.sh bad         # 坏镜像回落（用 BCB 当证人）
+tools/host/test-file-boot.sh restore     # 放回好镜像 + 清 BCB（Debian / Android 两种状态都能做）
+tools/host/test-file-boot.sh all         # 全跑，最后一定恢复到"好镜像 + BCB 清"
+```
+
+实测一轮全绿：
+
+```
+PASS env CRC ok / recoverycmd is the ext4load variant / bootcmd untouched (factory)
+PASS env primary == backup copy / kernel image present (md5 295aa3e3…)
+PASS came up in Debian / booted image is ours (m7642_wtbl_poke present) / BCB erased after the boot
+PASS BCB armed (boot-recovery in misc)
+PASS corrupt image -> Android on the SAME power cycle, BCB erased => mboot fell back to bootcmd
+PASS good image restored (Android) / BCB cleared (Android)
+RESULT: all checks passed
+```
+
+### 4 `boot-file.sh` 现在**两种状态都能用**（Debian / Android）
+
+之前只能在 Debian 里跑；自测暴露了这个缺口（有一轮从 Android 起步，preflight 直接读不到 p2）。
+现在 `--state` 自动判断，镜像落地与 BCB 打点分别走 `cp /boot/our.img` 或
+`adb push + cp /data/local/root/boot/our.img`。
+
+顺手修掉一个**工具级坑**：仓库自带的 adb（`tools/tv/adb/platform-tools/adb`）与系统 `/usr/bin/adb`
+会各自起 server 互相杀（RULES 里"一个 adb owner"那条）。两个脚本现在统一用 bundled adb，
+并且**每次调用前都 `adb connect`**（`adbc()`），否则 `--state` 之前的第一次 adb 调用必失败。
