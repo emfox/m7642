@@ -657,3 +657,12 @@ mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/boot/our.img; 
 |---|---|---|
 | `wifi237` | `0bd330fb753525674f95eff42b26885d` | 带 `m7642_wtbl_poke`；第一张用 ext4load 启动成功的镜像（实测 178 s 进 Debian）|
 | **`wifi238`** | `295aa3e3b2d2271d2318c5990fded4e5` | + `wtbl_w0_mask`（默认 `0x12000000`）；**当前 `/local/boot/our.img`**，实测 130 s 起来 ✓ |
+
+### 2026-12-01 20:2x 补：镜像路径 `/boot/our.img`（自测通过）
+
+* Debian 里就是 `/boot/our.img`（换内核 = `cp`，**不用挂 p26**）；
+* mboot 视角 `/local/root/boot/our.img`（`recoverycmd` 的 `ext4load` 参数）；
+* Android 视角 `/data/local/root/boot/our.img`；
+* 自测：`tools/host/test-file-boot.sh all` → 6 项 preflight + 好镜像起得来 + 坏镜像回落 + 恢复，**全绿**；
+* 实测安全边界：4 KiB 随机文件当内核 + 打 BCB ⟹ **同一次上电回 Android**（`misc` 被清 = `recoverycmd` 跑过的证人）⟹
+  **坏镜像不需要额外上电**。

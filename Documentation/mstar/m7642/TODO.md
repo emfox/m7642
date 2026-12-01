@@ -20,7 +20,7 @@
 > ```
 >
 > * recovery 槽**永远是原厂**了；换内核只是 `cp` 一个文件；
-> * 镜像坏了最坏代价 = **再切一次插座**（`mmc erase.p misc` 在 `ext4load` 之前执行）；
+> * 镜像坏了**代价 0**：同一次上电就回 Android（实测，见下；`mmc erase.p misc` 在 `ext4load` 之前执行）；
 > * 唯一不可恢复的是把 **env** 写坏（mboot 会回落到内置默认 env，起不来）⟹ 只用
 >   `tools/host/boot-file.sh --env` 写（它先备份回滚块），并留着 U 盘救援包。
 >
