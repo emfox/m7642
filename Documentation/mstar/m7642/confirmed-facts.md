@@ -11107,3 +11107,43 @@ wlan0 起不来（`HW/SW Version` 仍是 `2006030247debug`，说明没真正换�
    （后者本身是另一个待查项，但对当前目标不是必须）✓
 2. **省电不是原因**：`iw dev wlan0 get power_save` → **off**（本来就是关的），
    且我们发的帧 FC 里 PS 位=0 ✓ ⟹ "AP 以为我们在省电所以不给我们下行"这条排除 ✓
+
+## 2026-12-01 13:4x：静态对照结论 —— **驱动侧与上游一致**，没有可再怀疑的字段
+
+### 1. TXWI 构造函数与上游 v6.12 逐行一致
+
+拿 `torvalds/linux v6.12` 的 `mt7615/mac.c` 对照（剔除我们加的打印）：
+
+```
+--- upstream
++++ ours
+-		struct mt76_vif *mvif = (struct mt76_vif *)vif->drv_priv;
++		struct mt76_vif_link *mvif = (struct mt76_vif_link *)vif->drv_priv;
++	if (m7642_fix_rate && …) { … }        ← 我们自己加的强制速率开关
+```
+⟹ 除这两处，`mt7615_mac_write_txwi()` **完全相同** ✓
+（`mt76_vif_link` 说明我们的内核比 6.12 还新）
+
+### 2. WTBL 三个密钥函数也与上游一致 ✓（上一轮已核）
+
+### 3. v6.12 里 mt7663u 也**没有** `wtbl_work` ⟹ 我们没有"漏掉工作队列"这种回归 ✓
+
+### 4. 厂方 TXD 布局（`include/nic/nic_tx.h` 的 `struct HW_MAC_TX_DESC`，以后对照用）
+
+```
+DW0 u2TxByteCount | ucEtherOffset | ucPortIdx_QueueIdx
+DW1 ucWlanIdx | ucHeaderFormat | ucHeaderPadding | ucOwnMAC
+DW2 ucType_SubType | ucFrag | ucRemainingMaxTxTime | ucPowerOffset
+DW3 u2TxCountLimit(BIT(1)=PROTECTED_FRAME) | u2SN
+DW4 u4PN1        ← CCMP 的 PN 就在 TXWI 里
+DW5 ucPID | ucTxStatus | u2PN2
+DW6 u2AntID | u2FixedRate
+```
+我们的 TXWI 同样是 `TXD3 & BIT(1)`（PROTECTED_FRAME）+ 明文管理帧不带该位 ✓ 与厂方语义一致 ✓
+
+### 剩下的唯一假设
+
+驱动（TXWI、WTBL、端点、速率）与上游/厂方都对，固件也是厂方的 2023 版 ⟹
+问题只可能在 **"我们内核里比 v6.12 更新的 mt76 部分在 mt7663u 上引入了回归"**
+（例如 MLO/link 重构影响了单 link 的 WTBL/TX 路径）——这需要**版本 bisect**（工作量大），
+或者用**开放 AP**做外部对照先确认"帧到底上没上 air" ✓
