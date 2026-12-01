@@ -12959,3 +12959,19 @@ adb shell su -c 'W="wpa_cli -p /data/vendor/wifi/wpa/sockets -i wlan0";
 按我们已经验证过的方法（`mqmFillAcQueParam` 那次），从 `.ko` 里反解这四条命令的**真实构建函数**：
 在 `wlanSendSetQueryCmd` 的调用点里找 `id` 与 `len` 立即数同时匹配（0x13/168、0x12/148、0x1D/76、0x16/44），
 再逐字段读出 store 偏移。拿到真实布局后再发一次——这次是"照抄"，不是"猜"。
+
+### 05:3x 补记：`LEN` 的语义需要先确认，再改结构
+
+尝试用"id + 长度立即数"在 `.ko` 里定位这四条命令的构建函数：扫了全部 **144 个
+`wlanSendSetQueryCmd` 调用点**（w1=id，w7=len），其中**没有** (0x13,168)/(0x12,148)/(0x1d,76)/(0x16,44)。
+而按长度反查 `mov w7, #0x4c`(76) 只命中一处，属于 `wlanAdvCtrl` 的私有 ioctl，不是 MCU 命令。
+
+⟹ 说明关联期的这几条命令**不经过 `wlanSendSetQueryCmd`**（走 `wlanSendSetQueryExtCmd` 或
+`cnmStaSendUpdateCmd` 自己的发送路径），而且 `nicTxCmd` 打印的 `LEN` 很可能是
+**MCU 帧总长（含 4 字节 MCU 头/对齐）**，而不是结构体大小。
+   例：`0x1D` 的 `LEN[76]` 若含 8 字节头 ⟹ 载荷 68；而头文件里"期望速率"那条正好是 68 —— 两者容易混淆，
+   **必须先确认 LEN 语义，否则又会照抄错**。
+
+确认办法（下一轮）：在同一份 trace 里找一条**长度已知**的命令做标定，例如
+`wlanoidSetDesiredRates` 明确传 `len=68`（`mov w7, #0x44` @`0x17134`），
+若 trace 里对应的那条打印成 `LEN[72]` 或 `LEN[76]`，就能定出"头部开销"是 4 还是 8，然后才能换算。
