@@ -13069,3 +13069,36 @@ mt7663u 1-1:1.2: timed out waiting for pending tx     （随后 wlan0 消失）
 1. 用主机侧/路由器侧观察 AP 是否真的把回包发给了我们（若 AP 发了而我们没收到，就是 RX 过滤/解密/表项问题）；
 2. `m7642_txlog`/`rx-queues` 与固件 RX 事件计数（`mstar: rx ok ...`）对照，确认帧是没到 MAC 还是被丢在上层；
 3. 若 AP 根本没发给我们，则问题在 AP 侧对我们的状态（可能与我们 msg4 是否被接受有关）。
+
+## 2026-12-02 06:0x–06:4x：★ TX 完全通了（含单播），只剩 RX；并记录一次设备恢复
+
+### 1 单播 TX 真的到达路由器（用路由器的 ICMP 计数器判定）
+
+```
+路由器 /proc/net/snmp  Icmp:  InEchos 2770028 -> 2770041   (+13)
+                             OutEchoReps 2770028 -> 2770041 (+13)
+```
+
+我们的 `ping -I wlan0 192.168.10.1`（静态邻居、纯单播）**被路由器收到并回复**。
+结合第 13 轮的"路由器 ARP 表里出现我们的 MAC"，可以确认：
+
+**TX 已完全打通：广播与单播都能发射、被 AP 接收、被转发到有线局域网。**
+
+### 2 于是问题只剩 RX：下行一帧都到不了驱动
+
+- 板子 `wlan0` 的 netdev RX 计数长期停在 **2–6 个包**；
+- 我们自己的 `mstar: rx ok ...` 插桩在主机广播 ping 期间**计数为 0** ⟹ 帧没有到达驱动；
+- 路由器回了包（OutEchoReps +13）⟹ 网关侧正常，问题在 AP→我们 或 固件 RX 路径。
+
+### 3 过滤器掩码 A/B 未解决（0xffffffff 与 0x0 结果相同）
+
+### 4 设备恢复记录（重要，避免重复踩）
+
+- 13 轮末尾把 GTK 镜像进站点表项时**覆盖了 PTK**（因为密钥永远写 slot 0），导致
+  `mt7663u 1-1:1.2: timed out waiting for pending tx`，随后 wlan0 消失、内核在用户态之前卡死
+  （`ssh` 端口 22 完全无响应，但 `eth0` 能 ping）。
+- **恢复路径**：多次电源循环 → 板子会进 **Android**（adb 走 eth0，`192.168.10.61:5555` 可用）→
+  在 Android 里 `mount -t ext4 /dev/block/mmcblk0p26 /mnt/p26`、必要时改名 `/local/kmods`、
+  写 `boot-recovery` 到 `/dev/block/by-name/misc`（用 `/vendor/bin/busybox dd`）→ 电源循环回 Debian。
+- **注意**：恢复后我们的内核启动会很慢（实测约 **5 分钟**才起 sshd），不要以为挂了；
+  `22 端口 closed` + `eth0 能 ping` 是"initramfs 已跑完、用户态还没起"的正常中间态。
