@@ -11332,3 +11332,28 @@ Android 证明"硬件+固件+AP 都没问题、这颗芯片能正常加密收发
 而我们驱动：关联/握手成功、密钥进 WTBL（逐字节核对）、速率表正确、端点正确 —— 加密帧仍不被 ACK ✗
 ⟹ 差异必然在厂方驱动做了而 mt76 没做（或做错）的某一步，
    而厂方源码包里**缺 `nic_tx.c`/HAL 的 TX 与密钥实现**（只有头文件），所以源码对照到此为止 ⚠
+
+## 2026-12-01 14:2x：反汇编厂方密钥安装路径的结果（有限但有信息）
+
+`secPrivacySeekForEntry`（厂方的 pairwise key 安装，0xbac88）的**完整调用表**（用 `objdump -dr` 解 reloc 得到）：
+
+```
+6 × printk          1 × secPrivacyDumpWTBL      1 × secIsUsedByStaRecEntry
+1 × memcmp          1 × kalP2PGetTkipCipher      1 × kalP2PGetCcmpCipher
+1 × kalP2PGetRole   1 × _mcount
+```
+
+⟹ **没有任何"写 WTBL"的辅助函数** ⟹ 厂方把 WTBL 写操作**内联成了 MCR 寄存器写**
+（HAL 宏展开），而不是走某个 `halWtblSetKey()` ✓
+⟹ "厂方有额外的 WTBL 写助手、我们漏了"这条排除 ✓（两边都是直接写表项）
+
+另外确认：厂方有 `secPrivacyDumpWTBL()`，但只有密钥安装路径会调用它（调试打印用），
+**没有挂到任何 proc 节点** ⟹ 无法在 Android 上直接 dump WTBL 做差分 ✗
+
+### 至此静态手段的效率已经很低
+
+* 厂方源码包缺 `nic_tx.c` 与 HAL 的 TX/密钥实现（只有头文件）
+* `.ko` 无调试信息，WTBL/MCR 写是内联宏展开，逐个常量追代价很高
+* Android 是可用参照，但它的寄存器窗口（WTBL）不经 `mcr` 暴露
+
+⟹ 结论没变：**外部观察一次（开放 AP 或 2.4G 抓包）比继续反汇编的性价比高一个数量级** ✓
