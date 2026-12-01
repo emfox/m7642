@@ -12329,3 +12329,58 @@ ASSOC 10 s（混合模式是 5 s ⟹ 固件内部路径确实变了）
 ⟹ 驱动侧已无"厂方对齐"类的假设可做了。要把这个方向再推进，只有：
    * 取真·厂方序列的**运行期**证据（Android 侧无 kprobe/usbmon/ftrace，已排除）；
    * 或 **空口观测**（额外硬件）。
+
+## 2026-12-01 23:1x–23:5x：★ 找到数据面真正的死锁点（三处，全部实测）
+
+### 1 空口抓包第一次拍到我们的数据帧 —— "从来没上过空口"是错的
+
+```
+fc=0x08 flags=0x42  Data, ToDS=0 **FromDS=1**, Protected=1
+addr1(RA)=ff:ff:ff:ff:ff:ff   addr2=68:dd:b7:dd:7c:ed   addr3(SA)=b8:ab:62:09:23:7c
+```
+`FromDS=1 + SA=电视` ⟹ 这是 **AP 把电视的帧从无线侧泛洪出去**（电视的广播 ARP 被 AP#1 收下、解密、转发）。
+⟹ **广播 + GTK 路径是通的**；此前所有"不上空口"的结论都来自 `eth0` 判据的盲区。
+
+### 2 数据 URB 发到了一个固件不消化的端点 ⟹ 队列按序死锁
+
+`mt76u_ac_to_hwq()` 的 mt7663 分支写的是 `q->ep = q->hw_idx + 1`，而 `q->ep` 是
+**`dev->usb.out_ep[]` 的索引**（`mt76u_fill_bulk_urb` 里 `usb_sndbulkpipe(udev, out_ep[index])`）。
+本机 `out_ep = [4 5 6 7 8 9]`（接口 1-1:1.2 的 6 个 bulk-OUT）：
+
+| 帧类 | 索引 | 真实端点 | 结果 |
+|---|---|---|---|
+| 管理 (qid 4) | 5 | **9** | 一直正常（关联/扫描都靠它）|
+| 数据 (qid 2, BE/VI) | 2 | **6** | URB **永不完成** |
+| 数据 (force_ep_idx=1) | 1 | **5** | 固件**会尝试发送**（failed 计数上涨）|
+
+`mt76u_tx_status_worker()` 严格按序回收（`while q->queued > 0 { if (!entry[tail].done) break; }`），
+所以**一个永不完成的 URB 就把整条队列永久堵死**：`xmit-queues` 里 `hw-queued` 一路涨、`tail` 冻结（实测 tail 卡在 5）。
+
+### 3 临时解法：超时 unlink（诊断用，不是修复）
+
+新增 `mt76_usb.unlink_ms`（默认 1500）：`tail` 处的 URB 超过该时间未完成就 `usb_unlink_urb()`，
+让完成回调把它退休。实测有效——`tail` 从 5 前进到 12，出现 7 次
+`mstar: q2 stuck entry N (queued M) -- unlinking`，队列不再永久冻结。
+**注意**：这是让"实验能继续跑"的手段，代价是丢 URB/skb，不能当修复。
+
+### 4 现在剩下的唯一问题：单播帧上 air 但 AP 不 ACK
+
+底座 `force_ep_idx=1`（端点 5）下，`iw station dump` 的 `tx failed` 会随 ping 上涨
+（4→17），说明固件确实发了、在等 ACK；而 `ip neigh` 始终 `FAILED/INCOMPLETE`。
+
+以该底座重跑此前"被队列堵死而无效"的开关，**全部无效**（failed 不变）：
+
+| 开关 | 结果 |
+|---|---|
+| `fix_rate=1/2/3`（1M / 6M / 不写 TXWI 速率）| 无变化 |
+| `tx_vendor=1/4/8`（ETH_TYPE / 状态给 MCU / 重传 30）| 无变化 |
+| `q0=1`（TXWI q_idx 0..3）| 无变化 |
+| `retry1=0/1`（重传 30 / 只试 1 次）| 无变化 |
+
+⟹ 描述符/速率/队列号都不是闸门。**剩下唯一没排除的是"加密帧的香农层"**：
+广播(GTK)能解，单播(PTK)不解 ⟹ 要么 PTK 相关硬件路径，要么 AP 侧未授权（但 AP 已转发过我们的广播）。
+
+## 附：本轮新增/改动的开关（全部默认关或按注释）
+
+`mt76_usb`: `force_ep_idx`(1..5)、`unlink_ms`(1500)、`tx_one_urb`、`ep_from_table`(已回退语义)
+`mt7615_common`: `retry1`(默认 **on**)、`q0`、`vendor_bss`、`flat_sta_rec`、`no_tlv_bss/no_tlv_sta`

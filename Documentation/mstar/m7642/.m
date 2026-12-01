@@ -1,16 +1,21 @@
-docs: pure-vendor mode (no 0xED TLV at all) kills our TX path, and rates/keys are driver-side
+docs: the three real data-path blocks, found and measured
 
-Answering the question "does pure-vendor mode still set rates and keys": yes, both
-are driver-side and unaffected -- the log still shows set_rates (WTBL rate table +
-RIUCR) and set_key for the PTK (idx 1) and GTK (idx 127), and the four vendor
-commands (0x11/0x12/0x16/0x13) are accepted.  Association takes 10 s instead of 5 s,
-so the firmware is visibly on a different internal path.
+1. The air capture finally shows one of our data frames -- with FromDS=1 and SA=the
+   TV, i.e. the AP relayed it.  So broadcast + GTK works and every earlier "never
+   reaches the air" conclusion came from the eth0 criterion's blind spot.
 
-But TX then dies: "mt7663u 1-1:1.2: timed out waiting for pending tx" followed by
-wlan0 disappearing.  So our TX queue depends on the 0xED bss/sta records: without
-the firmware-side context they create, the firmware stops consuming the queue and
-the URBs never complete.
+2. Data URBs were submitted to an endpoint the firmware never consumes.  q->ep is an
+   *index* into dev->usb.out_ep[] (= [4 5 6 7 8 9] here), and the mt7663 branch sets
+   it to hw_idx + 1: management (index 5 -> endpoint 9) works, data (index 2 ->
+   endpoint 6) never completes.  Because mt76u_tx_status_worker retires entries
+   strictly in order, a single missing completion blocks the queue for ever
+   (measured: tail frozen at 5 while hw-queued climbed).
 
-That closes the vendor-parity line: mixed mode runs but no data frame reaches the
-air; pure-vendor mode cannot even keep TX alive; and rates/keys are correct in both.
-Only an over-the-air capture can add information now.
+3. A diagnostic workaround (unlink_ms, 1500) unlinks a URB that has not completed, so
+   the queue moves again (tail 5 -> 12, seven "stuck entry" messages).
+
+With the endpoint that does transmit (index 1 -> endpoint 5) the firmware counts the
+attempts (tx failed 4 -> 17) but the AP never ACKs, and the retest of fix_rate
+1/2/3, tx_vendor 1/4/8, q0 and retry1 now that frames really go out shows no change
+at all -- so descriptor, rate and queue numbering are not the gate.  What is left is
+the encrypted-frame layer: GTK broadcast is decrypted by the AP, PTK unicast is not.
