@@ -11636,3 +11636,19 @@ air test  = 0（来自我们 MAC 的 ARP）  ✗ 数据帧仍不上空口
 ⟹ 与 Android 的做法对齐（厂方也是"文件供校准、efuse 供 MAC"；mt76 不能拆开，取 efuse 一份即可，
    工厂校准本来就在 efuse 里）✓
 ⟹ 这是目前**最干净的基线**：真 MAC、工厂校准、厂方 2023 固件、regdb 已修、`sta_state` 已修 ✓
+
+## 2026-12-01 15:4x：一个待查的新线索 —— TXWI 的 `TX_BYTES` 与 USB 传输长度对不上
+
+从抓到的 TXWI（第一帧，mgmt）：
+```
+DW0 = 0x140000ae  ⟹  TX_BYTES = 0xae = 174，Q_IDX = 5，P_IDX = 1
+```
+而同一帧的 USB 传输是 `tx submit ep0x5 len 296` ⟹ 296 − 4（USB 长度头）− 64（TXWI）= **228 字节的帧**
+
+⟹ `TX_BYTES` 写的是 **174**，实际帧是 **228** ✗（差 54 字节）
+⟹ 若固件按 `TX_BYTES` 截断发送，空口上就是**残帧** ⟹ AP 无法解码 ⟹ 不 ACK、桥也不转发
+   ⟹ 与我们观测到的"有重传/失败计数、但 eth0 抓不到"**完全一致** ✓
+
+mt76 的算法是 `TX_BYTES = skb->len + sz_txd`（`mt7615/mac.c:772`），`sz_txd = MT_USB_TXD_SIZE`。
+所以要么 `MT_USB_TXD_SIZE` 与实际的 TXWI 尺寸不符（64 vs 36/48），要么 `skb->len` 在写入时
+还没包含完整帧 ✗ —— 下一轮第一件事就是核对这两个数字（都是纯静态）✓
