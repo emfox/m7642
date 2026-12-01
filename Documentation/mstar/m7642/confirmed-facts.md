@@ -11197,3 +11197,26 @@ WTBL 的 w5 里有固件维护的 MPDU 计数（`MT_WTBL_W5_MPDU_OK_COUNT` bits 
    `struct CMD_UPDATE_STA_RECORD`（`include/nic_cmd_event.h:2565`）与 mt76 的 `mt76_connac_mcu_sta_*`；
 2. 固件需要一个"开始发送"的动作（厂方 `nicSerStartTxRx` 之外的 `asicEnableStationTx` 之类）；
 3. BSS 侧的 `ucBssState` 不是"connected" ⟹ 数据被丢而管理帧不受限 ✓
+
+### 13:5x 补：固件 STA 记录的"连接状态"是对的
+
+`mt76_connac_mcu_sta_cmd()`（`mt76_connac_mcu.c:1121`）：
+
+```c
+	conn_state = info->enable ? CONN_STATE_PORT_SECURE : CONN_STATE_DISCONNECT;
+```
+`CONN_STATE_PORT_SECURE = 2`（`mt76_connac_mcu.h:922`）——即"端口已安全/已授权" ✓
+且我们抓到的 `0x25ed` 载荷 `0001 0200 0101 0000 0600 0c00 …` 与之相符 ✓
+
+⟹ 不是"固件认为站点未授权" ✓
+
+### 下一个具体怀疑点：**WTBL 的速率表**
+
+固件发数据帧时会用 WTBL 里的速率表（w6/w7 + `MT_WTBL_RIUCR*`，由 `mt7615_mac_set_rates()` 写入）。
+如果这张表在 mt7663u 上没被正确写入，固件会**在发射前丢帧**（正好对应"计数器完全不动"）✓
+我们之前 dump 过 `w6=80080080 w7=00800800`（看起来像合法速率值），但**没有对照**：
+`mt7615_mac_set_rates()` 的返回值/是否被调用都还没插桩 ✓
+
+⟹ 下一步（下一轮第一件事）：
+1. 给 `mt7615_mac_set_rates()` 插桩（返回值 + 写入的 w5/w27/RIUCR 值）；
+2. 关联后把站点 WTBL 的 w4..w7 + RI UCR 全 dump 出来，与厂方 `asicSetStationRate/asicUpdateWtblRateInfo` 的期望对照 ✓
