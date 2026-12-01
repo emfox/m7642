@@ -44,7 +44,9 @@
 * 固件/MCU + `ip link set wlan0 up` ✓、`iw dev wlan0 scan` 6–13 个 AP ✓
 * 关联 + 4 次握手 + 链路保持 ✓（`COMPLETED`、`[PTK=CCMP GTK=CCMP]`、`-26 dBm`）
 * **远程 ssh 可用** ✓（根因：`/init` 没配默认路由；已在 Debian init 里补 `ip route add default via 192.168.10.1`）
-* **免刷机迭代** ✓：在 Debian 里 `printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc` + 切插座
+* **免刷机迭代** ✓：`tools/host/wifi-reboot.sh`（设 BCB + 切插座，90 s 回同一内核）+ `tools/host/wifi-test.sh`
+  （起 wlan0/关联/测 ping 一条龙）。注意：同一次 boot 内**重新关联几乎必失败** ⟹ A/B 必须先 reboot；
+  原始命令：在 Debian 里 `printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc` + 切插座
   ⟹ 90 s 回到同一内核；**只改 `wpa.conf`/脚本时不需要刷机**（LAN 驱动慢，`scp` 32 MB 要几十秒，别用在线 dd）
 
 ### 已排除（都有实测，别再重复）
