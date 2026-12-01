@@ -37,48 +37,55 @@
 
 **恢复手段**：只能切插座（`tools/host/powercycle`，~60 s 回 Android，5555 通）。
 
-## 1 ★ 下一步：只差"第一个加密帧"（EAPOL #4）能通
+## 1 ★ 现状与下一步（2026-12-01 15:4x 最终验证）
 
-### 1.1 已经确立的事实链（都有实测，见 confirmed-facts.md）
+### 1.1 已验证成立（`wifi226`，板子当前状态）
 
-1. `wlan0` up ✓、扫描 6–13 个 AP ✓、**关联 + 4 次握手成功** ✓（双方 PTK 一致：msg2/msg3 的 MIC 互相验证通过）
-2. 之后 **AP 不 ACK 我们的任何加密帧** ⟹ AP 永远不把网卡标记为 authorized ⟹
-   两侧都不转发（我们 RX 只有 2 个包、TX 全在被重传）
-3. 第一个加密帧就是 **EAPOL 第 4 条**（STA→AP）✓ 所以"数据面不通"其实是"握手最后一步没落地"
+```
+1. wlan0 up          : flags=0x1003 ✓
+2. 扫描              : 10 个 BSS / 7 个 SSID ✓（含 2437 MHz 的，说明换信道有效 ✓）
+3. 关联 + 4 次握手   : wpa_state=COMPLETED，Connected to 68:dd:b7:0c:83:3b，freq 2412，RX 1432B/12pkts ✓
+4. ping / 拿 IP      : ping 192.168.10.1 → 2 sent, 0 received ✗
+```
 
-### 1.2 已排除（每项都有对照，别再重试）
+### 1.2 第 4 步的**确切性质**（用 eth0 抓包证明，见 `tools/host/wifi-airtest.sh`）
 
-端点(`all_hcca`) / 硬件队列号 / WTBL 密钥字节（回读逐字节一致、`cipher=4` CCMP、`KEY_TYPE=4`）/
-PN（清零后无变化）/ 带宽（HT20）/ 速率（`fix_rate=1` 固定 1 Mbps）/ `URB_ZERO_PACKET` /
-厂方 start-TxRx（`mstar_hif_reset_in_probe` 已正确传给 `mt7663u`）/ offload 固件（起不来）/
-假 MAC + 假校准（已改成 efuse：`b8:ab:62:09:23:7c`）/ 固件版本（已换厂方 2023-04-21 构建）/
-AP 的 PMF（未要求）/ FT-PSK（强制普通 PSK 无效）/ 5 GHz 路径（扫不到/不切）/ 省电（本来就 off）/
-WTBL 速率表（`set_rates` wcid=1、HT MCS0，w4–w11 已写入）/ 驱动与上游 v6.12 的 TXWI+WTBL 函数**逐行一致**
+**我们的 WiFi 数据帧从来没有上过空口**：
+* 时刻保持关联、从 wlan0 ping 时，eth0 上能抓到其它设备的 ARP，**抓不到我们 MAC 的** ✓
+* 同一时刻 `tx_packets` 在涨、USB URB 以 `status 0` 完成 ⟹ 帧交给了固件，**固件没发** ✓
+* 管理帧（探针/关联/扫描）能发 ✓ ⟹ 只有"数据帧"这条路径不通 ✓
+* 对照：**Android（厂方驱动 + 同一固件 + 同一芯片）2.4 GHz 正常上网**（`192.168.10.60`）✓
 
-### 1.3 唯一还需要的外部对照（二选一，都能一次定性）
+### 1.3 已排除（都有实测对照，别再重复）
 
-* **A**：把路由器 2.4G `zzz` 临时改成**开放（无密码）** → 关联后 ping
-  * 通 ⟹ 锁死"固件 TX 加密"这一层
-  * 不通 ⟹ 与加密无关，是"QoS 数据帧本身"的问题（下一步查 WMM TLV / TID）
-* **B**：家里任一台能 **monitor 2.4G** 的设备抓 5 秒包，看我们发的加密帧**有没有上 air**、
-  CCMP 头/PN 是否合理
+端点(`all_hcca` 0/1) · 硬件队列号 · 加密(**`sw_crypto=1` 明文帧也不发**) · QoS(**`no_qos=1` 非 QoS 帧也不发**) ·
+WTBL 密钥字节/cipher/PN/`RV`/`WPI_FLAG`(bit25/28 补过) · 速率表(`set_rates` 正常, HT MCS0) · 带宽(HT20) ·
+MAC/校准(efuse 与 eeprom 文件都试过) · 固件三件套(与 Android 逐字节一致) · 监管域(已修 regdb，5G 可调谐) ·
+`.sta_state`/AUTHORIZE 钩子(**已修**：mt7615 原来收不到 AUTHORIZED) · PMF · FT-PSK · 省电 ·
+TXWI frame type/subtype(`word2=0x28` = QoS Data ✓) · 速率(固定 1 Mbps) · `URB_ZERO_PACKET`
 
-### 1.4 若拿到 A/B 之后的候选动作
+### 1.4 新的参照物（本轮最大收获）
 
-1. 若是"加密层"：查固件是否需要**额外的加密使能**（厂方 `CMD_UPDATE_STA_RECORD` 之外，
-   例如 `nicCmdSetSecurity`/`asicSetCrypto` 之类），从厂方 MCU 命令序列反汇编对照；
-2. 若是"QoS 数据帧"：给 BSS 记录补 **WMM TLV**（V2 的 `mt7615_mcu_add_bss()` 现在只发
-   omac + basic + ext，**没有 WMM**），或在 wpa.conf 里 `disable_wmm=1` 试非 QoS 数据帧 ✓
-
-### 1.5 迭代手法（省时间，务必照做）
+厂方驱动暴露了 WTBL 查询接口，**能在"能用的系统"上逐字段读表项**：
 
 ```sh
-tools/host/wifi-test.sh                 # 当前 boot：起 wlan0→关联→ping→计数器
-tools/host/wifi-reboot.sh               # 设 BCB + 切插座，90 s 回同一内核（不用刷机）
-# 只有改内核代码才需要 tools/host/run-image.sh wifiNNN（要先进 Android）
+adb shell su -c '/vendor/bin/iwpriv wlan0 driver "get_wtbl 5"'
 ```
-注意：**同一次 boot 内重新关联几乎必失败** ⟹ 改配置一定要先 reboot ✓
-在线换 `.ko` 会挂死 ✗；`xmit-queues` 的 `tail` 不动是假象（固件不发 `tx_free`）✗
+
+厂方 2.4 GHz 工作状态下：BSS 表项 idx4（`MUAR_Idx=14`、`KID:1 RKV:1 RV:1 WPI:1`）、
+站点表项 idx5（`KID:0`、`BA Enable:0x81`、`QoS Enable:1`、`cipher_suit:4`、`NSS2_MCS15 BW40`）
+完整输出存档在 [refs/vendor-wtbl-2g.txt](refs/vendor-wtbl-2g.txt) ✓
+（另：把 Android 切到 2.4 GHz 的方法——`wpa_cli -p /data/vendor/wifi/wpa/sockets -i wlan0`
+ + `set_network … scan_freq 2412` + `select_network`，eth0 全程在线不影响远程访问 ✓）
+
+### 1.5 下一步候选（按信息量）
+
+1. 按 `refs/vendor-wtbl-2g.txt` 逐项补齐我们 WTBL 里没设的字段（`QoS Enable`、`BA Enable`、`wpi_even`、`af`），
+   每项用 `wifi-airtest.sh` 判定 ✓
+2. 反汇编厂方 `halTxUSBSendData` 的发送前检查（唯一还没读过的代码路径）
+3. 用 Android 的 `get_wtbl` 在**关联过程中**多次采样，看哪个字段在"开始能发"时发生变化 ✓
+4. 修 MAC：现在因为 `/lib/firmware/mediatek/mt7663_eeprom.bin` 存在，MAC 是文件里的占位值
+   `00:0c:43:26:60:00`；删掉该文件则用 efuse 的真 MAC `b8:ab:62:09:23:7c`（但会失去文件里的校准表）✓
 
 ## 2 阶梯总表（每步都有判据）
 
