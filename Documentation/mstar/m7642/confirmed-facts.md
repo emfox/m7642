@@ -12681,3 +12681,58 @@ from TV (any): 0        broadcast from TV: 0
 广播用 BSS 的基本速率集，**单播必须用 STA 的速率集**：若固件里没有 STA 的速率集，
 选不出速率就只能丢——与"单播不辐射"完全吻合。`0x6` 的结构不在头文件里，需要像
 `mqmFillAcQueParam` 那样从反汇编解出来（找 `wlanoidSetDesiredRates` 的调用点与载荷构造）。
+
+## 2026-12-02 02:0x–02:2x：★ 固件/协议配对错位 —— 找到并修好了"上游 N9 跑不起来"
+
+### 1 用户提出的方向（对）：这颗固件的协议方言与 mt76 假设不一致
+
+查代码发现我们一直在跑**错配的组合**：
+
+| 组合 | ROM patch | N9 | fw_ver | mcu_ops | 结果 |
+|---|---|---|---|---|---|
+| **我们之前** | `mt7663pr2h_rebb.bin` | `mt7663_n9_rebb.bin` | V2 | `sta_update_ops` | 管理帧通、数据面关闭 |
+| 厂方（Android）| `_rebb` | `_rebb` | V3 | `uni_update_ops` | —— |
+| 上游原生 | `mt7663pr2h.bin` | `mt7663_n9_v3.bin` | V3 | `uni_update_ops` | 之前 `start_patch` 超时 |
+| **现在（新）** | `_rebb`（匹配本机 ROM）| `mt7663_n9_v3.bin` | V3 | `uni_update_ops` | **接口可 up、扫描 6 个 BSS、关联成功、RX 4222 帧** |
+
+### 2 上游知识（搜到的，直接解决了 `start_patch` 超时）
+
+- linux-firmware `WHENCE` 给出官方版本号：`mt7663pr2h.bin` = `7663e2ccn04-2006030247`、
+  `mt7663_n9_v3.bin` = `v3.1.1`、`_rebb` 两个是 1802/1827 那一代。
+- MT7663 的 ROM patch **由 WiFi 与 BT 共享**，用固件信号量保护（0=对方在下载 / 1=就绪 / 2=需要下载）；
+  当 patch 已经就位时 `start patch`（cmd 0x07）**不会回消息**，日志就是
+  `Message 00000007 (seq N) timeout / Failed to start patch`。
+  上游 2026-10 的补丁正是把它**当作成功**处理：
+  [btmtksdio](https://patchew.org/linux/20261026-rbrue-sheldon-upstreaming-btmtksdio-mt7663-v1-0-121792305f72@gmail.com/20261026-rbrue-sheldon-upstreaming-btmtksdio-mt7663-v1-1-121792305f72@gmail.com/#1)、
+  [mt76 mt7615](https://patchew.org/linux/20261026-rbrue-sheldon-upstreaming-mt7663s-v1-0-944b1f7e63a8@gmail.com/20261026-rbrue-sheldon-upstreaming-mt7663s-v1-2-944b1f7e63a8@gmail.com/#1)。
+- 另一个相关已知 bug（同一颗芯片、USB）：TX 队列 tail 冻结导致 4-way 握手超时
+  （[openwrt/mt76#1015](https://github.com/openwrt/mt76/issues/1015)）——与本项目的
+  "queue tail 冻结"现象一致。
+
+### 3 按上游修法改后的实测（混合配对）
+
+```
+m7642: mixed pairing: _rebb patch + n9_v3 with V3/UNI ops
+N9 Firmware Version: 3.1.1, Build Time: 20200604161656
+ip link set wlan0 up   → 无报错，wlan0 UP
+iw dev wlan0 scan      → 6 个 BSS
+wpa_supplicant         → Associated + Key negotiation completed (PTK=CCMP GTK=CCMP)
+iw station dump        → rx packets 4222（此前一直是 3！）, tx packets 6
+wtbl w4..w11           → w4=01000007 002000e0 …（此前 w4=0）
+```
+
+⟹ **接收侧彻底活了**（4222 帧 vs 之前 3 帧），关联与 4 次握手都正常。
+
+### 4 剩下的唯一缺口
+
+我们**自己的数据帧仍然发不出去**：`ping -I wlan0` 期间 netdev 的 tx 计数与 `m7842_txstat` 的
+`submit` 都不动（停在 6，即关联时的帧）⟹ 帧在 mac80211/驱动层就没有提交，不是无线电问题。
+（注意：中途我曾加 `192.168.10.100/32 dev wlan0` 路由做实验，把自己的 SSH 回程切到了 wlan0、
+断开了板子；用主机别名地址 `.99` 从另一源地址连回去才恢复——**不要用 replace 改网关/主机的 /32 路由**。）
+
+### 5 下一步
+
+1. 在新基线（混合配对/V3）上查 **为什么 mt76 不提交数据帧**（`tx_one_urb`/`force_wcid` 等开关默认值先复位，
+   并检查 `mt7622_txstat` 的 submit 是否随 ping 增长；若否，查 mac80211 的 `tx_queue_stopped`、
+   `netif_stop_queue` 与 `mt7615_tx_prepare` 的返回路径）。
+2. 若 submit 恢复，再在空口判据下复核"单播是否辐射"。

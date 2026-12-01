@@ -1,21 +1,25 @@
-docs: air evidence -- broadcast frames are radiated (and relayed), unicast frames are not radiated at all
+docs: the firmware/ops pairing was wrong -- stock N9 now runs, RX comes alive
 
-The board was associated to the same AP as the laptop in this capture, so the monitor saw
-our own frames: 11 Mb/s, -50 dBm, DA broadcast, BSSID 80:ae:54:bd:64:4a, SA the TV, and
-decoding the raw bytes gives FromDS=1 -- the AP forwarding our frame, i.e. it received and
-decrypted it.
+The suspicion that this hardware speaks a different dialect turned out to be right about
+the pairing: we had been running the vendor _rebb firmware with mt76's V2/TLV ops, while
+the vendor's own pairing is _rebb with V3/UNI ops.
 
-Then the control: tools/host/unicast-cap.sh starts the monitor first and makes the board
-send ten *unicast* pings with a static neighbour, so the air carries no ARP and no
-broadcast at all.  Result: zero frames from the TV, with hardware crypto and again with
-software crypto (where length and MIC are computed in software, so the FCS cannot be the
-reason tcpdump stays silent).
+Web search produced the missing piece: MT7663's ROM patch is shared between Wi-Fi and
+Bluetooth behind a firmware semaphore, and when the patch is already up "start patch"
+(cmd 0x07) is never answered -- "Message 00000007 timeout / Failed to start patch" -- which
+upstream started treating as success in October 2026 (the btmtksdio and mt7663s series).
+Treating it that way here lets the stock N9 image load.
 
-So management frames and broadcast data frames are radiated, unicast data frames are not
-radiated at all -- from any endpoint, with any wcid, any Q_IDX, any w0 bits and either
-crypto path.  The firmware refuses at the point of transmitting a unicast data frame.
+Trying the vendor ROM patch (the one that matches this chip's ROM) with the stock N9 and
+V3/UNI ops gives a much healthier baseline than anything before: wlan0 comes up without an
+error, a scan returns six BSS, association and the four-way handshake complete
+(PTK=CCMP GTK=CCMP), the WTBL entry finally has non-zero rate words -- and RX goes from
+three packets ever to 4222.
 
-Next: the vendor also sends 0x6 wlanoidSetDesiredRates (68 bytes) after association, which
-gives the station its rate set.  Broadcast uses the BSS basic rate set, unicast needs the
-station's -- and a station without a rate set has no rate to transmit at.  Its structure is
-not in the headers, so it has to come out of the disassembly the way mqmFillAcQueParam did.
+What is left is our own TX: during a ping neither the netdev counter nor the submit
+counter moves, so frames are dropped in mac80211 or in the driver's queueing, not by the
+radio.
+
+Also recorded: a route experiment ("ip route replace 192.168.10.100/32 dev wlan0") took
+the SSH return path away and lost the board; reaching it from a second source address on
+the host got it back.  Do not replace the gateway or the management host's /32 route.
