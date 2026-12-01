@@ -37,50 +37,48 @@
 
 **恢复手段**：只能切插座（`tools/host/powercycle`，~60 s 回 Android，5555 通）。
 
-## 1 ★ 下一步（WiFi 只剩"加密数据帧"这一步）
+## 1 ★ 下一步：只差"第一个加密帧"（EAPOL #4）能通
 
-### 已完成（1→3 段 + 远程可用）
+### 1.1 已经确立的事实链（都有实测，见 confirmed-facts.md）
 
-* 固件/MCU + `ip link set wlan0 up` ✓、`iw dev wlan0 scan` 6–13 个 AP ✓
-* 关联 + 4 次握手 + 链路保持 ✓（`COMPLETED`、`[PTK=CCMP GTK=CCMP]`、`-26 dBm`）
-* **远程 ssh 可用** ✓（根因：`/init` 没配默认路由；已在 Debian init 里补 `ip route add default via 192.168.10.1`）
-* **免刷机迭代** ✓：`tools/host/wifi-reboot.sh`（设 BCB + 切插座，90 s 回同一内核）+ `tools/host/wifi-test.sh`
-  （起 wlan0/关联/测 ping 一条龙）。注意：同一次 boot 内**重新关联几乎必失败** ⟹ A/B 必须先 reboot；
-  原始命令：在 Debian 里 `printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc` + 切插座
-  ⟹ 90 s 回到同一内核；**只改 `wpa.conf`/脚本时不需要刷机**（LAN 驱动慢，`scp` 32 MB 要几十秒，别用在线 dd）
+1. `wlan0` up ✓、扫描 6–13 个 AP ✓、**关联 + 4 次握手成功** ✓（双方 PTK 一致：msg2/msg3 的 MIC 互相验证通过）
+2. 之后 **AP 不 ACK 我们的任何加密帧** ⟹ AP 永远不把网卡标记为 authorized ⟹
+   两侧都不转发（我们 RX 只有 2 个包、TX 全在被重传）
+3. 第一个加密帧就是 **EAPOL 第 4 条**（STA→AP）✓ 所以"数据面不通"其实是"握手最后一步没落地"
 
-### 2026-12-01 13:3x 新基线（`wifi208`）
+### 1.2 已排除（每项都有对照，别再重试）
 
-* **MAC 用芯片 efuse 的**：`b8:ab:62:09:23:7c`（假 eeprom 文件已删，那个文件里的 MAC 正是旧的
-  `00:0c:43:26:60:00`）✓
-* **固件换成厂方原配那一对**（`MT7663_AARCH/FW/`）：patch 278558 B `de0c93f3…`、
-  N9 **448440** B（原来是 linux-firmware 的 445800 B）⟹ `Build Time: 2304211631`（2023-04-21）✓
-* `mt7615_mcu_set_eeprom()` 仍**不能调**（一调打死 MCU）⟹ 保持 skip ✓
-* 数据面：**仍然不通**（`assoc=COMPLETED` 但 ping 0 收、`ip neigh INCOMPLETE`）✗
+端点(`all_hcca`) / 硬件队列号 / WTBL 密钥字节（回读逐字节一致、`cipher=4` CCMP、`KEY_TYPE=4`）/
+PN（清零后无变化）/ 带宽（HT20）/ 速率（`fix_rate=1` 固定 1 Mbps）/ `URB_ZERO_PACKET` /
+厂方 start-TxRx（`mstar_hif_reset_in_probe` 已正确传给 `mt7663u`）/ offload 固件（起不来）/
+假 MAC + 假校准（已改成 efuse：`b8:ab:62:09:23:7c`）/ 固件版本（已换厂方 2023-04-21 构建）/
+AP 的 PMF（未要求）/ FT-PSK（强制普通 PSK 无效）/ 5 GHz 路径（扫不到/不切）/ 省电（本来就 off）/
+WTBL 速率表（`set_rates` wcid=1、HT MCS0，w4–w11 已写入）/ 驱动与上游 v6.12 的 TXWI+WTBL 函数**逐行一致**
 
-### 2026-12-01 13:0x 上一基线（`wifi204`）
+### 1.3 唯一还需要的外部对照（二选一，都能一次定性）
 
-* **不再用假 eeprom**：`mt7663_eeprom.bin` 已删除 ⟹ 驱动读芯片 efuse ⟹
-  **MAC = `b8:ab:62:09:23:7c`（真）**、校准也是芯片的 ✓
-* `mt7615_mcu_set_eeprom()` 仍然**不能调**（一调就打死 MCU：`0x21ed`/`0x46ed` timeout）⟹ 保持 skip ✓
+* **A**：把路由器 2.4G `zzz` 临时改成**开放（无密码）** → 关联后 ping
+  * 通 ⟹ 锁死"固件 TX 加密"这一层
+  * 不通 ⟹ 与加密无关，是"QoS 数据帧本身"的问题（下一步查 WMM TLV / TID）
+* **B**：家里任一台能 **monitor 2.4G** 的设备抓 5 秒包，看我们发的加密帧**有没有上 air**、
+  CCMP 头/PN 是否合理
 
-### 已排除（都有实测，别再重复）
+### 1.4 若拿到 A/B 之后的候选动作
 
-端点（`all_hcca`）、硬件队列号、WTBL 密钥（回读逐字节一致、CCMP）、PN、带宽（HT20）、速率（`fix_rate=1` 固定 1 Mbps）、
-`URB_ZERO_PACKET`、`sw_crypto`（这个实验本身无效）✓
+1. 若是"加密层"：查固件是否需要**额外的加密使能**（厂方 `CMD_UPDATE_STA_RECORD` 之外，
+   例如 `nicCmdSetSecurity`/`asicSetCrypto` 之类），从厂方 MCU 命令序列反汇编对照；
+2. 若是"QoS 数据帧"：给 BSS 记录补 **WMM TLV**（V2 的 `mt7615_mcu_add_bss()` 现在只发
+   omac + basic + ext，**没有 WMM**），或在 wpa.conf 里 `disable_wmm=1` 试非 QoS 数据帧 ✓
 
-### 下一步（按性价比）
+### 1.5 迭代手法（省时间，务必照做）
 
-1. **把路由器 2.4G 的 `zzz` 临时改成开放（无密码）**，关联后 ping：
-   - 通 ⟹ 锁死"固件加密/AP 解密"，查 `mt7615_mcu_add_bss_info()` 的 `wlan_info.cipher` 是否真送达固件；
-   - 不通 ⟹ 与加密无关，转查数据帧的 TXWI 与厂方差异（反汇编 `vnd_txwi`）✓
-2. 若拿到开放网络仍不通：拿厂方 `wlan_mt76x3_usb.ko` 的 TX 描述符逐字段对照 ✓
-
-### 环境坑（已记录，别再踩）
-
-* 在线换 `.ko` ⟹ 芯片重新 probe 会挂死，**必须重启**；
-* 同一 boot 内**重新关联极不稳定**（第一次之后常年 `SCANNING`）⟹ 改完配置要重启；
-* `xmit-queues` 的 `tail` 不动是**假象**（固件不发 `tx_free`）✓
+```sh
+tools/host/wifi-test.sh                 # 当前 boot：起 wlan0→关联→ping→计数器
+tools/host/wifi-reboot.sh               # 设 BCB + 切插座，90 s 回同一内核（不用刷机）
+# 只有改内核代码才需要 tools/host/run-image.sh wifiNNN（要先进 Android）
+```
+注意：**同一次 boot 内重新关联几乎必失败** ⟹ 改配置一定要先 reboot ✓
+在线换 `.ko` 会挂死 ✗；`xmit-queues` 的 `tail` 不动是假象（固件不发 `tx_free`）✗
 
 ## 2 阶梯总表（每步都有判据）
 
