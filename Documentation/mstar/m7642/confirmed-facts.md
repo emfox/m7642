@@ -11449,3 +11449,37 @@ eth0 上 14 秒内抓到 4 个 ARP（来自 58:b6:23:…、94:f8:27:…、7c:c2:
 一条命令完成"上没上 air"的判定（关联状态 → eth0 抓 ARP → 从 wlan0 ping → 报告
 `arp frames from wlan0's MAC` 和 `VERDICT`）✓
 这是本轮最有价值的产出：以后任何改动都能用**同一个客观判据**判断是否真的发上去了 ✓
+
+## 2026-12-01 15:0x：修好一个真 bug（mt7615 从不收到 AUTHORIZED），但数据帧仍不上空口
+
+### 发现：mt7615 注册的是**旧** station API
+
+`mt7615_ops` 里只有 `.sta_add = mt7615_sta_add` / `.sta_remove = mt7615_sta_remove`，
+而这两个包装函数内部固定调用 `mt76_sta_state(hw, vif, sta, NOTEXIST, NONE)` ⟹
+mac80211 **只会调用 add/remove，永远不通知 ASSOC/AUTHORIZED** ✗
+所以 `mt76_sta_state()` 里那段 `MT76_STA_EVENT_AUTHORIZE` 分支在 mt7615 上**是死代码** ✓
+
+### 修复（`wifi221`/`wifi222`）
+
+* 注册 `.sta_state = mt76_sta_state`，并**删掉** `.sta_add/.sta_remove`
+  —— 注意：mac80211 有 `WARN_ON(ops->sta_state && (ops->sta_add || ops->sta_remove))`，
+  两者同时注册会让 `ieee80211_alloc_hw()` 返回 NULL，探针报 **`-ENOMEM`**（`wifi221` 实测：
+  `mt7663u probe failed with error -12`）✓
+* 实现 `mt7615_mac_sta_event()`：收到 `MT76_STA_EVENT_AUTHORIZE` 时**重发站点记录**
+  （与 mt7915 在本树里的做法一致：`CONN_STATE_PORT_SECURE`）✓
+
+### 结果
+
+```
+state=COMPLETED
+authorize events: 1        ← 钩子终于被调用了 ✓（修复前是 0）
+ARP from wlan MAC: 0       ← 数据帧依然没有上 air ✗
+```
+
+⟹ 这是**必须保留的正确性修复**（补上了 AUTHORIZED 通知与站点记录重发），
+   但"固件不在空口发数据帧"这个门还没打开 ✓
+
+### 教训（写进 RULES 也行）
+
+`mt7615` 与 `mt7915` 在本树里的 station API 不一致（前者旧、后者新）；
+任何"mac80211 状态通知"类的钩子在 mt7615 上都必须先确认 `.sta_state` 已注册 ✓
