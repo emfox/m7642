@@ -12005,3 +12005,64 @@ secPrivacySeekForBcEntry:(RSN INFO) [Wlan index] BSS#0 keyid#255 P=0 use WlanInd
 `mt7663_n9_rebb.bin`（445800 B）：熵 **7.96**、>=8 字符的可打印串只有 116 个且全是随机乱码 ⟹
 这是**压缩/加密**镜像（由芯片 ROM 解包）⟹ "反汇编固件找 WTBL 位定义"这条路走不通 ✓
 （`mt7663pr2h_rebb.bin` 是 patch，先跑的那一段，量太小且不含数据帧发射路径，也不值得挖。）
+
+## 2026-12-01 20:0x：★★ 真正的"从文件启动"跑通 —— 不再刷 recovery 槽、不再靠 BCB 反复写镜像
+
+### 1 依据：`mboot` 本来就是 U-Boot 同族，而且命令齐全（实测 `strings fw/mboot/mboot.bin`）
+
+```
+ext4load  fatload  ext2load  setenv  saveenv  itest  bootm  bootd  bootdelay
+```
+
+它的内置默认 env 也是标准 U-Boot 脚本语法（`bootcmd=if mmc rescan ${mmcdev}; then … run loadbootscript …`，
+`console=ttyS2,115200n8`、`loadaddr`、`bootdelay=0`）⟹ **不需要链式加载一个新 U-Boot**，
+这台机器本来就有能"从文件启动 / 存变量 / 比大小"的 bootloader ✓
+
+### 2 新的 `recoverycmd`（只改这一条，`bootcmd` 一个字没动）
+
+```
+mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/boot/our.img; run stagecmd; bootm 0x45000000
+```
+
+原来是 `… mmc read.p 0x45000000 recovery 0x02000000 …`（从 recovery **槽**读 32 MiB）。
+现在从 **userdata（p26）的 ext4 文件**读同名同尺寸的 `.img`。
+
+### 3 实测（2026-12-01 20:0x）
+
+```
+dd 写 env 两份副本（p2 seek 736 / 752）→ 回读 md5 与本地一致、envtool verify OK
+printf boot-recovery | dd of=/dev/mmcblk0p6   → BCB armed
+tools/host/powercycle
+40 s 后 ping 通；178 s 时 ssh 进 Debian 13.8（adb 不在 ⟹ 不是 Android）
+debugfs 里有 m7642_wtbl_poke ⟹ 跑的就是我们那张 wifi237 ✓
+```
+
+⟹ **"从 /data 里的文件启动我们自己的内核"已经成立** ✓
+
+### 4 为什么这比"刷 recovery 槽"好（这是本节的重点）
+
+| | 刷 recovery 槽（旧） | 从 userdata 文件起（新） |
+|---|---|---|
+| recovery 槽 | 被我们的镜像占着，Android 还可能把它恢复成原厂 | **永远是原厂**（我们不再碰它） |
+| 换内核 | 32 MiB 原始槽写（`run-image.sh`，6–8 min） | `cp` 一个文件（2–3 min，含切插座） |
+| 镜像坏了 | 走 BCB 路径起同一张坏镜像；靠 `mmc erase.p misc` 下次回 Android | 同左（`erase.p misc` 在 `ext4load` **之前**，所以最坏 = 再切一次插座） |
+| 会不会卡在原厂 recovery | 会（BCB 写错/没清时） | 不会：recovery 槽是原厂，且我们不用它 |
+| env 坏了 | 救砖（U 盘） | 同左 —— 这是**唯一**不可恢复的一类，所以只用 `envtool.py` 写、并保留回滚块 |
+
+### 5 新工具 `tools/host/boot-file.sh`
+
+```sh
+tools/host/boot-file.sh wifi240        # scp → p26:/local/boot/our.img → 校验 md5 → 打 BCB → 切插座 → 等 Debian
+tools/host/boot-file.sh --env-check    # 只打印当前 recoverycmd
+tools/host/boot-file.sh --env          # 写 ext4load 版 recoverycmd（两份副本 + verify）
+tools/host/boot-file.sh --env-factory  # 换回原厂版 recoverycmd
+```
+
+失败时它打印 `did not come back within 200s (next cold boot goes to Android)` —— 这时直接再切一次插座即可。
+
+### 6 顺带确认的两件事
+
+* **`ext4load` 认这个 userdata**：能读出 33,554,432 B 的 `.img` 并 `bootm` 成功 ⟹ 前面担心的
+  ext4 64bit/metadata_csum/quota 特性兼容问题**不存在** ✓；`mmc 0:26` 的编号也正好是 p26 ✓
+* **插座功率不能当实时状态用**：云端读数有明显延迟/缓存（logo 卡死时读到 11.55 W，重启后仍是 11.55 W）
+  ⟹ 判"起来没有"还是以 ping/ssh/adb 为准，功率只能当**粗判**（RULES §3 的"只认明确标记"依然适用）✓

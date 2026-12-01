@@ -10,29 +10,22 @@
 
 ## 0 现在在这里（2026-12-01 19:0x）
 
-> ### ⚠ 开工第一件事
-> 板子现在在 **Android**（BCB 已清）。恢复槽里是 **`wifi236` = 当前可用基线**（开机正常 / 关联 5 s / airtest 0/14），
-> 要进我们内核：`tools/host/run-image.sh wifi236`（从 Android）或 `tools/host/wifi-reboot.sh`（已在 Debian 时）。
-> 两个 marker 已清空（`/data/local/m7642-offload`、`/data/local/m7642-extra-opts`）⟹ 默认就是"厂方固件 + 非 offload"。
+> ### ★ 迭代方式已经变了（2026-12-01 20:0x，别再刷 recovery 槽）
+> **从文件启动跑通了**：`mboot` 是 U-Boot 同族（有 `ext4load`/`setenv`/`saveenv`/`itest`/`bootm`），
+> `recoverycmd` 已改成从 **userdata 的 `/local/boot/our.img`** 读镜像启动。
 >
-> ### 已经**不是**门的东西（2026-12-01 全天实测，别再重复）
-> 速率 / PHY 类型 / 带宽 / WTBL 速率表（`fix_rate=1/2/3`）· TXD0 `ETHER_TYPE_OFFSET` · TXD2 `MAX_TX_TIME` ·
-> TXD5 状态给 MCU · TXD3 `REM_TX_COUNT=30`（`tx_vendor=1/2/4/8`）· **WTBL 表项数 32（`wtbl32=1`，BSS/GTK 落在 31）** ·
-> `bmc_tx_wlan_idx`（本来就是 127=组密钥表项）· **offload 路径**（`prefer_offload_fw=1` 加载的是 stock 固件对，patch 起不来）·
-> 固件下载后的 HIF reset（那是 bug，已默认关）。
+> ```sh
+> tools/host/build-image.sh linux-735-net wifiNNN     # 10 s
+> tools/host/boot-file.sh wifiNNN                     # 放进 userdata + 打 BCB + 切插座，约 2–3 min
+> ```
 >
-> ### 现在唯一还站得住的怀疑：**加密层 / STA 表项的"固件侧"语义**
-> 而且**没有便宜的旁证了**：厂方 `get_wtbl` 是固件解码过的、`get_mcr` 读 WTBL 返回 0（两条都试过）。
-> 剩下三条路：
-> 1. **反汇编固件**（`mt7663_n9_rebb.bin`，ARM 裸机）找 WTBL 解码 + 数据帧发射前的检查 —— 与厂方 `.ko` 无关，工作量大但唯一能给出"位定义"的路；
-> 2. **空口观测**（需要额外硬件：TP-Link AP 无 ssh、路由器无无线；手机热点/第二块网卡都行）—— 能一锤定音"到底上没上 air"；
-> 3. 用**厂方驱动在同一颗芯片上做差分**：把 Android 的 `wpa_supplicant` 拉到 debug 级、或在关联过程中反复 `get_wtbl` 采样，
->    看**哪一列**随"开始能发"变化（注意：`get_wtbl` 只有字段名，但变化本身仍有信息）。
+> * recovery 槽**永远是原厂**了；换内核只是 `cp` 一个文件；
+> * 镜像坏了最坏代价 = **再切一次插座**（`mmc erase.p misc` 在 `ext4load` 之前执行）；
+> * 唯一不可恢复的是把 **env** 写坏（mboot 会回落到内置默认 env，起不来）⟹ 只用
+>   `tools/host/boot-file.sh --env` 写（它先备份回滚块），并留着 U 盘救援包。
 >
-> ### 本轮（18:2x–19:0x）的净产出
-> offload 路径证伪（换错固件对）· WTBL 32 项证伪 · `get_mcr` 证伪（拿不到厂方原始字）·
-> **修掉两个"静默换配置"的坑**（`/data` 模块不传 OPTS；探针期参数现在用标记文件切换，不用重刷）·
-> Android 侧"强制连 2.4G 做参照"的方法（`ieee80211w 0`）。
+> 板子当前状态：跑着我们内核的 Debian（`wifi237`，从文件启动），`/local/boot/our.img` 就是它。
+> `--env-factory` 可以把 `recoverycmd` 换回原厂写法。
 
 **WiFi 里程碑 1–3 全达成**（`wlan0` up ✓ / 扫描 ✓ / 关联+4 次握手+链路保持 ✓），
 **第 4 步（拿 IP / ping）卡在"固件把数据帧交给 MAC 后空口上没有出现可接收的帧"** ✗
