@@ -39,9 +39,10 @@
 
 ## 1 ★ 现状与下一步（2026-12-01 15:4x 最终验证）
 
-### 1.1 已验证成立（`wifi226`，板子当前状态）
+### 1.1 已验证成立（`wifi227`，板子当前状态）
 
 ```
+0. MAC               : b8:ab:62:09:23:7c（efuse 真值，已删掉假 eeprom 文件）✓
 1. wlan0 up          : flags=0x1003 ✓
 2. 扫描              : 10 个 BSS / 7 个 SSID ✓（含 2437 MHz 的，说明换信道有效 ✓）
 3. 关联 + 4 次握手   : wpa_state=COMPLETED，Connected to 68:dd:b7:0c:83:3b，freq 2412，RX 1432B/12pkts ✓
