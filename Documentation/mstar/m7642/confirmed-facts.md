@@ -11036,3 +11036,27 @@ AP 两侧都不转发数据（我们收不到任何下行、发不出任何上�
    扫描没能真的切到 5G 信道（或 5G 无覆盖）⟹ "换 5G 验 2.4G 校准"这个思路在远程做不了 ✗
 3. `mt76_connac_bss_basic_tlv` 里**没有 cipher 字段** ⟹ "BSS 的 cipher 没下发给固件"这个猜想
    在这个驱动版本里不成立（加密只靠 WTBL 表项）✓
+
+## 2026-12-01 13:0x：★★ 一直在用**假的 MAC 和假校准**——EEPROM 从没真正生效
+
+### 发现
+
+1. `m7642_skip_set_eeprom` **默认 `true`** ⟹ `mt7615_mcu_set_eeprom()` **从来没被调用**，
+   dmesg 里一直有 `mstar: skipping mt7615_mcu_set_eeprom (firmware stops answering after it)` ✓
+2. initramfs 里那个 `mt7663_eeprom.bin`（1536 B）是**自己凑的**：开头就是
+   `63 76 00 02 00 0c 43 26 60 00 …`，MAC 字段正是 **`00:0c:43:26:60:00`** ⟹
+   之前的 MAC 是这张"假 eeprom"给的，不是芯片的 ✓
+   （顺带：`fw-official/mt7663_eeprom.bin`（3265 B）其实是**一个 HTML 网页**——当初下载错了）
+3. 把文件删掉后（`wifi204`），驱动改为读芯片 **efuse** ⟹ **MAC 变成 `b8:ab:62:09:23:7c`（真的）** ✓
+
+### 对照组
+
+| 配置 | MAC | MCU | 关联 | 数据面 |
+|---|---|---|---|---|
+| 假 eeprom 文件 + skip（一直以来的配置）| `00:0c:43:26:60:00` | 正常 | ✅ | ❌ |
+| 无文件（efuse）+ **下发** eeprom（`wifi203`）| `b8:ab:62:09:23:7c` ✓ | **打死**（`Message 000021ed timeout`、`0x46ed timeout`）| ❌ wlan0 起不来 | ❌ |
+| 无文件（efuse）+ skip（`wifi204`）| `b8:ab:62:09:23:7c` ✓ | 正常（`timeout` 计数 **0**）| ✅ COMPLETED | ❌ 仍 0 收 |
+
+⟹ **"重复 MAC/假校准"这条假设也排除**（用真 MAC 后依旧不通）✗
+⟹ 但这是实打实的修正：**现在用的是芯片自己的 MAC 和校准** ✓（`wifi204` 应作为新基线）
+⟹ `mt7615_mcu_set_eeprom()` 在这个固件上确实不能调（一调就打死 MCU，即使数据是芯片自己的 efuse）✗
