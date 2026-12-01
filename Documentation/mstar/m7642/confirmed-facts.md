@@ -11147,3 +11147,23 @@ DW6 u2AntID | u2FixedRate
 问题只可能在 **"我们内核里比 v6.12 更新的 mt76 部分在 mt7663u 上引入了回归"**
 （例如 MLO/link 重构影响了单 link 的 WTBL/TX 路径）——这需要**版本 bisect**（工作量大），
 或者用**开放 AP**做外部对照先确认"帧到底上没上 air" ✓
+
+## 2026-12-01 13:5x：查上游近期补丁，发现我们树**缺两个 overread 修复**（但不是本例原因）
+
+上游 2026-09 的两个补丁（[mt7663u_copy](https://lists.openwall.net/linux-kernel/2026/09/25/1380)、mt76u_copy）：
+
+> `mt76u_copy()` rounds up len to a multiple of four and uses the rounded length as the
+> bound for `memcpy()` from the source buffer … reads up to three bytes past the source
+
+我们的 `mt76u_copy()`（`usb.c:306`）正是这样：
+
+```c
+	len = round_up(len, 4);
+	…
+	memcpy(usb->data, val + i, current_batch_size);
+```
+
+⟹ **确实缺这个修复** ✓（属于健壮性问题，值得补；但我们关心的 WTBL 密钥拷贝是 16/32 字节对齐，
+   不会触发 overread ⟹ **不是本次"加密帧不被 ACK"的原因**）✓
+
+另外顺带确认：`mt7663u_copy` 里同样的问题也在（未修），同样只影响非 4 字节对齐的长度 ✓
