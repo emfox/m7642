@@ -12780,3 +12780,51 @@ PTK 加密的单播帧）。这从 AP 侧直接坐实了"加密单播发不出�
 若 AP 不再用 Reason 23 踢我们、且 ping 能通 ⟹ **硬件 PTK 加密路径**就是根因；
 若照样 Reason 23 ⟹ 问题在密钥/描述符内容，与加密引擎无关。
 （之前测过 `sw_crypto`，但那是在厂方固件、收发都半死状态下测的，判据无效。）
+
+## 2026-12-02 02:3x–02:5x：数据帧在 mac80211 侧就没有交给驱动
+
+### 1 厂方配对下 AP **不会** deauth（对照组）
+
+```
+HANDSHAKE-OK 9s
+60s 后仍 wpa_state=COMPLETED，日志无 deauth
+```
+
+⟹ 上一轮看到的 `Reason 23=IEEE8021X_FAILED` 是**混合配对**特有的；厂方配对下 AP 认为握手已完成。
+   所以"端口未授权"在厂方配对下不成立，问题在别处。
+
+### 2 主机侧抓包（同一台 AP）：我们的帧**没有到达主机**
+
+主机 `tcpdump -i wlp0s20f3 arp or icmp` 在板子 ping 期间只看到别的设备的 ARP，
+没有任何来自 `b8:ab:62:09:23:7c` 的帧 ⟹ 我们的广播/单播都没被 AP 转发出去。
+
+### 3 驱动入口插桩：数据帧是否到达 `mt76_tx()`
+
+在 `mt76_tx()` 入口加了打印（mt76.ko，已确认生效）：
+
+- 关联阶段：只有 `fc0=40`（probe request）、`sta 0` 的帧 —— 正常。
+- ping 阶段（某一发）：只有 **2 帧**进入 `mt76_tx`；另一发：**0 帧**。
+
+⟹ **大部分数据帧在 mac80211 内部就被丢掉了**，根本没到驱动。
+
+### 4 已排除的驱动侧闸门
+
+`mt76_tx()` 之后的排队点是 `wcid->tx_pending` → `mt76_txq_schedule_pending_wcid()`，
+其唯一闸门是：
+
+```c
+if (mt76_txq_stopped(q) || test_bit(MT76_RESET, &phy->state)) { ret = -1; break; }
+```
+
+`q->stopped` 在整棵 mt76 树里**没有任何地方置位**；`q->blocked` 只被 mt7921/7915/7996/7925 调用；
+剩下只有 `q->queued + 32 >= q->ndesc(256)`（即 queued ≥ 224），而实测 `queued=0`。
+且本轮的 `pending blocked` 打印计数为 **0** ⟹ 这条路根本没走到，帧没有停在 tx_pending。
+
+### 5 下一步（下一轮直接做）
+
+1. 先确认**加载的是新模块**（`/data/local/kmods` 是否真有文件、dmesg 里是否有
+   `loaded … from /data`）——本轮 debugfs 里 `m7642_txstat` 不见了，说明 mt7615-common
+   很可能用的是镜像里的旧副本，插桩不一定都在。
+2. 在 `ieee80211_tx`/`ieee80211_tx_dequeue` 侧确认 mac80211 为什么丢弃：
+   重点看 **AC 队列是否被 stop**（`netif_tx_queue_stopped` / `ieee80211_stop_queue`），
+   以及 `ieee80211_txq_may_transmit()` 是否返回 false（AQL 限制）。
