@@ -13020,3 +13020,52 @@ mstar: mcu key add idx=127 pairwise=0 cipher=1027076 -> 0   (CCMP, GTK)
    下一步可在 Android 侧用同样的 dbgLevel 手法，**在厂方装密钥的瞬间抓 `0x07` 的载荷内容**
    （若厂方有 payload dump 的话），否则就要按 `mtk_cfg80211_add_key` 的调用链逐字段反推
    （`ucTxKey`/`ucKeyType`/`ucAlgorithmId`/`ucPeerAddr` 的取值，尤其 GTK 的 peer 是 BSSID 还是广播）。
+
+## 2026-12-02 06:0x：★ 三条实质进展（TX 通了！）+ 一个真 bug
+
+### 1 实现 `0x0A SET_RX_FILTER`（mt76 从不发），**TX 的 URB 开始完成**
+
+结构 `CMD_RX_PACKET_FILTER` = **68 字节**（`nic_cmd_event.h:992`，per-BSS 版本）：
+`u32 u4RxPacketFilter; u8 ucIsPerBssFilter; u8 ucBssIndex; u8 rsv[2]; u32 u4BssMgmtFilter; u8 rsv2[56];`
+—— 与 trace 的 `LEN 100 = 68 + 32` 精确吻合。
+
+发送后（`mstar: rx_filter (0x0a) mask=0xffffffff -> 0`）：
+
+```
+submit 32 done 32 -> submit 43 done 43      ← 数据帧全部完成（此前一直卡住）
+路由器的 /proc/net/arp 里出现  b8:ab:62:09:23:7c   ← 我们的广播 ARP 真的到了有线局域网
+```
+
+⟹ **TX 侧已经打通**（这是自第 7 轮以来第一次实质进展）。
+
+### 2 真 bug：WTBL 密钥永远写到 slot 0
+
+`mt7615_mac_wtbl_update_key()` 里 `addr = wtbl_addr + 30*4` 固定不变，而 WTBL 密钥区是
+**8 个字 = 两个 16 字节 slot**（w30..w33 / w34..w37），硬件按表项的 `KEY_IDX` 选 slot。
+mt76 永远写 slot 0 ⟹ 同一表项装第二个密钥时会**覆盖第一个**。实测后果：
+把 GTK 也装进站点表项后，PTK 被覆盖，TX 直接崩：
+
+```
+mt7663u 1-1:1.2: timed out waiting for pending tx     （随后 wlan0 消失）
+```
+
+已改为按 `key->keyidx & 1` 选 slot（slot 0 / slot 1）。
+
+### 3 GTK 必须同时装进**站点表项**（厂方自己写着）
+
+厂方日志：`secPrivacySeekForBcEntry:(RSN WARN) Always install gtk in same wtbl`。
+原因：硬件按**发送者的 WTBL 表项**查 RX 密钥，而收到的广播/组播来自 AP，
+对应的是 **AP 的站点表项（wcid 1）**，不是 BSS 表项（127）。mt76 只装 BSS 表项 ⟹
+所有下行广播/组播（包括 ARP 应答、ping 回包）都解不开、被丢。
+已实现镜像（开关 `gtk_in_sta`，默认开）：`mstar: gtk mirrored into sta wcid 1`。
+
+### 4 现状与下一步
+
+- TX：**通**（帧完成、到达局域网）。
+- RX：**仍然只有 2 个包**（`rx 2`），`ping` 仍 `INCOMPLETE`。
+- 插曲：反复失败后 AP 一度 **AUTH-REJECT**（把我们的 MAC 拉黑），换到另一台 AP（`80:ae:54:bd:64:4a`）可正常关联。
+
+下一步（明确）：查**下行**为什么收不到。重点：
+1. 用主机侧/路由器侧观察 AP 是否真的把回包发给了我们（若 AP 发了而我们没收到，就是 RX 过滤/解密/表项问题）；
+2. `m7642_txlog`/`rx-queues` 与固件 RX 事件计数（`mstar: rx ok ...`）对照，确认帧是没到 MAC 还是被丢在上层；
+3. 若 AP 根本没发给我们，则问题在 AP 侧对我们的状态（可能与我们 msg4 是否被接受有关）。

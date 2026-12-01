@@ -1,19 +1,23 @@
-docs: calibration corrects the previous round, and the vendor's per-key MCU command is now sent
+docs: three real findings -- TX now works, a WTBL key-slot bug, and the GTK must be in the station entry
 
-Calibration first, because it invalidates last round's headline: comparing the trace's LEN
-with the structure sizes we had used gives a constant +32 for all five commands (0x11 12->44,
-0x12 116->148, 0x13 136->168, 0x16 12->44, 0x1D 44->76).  So our structures were the right
-size after all and nicTxCmd's LEN includes a 32-byte MCU frame prefix.  "Every command
-length we sent was wrong" is withdrawn.
+1. Implemented CMD_ID_SET_RX_FILTER (0x0A) with struct CMD_RX_PACKET_FILTER (68 bytes, which
+   matches the trace's LEN 100 = 68 + 32).  mt76 never sent it.  After it: every data URB
+   completes (submit 32/done 32 -> 43/43, where before they always stuck), and the router's
+   /proc/net/arp now lists our MAC -- our broadcast ARP really reaches the wired LAN.  That
+   is the first functional progress on TX since round 7.
 
-The useful thing the trace did reveal: during association the vendor sends
-CMD_ID_ADD_REMOVE_KEY (0x07) twice with a 64-byte payload, i.e. the pairwise and the group
-key.  struct CMD_802_11_KEY is exactly 64 bytes, and mt76's mt7615 never sends any
-key-related MCU command at all -- it only writes the WTBL through the RICR registers.
+2. Real bug found: mt7615_mac_wtbl_update_key() always writes slot 0 (addr + 30*4), but the
+   WTBL key area is eight words, i.e. two 16-byte slots, and the hardware selects by the
+   entry's KEY_IDX.  Installing a second key on the same entry therefore destroyed the
+   first -- measured: after mirroring the group key into the station entry, the pairwise
+   key was clobbered and TX died with "timed out waiting for pending tx", then wlan0
+   disappeared.  Now the slot is chosen by key->keyidx & 1.
 
-Implemented m7642_mcu_add_remove_key() (switch mcu_key, on by default) and hooked it into
-mt7615_set_key() for both add and remove.  The firmware accepts both commands (ret 0), but
-the ping still fails and the neighbour stays INCOMPLETE, so telling the firmware about the
-keys is necessary at best, not sufficient.  What is left is the field values themselves --
-ucTxKey, ucKeyType, ucAlgorithmId and especially whether a group key's peer address is the
-BSSID or a broadcast address.
+3. The group key also has to live in the station entry: the hardware looks the RX key up by
+   the transmitter's WTBL entry, and for a broadcast from the AP that is the AP's station
+   entry, not the BSS entry.  The vendor says so in its own log ("Always install gtk in
+   same wtbl").  Implemented behind gtk_in_sta (on): "mstar: gtk mirrored into sta wcid 1".
+
+State: TX works and reaches the LAN; RX still only sees 2 packets and the ping stays
+INCOMPLETE.  Also noted: after repeated failures one AP began rejecting our authentication
+(AUTH-REJECT status_code=1); the other AP (80:ae:54:bd:64:4a) associates normally.
