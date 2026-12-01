@@ -10819,3 +10819,40 @@ dmesg:             "sta_add wtbl done, calling mcu_sta_add"（我们自己的插
 2. WiFi 数据面：`sw_crypto=1`（`wifi184`，模块参数运行时生效）对照还没读到结果 —— 若软件加密能通，
    就把问题锁死在"硬件加密/WTBL 密钥对不上"，再查 `MT_WTBL` 的 key 字段（cipher/长度/keyidx）；
 3. 再往后才是 DHCP/ping ✓
+
+## 2026-12-01 11:2x：数据面排除"加密"这个方向 —— **软件加密也照样不通**
+
+### 单变量：`sw_crypto=1`（`set_key` 直接返回 `-EOPNOTSUPP`，逼 mac80211 用软件加密）
+
+```
+state=wpa_state=COMPLETED          ← 关联/握手仍成功
+ping -I wlan0 192.168.10.1         → 3 packets transmitted, 0 received ✗
+ip neigh dev wlan0                 → 192.168.10.1 FAILED / INCOMPLETE ✗
+```
+
+⟹ **不是"硬件加密没配好"** ✓（这条之前是主怀疑，现在排除）
+
+### 单变量：限基本速率 `iw dev wlan0 set bitrates legacy-2.4 1`
+
+```
+tx bitrate: 13.0 MBit/s MCS 8      ← 没变（驱动没实现/没生效）
+ping → 依然 0 received ✗
+```
+
+### 帧确实发出去了
+
+```
+before: tx=30   after: tx=35                        ← ping 期间确实发出 5 帧
+xmit-queues queue 2: hw-queued=35 head=40 tail=5
+dmesg: "m7642: tx enter len 33 sta 1 vif 2 fc0=d0"   ← 数据帧（type=2/subtype=0）
+       "m7642: tx submit ep0x2 pipe0x6 len 152 ret 0" ← USB 提交成功
+```
+
+⟹ 帧发得出去、USB 也收下了，**AP 就是不 ACK** ✗
+而对照：管理帧（auth/assoc）和 EAPOL（明文数据帧）**都成功** ⟹ 差别不在"数据帧"这个大类 ✓
+
+**下一步（按信息量排序）**：
+1. 在 `mt7615_tx_prepare_skb` 里把**第一个非管理帧的前 32 字节**（802.11 头）打出来，与
+   "已知能通"的 EAPOL 帧对比（A1/A2/A3、FC 标志、QoS 控制、是否有 4 字节 LLC 偏移）；
+2. 找一个**开放 AP**（无加密）关联后 ping —— 若通，问题就锁在"加密后的帧"这一层；
+3. 检查 TXWI 的 `FIX_RATE/BW/TX_RATE` 对数据帧与对管理帧的差异 ✓
