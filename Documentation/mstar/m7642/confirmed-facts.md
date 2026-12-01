@@ -10884,3 +10884,27 @@ dmesg: "m7642: tx enter len 33 sta 1 vif 2 fc0=d0"   ← 数据帧（type=2/subt
 ### 下一发（已构建好 `wifi189`）
 
 `all_hcca=1`（所有 AC 走 ep=5）+ **HW 加密**（去掉 `sw_crypto=1`）⟹ 若数据面通了，就差 DHCP/ping 收尾 ✓
+
+## 2026-12-01 11:5x：`all_hcca` + 硬件加密 —— 端点不是瓶颈，"队列卡住"是**假象**
+
+`wifi189`（`all_hcca=Y`、`sw_crypto=N`）实测：
+
+```
+wpa_state=COMPLETED
+hdr[3] fc=8841  key=hw              ← protected 位已置（byte1 的 0x40），硬件加密生效 ✓
+dmesg: txq qid=2 ep=5 hw_idx=1      ← 数据帧**已经**走 HCCA 端点 ✓
+but: tx packets 20 / tx retries 10 / tx failed 4   ← AP 依旧不 ACK ✗
+     xmit-queues queue 2: hw-queued=11 head=15 tail=4  ← tail 不动
+     ip neigh 192.168.10.1 FAILED（probes 6）
+```
+
+**重要更正**：`xmit-queues` 里 `tail` 不动**不代表帧没发出去** ——
+因为队列 `tail` 只由固件的 `tx_free` 事件推进，而**这颗固件从不发 `tx_free`**（早已确认）✓
+证据：`ip -s link` 的 `TX packets` 与 `station dump` 的 `tx packets` 都在增长 ⟹ 帧确实上了空口 ✓
+
+⟹ 剩下的唯一问题：**加密后的数据帧，AP 解不开（不 ACK）**，而管理帧（明文）和 EAPOL（明文数据帧）都通 ✓
+
+**下一轮（按信息量）**：
+1. 把 **WTBL 表项**（`mt7615_mac_wtbl_addr(1)` 起的 32 字节）读出来，比对驱动写入的 key/cipher 是否真落地；
+2. A/B：用 **TKIP** 或 **开放网络**（无加密）关联后 ping —— 若开放网络能通，问题锁死在 CCMP/密钥这一层；
+3. 查 `mt7615_mac_wtbl_update_pk` 之后的 `MT_WTBL_UPDATE` 是否真的提交（`mt76_poll` 返回 0 但可能读的是缓存视图）✓
