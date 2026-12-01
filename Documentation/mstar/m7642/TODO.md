@@ -8,27 +8,37 @@
 > ｜镜像台账 [BASELINES.md](BASELINES.md)｜逐轮记录 [UPSTREAM.md](UPSTREAM.md)
 > （**§136–§143 = 当前任务线**）｜路径与工具 [paths.md](paths.md)｜文档索引 [index.md](index.md)
 
-## 0 现在在这里（2026-12-01 17:5x，收工）
+## 0 现在在这里（2026-12-01 19:0x）
 
-> ### ⚠ 下次开工的头两件事
-> 1. **恢复槽里现在是 `wifi233`（坏的那张：offload 路径，`up` 直接 EIO）** ⟹ 从 Android 刷 **`wifi232`**
->    （`FAST=1 WAIT_S=170 tools/host/run-image.sh wifi232`，槽里那张刷完即可用）。
-> 2. 开工前按老规矩跑 `tools/host/preflight.sh` + `tools/host/tvpower.sh status`（要 `android: up`）。
+> ### ⚠ 开工第一件事
+> 板子现在在 **Android**（BCB 已清）。恢复槽里是 **`wifi236` = 当前可用基线**（开机正常 / 关联 5 s / airtest 0/14），
+> 要进我们内核：`tools/host/run-image.sh wifi236`（从 Android）或 `tools/host/wifi-reboot.sh`（已在 Debian 时）。
+> 两个 marker 已清空（`/data/local/m7642-offload`、`/data/local/m7642-extra-opts`）⟹ 默认就是"厂方固件 + 非 offload"。
 >
-> ### ★ 本轮最重要的一条（下一轮的主线）
-> **我们一直跑在"非 offload"路径**：`prefer_offload_fw=0` ⟹ 加载 `mt7663pr2h.bin` ⟹ `fw_ver=V2`、
-> `mcu_ops=sta_update_ops`、WTBL 128 项（`add_bss` 仪器直接打印 `wtbl_size=128`）。
-> 而**厂方/Android 跑的是 offload 路径**（`_rebb` 那一对补丁+N9 ⟹ `fw_ver=V3`、`uni_update_ops`、WTBL 32 项、STA 记录由固件管）。
-> 也就是说：前面把"驱动↔固件交接面"逐项核对都对，核对的其实是**非 offload** 那套的语义。
-> `prefer_offload_fw=1` 这一发（`wifi233`）**开机正常但 `wlan0 up` 报 EIO，随后整机失联** ⟹ 这条路要走通，
-> 得先能拿到"up 失败那一刻"的 dmesg（提前 `cat /proc/kmsg > /tmp/k.txt &`、或靠介质黑匣子）。
-
+> ### 已经**不是**门的东西（2026-12-01 全天实测，别再重复）
+> 速率 / PHY 类型 / 带宽 / WTBL 速率表（`fix_rate=1/2/3`）· TXD0 `ETHER_TYPE_OFFSET` · TXD2 `MAX_TX_TIME` ·
+> TXD5 状态给 MCU · TXD3 `REM_TX_COUNT=30`（`tx_vendor=1/2/4/8`）· **WTBL 表项数 32（`wtbl32=1`，BSS/GTK 落在 31）** ·
+> `bmc_tx_wlan_idx`（本来就是 127=组密钥表项）· **offload 路径**（`prefer_offload_fw=1` 加载的是 stock 固件对，patch 起不来）·
+> 固件下载后的 HIF reset（那是 bug，已默认关）。
+>
+> ### 现在唯一还站得住的怀疑：**加密层 / STA 表项的"固件侧"语义**
+> 而且**没有便宜的旁证了**：厂方 `get_wtbl` 是固件解码过的、`get_mcr` 读 WTBL 返回 0（两条都试过）。
+> 剩下三条路：
+> 1. **反汇编固件**（`mt7663_n9_rebb.bin`，ARM 裸机）找 WTBL 解码 + 数据帧发射前的检查 —— 与厂方 `.ko` 无关，工作量大但唯一能给出"位定义"的路；
+> 2. **空口观测**（需要额外硬件：TP-Link AP 无 ssh、路由器无无线；手机热点/第二块网卡都行）—— 能一锤定音"到底上没上 air"；
+> 3. 用**厂方驱动在同一颗芯片上做差分**：把 Android 的 `wpa_supplicant` 拉到 debug 级、或在关联过程中反复 `get_wtbl` 采样，
+>    看**哪一列**随"开始能发"变化（注意：`get_wtbl` 只有字段名，但变化本身仍有信息）。
+>
+> ### 本轮（18:2x–19:0x）的净产出
+> offload 路径证伪（换错固件对）· WTBL 32 项证伪 · `get_mcr` 证伪（拿不到厂方原始字）·
+> **修掉两个"静默换配置"的坑**（`/data` 模块不传 OPTS；探针期参数现在用标记文件切换，不用重刷）·
+> Android 侧"强制连 2.4G 做参照"的方法（`ieee80211w 0`）。
 
 **WiFi 里程碑 1–3 全达成**（`wlan0` up ✓ / 扫描 ✓ / 关联+4 次握手+链路保持 ✓），
 **第 4 步（拿 IP / ping）卡在"固件把数据帧交给 MAC 后空口上没有出现可接收的帧"** ✗
-—— 细节与判据见下面 §1，规则见 [RULES.md](RULES.md) §10，事实见 [confirmed-facts.md](confirmed-facts.md)（**最后一节 16:10–17:05 是本轮**）。
+—— 细节与判据见下面 §1，规则见 [RULES.md](RULES.md) §10，事实见 [confirmed-facts.md](confirmed-facts.md)（最后一节 **18:2x–19:0x 是最近的**）。
 
-> 本轮（16:10–17:05）三件事：
+> 上一轮（16:10–17:05）三件事：
 > 1. ★ 修掉"开机就死"的真 bug：**固件下载后的 `usb_reset_endpoint()` 会打死 MCU 端点** ⟹ 新开关 `mstar_hif_reset_after_dl`，默认 0。
 >    这一轮因此白烧 3 发（症状看起来像"内核起不来"）。
 > 2. 修掉两个**插桩假阴性**：旧 `fix_rate` 被 `txwi[6]=0` 清掉（"固定 1 Mbps 已排除"无效）、mt7663 的 SKU 打印在提前 return 之后（从没跑过）。

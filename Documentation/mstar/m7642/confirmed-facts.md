@@ -11869,3 +11869,71 @@ ip link set wlan0 up → RTNETLINK answers: Input/output error
 | `wifi233` | `c3bf37a966f608f776cfa336f55a0218` | `prefer_offload_fw=1`；**`up` → EIO，整机失联** ✗ |
 
 > ⚠ 收工时**恢复槽里是 `wifi233`**（坏的那张）。下次开工第一件事：从 Android 刷 `wifi232`（或 `wifi231`）。
+
+## 2026-12-01 18:2x–19:0x：offload 路径关闭、WTBL 32 项阴性、`get_mcr` 读不到 WTBL
+
+### 1 ★ `prefer_offload_fw=1` 换的是**另一对固件**，不是"厂方那套"
+
+上游的宏与文件的实际映射（`mt7615.h:49-52` + initramfs 里的 md5）：
+
+| 宏 | 文件 | md5 | 归属 |
+|---|---|---|---|
+| `MT7663_OFFLOAD_ROM_PATCH` | `mt7663pr2h.bin` | `de0c93f3…` | 源码包/stock |
+| `MT7663_OFFLOAD_FIRMWARE_N9` | `mt7663_n9_v3.bin`（448440） | `d93b4d7b…` | 源码包/stock |
+| `MT7663_ROM_PATCH` | `mt7663pr2h_rebb.bin`（278558） | `05756a5a…` | **厂方/Android** |
+| `MT7663_FIRMWARE_N9` | `mt7663_n9_rebb.bin`（445800） | `4fdb777b…` | **厂方/Android** |
+
+`prefer_offload_fw=1` 会先试 stock 那对，实测（`wifi234` + marker）：
+
+```
+HW/SW Version: 0x65326363, Build Time: 2006030247debug
+mcu send cmd=0x7 from mt76_connac_mcu_start_patch → Message 00000007 timeout → Failed to start patch
+                        → Failed to release patch semaphore
+N9 Firmware Version: 3.1.1, Build Time: 20200604161656      ← stock N9
+… ordered send timeout ep0x4 len 584 cmd=0xee               ← N9 下载中途卡死
+```
+
+⟹ **stock 固件在这颗芯片上 patch 起不来** ⟹ 我们原来的 `_rebb` 配对（`prefer_offload_fw=0`）**本来就是对的** ✓
+⟹ 昨天那条"厂方跑 offload，我们也应该跑 offload"**作废**：mt76 里 "offload" 指的是 stock v3 固件那一套，
+   厂方驱动的工作方式在 mt76 的分类里对应的是 **non-offload（V2 / `sta_update_ops`）** ✓
+
+### 2 WTBL 只有 32 项（厂方自己的判据）—— 改成 32 也**不是门**
+
+* 厂方 `.ko` 的 `nicTxGetWlanIdx`：`if (wlanIdx > 0x1f) printk("(TX WARN) Unexpected WIDX[…]")` ⟹ 这颗芯片 **32 项**。
+* 我们在 non-offload 路径上 `mt7615_wtbl_size()` 返回 **128** ⟹ BSS/vif 表项与 **GTK 都落在 127**（表外）。
+* 新开关 `wtbl32=1`（`m7642_wtbl32`，默认 0）：实测 `add_bss … wcid_idx=31 wtbl_size=32`、STA 仍在 **1**、关联 5 s ✓
+* 判据：`wifi-airtest.sh` 仍 **0/14** ✗ ⟹ **不是门**（但表项编号现在与厂方一致，开关保留）
+
+### 3 `get_mcr` **读不到** WTBL —— "拿厂方原始字做逐字对照"这条路关闭
+
+```
+（Android 已关联 zzz/2412 时）
+iwpriv wlan0 driver "get_mcr 0x820f9000"  → 0x00000000
+iwpriv wlan0 driver "get_mcr 0x820e0000"  → 0x00000000
+```
+
+⟹ 两个候选基址都读不出内容（与早先"mcr 读 WTBL 是乱码"一致）⟹ 厂方 WTBL 的**原始字拿不到**；
+`get_wtbl` 那份是固件解码过的（`CMD_ID_WLAN_INFO 0xCD`），**没有位定义**。
+⟹ TODO 里"用 `get_mcr` 做逐字对照"作废。要位定义只剩"反汇编固件本身（`mt7663_n9_rebb.bin`，ARM 裸机）"这条重活。
+
+### 4 ★ 顺手修掉两个"静默换配置"的坑（本轮最有复用价值的产出）
+
+| 坑 | 后果 | 现状 |
+|---|---|---|
+| `load-wifi.sh` 的 `/data` 分支**一个模块参数都不传** | 推到 `/data/local/kmods` 的模块以**默认值**运行，而 `prefer_offload_fw` 默认是 **1**（换固件对 + 换 `mcu_ops`）⟹ "以为在测 A，其实在测 B" | 已修：`opts_for()` 让两条路径共用同一份参数 |
+| 探针期参数（`prefer_offload_fw`、`wtbl32`）只能在 insmod 时给 ⟹ 每次 A/B 都要重刷 32 MB | 迭代慢 | 新增两个标记文件：`/data/local/m7642-offload`（= `prefer_offload_fw=1`）、`/data/local/m7642-extra-opts`（任意附加参数，如 `wtbl32=1`）。注意在 Debian 里它们等于 p26 的 `/local/…`，要 `mount /dev/mmcblk0p26 /mnt/p26` 再写 |
+
+### 5 Android 参考环境的用法（以后还要用它做对照时）
+
+* 它记的网络是 **5 GHz 的 `zzz_5G`**，开机常卡在 `SCANNING`（`wlan0` 一直 DOWN）；
+* 想让它连 2.4G 做参照：`wpa_cli add_network` + `ssid`/`psk`/`scan_freq 2412` + **`ieee80211w 0`（关键）** + `select_network`，
+  实测 5 s 到 `COMPLETED`（`bssid=68:dd:b7:0c:83:3b freq=2412`）✓ 脚本留在 `/home/emfox/coding/android-assoc.sh`；
+  用完 `select_network 0` 恢复原状（`/home/emfox/coding/android-restore.sh`）。
+
+### 6 本轮镜像
+
+| tag | md5 | 用途 |
+|---|---|---|
+| `wifi234` | `0c2df2e2ae2e0b8ddc5cc612340c80df` | marker 机制（`prefer_offload_fw` 免刷切换）|
+| `wifi235` | `284cbe9770c026f3b4ab8c34bc4af9d1` | `/data` 模块也走 OPTS |
+| **`wifi236`** | `7445b8245148d2c4e5081ad613ec5766` | + `m7642-extra-opts`；**当前可用基线**（开机正常、关联 5 s、airtest 0）|
