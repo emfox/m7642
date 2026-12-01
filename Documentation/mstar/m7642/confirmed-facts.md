@@ -11167,3 +11167,33 @@ DW6 u2AntID | u2FixedRate
    不会触发 overread ⟹ **不是本次"加密帧不被 ACK"的原因**）✓
 
 另外顺带确认：`mt7663u_copy` 里同样的问题也在（未修），同样只影响非 4 字节对齐的长度 ✓
+
+## 2026-12-01 13:4x：★ 用固件自己的计数器证明——**帧根本没从固件发出去**
+
+WTBL 的 w5 里有固件维护的 MPDU 计数（`MT_WTBL_W5_MPDU_OK_COUNT` bits 28:26、`FAIL_COUNT` bits 25:23）。
+在 `mt7615_mac_work()` 里每约 0.4 s 读一次站点（wcid 1）的 w5（`wifi211`）：
+
+```
+[161.1] mstar: sta1 w5=00000000 ok=0 fail=0
+[161.5] mstar: sta1 w5=00000000 ok=0 fail=0
+[161.9] mstar: sta1 w5=00000000 ok=0 fail=0
+[162.4] mstar: sta1 w5=00000000 ok=0 fail=0     ← ping 期间也不动
+```
+
+⟹ **固件既没有"发送成功"也没有"发送失败"的计数** ⟹ 我们的数据帧**没有走这张站点表项的发射路径**，
+   在固件内部就被丢掉了 ✓（不是"AP 不 ACK"，是"AP 根本没收到"）✓✓
+
+### 旁证与相关事实
+
+* `sta_add idx=1 vif=2` → `bss_info -> 0` → `wtbl done` → **`mcu_sta_add -> 0`** ⟹ 固件的 STA 记录**报告添加成功** ✓
+* MCU `0x25ed`（WCID/STA record 更新）反复下发，每次 `ret 0` 且**有应答** ✓
+* 数据帧的 TXWI `ucWlanIdx = 1` ✓（抓到的 TXWI DW1 = `…01`）
+* 管理帧走 wcid 0（global），能通 ✓ ⟹ **差别在"走站点表项的数据帧"** ✓
+
+### 下一步（方向已变）
+
+不再是"加密"问题，而是"**固件为什么不从 STA 表项发数据**"。候选：
+1. STA 记录的某个字段（`ucStaState`/`ucIsQoS`/`ucDesiredPhyTypeSet`/rate set）与固件期望不符 ⟹ 逐字段对比厂方的
+   `struct CMD_UPDATE_STA_RECORD`（`include/nic_cmd_event.h:2565`）与 mt76 的 `mt76_connac_mcu_sta_*`；
+2. 固件需要一个"开始发送"的动作（厂方 `nicSerStartTxRx` 之外的 `asicEnableStationTx` 之类）；
+3. BSS 侧的 `ucBssState` 不是"connected" ⟹ 数据被丢而管理帧不受限 ✓
