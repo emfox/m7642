@@ -10856,3 +10856,31 @@ dmesg: "m7642: tx enter len 33 sta 1 vif 2 fc0=d0"   ← 数据帧（type=2/subt
    "已知能通"的 EAPOL 帧对比（A1/A2/A3、FC 标志、QoS 控制、是否有 4 字节 LLC 偏移）；
 2. 找一个**开放 AP**（无加密）关联后 ping —— 若通，问题就锁在"加密后的帧"这一层；
 3. 检查 TXWI 的 `FIX_RATE/BW/TX_RATE` 对数据帧与对管理帧的差异 ✓
+
+## 2026-12-01 11:4x：★ 队列/端点真相 + 一个**无效实验**的更正
+
+### `qid` 就是 802.11 的 AC 编号（VO=0、VI=1、BE=2、BK=3、PSD=4）
+
+插桩（`wifi187`）实测每一类帧的去向：
+
+| 帧 | qid | 端点 | hw_idx | 结果 |
+|---|---|---|---|---|
+| 扫描 probe / AUTH | 4（PSD）| **ep=5（HCCA）** | 1 | ✅ 全部完成（`tail` 跟着 `head` 走）|
+| ARP（数据） | 0（VO）| ep=5 | 4 | 端点能通 |
+| EAPOL/数据 | 2（BE）| **ep=2** | 1 | ❌ **设备永不消费**（`hw-queued` 涨、`tail` 卡在 5）|
+
+⟹ `mt76u_ac_to_hwq()` 的 0x7663 分支把 BE 放到 `ep = hw_idx+1 = 2`，而这个端点在**本机不被固件消费** ✓
+⟹ 我们之前给 mgmt 单独的 `mgmt_on_hcca`（走 ep=5）能通，正是因为换了端点 ✓
+
+### 更正：`sw_crypto=1` 的实验是**无效**的，不是"软件加密也不通"
+
+`sw_crypto=1` 让 `set_key` 返回 `-EOPNOTSUPP`，mac80211 于是**干脆不装密钥**——
+抓到的帧头 `fc=8801`（**protected 位 = 0**）、明文出去，AP 当然丢 ✓
+⟹ 这条**不能**用来排除"硬件加密"方向；正确做法是保持 HW 加密（`sw_crypto=0`）再测 ✓
+
+（好消息：`sw_crypto` 是运行时参数，`echo 0 > /sys/module/mt7615_common/parameters/sw_crypto` 立刻生效，不用重启 ✓
+ 但**同一 boot 内重新关联不稳定**（第一次之后常年停在 `SCANNING`）⟹ 换参数后要重启一次才可靠）
+
+### 下一发（已构建好 `wifi189`）
+
+`all_hcca=1`（所有 AC 走 ep=5）+ **HW 加密**（去掉 `sw_crypto=1`）⟹ 若数据面通了，就差 DHCP/ping 收尾 ✓

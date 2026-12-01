@@ -50,7 +50,7 @@ for m in libgf128hash libarc4 libaes crypto_skcipher aead ctr ccm sha256 ecb gcm
 		# mt76_usb: keep the per-event print off so the ring keeps the evidence.
 		case "$m" in
 		mt7615-common) OPTS="skip_set_pm=1 skip_protection=1 legacy_scan=0 prefer_offload_fw=0 mstar_hif_reset_in_probe=1" ;;
-		mt76-usb)      OPTS="m7642_mcu_dbg=0" ;;
+		mt76-usb)      OPTS="m7642_mcu_dbg=0 all_hcca=1" ;;
 		*)             OPTS="" ;;
 		esac
 		if [ ! -f "$D/$m.ko" ]; then
