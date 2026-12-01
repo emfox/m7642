@@ -10793,3 +10793,29 @@ dmesg:             "sta_add wtbl done, calling mcu_sta_add"（我们自己的插
 ⟹ 帧发出去了、被重传、AP 始终不 ACK ⟹ 最符合"**AP 解不开（PTK 没写进 WTBL/硬件）**" ✓
 下一步：给 `mt7615_mac_set_key()` → `mt7615_mcu_wtbl_update_key()` 插桩（运行时换模块），
 看密钥是否真的下发、MCU 有没有报错 ✓
+
+## 2026-12-01 11:2x：状态小结（供下次接手，别重复踩）
+
+### 已经立住的（都有实测）
+
+| 项 | 证据 |
+|---|---|
+| 远程可达 | Debian init 里加 `ip route add default via 192.168.10.1` ⟹ 办公室直连成功 ✓（根因就是**没有默认路由**）|
+| Debian trixie + `wlan0` | `13.8`、`wlan0` 存在、`ip link set wlan0 up` = `flags=0x1003` ✓ |
+| 关联 + 4 次握手 | `wpa_state=COMPLETED`、`[PTK=CCMP GTK=CCMP]`、`authorized yes`、`signal -28 dBm` ✓ |
+| 密钥下发 | 插桩显示 `set_key idx=1 cipher=4 upd_key=0` / `upd_pk=0`（PTK 与 GTK 都"成功"）✓ |
+| 数据面失败特征 | `tx retries 10 / tx failed 5`、`ip neigh` = `INCOMPLETE` ⟹ **AP 收到但从不 ACK**（加密帧解不开）✗ |
+
+### 两条环境限制（今天实测）
+
+1. **在线换 `.ko` 不行**：`rmmod` 整栈后 `insmod mt7663u.ko` → 机器挂死（这颗 USB 芯片重新 probe 会死）✗
+2. **在线 dd recovery 太慢**：LAN 吞吐低（emac 走 10 ms 轮询 + `netif_rx`），32 MB 要几十秒且期间不可交互 ✗
+3. **emac 的 RX 仍然脆弱**：`IER` 读回 0、靠 10 ms 轮询维持；一旦停就整机"活着但不可达"✗
+   ⟹ 这是**下一步必须先解决的**（否则任何远程交互都不可靠）
+
+### 下一步（按优先级）
+
+1. **emac RX 稳定化**：查 `REG_ETH_IER` 真实偏移（索引寻址）→ 正常走中断；或在轮询里加"停摆 ⟹ MAC SW reset + 重建环"；
+2. WiFi 数据面：`sw_crypto=1`（`wifi184`，模块参数运行时生效）对照还没读到结果 —— 若软件加密能通，
+   就把问题锁死在"硬件加密/WTBL 密钥对不上"，再查 `MT_WTBL` 的 key 字段（cipher/长度/keyidx）；
+3. 再往后才是 DHCP/ping ✓
