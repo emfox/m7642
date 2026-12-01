@@ -11256,3 +11256,17 @@ set_rates wcid=1 bw=0 probe=128 val0=128 val1=128 w5=000000e0 w27=00000000
    ⟹ 所有 mt76 芯片都不依赖它 ⟹ 不是缺 WMM 导致数据帧被丢 ✓
 
 ⟹ 结论不变：卡在"固件对第一条加密帧的加密/发送"，需要外部观察（开放 AP 或 2.4G 抓包）✓
+
+## 2026-12-01 14:1x：两个"看起来可疑但其实是正常"的现象（别再追）
+
+1. **`tx done status -2 len 0` 成片出现**：-2 = `-ENOENT`，是 TX URB 被 **unlink** 的结果。
+   来源是 `mt76u_queues_deinit()` / 接口 down 时的正常收尾（我们把 wlan0 down/up 时会看到成片），
+   **不是数据帧被中途丢弃** ✓
+2. **`ordered_async=Y`** 这个本地开关作用在 **MCU 命令**发送路径（`mt7615/usb_mcu.c`），
+   与数据帧无关 ✓（它的 `usb_unlink_urb` 是"MCU 命令超时后不阻塞 worker"的兜底）
+
+### 新增工具：`tools/host/wifi-diag.sh`
+
+一条命令抓全：板子/内核版本、`wlan0` MAC/状态、wpa 状态、`iw link/info`、station 计数器、
+netdev 统计、**所有模块参数**、mt76 队列、dmesg 关键行、最近 12 条 MCU 命令 ✓
+（只读，随时可跑；配合 `wifi-test.sh` / `wifi-reboot.sh` 构成完整迭代链）
