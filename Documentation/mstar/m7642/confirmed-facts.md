@@ -11581,3 +11581,20 @@ Rate index[0] [Last TX Rate] NSS2_MCS9, BW80, LGI, VHT  LDPC
 1. **修好 5 GHz**：厂方就是在 5 GHz 上工作；如果我们能在 5 GHz 关联，数据面很可能就通了 ✓
    （我们现在 `set_channel 5220` 能调谐，但扫不到任何 BSS ⟹ 5 GHz 的 RX/扫描路径有 bug）
 2. 用 `iwpriv get_wtbl` 把厂方 idx 4/5 的**完整字段**抓下来，与我们同索引的表项逐字段对照 ✓
+
+## 2026-12-01 15:3x：先把"扫描/换信道到底行不行"测清楚（之前被接口状态坏了误导）
+
+* 干净重启后扫描：**7 个 BSS**，其中 **1 个在 2437 MHz（ch6）** ✓✓
+  ⟹ **2.4 GHz 的信道切换是真的生效的** ✓（之前"0 个 BSS"是接口状态坏了，不是驱动问题）
+* 再扫 5 GHz（5180…5805）：`set_channel 5180/5200/5220/5240/5260…` 都调用了 ✓
+  但结果里**只有 2412 的 BSS**（那是 mac80211 的缓存列表），**没有任何 5 GHz BSS** ✗
+
+⟹ 结论：**2.4 GHz 换信道 OK；5 GHz 能调谐但收不到任何 AP** ✗
+⟹ 而 Android（同一颗芯片、同一房间）在 **5 GHz / VHT80** 上工作正常 ✓
+⟹ 所以 5 GHz 的 **RX/调谐路径**在我们驱动里是坏的（或缺少 5 GHz 相关的 phy/band 配置）✓
+
+### 下一轮
+
+查 5 GHz 的 RX 通路：`mt7615_mcu_set_chan_info()` 里 `channel_band` 字段怎么填、
+以及 `mt7615_mac_set_scb`/`mt7615_phy_init` 是否需要按 band 区分；
+判据：`iw dev wlan0 scan freq 5180` 能出 ≥1 个 BSS ✓
