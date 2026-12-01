@@ -12259,3 +12259,38 @@ mstar: hdr[8] len=90  key=hw fc=8841 a1=68:dd:b7:0c:83:3b a2=b8:ab:62:09:23:7c a
 * 这两条打印的 `static` 计数器（前 6/8 帧）会被 boot 早期的组播突发（mDNS/IGMP）吃掉 ⟹ 想抓**单播**帧要在
   `dmesg -c` 之后立刻制造单播流量，或者把计数器改成"单播/组播各抓几个"。
 * 我们的内核**没有 ftrace**（`/sys/kernel/debug/tracing` 不存在），所以"函数是否被调用"只能靠打印。
+
+## 2026-12-01 21:5x：厂方"完整 legacy 命令集"全部补齐 —— 仍然 0 帧（这条线关闭）
+
+### 1 一次补齐并发的四条（AUTHORIZE 时刻，TLV 之后）
+
+| 命令 | 结构 | 实测 |
+|---|---|---|
+| `0x11` `CMD_BSS_ACTIVATE_CTRL` | 12 B（`bss/active=1/net_type/own_mac_idx/MAC[6]/bmc=0xff`）| `ret 0` ✓ |
+| `0x12` `CMD_SET_BSS_INFO` | 116 B（`conn_state=2`、SSID、BSSID、`sta_rec_idx`、`enc_status=1`、`phy_type_set=0x13`、RLM 20 B）| `ret 0` ✓ |
+| `0x16` `CMD_INDICATE_PM_BSS_CONNECTED` | 12 B（`dtim/aid/bcn_int`）| `ret 0` ✓ |
+| `0x13` 扁平 STA 记录 | 136 B（`ucStaState=2`）| `ret 0` ✓ |
+
+```
+mstar: bss_activate bss=0 own=1 mac=b8:ab:62:09:23:7c -> 0
+mstar: set_bss_info bss=0 ssid_len=3 ch=1 -> 0
+mstar: bss_connected bss=0 dtim=1 aid=6 bcn=100 -> 0
+mstar: flat sta_rec idx=1 aid=6 bss=0 qos=1 htcap=0x9ef mcs0=0xff -> 0
+airtest: 来自我们 MAC 的 ARP 0，对照 8   ⟹ 仍然不上空口 ✗
+```
+
+### 2 结论
+
+厂方驱动在关联路径上**所有**我们曾经缺失的 MCU 命令（0x11/0x12/0x16/0x13）现在都发出去了、都被接受（`ret 0`），
+关联照常（5 s），但**数据帧仍然不上空口**。
+
+⟹ **"厂方命令集/站点状态"这条线到此关闭** ✔
+   剩下的厂方命令只有 `0x1d`（WMM/EDCA，44 B，载荷是驱动自己 `BSS_INFO+0xfc` 的 43 字节整块，布局要再挖一层）
+   和 `0x6`（期望速率集，68 B，结构不在头文件里）—— 两者都要继续逆向，且从 0x11/0x12/0x16/0x13 的结果看**收益很低**。
+
+### 3 当前最可靠的一句话
+
+驱动侧能证明的都证完了：帧**构造正确**（`fc=0x8841`、RA/TA/DA 对、ToDS、protected）、**硬件密钥**（`key=hw`）、
+**交给固件且 URB 完成**、**WTBL 表项与厂方 32 项映射一致**、厂方命令集齐发并被接受 —— 空口上仍无可接收帧。
+
+⟹ 下一步只有**空口观测**（额外硬件）能给出新信息；继续在驱动侧做"厂方对齐"已经没有可验证的假设了。
