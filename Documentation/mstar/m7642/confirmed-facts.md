@@ -13169,3 +13169,47 @@ ok=10   FILL_FAIL=0   netdev rx=0
 
 `EXT_CMD_ID_PACKET_FILTER = 0x18`（`nic_cmd_event.h:314`）—— 我们只发了 legacy `0x0A`。
 厂方新固件可能只认 ext 形式；下一轮可以试 `0xED + ext id 0x18 + 同一个 68 字节结构`。
+
+## 2026-12-02 07:2x：★ 稳定性修好 + 一个结构性发现（这颗固件只认 legacy 命令）
+
+### 1 "内核假死"的根因 = 我们自己的每帧打印
+
+把 `rx ok` / `rx FILL-FAIL` / `txwi[]` / `hdr[]` / `txprep ENTER` / `sta1 w5`（每 400 ms）这些打印
+统一挂到新开关 `mt7615_common.dbg`（**默认关**）之后：
+
+```
+10 个 ping → 完成，load 0.39；30 个 ping → 完成，load 0.22；wpa_state=COMPLETED
+```
+
+⟹ 之前"eth0 能 ping、22 端口 open 但 ssh 无响应"的现象，**是打印刷屏把内核拖住**，不是锁死。
+   现在连续流量不再复现。
+
+### 2 ★ 厂方命令 trace 里 **`0xED`（ext 命令）出现 0 次**
+
+整份 trace（394 条）里出现的命令 id 只有：
+
+```
+0x0A(SET_RX_FILTER) 0x11(BSS_ACTIVATE_CTRL) 0x14(REMOVE_STA_RECORD)
+0x1C(CH_PRIVILEGE)  0x7E(PERF_IND) 0x81/0x85/0xCD（都是 query）
+（关联瞬间另有 0x12/0x13/0x1D/0x16/0x09/0x1B/0x17）
+```
+
+而 **mt76 的 BSS/STA/WTBL/EDCA 配置几乎全部走 `0xED`**（ext 命令）。
+⟹ 这颗厂方固件很可能**只实现 legacy 命令集**，我们的 ext 命令被"接受但不生效"。
+
+这解释了两个一直矛盾的事实：
+- **TX 能工作**：TX 只需要 WTBL 表项（我们用 RICR 寄存器写，不走命令）+ 密钥（我们补了 legacy `0x07`）；
+- **RX 一直是死的**：RX 需要固件有正确的 BSS/STA 视图，而那部分我们只发过 `0xED`。
+
+### 3 顺带确认
+
+- `0x5B = CMD_ID_SET_AP_CONSTRAINT_PWR_LIMIT`、`0x7E = CMD_ID_PERF_IND`，与 RX 无关。
+- `0x0A SET_RX_FILTER` 在厂方**稳态命令流里反复出现**（不是一次性），说明它会随状态重发。
+
+### 4 下一轮（明确）
+
+1. 干净启动一次，**在 extra-opts 里直接** `vendor_bss=1 flat_sta_rec=1`（让 legacy `0x11/0x12/0x13/0x16`
+   在 ASSOC/AUTHORIZE 都发出去），只关联一次，然后测 RX 计数是否变化；
+2. 若仍不行，按同样方式把**关联瞬间剩下的 legacy 命令**补齐（`0x1B/36`、`0x17/36`、`0x14/36`、`0x1C/56`）。
+3. 注意：反复 `pkill wpa_supplicant` 重启会让关联变得不可靠（本轮后半段已出现），
+   一个配置只关联一次，必要时重启板子。
