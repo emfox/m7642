@@ -49,9 +49,9 @@ for m in libgf128hash libarc4 libaes crypto_skcipher aead ctr ccm sha256 ecb gcm
 		# skipped PM/EMI wake-up is the obvious suspect (measured 2026-12-01).
 		# mt76_usb: keep the per-event print off so the ring keeps the evidence.
 		case "$m" in
-		mt7615-common) OPTS="skip_set_pm=1 skip_protection=1 legacy_scan=0 prefer_offload_fw=0" ;;
-		mt76-usb)      OPTS="m7642_mcu_dbg=0 all_hcca=1" ;;
-		mt7663u)       OPTS="mstar_hif_reset_in_probe=1" ;;
+		mt7615-common) OPTS="skip_set_pm=1 skip_protection=1 legacy_scan=0 prefer_offload_fw=0 no_qos=0 wtbl_valid_bits=1" ;;
+		mt76-usb)      OPTS="m7642_mcu_dbg=0 all_hcca=0" ;;
+		mt7663u)       OPTS="mstar_hif_reset_in_probe=1 no_qos=1" ;;
 		*)             OPTS="" ;;
 		esac
 		if [ ! -f "$D/$m.ko" ]; then
