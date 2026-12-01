@@ -570,3 +570,25 @@ tools/host/run-image.sh emmc1     # 有线网这一级之前的最新基线（eM
     —— 否则末尾会偶发整机挂死（N 文 §44）。
 
 > 细节与每一发的判据见 [static/N-wifi-miu.md](static/N-wifi-miu.md) §36–§43。
+
+## 2026-12-01  WiFi 线的最新台阶（里程碑 1–3 达成）
+
+| 镜像 | md5 | 说明 |
+|---|---|---|
+| **`wifi227`** | `019ca10032968ef4fc0a9776094f0746` | **当前最好台阶**：真 MAC（efuse）+ 工厂校准 + 厂方 2023 固件对 + regdb 已修 + `.sta_state` 已修 |
+| `wifi228` | `3609d812be9e10731ce8ca6a8c2e8de9` | 同 `wifi227` + `txpower_sku`/`sku[0..15]` 打印（**已构建，未刷**，用来验证"功率表是否解成最小功率"）|
+
+共同配置（`initramfs/etc/load-wifi.sh`）：
+
+```
+mt7615-common: skip_set_pm=1 skip_protection=1 legacy_scan=0 prefer_offload_fw=0 no_qos=0 wtbl_valid_bits=1
+mt76-usb     : m7642_mcu_dbg=0 all_hcca=0
+mt7663u      : mstar_hif_reset_in_probe=1
+```
+
+固件（`initramfs-mt76/lib/firmware/mediatek/`，与 Android 的 `/vendor/firmware/` 逐字节一致）：
+`mt7663_n9_rebb.bin`（445800, `4fdb777b…`）、`mt7663pr2h_rebb.bin`（278558, `05756a5a…`）、
+另加 `regulatory.db` + `regulatory.db.p7s`（**upstream 签名那两份**）。
+
+**用它能到哪一步**：`wlan0` up ✓、扫描 10 个 BSS ✓、关联 + 4 次握手 + 链路保持 ✓（`COMPLETED`、-28 dBm）；
+**ping 不通**（数据帧不上空口，见 TODO §1.2）。

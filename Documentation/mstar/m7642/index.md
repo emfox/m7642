@@ -116,3 +116,10 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 1. **禁止 MMIO 盲扫。** 厂商块里有未实现空洞，读到就 external abort，arm64 直接 panic。
 2. **「挂了就 `adb reboot`」是错的。** boot / recovery 都是单向车道，挂了就没 adb，只能 U 盘救砖。
 3. **`boottest.sh arm` 只许执行一次。** 它会把自己写的镜像当厂值备份，第二次就永久失去回滚能力。
+
+## 2026-12-01 追加
+
+* [refs/vendor-wtbl-2g.txt](refs/vendor-wtbl-2g.txt) — **厂方驱动在 2.4 GHz 工作状态下的 WTBL 参考值**
+  （用 `iwpriv wlan0 driver "get_wtbl N"` 采自 Android；对照我们自己的表项用）
+* [RULES.md](RULES.md) **§10** — WiFi（MT7663）专项：判据、迭代手法、已排雷、当前卡点
+* [TODO.md](TODO.md) §1 — WiFi 线现状与下一步（含"已构建未刷"的 `wifi228` 功率表实验）
