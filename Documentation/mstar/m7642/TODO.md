@@ -49,7 +49,16 @@
   原始命令：在 Debian 里 `printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc` + 切插座
   ⟹ 90 s 回到同一内核；**只改 `wpa.conf`/脚本时不需要刷机**（LAN 驱动慢，`scp` 32 MB 要几十秒，别用在线 dd）
 
-### 2026-12-01 13:0x 新基线（`wifi204`）
+### 2026-12-01 13:3x 新基线（`wifi208`）
+
+* **MAC 用芯片 efuse 的**：`b8:ab:62:09:23:7c`（假 eeprom 文件已删，那个文件里的 MAC 正是旧的
+  `00:0c:43:26:60:00`）✓
+* **固件换成厂方原配那一对**（`MT7663_AARCH/FW/`）：patch 278558 B `de0c93f3…`、
+  N9 **448440** B（原来是 linux-firmware 的 445800 B）⟹ `Build Time: 2304211631`（2023-04-21）✓
+* `mt7615_mcu_set_eeprom()` 仍**不能调**（一调打死 MCU）⟹ 保持 skip ✓
+* 数据面：**仍然不通**（`assoc=COMPLETED` 但 ping 0 收、`ip neigh INCOMPLETE`）✗
+
+### 2026-12-01 13:0x 上一基线（`wifi204`）
 
 * **不再用假 eeprom**：`mt7663_eeprom.bin` 已删除 ⟹ 驱动读芯片 efuse ⟹
   **MAC = `b8:ab:62:09:23:7c`（真）**、校准也是芯片的 ✓
