@@ -12828,3 +12828,54 @@ if (mt76_txq_stopped(q) || test_bit(MT76_RESET, &phy->state)) { ret = -1; break;
 2. 在 `ieee80211_tx`/`ieee80211_tx_dequeue` 侧确认 mac80211 为什么丢弃：
    重点看 **AC 队列是否被 stop**（`netif_tx_queue_stopped` / `ieee80211_stop_queue`），
    以及 `ieee80211_txq_may_transmit()` 是否返回 false（AQL 限制）。
+
+## 2026-12-02 02:4x–03:0x：更多闸门被排除；数据帧"提交了但固件不 DMA"
+
+### 1 mac80211 的 non-AQL 闸门 —— 排除
+
+`mt76_txq_schedule_list()` 在 `non_aql_packets >= 16` 时会**整条跳过**该 wcid，
+而它只在 TX 完成时递减，本是"URB 不完成 → 数据帧全被跳过"的完美解释。实测：
+
+```
+wcid0   non_aql=0 sta=0
+wcid1   non_aql=0 sta=1
+wcid127 non_aql=0 sta=0
+```
+
+⟹ 计数为 0，排除。（已把该计数加进 `m7642_txstat` 输出。）
+
+### 2 TXWI 的 Q_IDX —— 三种取值都无差别
+
+| 配置 | 3 次 ping 后 |
+|---|---|
+| 基线 `q_idx = wmm_idx*4+ac`(4..7) | submit +3 / done **+0** |
+| `q0=1`（`q_idx = ac`，0..3）| +3 / **+0** |
+| `qidx_alt=1`（`q_idx = 0x10`，与管理帧相同）| +3 / **+0** |
+
+### 3 把数据帧放到管理队列（PSD，端点 9）—— 只多完成了几帧
+
+新开关 `mt76.data_on_psd=1`（`mt76_txq_send_burst()` 里把 q 换成 `q_tx[MT_TXQ_PSD]`）：
+
+- 单次：submit +7 / done **+3**（首次有数据帧完成）
+- 连打 10 次：submit 54 / done 33，**21 个仍卡住**，其中包括**广播 ARP**（`fc=8841 a3=ff:ff:ff:ff:ff:ff`）
+
+⟹ 队列/端点不是分水岭；固件对"数据帧"整体不 DMA（URB 永不完成）。
+
+### 4 `skip_set_pm` 是必需的，且固件不支持 PM 命令
+
+`skip_set_pm=0` 时：
+
+```
+mcu send cmd=0x7ed from mt76_connac_mcu_set_pm
+mstar: mt7615_start: set_pm -> -110
+ip link set wlan0 up → Connection timed out
+```
+
+⟹ 厂方固件**不回应 PM_STATE_CTRL(0x7ed)**；`skip_set_pm=1` 必须保留（否则接口起不来）。
+
+### 5 当前结论（本轮无进展的部分也写清楚）
+
+数据帧：**已提交到 USB，固件不取走**（URB 永不完成），与管理帧同端点时也一样；
+与 Q_IDX、端点、non-AQL 计数、PM 状态都无关。管理帧在同一条 USB 路径上 100% 完成。
+⟹ 剩下的差异只在"固件如何看待一个发往站点（STA）的数据帧"，
+   而这颗 2023 年的厂方固件在 UNI/PM 等命令上都与 mt76 不匹配，能做的事已经很少。

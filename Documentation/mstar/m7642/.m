@@ -1,24 +1,17 @@
-docs: the data frames are dropped inside mac80211, before the driver
+docs: more gates ruled out; data frames are submitted and the firmware never takes them
 
-Control group first: on the vendor pairing the AP does not deauthenticate us at all
-(handshake at 9 s, still COMPLETED after 60 s, no deauth line), so the Reason 23 seen last
-round belongs to the mixed pairing and "the port is not authorised" is not the general
-explanation.
+ o mac80211's non-AQL gate (a wcid is skipped entirely once non_aql_packets reaches 16,
+   and the counter only comes down on TX completion) was the best remaining explanation,
+   but it reads 0 for wcid 0/1/127.  The counter is now part of m7642_txstat.
+ o The TXWI queue index makes no difference at all: baseline (wmm_idx*4+ac), q0 (ac, 0..3)
+   and qidx_alt (0x10, the value management uses) all give +3 submitted and +0 completed.
+ o Putting the data frames on the management queue and endpoint (new mt76.data_on_psd)
+   completes a few of them (+7/+3 once) but most still never come back, broadcast ARP
+   included -- so it is not the queue/endpoint pair either.
+ o skip_set_pm=0 makes the PM command (0x7ed) time out and mt7615_start fail outright, so
+   skip_set_pm=1 has to stay and this firmware does not implement PM_STATE_CTRL.
 
-Then two local measurements:
-
- o the host's own tcpdump, on the same AP, sees no ARP or ICMP from our MAC while the board
-   pings, so nothing of ours is being relayed.
- o instrumenting the driver's entry point (mt76_tx) shows probes during association and
-   then, during a ping, two frames on one attempt and zero on another -- so the frames are
-   mostly dropped inside mac80211 and never reach the driver.
-
-The queue gate that could hold them after that point is mt76_txq_stopped(): q->stopped is
-never set anywhere in the tree, q->blocked is only used by mt7921/7915/7996/7925, and the
-remaining condition needs queued >= 224 while it measures 0 -- and the new "pending blocked"
-counter stayed at zero, so the frames never even reached tx_pending.
-
-Next: confirm the pushed modules are really the ones loaded (m7642_txstat disappeared from
-debugfs, which suggests mt7615-common came from the image copy), then look at mac80211
-itself -- whether the AC queues are stopped and whether ieee80211_txq_may_transmit() is
-refusing the frames.
+Net: data frames reach the USB layer and the firmware does not take them, while management
+frames on the same path complete 100%.  Everything that can be varied from the host side is
+now ruled out; what is left is how this 2023 vendor firmware decides to accept a data frame
+for a station, and it already refuses several commands mt76 sends (UNI set, PM).
