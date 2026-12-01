@@ -11622,3 +11622,17 @@ Rate index[0] [Last TX Rate] NSS2_MCS9, BW80, LGI, VHT  LDPC
 ⟹ 仍未定位到"发射门"，但**第一次有了同频段、可用系统的逐字段参考** ✓
    下一步可以按这份参考逐项补齐（QoS Enable / BA Enable / MUAR / wpi_even / af），
    每一项都用 `tools/host/wifi-airtest.sh` 判定是否让数据帧上 air ✓
+
+## 2026-12-01 15:4x：`wifi227` = 干净基线（真 MAC + 工厂校准）
+
+删掉 `mt7663_eeprom.bin`（厂方那份文件，里面 MAC 是占位值）后：
+
+```
+wlan0 mac = b8:ab:62:09:23:7c      ← efuse 真 MAC ✓
+assoc     = COMPLETED              ✓
+air test  = 0（来自我们 MAC 的 ARP）  ✗ 数据帧仍不上空口
+```
+
+⟹ 与 Android 的做法对齐（厂方也是"文件供校准、efuse 供 MAC"；mt76 不能拆开，取 efuse 一份即可，
+   工厂校准本来就在 efuse 里）✓
+⟹ 这是目前**最干净的基线**：真 MAC、工厂校准、厂方 2023 固件、regdb 已修、`sta_state` 已修 ✓
