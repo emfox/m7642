@@ -12179,3 +12179,47 @@ RESULT: all checks passed
 顺手修掉一个**工具级坑**：仓库自带的 adb（`tools/tv/adb/platform-tools/adb`）与系统 `/usr/bin/adb`
 会各自起 server 互相杀（RULES 里"一个 adb owner"那条）。两个脚本现在统一用 bundled adb，
 并且**每次调用前都 `adb connect`**（`adbc()`），否则 `--state` 之前的第一次 adb 调用必失败。
+
+## 2026-12-01 21:2x–21:4x：把"厂方命令集"一次性静态盘完，并**一发验证两条缺失命令**
+
+> 方法论上的修正（用户指出的问题）：这些疑点本就该在静态阶段一次问完，不该"每次上机发现一个"。
+> 本轮先把 `.ko` 里**所有** `wlanSendSetQueryCmd` 调用点扫出来（144 处），提取每条命令号与 payload 长度，
+> 再和我们的驱动对比，**一次**列出"我们从不发、厂方一直在发"的命令。
+
+### 1 厂方命令全集（144 调用点 / 81 个命令号，脚本见下方命令）
+
+```sh
+# 反汇编全模块 → 找 bl wlanSendSetQueryCmd 前的 mov w1,#cmd 与 mov w7,#len
+objdump -d --no-show-raw-insn wlan_mt76x3_usb.ko > analysis/ko.dis
+# 结果（节选，完整表见本次提交的 analysis/ko.dis）
+```
+
+| 命令 | 厂方函数 | payload | 我们发过吗 |
+|---|---|---|---|
+| `0x13` | `cnmStaSendUpdateCmd`（STA 记录，**唯一**生产路径）| 136 B | 本轮实现（`flat_sta_rec=1`）|
+| `0x16` | `nicPmIndicateBssConnected` | 12 B | 本轮实现 |
+| `0x1d` | `nicQmUpdateWmmParms`（WMM/EDCA）| 44 B | ❌（头文件里没有结构）|
+| `0x11` / `0x12` | `nicActivateNetwork` / `nicUpdateBss` | 12 / 116 B | ❌（我们走 0xED 的 bss_info）|
+| `0x6` | `wlanoidSetDesiredRates` | 68 B | ❌（我们用 WTBL 设速率）|
+| `0x25` | **`nicUpdateDPD`**（不是 STA 记录！）| — | — |
+
+`0x13` 的调用点已核对：`wlanSendSetQueryCmd(adapter, 0x13, fgSetQuery=1, fgNeedResp=<参数>, fgIsOID=0,
+done_handler, 0, len=136, buf, ...)` ⟹ **不要求应答**（我们 `wait=false` 是对的）✓
+
+### 2 `0x13` + `0x16` 的实现与实测（**一发**，AUTHORIZE 时刻，顺序：TLV → 0x16 → 0x13）
+
+```
+mstar: bss_connected bss=0 dtim=1 aid=6 bcn=100   → send 0
+mstar: flat sta_rec idx=1 aid=6 bss=0 qos=1 htcap=0x9ef mcs0=0xff → send 0
+mstar: flat sta_rec bytes: 014168ddb70c833b060000000013ff0fff0f010002ff0000ffff...00000000
+airtest: 来自我们 MAC 的 ARP 0，对照 5   ⟹ 仍然不上空口 ✗
+```
+
+（期间还修掉一个自己发现的错：`u2AssocId` 原先取 `sta->aid` = 0，站点模式下 AID 在 `vif->cfg.aid`，改后 = 6。）
+
+### 3 结论
+
+* 厂方的**生产**STA 通知（0x13，`ucStaState=2` = 允许 Class 3）与 **BSS 已连接**（0x16）都补齐了，**仍然 0 帧** ✗
+* ⟹ "固件因为站点记录状态不对而丢数据帧"这条**排除了**（至少不是仅靠这两条命令能解的）
+* 还没发的厂方命令：`0x1d`（WMM/EDCA，44 B，结构需逆向）、`0x11`/`0x12`（网络激活/BSS 更新）、`0x6`（期望速率集）
+* 也就是说：**要么把厂方整套 legacy bring-up 序列都补上（3–4 条，布局部分未知），要么去拿空口观测**
