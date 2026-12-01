@@ -12975,3 +12975,48 @@ adb shell su -c 'W="wpa_cli -p /data/vendor/wifi/wpa/sockets -i wlan0";
 确认办法（下一轮）：在同一份 trace 里找一条**长度已知**的命令做标定，例如
 `wlanoidSetDesiredRates` 明确传 `len=68`（`mov w7, #0x44` @`0x17134`），
 若 trace 里对应的那条打印成 `LEN[72]` 或 `LEN[76]`，就能定出"头部开销"是 4 还是 8，然后才能换算。
+
+## 2026-12-02 05:4x–06:0x：★ 标定 LEN、更正上一轮结论、并实现 `0x07 ADD_REMOVE_KEY`
+
+### 1 自我更正：上一轮"命令长度全错"是错的
+
+用五条命令的**已知结构体尺寸**与 trace 的 `LEN` 对照，差值恒为 **+32**：
+
+| 命令 | 结构体 | trace LEN | 差 |
+|---|---|---|---|
+| `0x11` BSS_ACTIVATE_CTRL | 12 | 44 | **+32** |
+| `0x12` SET_BSS_INFO | 116 | 148 | **+32** |
+| `0x13` UPDATE_STA_RECORD | 136 | 168 | **+32** |
+| `0x16` INDICATE_PM_BSS_CONNECTED | 12 | 44 | **+32** |
+| `0x1D` UPDATE_WMM_PARMS | 44 | 76 | **+32** |
+
+⟹ **我们之前的结构体尺寸是对的**；`nicTxCmd` 打印的 `LEN` 含 32 字节 MCU 帧头/前缀。
+   （上一轮据此认为"头文件那一代不对"的结论**作废**。）
+
+### 2 ★ 新发现：厂方用 `0x07 = CMD_ID_ADD_REMOVE_KEY` 把密钥告诉固件
+
+关联时 trace 里出现 **两次 `0x07`，LEN 96（载荷 64）** = PTK + GTK。
+而 `struct CMD_802_11_KEY` 正好 **64 字节**（`nic_cmd_event.h:1247`）：
+
+```c
+u8 ucAddRemove, ucTxKey, ucKeyType, ucIsAuthenticator;
+u8 aucPeerAddr[6]; u8 ucBssIdx, ucAlgorithmId, ucKeyId, ucKeyLen,
+                      ucWlanIndex, ucMgmtProtection;
+u8 aucKeyMaterial[32]; u8 aucKeyRsc[16];
+```
+
+**mt76 的 mt7615 从不发送任何密钥相关的 MCU 命令**（只写 WTBL 的 RICR 寄存器）。
+
+### 3 已实现并实测（开关 `mcu_key`，默认开）
+
+```
+mstar: mcu key add idx=1   pairwise=1 cipher=1027076 -> 0   (CCMP, PTK)
+mstar: mcu key add idx=127 pairwise=0 cipher=1027076 -> 0   (CCMP, GTK)
+```
+
+固件接受（ret 0），但 **ping 仍不通**：`ip neigh` INCOMPLETE，`txstat` submit 28 / done 24。
+
+⟹ 发送 `ADD_REMOVE_KEY` 本身不足以打开数据面（至少当前字段值不够）。
+   下一步可在 Android 侧用同样的 dbgLevel 手法，**在厂方装密钥的瞬间抓 `0x07` 的载荷内容**
+   （若厂方有 payload dump 的话），否则就要按 `mtk_cfg80211_add_key` 的调用链逐字段反推
+   （`ucTxKey`/`ucKeyType`/`ucAlgorithmId`/`ucPeerAddr` 的取值，尤其 GTK 的 peer 是 BSSID 还是广播）。
