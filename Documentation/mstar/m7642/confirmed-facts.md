@@ -10745,3 +10745,51 @@ RBNA = RX buffer not available（环空）。驱动**只清中断、不补充/�
 1. 看 `rx_desc_read_index` 的填充逻辑（`emac_rx_refill` 之类）在什么情况下停止补充；
 2. 修 `RBNA` 处理：清中断后**重新把空描述符交还给硬件**（或直接重启 RX DMA）；
 3. 判据：boot 之后 /init 的 `eth_ping` 能持续成功 ≥ 5 分钟，且主机 `ping 192.168.10.61` 一直通 ✓
+
+## 2026-12-01 10:5x：★★★ **异地连不上的根因 = 内核里没有默认路由**（不是死机、不是镜像、不是驱动）
+
+### 定位过程（每步都是实测/静态）
+
+| 观察 | 结论 |
+|---|---|
+| 介质心跳一直写到 360 s | 机器**没死**，只是"网络不通" ✓ |
+| `/init` 自检 ping：33 s `reply 40 bytes`、35 s 后 `no reply` | 一开始以为 RX 死 ✓ 后来证明是**误判** |
+| 健康时间线（`wifi179` 探针，66→108 s） | `ping: reply 40 bytes` 每 6 s 成功、`rx_pkt` 669→931 持续增长 ⟹ **RX/TX 都正常** ✓ |
+| `emacidx: IER=0000` | **RX 中断根本没开**，真正让 RX 工作的是我们加的 10 ms 轮询 ✓ |
+| `/init` 只做 `SIOCSIFADDR` + `SIOCSIFNETMASK`（`init.c:1698/1704`），没有 `SIOCADDRT`；黑匣子路由表只有接口行 | **没有默认路由** ⟹ 能回同网段（网关/家里主机），**回不了 192.168.250.0/24 的异地主机** ✓ |
+| 家里 07:42 能 ssh、异地不行 | 家里主机 `192.168.10.100` **同网段**，不需要默认路由 ✓✓ 一切都对上了 |
+
+### 修法（改树即可，不用重建镜像）
+
+在 `/data/local/root/sbin/init.m7642` 里、启动 sshd 前加：
+
+```sh
+/bin/ip route add default via 192.168.10.1 2>/dev/null || \
+	/bin/route add default gw 192.168.10.1 2>/dev/null
+```
+
+实测（`wifi182`，2026-12-01 10:57）：
+
+```
+[10:57:04] REACHABLE            ← 从办公室直连成功
+13.8                            ← Debian trixie
+default via 192.168.10.1 dev eth0
+```
+
+⟹ **远程可达问题解决** ✓（顺带：emac 的 RX 轮询仍然必要，因为 `IER=0`，中断从不来）
+
+## 2026-12-01 11:0x：数据面 = **AP 收到我们的帧但不 ACK**（密钥没进硬件）
+
+`wpa_state=COMPLETED`、`Connected to 68:dd:b7:0c:83:3b`、`RX 2507 B / 19 pkts`，但：
+
+```
+ip -s link wlan0:  TX 13 pkts / errors 0 / dropped 0
+iw station dump:   tx packets 17  tx retries 10  tx failed 5      ← AP 不 ACK
+ip neigh dev wlan0: 空（ARP 无应答）
+xmit-queues:       queue 2 (AC_VI) hw-queued=7 head=12 tail=5
+dmesg:             "sta_add wtbl done, calling mcu_sta_add"（我们自己的插桩）
+```
+
+⟹ 帧发出去了、被重传、AP 始终不 ACK ⟹ 最符合"**AP 解不开（PTK 没写进 WTBL/硬件）**" ✓
+下一步：给 `mt7615_mac_set_key()` → `mt7615_mcu_wtbl_update_key()` 插桩（运行时换模块），
+看密钥是否真的下发、MCU 有没有报错 ✓
