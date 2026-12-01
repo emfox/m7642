@@ -8,30 +8,34 @@
 > ｜镜像台账 [BASELINES.md](BASELINES.md)｜逐轮记录 [UPSTREAM.md](UPSTREAM.md)
 > （**§136–§143 = 当前任务线**）｜路径与工具 [paths.md](paths.md)｜文档索引 [index.md](index.md)
 
-## 0 现在在这里（2026-12-01 07:4x 实测，停在这里）
+## 0 现在在这里（2026-12-01 09:2x）
 
-| 项 | 状态 |
+### 0.1 WiFi 目标线（1→3 已达成，只剩第 4 段）
+
+| 段 | 状态 |
 |---|---|
-| 板子 | ✅ 跑 Debian trixie（ssh 可用），镜像 **`wifi167`**（= 已知最好的一组开关，见下） |
-| 固件/MCU | ✅ 下载成功、MCU 运行、`failed:-110` **0 条** |
-| `ip link set wlan0 up` | ✅ `up=0`、`flags=0x1003` |
-| **`iw dev wlan0 scan`** | ✅ **6–13 个 AP**（`zzz` ch1 -63 dBm 等） |
-| **关联 + 4 次握手** | ✅ `wpa_state=COMPLETED`、`WPA: Key negotiation completed [PTK=CCMP GTK=CCMP]` |
-| 链路保持 | ✅ `Connected to 68:dd:b7:0c:83:3b`、`RX 1399 B (10 pkts)`、`TX 1760 B (24 pkts)`、`signal -23 dBm` |
-| **数据面（DHCP / ping）** | ❌ **`ping -I wlan0 192.168.10.1` 100% 丢、`ip neigh` 为 `FAILED`** |
+| 1. 固件/MCU + `ip link set wlan0 up` | ✅ `flags=0x1003`、`failed:-110` 0 条 |
+| 2. `iw dev wlan0 scan` 扫到 AP | ✅ 6–13 个 |
+| 3. 关联 + 4 次握手 + 链路保持 | ✅ `wpa_state=COMPLETED`、`[PTK=CCMP GTK=CCMP]`、`RX 1399 B / TX 1760 B`、`-27 dBm` |
+| 4. DHCP / ping | ❌ `ip neigh` = `FAILED`；`TX errors/dropped` 都是 0 ⟹ 帧出去了、AP 不回 ⟹ 疑 WTBL/密钥 |
 
-### 让 WiFi 走到这一步的四件事（缺一不可，全部已进镜像）
+让 1→3 成立的四件事（都在 `wifi167` 及之后）：厂方 WiFi 上电请求（`0x04/0/1`）、
+`skip_set_pm` + `skip_protection`、**mgmt 走 `MT_EP_OUT_HCCA`**、**`IEEE80211_HW_CONNECTION_MONITOR`**。
 
-```sh
-# initramfs/etc/load-wifi.sh 里传给模块的参数
-mt7615-common: skip_set_pm=1 skip_protection=1 legacy_scan=0 prefer_offload_fw=0 mstar_hif_reset_in_probe=1
-mt76-usb:      m7642_mcu_dbg=0
-```
+### 0.2 ⚠ 当前硬阻塞：板子**刷完起不来**（08:20 起，异地远程后才出现）
 
-1. probe 里**先发厂方的 WiFi 上电请求**（`0x04 / wValue 0 / wIndex 1`），否则固件 `EMI Wakup Fail`、MCU 全程哑；
-2. `skip_protection` / `skip_set_pm`：这两条 MCU 命令固件不答，会各卡 20 s；
-3. **mgmt 队列走 `MT_EP_OUT_HCCA`**（`mgmt_on_hcca`，默认开）——否则设备只消费 5 帧、AUTH 发不出去；
-4. **`IEEE80211_HW_CONNECTION_MONITOR`**（`conn_monitor`，默认开）——固件不发 TX 状态，否则握手后 1 s 自己拆链。
+| 已核对（静态/黑匣子） | 结论 |
+|---|---|
+| 主机镜像 md5 vs 板上 `FAST=0` 整槽校验 | **一致** ⟹ 不是"镜像没传完" ✓ |
+| 介质黑匣子 boot 64–72 | 我们的内核**跑完了 /init**：`eth0` 40 s 拿到 `192.168.10.61`，dmesg 到 47 s 干净 ✓ |
+| `/data` 挂载（rw / **ro+noload**，`wifi171`） | **都成功**（`mount /data: ro+noload ok` → `ok`），随后整机消失 ✗ |
+| 跳过 switch_root 与 chroot 探针（`wifi172`，`.m7642-no-probe`） | 2323 仍不通（**待读黑匣子确认**） |
+| 复位开关（`.m7642-no-reset`，`wifi169`） | 根本没走到复位那步（死在挂载后）|
+
+⟹ 死点被夹在"**`/data` 挂载之后**"到"**从 ext4 树里执行二进制**"之间；
+而 07:42 同一镜像还能跑 ⟹ 差别在**介质侧**（今天多次硬断电 + Android 每次重放日志）✓
+
+**恢复手段**：只能切插座（`tools/host/powercycle`，~60 s 回 Android，5555 通）。
 
 ## 1 ★ 下一步（就剩"数据面能通"这一件事）
 
