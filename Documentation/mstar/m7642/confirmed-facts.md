@@ -10974,3 +10974,27 @@ dmesg                  →  mt7663u_init_work → mcu_init → fw 下载开始�
 另外一条顺带发现：`mstar_hif_reset_in_probe` 这个参数**根本不在 `mt7615_common` 里**，
 所以一直打印 `unknown parameter ... ignored` ⟹ **我们以为开着的 probe 端点复位，其实从来没生效过** ✓
 （要开得把它传给正确的模块；这条也解释了一部分"为什么改了没反应"）
+
+## 2026-12-01 12:4x：厂方 start-TxRx（端点复位）真正打开后，数据面依旧不通
+
+之前几轮把 `mstar_hif_reset_in_probe=1` 传给 `mt7615-common`，而它其实属于 **`mt7663u`** 模块
+（`mt7615/usb.c:33`）⟹ 一直打印 `unknown parameter ... ignored`，**从来没生效** ✓
+这一发（`wifi202`）把它传给正确的模块：
+
+```
+mt7663u) OPTS="mstar_hif_reset_in_probe=1"
+wpa_state=COMPLETED
+ping -I wlan0 192.168.10.1  → 4 transmitted, 0 received ✗
+ip neigh                    → 192.168.10.1 INCOMPLETE ✗
+```
+
+⟹ 端点复位也不是解药 ✓
+
+### 数据面到此为止能自己排除的清单（全部实测）
+
+端点 / 硬件队列 / 密钥字节 / cipher / PN / 带宽(HT20) / 速率(固定 1 Mbps) /
+`URB_ZERO_PACKET` / 厂方 start-TxRx / offload 固件（起不来）/ `sw_crypto`（实验无效）
+
+⟹ **必须先拿到"外部观察"才有下一步**：
+(a) 把 `zzz` 临时改成开放网络（不用驱动配合，一次就能分清"加密层"还是"发送层"）；
+(b) 或者用一台能 monitor 2.4G 的设备抓我们发的帧，看它到底有没有上 air、FCS 对不对 ✓
