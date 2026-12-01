@@ -10699,3 +10699,49 @@ boot 67  67.2 s  step8: switch_root into /data/local/root
 2. 若 Android 读无恙，则在 initramfs 里**只读地**跑一次 `dd`/`cat`（不经 exec）对比，
    把"执行"和"读"分开；
 3. 再决定是修 `mstar-mci` 读路径，还是重做 rootfs 树 ✓
+
+## 2026-12-01 09:3x：★ 板子**没死**——是我们的内核里 **eth0 的 RX 在 ~35 s 停掉**（这才是异地连不上的原因）
+
+### 判据一：机器活着（介质心跳）
+
+给 `sh_early()` 末尾那个"常驻循环"加心跳后（`wifi174`），黑匣子连续记录到：
+
+```
+boot 74  77.4 s  resident heartbeat A
+boot 74  87.4 s  resident heartbeat B
+boot 74 107.5 s  resident heartbeat B
+boot 74 117.6 s  resident heartbeat A      ← 一直在跑（记录中断是因为我切了插座）
+```
+
+⟹ **内核/`/init` 一直活着**，之前的"整机消失"是**网络消失**，不是死机 ✓
+
+### 判据二：`/init` 自己看得到 RX 停止
+
+同一发 boot 74 里，`/init` 的自检（`eth_ping`）记录：
+
+```
+32.96 s  ping: reply 40 bytes, icmp type 0      ← 正常
+33.18 s  ping[pl=0]: sendto(192.168.10.100) -> 8
+35.27 s  ping: no reply (-1, errno=11)          ← 之后再也收不到
+```
+
+`eth0: brought up`（25.6 s）、`carrier=1`、`ip 192.168.10.61` 都正常 ⟹ **不是配置问题，是 RX 停了** ✓
+
+### 静态根因候选（emac 驱动）
+
+`drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c:3222`
+
+```c
+if (intstatus & EMAC_INT_RBNA) {
+        LocPtr->stats.rx_dropped++;
+        MHal_EMAC_Write_RSR(EMAC_BNA);     /* 只清中断，从不补描述符 */
+}
+```
+
+RBNA = RX buffer not available（环空）。驱动**只清中断、不补充/重建 RX 环** ⟹ 一旦环被掏空就永久收不到 ✓
+这与之前在 Debian dmesg 里看到的成片 `Mstar_emac: RBNA!!!! read:0, desc=0x…` 一致 ✓
+
+**下一轮**：
+1. 看 `rx_desc_read_index` 的填充逻辑（`emac_rx_refill` 之类）在什么情况下停止补充；
+2. 修 `RBNA` 处理：清中断后**重新把空描述符交还给硬件**（或直接重启 RX DMA）；
+3. 判据：boot 之后 /init 的 `eth_ping` 能持续成功 ≥ 5 分钟，且主机 `ping 192.168.10.61` 一直通 ✓
