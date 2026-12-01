@@ -13213,3 +13213,44 @@ ok=10   FILL_FAIL=0   netdev rx=0
 2. 若仍不行，按同样方式把**关联瞬间剩下的 legacy 命令**补齐（`0x1B/36`、`0x17/36`、`0x14/36`、`0x1C/56`）。
 3. 注意：反复 `pkill wpa_supplicant` 重启会让关联变得不可靠（本轮后半段已出现），
    一个配置只关联一次，必要时重启板子。
+
+## 2026-12-02 07:3x：★ 关联被拒的真因 = **Band Steering**（用户告知 + 实测确认）
+
+用户告知：网络重调后 `zzz` 是**双频合一**，会把客户端自动"优化"到 5 GHz。
+
+实测印证：板子（只能 2.4 GHz）反复收到
+
+```
+wlan0: CTRL-EVENT-AUTH-REJECT 68:dd:b7:0c:83:3b auth_type=0 auth_transaction=2 status_code=1
+```
+
+**绕过办法（已验证有效）：换一个 MAC 地址**（等价于 AP 眼里出现一个全新客户端，清掉 steering 历史）：
+
+```
+ip link set wlan0 down; ip link set wlan0 address b8:ab:62:09:23:7a; ip link set wlan0 up
+→ Associated with 68:dd:b7:0c:83:3b / Key negotiation completed   ✅
+```
+
+⟹ 过去几轮里频繁出现的 "AUTH-REJECT / 关联不可靠" **主要是 AP 的 band steering**，不是我们的驱动。
+   以后每次测试前先换 MAC，或让用户在 AP 上关掉 band steering / 建一个 2.4G-only 的 SSID。
+
+## 2026-12-02 07:4x：带上完整 legacy 记录后 RX 仍然是死的
+
+这一发在**新 MAC、一次干净关联**下，`vendor_bss=1 flat_sta_rec=1` 全开（实测发出 **6 条** legacy 命令：
+`0x11/0x12/0x13/0x16` 系列），然后测：
+
+```
+rx0=2 → rx1=2      （5 次单播 ping 后）
+netdev: RX 2 pkts / 290 B, 0 dropped, 0 mcast
+         TX 9 pkts / 1094 B, dropped 5
+```
+
+再分别 ping 两台 AP（192.168.10.10 / .11）以绕开网关转发：
+
+```
+192.168.10.10: FAILED（neigh 无法解析）
+192.168.10.11: FAILED
+```
+
+⟹ **RX 对任何来源都是死的**（AP 的 ARP 应答、ICMP 应答都收不到）。
+   这不是"某个上层过滤"的问题，而是**固件根本不把数据帧交上来**。
