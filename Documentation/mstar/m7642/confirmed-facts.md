@@ -11544,3 +11544,40 @@ mt76 的 WTBL 写法是为 **PCIe** 设计的（表项在芯片内存里、MAC �
 
 反汇编厂方 `halTxUSBSendData` / `nicTxMsduInfo`，找它在**发送前**对站点/WTBL 状态做的检查
 （例如是否需要某个"站点点已启用/资源已分配"的标志），这是目前唯一还没有读过的代码路径 ✓
+
+## 2026-12-01 15:2x：★★★ 两个重大发现（厂方 WTBL 可读 + Android 其实连的是 5 GHz）
+
+### 1. 厂方驱动有 **WTBL 查询接口**（这是十几轮来最想要的东西）
+
+```sh
+adb shell su -c '/vendor/bin/iwpriv wlan0 driver "get_wtbl 5"'
+```
+输出带**字段名**：
+
+```
+Addr=6e:dd:b7:0c:83:3c
+KID:0/RCID:1/RKV:1/RV:1/IKV:0/WPI_FLAG:1
+QoS Enable:1
+cipher_suit:4
+Rate index[0] [Last TX Rate] NSS2_MCS9, BW80, LGI, VHT  LDPC
+```
+
+厂方用的索引：**idx 4 = BSS 表项**（KID:1 = GTK、`QoS Enable:0`）、
+**idx 5 = 站点表项**（KID:0 = PTK、`QoS Enable:1`、`cipher_suit:4`）✓
+我们索引 1（PMF 之前的假设）在厂方那边是空的 ⟹ 两边的 wcid 编号本来就不一样 ✓
+
+### 2. Android 的 WiFi 其实是 **5 GHz / VHT80**，不是 2.4 GHz
+
+`Rate index[0] = NSS2_MCS9, BW80, VHT` ⟹ 厂方连接在 **5 GHz 80 MHz** 上 ✓✓
+⟹ **5 GHz 是有覆盖的**（同房间、同一颗芯片）⟹ 我们 Linux 侧"5 GHz 扫不到"是**我们的问题** ✗
+
+### 3. 补了两个 mt76 从不设置的 WTBL 位（`wifi226`）—— 不是门
+
+按厂方字段顺序推断 `RV=BIT(25)`、`WPI_FLAG=BIT(28)`，在 `update_pk` 里补上（实测打印 `w0 -> 16000000` ✓
+写回成功）⟹ **ARP 仍然 0** ✗ ⟹ 这两个位也不是发射门 ✓
+
+### 下一步（优先级重排）
+
+1. **修好 5 GHz**：厂方就是在 5 GHz 上工作；如果我们能在 5 GHz 关联，数据面很可能就通了 ✓
+   （我们现在 `set_channel 5220` 能调谐，但扫不到任何 BSS ⟹ 5 GHz 的 RX/扫描路径有 bug）
+2. 用 `iwpriv get_wtbl` 把厂方 idx 4/5 的**完整字段**抓下来，与我们同索引的表项逐字段对照 ✓
