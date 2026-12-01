@@ -11776,3 +11776,36 @@ airtest  : 来自我们 MAC 的 ARP 0 个；同抓包内其它设备 6 个（方
 2. 已经能确定"不是门"的清单再补三条：速率/PHY 类型/带宽、XTD 四个厂方位、固件下载后的 HIF reset（那是 bug 不是门）。
 3. 剩下的差别只有 **wcid / STA 表项内容** 与 **加密**；`fix_rate=1` 的阴性把"PHY 层"彻底排除之后，加密仍是最可疑的一层
    （明文对照无法用封包判据证伪：AP 对明文数据帧本来就不转发）。
+
+### 8 ★ 我们这一侧的 WTBL 读数（`wifi231`，关联状态，供与厂方 `get_mcr` 逐字对照）
+
+```
+[315.76] m7642: sta_add idx=1 vif=2 tdls=0
+[315.75] mstar: bss_info enable=1 omac=1 wcid=1 cipher=0 type=0x10000
+[315.94] mstar: bss_info enable=1 omac=1 wcid=1 cipher=5 type=0x10000   ← 装 GTK 之后重发
+[315.91] mstar: set_key idx=1   cipher=4 upd_key=0 / upd_pk=0            ← 单播 PTK
+[315.92] mstar: wtbl[1] w00..w31
+         16000000 00000000 00000040 00000000 00000000 000000e0 80080080 00800800
+         08008008 00000004 00020000 00000000 00000020 00000000 00000000 00000000
+         00000000 00000000 00010000 00000ea3 00000000 00000000 00000000 00000000
+         00000000 00000d47 000000ec 00000001 00000000 00000000 7eec7db0 90f77de2
+[315.95] mstar: set_key idx=127 cipher=4 upd_key=0 / upd_pk=0            ← 组播 GTK
+[315.96] mstar: wtbl[127] w00 16800000 ... w02 00000040 ...              （只回读到 0..31 的前 32 字）
+```
+
+对照厂方 idx5（站点）的字段（[refs/vendor-wtbl-2g.txt](refs/vendor-wtbl-2g.txt)）：
+`w0` 我们 `0x16000000` vs 厂方 `KID:0 RKV:1 RV:1 WPI_FLAG:1`（RV/WPI 那两位是我们猜着补的），
+`w2` 我们 `0x00000040`（KEY_TYPE=4=CCMP）与厂方 `cipher_suit:4` 一致 ✓，
+`w9=0x00000004` / `w10=0x00020000` 与厂方 `BA Enable:0x81` / `QoS Enable:1` 那些字段的位置**还没对上**（厂方那份是固件解码过的，见 TODO §1.5 第 1 条）。
+
+### 9 ★ 新暴露的一处不一致：**BSS 表项的 `bmc_tx_wlan_idx` = 1，但 GTK 装在 127**
+
+```
+bss_info ... wcid=1        ← mt7615_mcu_add_bss() 传给 mt76_connac_mcu_bss_basic_tlv() 的 wlan_idx
+set_key   idx=127          ← 组播密钥（sta == NULL）走 mvif->sta.wcid
+```
+
+两处按源码看都取自 `mvif->sta.wcid.idx`，**却是 1 和 127** ⟹ 要么两者不是同一个对象/字段，要么中间被改过。
+影响：组播/广播帧按 `bmc_tx_wlan_idx`(=1) 找密钥，而 GTK 在 127 ⟹ **广播帧会用错密钥**（这正好是我们 airtest 的判据帧）。
+下一步（很便宜）：在 `mt7615_mcu_add_bss()` 与 `mt7615_set_key()` 里同时打印
+`mvif->sta.wcid.idx`、`mvif->mt76.idx`、`mt7615_wtbl_size(dev)`、`dev->mt76.wcid[1]`/`[127]` 指针，把这四个数钉死。
