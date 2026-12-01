@@ -79,7 +79,29 @@ adb shell su -c '/vendor/bin/iwpriv wlan0 driver "get_wtbl 5"'
 （另：把 Android 切到 2.4 GHz 的方法——`wpa_cli -p /data/vendor/wifi/wpa/sockets -i wlan0`
  + `set_network … scan_freq 2412` + `select_network`，eth0 全程在线不影响远程访问 ✓）
 
-### 1.5 下一步候选（按信息量）
+### 1.5 下一步候选（按信息量，第 1 条是最后一轮没跑完的实验）
+
+0. **【已备好但未验证】TX 功率 SKU 表**：`mt7615_mcu_set_txpower_sku()` 把
+   `hw->conf.power_level` + EEPROM 的 per-rate limits 编成 49 字节 SKU 表下发给固件；
+   若这张表解成"功率索引 63（最小功率）"，就会出现"管理帧（固定功率）能到 AP、
+   数据帧到不了"的现象 ✓ 镜像 **`wifi228` 已构建好**（含 `txpower_sku` / `sku[0..15]` 的打印），
+   直接 `FAST=0 tools/host/run-image.sh wifi228` 刷入、关联、`dmesg | grep sku` 看 16 个字节即可 ✓
+1. 按 [refs/vendor-wtbl-2g.txt](refs/vendor-wtbl-2g.txt) 逐项补齐我们 WTBL 里没设的字段
+   （`QoS Enable`、`BA Enable`、`wpi_even`、`af`），每项用 `wifi-airtest.sh` 判定 ✓
+2. 反汇编厂方 `halTxUSBSendData` 的发送前检查（唯一还没读过的代码路径）
+3. 用 Android 的 `get_wtbl` 在**关联过程中**多次采样，看哪个字段在"开始能发"时发生变化 ✓
+4. 修 MAC：现在（`wifi227`/`wifi228`）已删掉 eeprom 文件 ⟹ MAC 就是 efuse 真值
+   `b8:ab:62:09:23:7c` ✓；若哪天要用厂方那份文件的校准表，需要额外把 MAC 从 efuse 覆盖回来 ✓
+
+### 1.6 一句话现状（给下次的自己）
+
+**里程碑 1–3 全部达成**（wlan0 up ✓ / 扫描 10 个 BSS ✓ / 关联+4 次握手 ✓）；
+**第 4 步卡在"固件把数据帧交给 MAC 后空口上没有出现可接收的帧"**
+（eth0 抓包证明广播帧没上桥、单播帧只发一次不被 ACK、URB 全部 status 0 完成），
+而驱动↔固件交接面（STA 记录 / WTBL 密钥与 cipher / BSS cipher / 速率表 / 端点 / 队列号 /
+TXWI 各字段 / 带宽 / 监管域 / MAC / 校准 / 固件版本）已全部核对且与厂方/上游一致 ✓
+
+
 
 1. 按 `refs/vendor-wtbl-2g.txt` 逐项补齐我们 WTBL 里没设的字段（`QoS Enable`、`BA Enable`、`wpi_even`、`af`），
    每项用 `wifi-airtest.sh` 判定 ✓
