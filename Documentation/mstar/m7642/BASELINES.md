@@ -650,3 +650,13 @@ mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/boot/our.img; 
 * 自测：`tools/host/test-file-boot.sh all` → 6 项 preflight + 好镜像起得来 + 坏镜像回落 + 恢复，**全绿**；
 * 实测安全边界：4 KiB 随机文件当内核 + 打 BCB ⟹ **同一次上电回 Android**（`misc` 被清 = `recoverycmd` 跑过的证人）⟹
   **坏镜像不需要额外上电**。
+
+### wifi248（2026-12-02 00:2x）数据面窄化基线
+
+- 内核 `ae0616a39`；镜像/模块经 `push-kmods.sh` 推送。
+- 开关默认：`force_wcid=-1`、`force_ep_idx=-1`、`unlink_ms=0`、`wmm_parms=0`、`retry1=1`。
+- 状态：关联 4 s、`wpa_state=COMPLETED`、BSSID `68:dd:b7:0c:83:3b`、-29 dBm；
+  `ping -I wlan0` 不通（`ip neigh` INCOMPLETE）。
+- 已排除：端点 0..5、WTBL 表项（1/31/127/0）、速率/带宽、TX 状态目标、TXWI 队列号、
+  FRAME_TYPE 编码。
+- 结论：固件不消费单播数据帧；管理帧同路径正常。
