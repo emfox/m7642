@@ -11305,3 +11305,30 @@ Android 侧：wlan0 UP，MAC b8:ab:62:09:23:7c，inet 192.168.10.60/24   ← DHC
 同一块板、同一颗芯片、同一份固件，厂方驱动能上网 ✓
 下一轮可以直接对比（例如把厂方驱动在关联后的 `/proc/net/wireless`、`dumpsys wifi`、
 以及它能读到的 WTBL/寄存器状态与我们驱动的做差）✓
+
+## 2026-12-01 14:1x：用 Android（可用参照）挖到的三条硬事实
+
+1. **芯片 efuse 里有真 MAC**：`/proc/net/wlan/efuse_dump` 给出
+   ```
+   0x000=0x63 0x001=0x76 … 0x004=0xB8 0x005=0xAB 0x006=0x62 0x007=0x09 0x008=0x23 0x009=0x7C
+   ```
+   ⟹ **MAC 在 efuse 偏移 0x004 = `B8:AB:62:09:23:7C`** ✓
+   而 `EEPROM_MT7663.bin`（驱动做校准用的那份文件）在 0x004 处是**占位值** `00:0c:43:26:60:00` ✓
+   ⟹ 厂方驱动**从 efuse 取 MAC、从文件取校准**；我们的 mt76 直接从文件取 MAC（所以又变回占位值）✗
+   （功能上应该不影响连通性，但值得对齐）
+
+2. **厂方的密钥安装走 WTBL，和我们的方向一致**：开 `dbgLevel` 后重连，dmesg 里有
+   `secPrivacySeekForBcEntry:(RSN WARN) Always install gtk in same wtbl` ✓
+   ⟹ 不存在"厂方用 CAM、我们用 WTBL"这种结构性差异 ✓
+
+3. **`mcr` 读不到 WTBL**：`/proc/net/wlan/mcr` 支持 `echo "<addr> 0x0" >` 再 `cat` 读，
+   但读 `0x820e0000+`（WTBL 窗口）返回的是乱码（如 `0x9976809a`）⟹ 该窗口不经 MCR 暴露 ✗
+   ⟹ "在 Android 上直接读 WTBL 做差分"这条路走不通 ✓
+   （`setCAM` 是只写节点，读报 I/O error；`disconn_info` 只有陈旧记录）
+
+### 现在的处境
+
+Android 证明"硬件+固件+AP 都没问题、这颗芯片能正常加密收发" ✓
+而我们驱动：关联/握手成功、密钥进 WTBL（逐字节核对）、速率表正确、端点正确 —— 加密帧仍不被 ACK ✗
+⟹ 差异必然在厂方驱动做了而 mt76 没做（或做错）的某一步，
+   而厂方源码包里**缺 `nic_tx.c`/HAL 的 TX 与密钥实现**（只有头文件），所以源码对照到此为止 ⚠
