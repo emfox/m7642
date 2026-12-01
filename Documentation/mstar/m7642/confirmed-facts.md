@@ -11379,3 +11379,28 @@ BSS cipher=5 / 速率表（HT MCS0，w4–w11 已写）/ TXWI 保护位 / 端点
 
 ⟹ 唯一剩下的差别只可能在"**固件把加密帧交给 MAC 发射**"这一步内部，这需要外部观察才能定位 ✓
    （开放 AP 对照，或 2.4G monitor 抓包）
+
+## 2026-12-01 14:2x：修好监管域（regdb），5 GHz 调谐随之可用；但 5G 无覆盖、2.4G 仍不通
+
+### 发现的真问题：系统里没有可用的 `regulatory.db`
+
+* dmesg 一直有 `cfg80211: Direct firmware load for regulatory.db failed with error -2`
+  ⟹ cfg80211 只能用 **world** 域 ⟹ **5 GHz 全部信道被标 `no IR`（被动）** ⟹
+  mac80211 不允许在 5 GHz 主动扫描/关联（这就是之前"5G 扫不到"的真因之一）✓
+* 把 Debian 的 regdb 放进 initramfs 后报 **`loaded regulatory.db is malformed or signature is
+  missing/invalid`** ✗ —— Debian 签的那份，我们的内核只认**上游**钥匙 ✓
+* 换成 **`regulatory.db-upstream` + `.p7s-upstream`** 后（`wifi218`）：
+
+```
+[cfg80211] （无报错）
+iw reg set CN → iw reg get: country CN: DFS-FCC
+iw phy phy0 info | grep -c "no IR"  →  0        ← 不再有被动信道 ✓
+```
+
+### 顺带的收获与结论
+
+* **5 GHz 调谐本身是好的**：`iw dev wlan0 scan freq 5180…` 时 dmesg 出现
+  `m7642: set_channel 5220 MHz, band 0` ✓（之前从未到过 5G 信道是因为 regd 把信道标成被动）
+* 但 5 GHz **扫到 0 个 BSS** ⟹ **路由器 5G 覆盖不到电视** ✗ ⟹ "换 5G 做对照"这条路彻底关闭
+* 用 `CN` 域关联 2.4 GHz：`state=COMPLETED` 但 **ping 仍 0 收、`ip neigh INCOMPLETE`** ✗
+  ⟹ 监管域也不是数据面的原因 ✓（但这是一个应当保留的正确修复）
