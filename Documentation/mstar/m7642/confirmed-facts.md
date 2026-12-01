@@ -10954,3 +10954,23 @@ w02 = 0x40000000                                  ← MT_WTBL_W2_KEY_TYPE = 4 �
 1. **首选**：把路由器 2.4G `zzz` 临时改成**开放**（无密码），关联后 ping —— 一锤定音分清"加密层"还是"数据帧发送"；
 2. 次选：查 `mt7615_mcu_add_bss_info()` 下发的 `wlan_info.cipher` 是否真的送达固件（MCU 命令有无超时）；
 3. 再次：对照厂方驱动在 TXWI 里是否还有"加密"相关位是我们没设的（`vnd_txwi` 反汇编）✓
+
+## 2026-12-01 12:4x：offload 固件这条路（`pr2h.bin` + `n9_v3.bin`）**不通**
+
+先修了 `mt7663_load_rom_patch()` 里把 `-EAGAIN`（"ROM 已打过 patch"=成功）当失败的 bug（`wifi198`），
+然后在 `prefer_offload_fw=1` 下实测（`wifi199`）：
+
+```
+ip link set wlan0 up   →  RTNETLINK answers: Input/output error
+wpa state              →  空（根本没起来）
+ping                   →  Network is unreachable
+dmesg                  →  mt7663u_init_work → mcu_init → fw 下载开始，但设备始终没 ready
+```
+
+⟹ offload 固件（V3 API / `uni_update_ops`）在本驱动上起不来 ✗
+⟹ EAGAIN 的修法本身是对的、已保留；但要用 offload 还得另外攻（V3 的 bss/sta 命令集与本驱动不匹配）✓
+⟹ **回到 rebb 固件**（`prefer_offload_fw=0`，`wifi200`）保持"能关联"的已知最好状态 ✓
+
+另外一条顺带发现：`mstar_hif_reset_in_probe` 这个参数**根本不在 `mt7615_common` 里**，
+所以一直打印 `unknown parameter ... ignored` ⟹ **我们以为开着的 probe 端点复位，其实从来没生效过** ✓
+（要开得把它传给正确的模块；这条也解释了一部分"为什么改了没反应"）
