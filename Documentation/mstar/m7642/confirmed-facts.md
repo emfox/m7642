@@ -12736,3 +12736,47 @@ wtbl w4..w11           → w4=01000007 002000e0 …（此前 w4=0）
    并检查 `mt7622_txstat` 的 submit 是否随 ping 增长；若否，查 mac80211 的 `tx_queue_stopped`、
    `netif_stop_queue` 与 `mt7615_tx_prepare` 的返回路径）。
 2. 若 submit 恢复，再在空口判据下复核"单播是否辐射"。
+
+## 2026-12-02 02:2x：★ AP 侧的原始判据 —— **它用 Reason 23 把我们踢下线**
+
+### 1 固件身份（重要，之前没核准）
+
+```
+_rebb 配对（厂方）：N9 Firmware Version: 7663mp1827, Build Time: 20230421163319
+上游配对（stock）：N9 Firmware Version: 3.1.1,        Build Time: 20200604161656
+linux-firmware WHENCE 里的 _rebb 是 20190914043434（2019-09）
+```
+
+⟹ 厂方这颗 N9 是 **2023-04 的私有新版**（比上游 v3.1.1 和 WHENCE 里的都新），
+   所以它不完全说 mt76 的语言，是合理的。
+
+### 2 混合配对（厂方 patch + 上游 N9 + V3/UNI）能跑，但不稳
+
+- 成功一次：wlan0 up 无报错、扫描 6 个 BSS、关联 + 4 次握手完成、**RX 4222 帧**、WTBL `w4` 非零。
+- 之后 `ip link set wlan0 up` 报 **`Connection timed out`**（ndo_open 里的 MCU 命令超时），
+  重新关联时连 auth 帧都不再提交（submit 不涨）⟹ UNI bring-up 在这个固件组合上不稳定。
+
+### 3 ★ 关键证据：AP 的 deauth 原因
+
+```
+m7642: tx enter len 33 sta 1 vif 2 fc0=d0
+m7642: tx submit ep0x5 pipe0x9 len 108 ret 0
+wlan0: deauthenticated from 80:ae:54:bd:64:4a (Reason: 23=IEEE8021X_FAILED)
+```
+
+**AP 明确说"802.1X 认证失败"** —— 也就是它**没有接受我们的 msg4**（4 次握手里第一个
+PTK 加密的单播帧）。这从 AP 侧直接坐实了"加密单播发不出去/不被接受"这条线，
+而且解释了我们看到的所有现象（端口不开 → 数据帧双向都不通）。
+
+### 4 空口观测的边界（写清楚，别再浪费轮次）
+
+笔记本只听得见**它连的那台 AP**，听不见电视自己的发射（电视那台 AP 在另一个房间）。
+01:33 抓到的那两帧 `FromDS=1, SA=电视` 是 **AP 中继**发出的帧，不是电视的原始 PPDU。
+⟹ 想直接看"电视有没有把 msg4 发上 air"，**必须把嗅探器放到电视旁边**（人在场才能做）。
+
+### 5 下一步（下一轮直接做）
+
+在**混合配对（RX 正常）**上，用 `sw_crypto=1` 让 mac80211 在软件里加密：
+若 AP 不再用 Reason 23 踢我们、且 ping 能通 ⟹ **硬件 PTK 加密路径**就是根因；
+若照样 Reason 23 ⟹ 问题在密钥/描述符内容，与加密引擎无关。
+（之前测过 `sw_crypto`，但那是在厂方固件、收发都半死状态下测的，判据无效。）

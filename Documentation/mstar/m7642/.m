@@ -1,25 +1,28 @@
-docs: the firmware/ops pairing was wrong -- stock N9 now runs, RX comes alive
+docs: the AP itself says "802.1X authentication failed" -- and the vendor N9 is a 2023 build
 
-The suspicion that this hardware speaks a different dialect turned out to be right about
-the pairing: we had been running the vendor _rebb firmware with mt76's V2/TLV ops, while
-the vendor's own pairing is _rebb with V3/UNI ops.
+Three things this round:
 
-Web search produced the missing piece: MT7663's ROM patch is shared between Wi-Fi and
-Bluetooth behind a firmware semaphore, and when the patch is already up "start patch"
-(cmd 0x07) is never answered -- "Message 00000007 timeout / Failed to start patch" -- which
-upstream started treating as success in October 2026 (the btmtksdio and mt7663s series).
-Treating it that way here lets the stock N9 image load.
+1. Firmware identity, which had never been checked properly: the _rebb N9 reports
+   "7663mp1827, Build Time 20230421163319", i.e. a private 2023 build, newer than both the
+   stock v3.1.1 (2020) and the 2019 _rebb image in linux-firmware.  A firmware that new
+   explaining why it does not fully speak mt76's language is much more plausible than a
+   driver bug.
 
-Trying the vendor ROM patch (the one that matches this chip's ROM) with the stock N9 and
-V3/UNI ops gives a much healthier baseline than anything before: wlan0 comes up without an
-error, a scan returns six BSS, association and the four-way handshake complete
-(PTK=CCMP GTK=CCMP), the WTBL entry finally has non-zero rate words -- and RX goes from
-three packets ever to 4222.
+2. The mixed pairing (vendor ROM patch + stock N9 + V3/UNI) does come up once: interface
+   up, six BSS in the scan, association and four-way handshake complete, RX goes to 4222
+   frames and the WTBL rate words are non-zero.  But it is not stable -- afterwards
+   "ip link set wlan0 up" returns Connection timed out and even the auth frame stops being
+   submitted.
 
-What is left is our own TX: during a ping neither the netdev counter nor the submit
-counter moves, so frames are dropped in mac80211 or in the driver's queueing, not by the
-radio.
+3. The decisive evidence: the AP deauthenticates us with Reason 23 = IEEE8021X_FAILED.  So
+   the AP does not accept our msg4, the first PTK-encrypted unicast frame.  That is the
+   same fact as "the data path is closed", but stated from the AP's side.
 
-Also recorded: a route experiment ("ip route replace 192.168.10.100/32 dev wlan0") took
-the SSH return path away and lost the board; reaching it from a second source address on
-the host got it back.  Do not replace the gateway or the management host's /32 route.
+Also recorded so it is not tried again: the laptop only hears the AP it is associated to,
+not the TV's own transmissions; the frames captured at 01:33 with FromDS=1 and SA=the TV
+are the AP relaying them, not the TV's PPDUs.  Watching the TV's own air traffic needs the
+sniffer physically next to the TV.
+
+Next: on the mixed pairing (where RX works), set sw_crypto=1 so mac80211 encrypts msg4 in
+software -- if the AP then accepts us, the hardware PTK path is the root cause; if the
+Reason 23 deauth persists, it is the key/descriptor content instead.
