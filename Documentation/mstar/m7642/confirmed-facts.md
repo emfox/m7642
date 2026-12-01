@@ -10676,3 +10676,26 @@ boot 67  67.2 s  step8: switch_root into /data/local/root
 （屏幕黑、无网络、红外也不响应）——与观测完全一致 ✓
 最省的判据：**看一眼电视屏幕**（黑屏/待机 or 卡住的画面 or Android 桌面）；
 或者做一次单变量实验：把 `sw_reset()` 关掉（让 `/init` 常驻、shell 保住），看 2323 能否稳定在线 ✓
+
+## 2026-12-01 09:0x–09:2x：把"起不来"一步步钉到**从 ext4 里执行二进制**这一步（单变量，每发一次刷机）
+
+| 镜像 | 单变量 | 黑匣子最后一条 | 结果 |
+|---|---|---|---|
+| `wifi169` | 加 `.m7642-no-reset`（存在则不 `sw_reset`） | `cleared the boot-recovery command in misc`（68.4 s）——**没到 reset 那步** | ✗ 死 |
+| `wifi170` | 在 `/data` 挂载前后加日志 | `mount /data: ok`（68.49 s）| ✗ 死 |
+| `wifi171` | 挂载改成 **`MS_RDONLY` + `noload`**（不重放日志、不写） | `mount /data: ro+noload ok` → `mount /data: ok` | ✗ 死 |
+| `wifi172` | 加 `.m7642-no-probe`（存在则**跳过 switch_root 与 chroot 探针**）| 待读 | ✗ 2323 不通 |
+
+⟹ **挂载本身没问题**（只读 + 不重放也照样死），死在**挂载之后**：
+两条路径（`switch_root` 执行 `/sbin/init.m7642`、或 chroot 探针跑 `/bin/sh`）都死 ⟹
+共同点是**从 ext4 树里执行/读取 Debian 的二进制** ✓
+
+⟹ 与"07:42 还能跑起来"的差别在**介质侧**：Android 每次启动都会重放日志、改写 `/data`；
+今天多次硬断电之后，树里某些块/区段可能落在我们 `mstar-mci`（`max_segs=1` 补丁）读不顺的位置 ✓
+
+**下一步（静态优先，别再盲刷）**：
+1. 从 Android 侧把 `/data/local/root` **整树读一遍**（`tar -cf /dev/null` 或 `md5sum` 抽样）——
+   若 Android 读也有错，就是介质/文件系统问题（fsck 或重建树），与驱动无关；
+2. 若 Android 读无恙，则在 initramfs 里**只读地**跑一次 `dd`/`cat`（不经 exec）对比，
+   把"执行"和"读"分开；
+3. 再决定是修 `mstar-mci` 读路径，还是重做 rootfs 树 ✓
