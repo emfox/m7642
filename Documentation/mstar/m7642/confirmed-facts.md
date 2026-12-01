@@ -12902,3 +12902,60 @@ USB 描述符布局（64 字节 TXWI vs 厂方 4+32）。
 固件层面：这颗 **2023-04 的厂方 N9** 不回应 `UNI` 命令集（`0x4eed/0x45ed/0x46ed`）与
 `PM_STATE_CTRL (0x7ed)`；而上游原生固件因 **ROM patch 与 ROM 不匹配**（`start_patch` 超时）无法加载。
 两个"协议对齐"的方向都走不通。
+
+## 2026-12-02 05:1x：★ 从 Android 抓到厂方的**命令追踪**（dbgLevel TRACE）——我们的命令长度全错
+
+### 方法（可复现，且安全）
+
+```sh
+# Android 的 adb 走 **eth0（有线）**，所以开关 WiFi 完全不影响 adb
+adb connect 192.168.10.61:5555
+adb shell su -c 'echo 0x00:0x1f > /proc/net/wlan/dbgLevel'   # DBG_INIT 模块 TRACE
+adb shell su -c 'echo 0x04:0x1f > /proc/net/wlan/dbgLevel'   # DBG_TX
+adb shell su -c 'echo 0x17:0x1f > /proc/net/wlan/dbgLevel'   # DBG_QM
+adb shell su -c 'echo 0x1f:0x1f > /proc/net/wlan/dbgLevel'   # DBG_NIC
+adb shell su -c 'W="wpa_cli -p /data/vendor/wifi/wpa/sockets -i wlan0";
+                 $W add_network; $W set_network N ssid "\"zzz\"";
+                 $W set_network N psk "\"****\""; $W enable_network N; $W select_network N'
+# 厂商驱动会打印：nicTxCmd:(INIT TRACE) TX CMD: ID[..] SEQ[..] SET[..] LEN[..]
+#                nicRxProcessEventPacket:(NIC TRACE) RX EVENT: ID[..] LEN[..]
+```
+
+原始抓取已存档：[refs/vendor-cmd-trace-5g.txt](../../../../m7642-build/ref/vendor-wifi/analysis/vendor-cmd-trace-5g.txt)
+（394 条 TX CMD；稳态以 `0x1C/56`、`0x11/44`、`0x14/36`、`0x7E/344` 为主）。
+
+### ★ 关联瞬间的命令序列（同一台 AP 的 5 GHz 侧，`68:dd:b7:0c:83:3c`）
+
+```
+0x1B len 36   0x11 len 44   0x14 len 36   0x09 len 32   0x17 len 36
+0xFE len 84 (query)
+0x12 len 148  0x14 36  0x11 44  0x1C 56
+0x13 len 168  x2
+0x5B len 72
+0x1D len 76          ← WMM/EDCA
+0x12 len 148
+0x13 len 168
+0x07 len 96  x2
+0x0A len 100 x2
+0x5B len 72
+0x16 len 44
+0x81/0x85 (query)
+```
+
+### ★★ 结论：我们之前发的"厂方命令"长度全都不对
+
+| 命令 | 厂方实测 | 我们之前发的 | 我们的依据 | 判断 |
+|---|---|---|---|---|
+| `0x13`（STA 记录）| **168** | 136 | 头文件 `CMD_UPDATE_STA_RECORD` | ✗ 尺寸不符 |
+| `0x12`（BSS 信息）| **148** | 116 | 头文件 `CMD_SET_BSS_INFO` | ✗ |
+| `0x1D`（WMM/EDCA）| **76** | 44 | 反汇编 `mqmFillAcQueParam`(40+4) | ✗ |
+| `0x16`（PM/BSS 连接）| **44** | 12 | 头文件 | ✗ |
+
+⟹ **头文件里的枚举/结构属于另一代 SDK**，与这颗 2023 固件的真实布局不一致。
+   我们之前"补厂方命令"却没效果，很可能就是因为**长度和字段都不对**，固件解析成垃圾。
+
+### 下一步（明确）
+
+按我们已经验证过的方法（`mqmFillAcQueParam` 那次），从 `.ko` 里反解这四条命令的**真实构建函数**：
+在 `wlanSendSetQueryCmd` 的调用点里找 `id` 与 `len` 立即数同时匹配（0x13/168、0x12/148、0x1D/76、0x16/44），
+再逐字段读出 store 偏移。拿到真实布局后再发一次——这次是"照抄"，不是"猜"。
