@@ -1,25 +1,20 @@
-docs: precise TX counters, and a correction -- the block is one specific frame, not "unicast"
+docs: single-frame protocol -- the first data frame after association is the one that wedges
 
-Added m7642_txstat (submit/done totals plus every queue's ep/hw/head/tail/queued), which
-replaces the print-capped instrumentation the previous conclusion rested on.  With real
-counts:
+Because mt76u_tx_status_worker retires entries strictly in order, one frame that never
+completes blocks everything behind it, whatever the class -- so every class-based test
+after such a frame measured only "the queue is already stuck".  The protocol is now: one
+reboot, one step, compare m7642_txstat before and after.
 
-  association:          submit 29 / done 29   (everything completes)
-  automatic traffic:    completes fully while the queue is clean
-  four unicast pings:   submit +8, done +2..3, then queued sticks at ~6 and tail freezes
-  four multicast:       submit +4, done +0
-  four broadcast:       submit +5, done +0
+Measured that way: association retires all 28-34 frames it sends; the first data frame
+after it (a single ICMP echo with a static neighbour) is submitted and never completed,
+and clearing the PTK entry first (wtbl_poke "1 0 0x0") does not change that.
 
-So the honest statement is *not* "unicast is broken and multicast works" (the earlier
-claim came from tx-done prints that the 40-print cap had already silenced, and those
-completions belonged to the management queue): it is "one frame that never completes
-takes the head of the in-order queue, and everything behind it -- unicast, multicast or
-broadcast -- waits for ever".
+So the firmware stops consuming the data queue (q2) right after association while the
+management queue (q4) keeps working, and it is not the key, the wcid, the endpoint, the
+TXWI queue index, the extra w0 bits or software/hardware crypto -- all re-measured with
+the real counters.
 
-Re-measured with the counters, force_wcid (1/31/127/0), force_ep_idx (0..5, i.e. endpoints
-4/5/6/9), q0, qidx_alt (Q_IDX 0x10, same as management), wtbl_w0_mask=0 and sw_crypto are
-all negative, and the firmware's own MPDU counters for wcid 1 stay 0, so it drops the
-frame before the MAC while management (ALT queue) keeps working.
-
-Next step is to record the submit/complete sequence and name the first frame that never
-completes, instead of enumerating frame classes.
+New instruments this round: m7642_txstat (submit/done totals, per-queue ep/hw/head/tail)
+and m7642_txlog (the last 64 submissions, listing the ones that never completed with
+their length, frame control and receiver address; the 802.11 header sits at +68, not at
+the TXWI size of 64).
