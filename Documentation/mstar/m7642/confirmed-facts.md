@@ -11660,3 +11660,20 @@ mt76 的算法是 `TX_BYTES = skb->len + sz_txd`（`mt7615/mac.c:772`），`sz_t
 （我上一段把"110 字节帧的 TXWI"和"296 字节传输的 mgmt 帧"当成同一帧比了 ✗ 那条线索作废）
 
 ⟹ 到目前为止还没找到"帧为什么上不了空口"的机械性原因 ✓
+
+## 2026-12-01 16:0x：单播路径的定量结果（`wifi227`，干净重启后）
+
+给网关加了静态 ARP（`8e:d6:73:67:09:50`）绕开广播，然后 `ping -I wlan0 -c 5 192.168.10.1`：
+
+```
+before:  tx retries: 16   tx failed: 3
+after :  tx retries: 16   tx failed: 5     ← 5 个 ping 只增加 2 个 failed，retries 不变
+ping  :  5 transmitted, 0 received
+```
+
+⟹ 每帧只有**一次发送尝试、没有重传**，直接记为 failed ⟹ **AP 完全没有 ACK** ✓
+（若 AP 收到了但丢弃，硬件层仍会 ACK，`tx failed` 不会涨 ✓）
+
+⟹ 结合 eth0 抓包（广播帧也没上桥）与 URB 全部 `status 0` 完成：
+   **固件把数据帧交给 MAC 后，空口上没有出现可被接收的帧** ✓
+   这条与"加密/QoS/端点/速率/带宽/密钥"全部无关，是固件内部的数据帧发射路径 ✗
