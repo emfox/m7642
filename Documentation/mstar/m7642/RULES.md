@@ -27,6 +27,14 @@
 - 判据：ssh 进 Debian（`head -1 /etc/debian_version` 出 `13.x`）**且** debugfs 里有 `m7642_wtbl_poke`
   （后者证明起来的是我们这张镜像，而不是"某个能起来的系统"）。
 - 失败：坏镜像**同一次上电就回 Android**（实测），不需要额外上电；**只有 env 写坏才需要救砖**。
+- **只改驱动（`.ko`）不要重编镜像**：`tools/host/push-kmods.sh` 把新模块装进
+  `/data/local/kmods`（`load-wifi.sh` 优先加载它，并且两条路径现在共用同一份模块参数），随后重启，
+  **约 2 min，不碰镜像也不写槽**。实测：起来后关联 5 s、MAC 是 efuse 真值 ✓
+  * **不要指望在线 `rmmod`/`insmod`**（`push-kmods.sh --live`）：模块能重新装、`wlan0` 也会出现，
+    但 `txpower 0.00 dBm`、`wpa_supplicant` 报 `Failed to initialize driver interface` ⟹ **起不了站**
+    （2026-12-01 21:1x 实测）。
+  * `USB unbind/bind`（`echo -n 1-1:1.2 > .../mt7663u/unbind` 再 `bind`）能重新 probe 不挂死，
+    但同样只重跑**已加载**的代码，换不了 `.ko`。
 - 旧做法（`run-image.sh` 刷 recovery 槽 + BCB 反复写镜像）**已存档**：[static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
   只有在 env 被恢复成出厂写法（例如救砖之后）才可能用到它。
 

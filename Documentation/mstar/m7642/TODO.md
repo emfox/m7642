@@ -26,6 +26,9 @@
 >
 > 镜像路径已改成 **`/boot/our.img`**（Debian 视角；mboot 视角是 `/local/root/boot/our.img`）。
 >
+> **只改 `.ko` 时不要重编镜像**：`tools/host/push-kmods.sh`（装进 `/data/local/kmods` + 重启，约 2 min）。
+> `--live` 在线重载**不可用**（接口起不来：`txpower 0.00 dBm` / `Failed to initialize driver interface`）。
+>
 > **自测（每次动过 env / 启动链之后都跑一遍）**
 > ```sh
 > tools/host/test-file-boot.sh all      # preflight + 好镜像起得来 + 坏镜像回落 + 恢复现场
