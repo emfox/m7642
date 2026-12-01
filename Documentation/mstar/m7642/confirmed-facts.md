@@ -11652,3 +11652,11 @@ DW0 = 0x140000ae  ⟹  TX_BYTES = 0xae = 174，Q_IDX = 5，P_IDX = 1
 mt76 的算法是 `TX_BYTES = skb->len + sz_txd`（`mt7615/mac.c:772`），`sz_txd = MT_USB_TXD_SIZE`。
 所以要么 `MT_USB_TXD_SIZE` 与实际的 TXWI 尺寸不符（64 vs 36/48），要么 `skb->len` 在写入时
 还没包含完整帧 ✗ —— 下一轮第一件事就是核对这两个数字（都是纯静态）✓
+
+### 15:5x 更正：`TX_BYTES` 其实是**对的**
+
+`MT_TXD_SIZE = 32`、`MT_USB_TXD_SIZE = MT_TXD_SIZE + 8*4 = 64`（`mt76_connac.h:34/36`）
+⟹ 110 字节的帧：`TX_BYTES = 64 + 110 = 174 = 0xae` ✓✓ 与抓到的 `DW0` 完全一致 ✓
+（我上一段把"110 字节帧的 TXWI"和"296 字节传输的 mgmt 帧"当成同一帧比了 ✗ 那条线索作废）
+
+⟹ 到目前为止还没找到"帧为什么上不了空口"的机械性原因 ✓
