@@ -1,22 +1,25 @@
-docs: data frames do go out -- only unicast is stuck, and that points at the PTK entry
+docs: precise TX counters, and a correction -- the block is one specific frame, not "unicast"
 
-Clean per-queue measurement: every frame of the association retires (q2 five, q4
-twenty-six), and the first frame after it never does.
+Added m7642_txstat (submit/done totals plus every queue's ep/hw/head/tail/queued), which
+replaces the print-capped instrumentation the previous conclusion rested on.  With real
+counts:
 
-The post-association IPv6 multicast frames (hdr[3..6], qid 2, key=hw, wcid 1) show
-"tx submit len 184 -> tx done status 0", so data frames are transmitted and completed
-on the multicast/GTK path.  With static neighbours (nud permanent) so no ARP is
-involved, unicast pings still wedge q2 by three frames each.  sw_crypto=1 changes
-nothing.  So it is the unicast key, i.e. the PTK entry, not the frame class and not
-the crypto implementation.
+  association:          submit 29 / done 29   (everything completes)
+  automatic traffic:    completes fully while the queue is clean
+  four unicast pings:   submit +8, done +2..3, then queued sticks at ~6 and tail freezes
+  four multicast:       submit +4, done +0
+  four broadcast:       submit +5, done +0
 
-Added m7642_wtbl_dump to read the WTBL back: entry 1 shows w0=0x16000000 and
-w2=0x00000040 (CCMP), so the entry is there; but reading the key area as
-addr + 30*4 returns noise for every index, so that read path is not trustworthy and
-nothing may be concluded from the key bytes themselves.
+So the honest statement is *not* "unicast is broken and multicast works" (the earlier
+claim came from tx-done prints that the 40-print cap had already silenced, and those
+completions belonged to the management queue): it is "one frame that never completes
+takes the head of the in-order queue, and everything behind it -- unicast, multicast or
+broadcast -- waits for ever".
 
-Next: compare what mt7615_mac_wtbl_update_key() writes for keyidx 0 (PTK) versus 1/2
-(GTK) -- the 32-byte key area holds two 16-byte keys, so the slot offset matters --
-and check whether mt7615_mac_wtbl_update_pk() puts the key length/type into w0/w2.  A
-zero key length would leave the MAC unable to build the CCMP header, which drops the
-frame and never completes the descriptor -- exactly the observed behaviour.
+Re-measured with the counters, force_wcid (1/31/127/0), force_ep_idx (0..5, i.e. endpoints
+4/5/6/9), q0, qidx_alt (Q_IDX 0x10, same as management), wtbl_w0_mask=0 and sw_crypto are
+all negative, and the firmware's own MPDU counters for wcid 1 stay 0, so it drops the
+frame before the MAC while management (ALT queue) keeps working.
+
+Next step is to record the submit/complete sequence and name the first frame that never
+completes, instead of enumerating frame classes.
