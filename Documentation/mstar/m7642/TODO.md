@@ -8,17 +8,33 @@
 > ｜镜像台账 [BASELINES.md](BASELINES.md)｜逐轮记录 [UPSTREAM.md](UPSTREAM.md)
 > （**§136–§143 = 当前任务线**）｜路径与工具 [paths.md](paths.md)｜文档索引 [index.md](index.md)
 
-## 0 现在在这里（2026-12-01 收尾，一句话）
+## 0 现在在这里（2026-12-01 17:0x）
 
-**WiFi 里程碑 1–3 全达成**（`wlan0` up ✓ / `iw dev wlan0 scan` 10 个 BSS ✓ / 关联+4 次握手+链路保持 ✓），
+**WiFi 里程碑 1–3 全达成**（`wlan0` up ✓ / 扫描 ✓ / 关联+4 次握手+链路保持 ✓），
 **第 4 步（拿 IP / ping）卡在"固件把数据帧交给 MAC 后空口上没有出现可接收的帧"** ✗
-—— 细节与判据见下面 §1，规则见 [RULES.md](RULES.md) §10，事实见 [confirmed-facts.md](confirmed-facts.md)。
+—— 细节与判据见下面 §1，规则见 [RULES.md](RULES.md) §10，事实见 [confirmed-facts.md](confirmed-facts.md)（**最后一节 16:10–17:05 是本轮**）。
+
+> 本轮（16:10–17:05）三件事：
+> 1. ★ 修掉"开机就死"的真 bug：**固件下载后的 `usb_reset_endpoint()` 会打死 MCU 端点** ⟹ 新开关 `mstar_hif_reset_after_dl`，默认 0。
+>    这一轮因此白烧 3 发（症状看起来像"内核起不来"）。
+> 2. 修掉两个**插桩假阴性**：旧 `fix_rate` 被 `txwi[6]=0` 清掉（"固定 1 Mbps 已排除"无效）、mt7663 的 SKU 打印在提前 return 之后（从没跑过）。
+> 3. 反汇编厂方 `.ko` 拿到**完整 TXD 布局**，把四处"只在数据帧上不同"的字段做成 `tx_vendor` 位 —— **六档 A/B 全部阴性**。
+>    其中 `fix_rate=1` 让数据帧 PHY 与"能通的管理帧"完全一致仍不上空口 ⟹ **速率/PHY/带宽/WTBL 速率表都不是门**。
+>
+> 当前干净基线：**`wifi231`**（md5 `e99cb201c9b434017c34984ce09c2904`），开机正常、关联 5 s、airtest 0/6。
 
 > 历史：08:20 那次"刷完起不来"**已查明**是 `/init` 没配默认路由（远程主机跨网段回不来），
 > 已在 Debian 的 `init.m7642` 里补 `ip route add default via 192.168.10.1` 修好 ✓
 > （早先"板子起不来/介质坏了"的判断全部作废）
 
-## 1 ★ 现状与下一步（2026-12-01 15:4x 最终验证）
+## 1 ★ 现状与下一步（2026-12-01 17:0x 最终验证）
+
+### 1.0 本轮之后**不要再做**的实验（都有实测对照）
+
+速率 / PHY 类型 / 带宽 / WTBL 速率表（`fix_rate=1/2/3`）· TXD0 `ETHER_TYPE_OFFSET` · TXD2 `MAX_TX_TIME` ·
+TXD5 TX 状态给 MCU · TXD3 `REM_TX_COUNT=30`（`tx_vendor=1/2/4/8`）· 固件下载后的 HIF reset（那是 bug，已关掉）。
+判据与对照见 [confirmed-facts.md](confirmed-facts.md) 最后一节 §4 的表。
+
 
 ### 1.1 已验证成立（`wifi227`，板子当前状态）
 
@@ -60,19 +76,24 @@ adb shell su -c '/vendor/bin/iwpriv wlan0 driver "get_wtbl 5"'
 （另：把 Android 切到 2.4 GHz 的方法——`wpa_cli -p /data/vendor/wifi/wpa/sockets -i wlan0`
  + `set_network … scan_freq 2412` + `select_network`，eth0 全程在线不影响远程访问 ✓）
 
-### 1.5 下一步候选（按信息量，第 1 条是最后一轮没跑完的实验）
+### 1.5 下一步候选（按信息量，2026-12-01 17:0x 重排）
 
-0. **【已备好但未验证】TX 功率 SKU 表**：`mt7615_mcu_set_txpower_sku()` 把
-   `hw->conf.power_level` + EEPROM 的 per-rate limits 编成 49 字节 SKU 表下发给固件；
-   若这张表解成"功率索引 63（最小功率）"，就会出现"管理帧（固定功率）能到 AP、
-   数据帧到不了"的现象 ✓ 镜像 **`wifi228` 已构建好**（含 `txpower_sku` / `sku[0..15]` 的打印），
-   直接 `FAST=0 tools/host/run-image.sh wifi228` 刷入、关联、`dmesg | grep sku` 看 16 个字节即可 ✓
-1. 按 [refs/vendor-wtbl-2g.txt](refs/vendor-wtbl-2g.txt) 逐项补齐我们 WTBL 里没设的字段
-   （`QoS Enable`、`BA Enable`、`wpi_even`、`af`），每项用 `wifi-airtest.sh` 判定 ✓
-2. 反汇编厂方 `halTxUSBSendData` 的发送前检查（唯一还没读过的代码路径）
-3. 用 Android 的 `get_wtbl` 在**关联过程中**多次采样，看哪个字段在"开始能发"时发生变化 ✓
-4. 修 MAC：现在（`wifi227`/`wifi228`）已删掉 eeprom 文件 ⟹ MAC 就是 efuse 真值
-   `b8:ab:62:09:23:7c` ✓；若哪天要用厂方那份文件的校准表，需要额外把 MAC 从 efuse 覆盖回来 ✓
+0. **【已做，作废】TX 功率 SKU 表**：`wifi228` 那次实验**从没跑过** —— 打印在 `mt7663_set_txpower_sku()` 末尾，
+   而 mt7663 在 `is_mt7663()` 分支里提前 `return`。现在打印在分支里（`wifi230` 起）：首次（init 早期、未定信道）
+   算出 `tx_power=-6`，而工作状态 `iw dev wlan0 info` = `txpower 19.00 dBm` ⟹ **不能据此说功率表解成最低值**。
+   如果还要查，就在**关联之后**再触发一次（`mac_work` 会周期性下发 SKU）并打印，不要用 init 早期那次的值 ✓
+1. **【下一步第一件事】厂方 WTBL 的原始字**：`iwpriv wlan0 driver "get_mcr 0x820e0000"`（表项 +0x100，字 +4），
+   在 **Android 关联成功时**读 idx 4/5，与我们的 `mt76_rr_copy` 同索引表项**逐字**对照 ⟹ 拿到位定义。
+   （厂方 `get_wtbl` 是**固件解码**过的：`wlanoidQueryWlanInfo` → MCU `CMD_ID_WLAN_INFO 0xCD`，
+   `.ko` 里没有任何 WTBL 位定义，所以之前"按字段名推位"的路走不通 —— 详见
+   `~/coding/m7642-build/ref/vendor-wifi/analysis/vendor-wtbl-bits.md`）
+2. **【已做】反汇编 `halTxUSBSendData` / `nicTxComposeDesc`**：报告在
+   `~/coding/m7642-build/ref/vendor-wifi/analysis/vendor-tx-desc.md`，四处差异已做成 `tx_vendor` 位，**全部阴性** ✓
+3. **【已排除】** 速率 / PHY 类型 / 带宽 / WTBL 速率表：`fix_rate=1`（1 Mbps CCK、BW20、非 AMPDU，与能通的管理帧同 PHY）仍不上空口 ✓
+4. **【已做】** MAC 就是 efuse 真值 `b8:ab:62:09:23:7c` ✓
+5. **剩下的方向**（本轮把 PHY 层整段排除之后）：**加密层**（WTBL 密钥的"有效/提交"语义、cipher 模式）与
+   **STA 表项 / wcid 归属**。注意：`sw_crypto=1`（明文）那条对照**不能证伪加密**——AP 对明文数据帧本来就不转发，
+   所以"明文也不通"只说明"AP 丢了它"，不说明"没上过空口"。
 
 ### 1.6 一句话现状（给下次的自己）
 
@@ -83,13 +104,6 @@ adb shell su -c '/vendor/bin/iwpriv wlan0 driver "get_wtbl 5"'
 TXWI 各字段 / 带宽 / 监管域 / MAC / 校准 / 固件版本）已全部核对且与厂方/上游一致 ✓
 
 
-
-1. 按 `refs/vendor-wtbl-2g.txt` 逐项补齐我们 WTBL 里没设的字段（`QoS Enable`、`BA Enable`、`wpi_even`、`af`），
-   每项用 `wifi-airtest.sh` 判定 ✓
-2. 反汇编厂方 `halTxUSBSendData` 的发送前检查（唯一还没读过的代码路径）
-3. 用 Android 的 `get_wtbl` 在**关联过程中**多次采样，看哪个字段在"开始能发"时发生变化 ✓
-4. 修 MAC：现在因为 `/lib/firmware/mediatek/mt7663_eeprom.bin` 存在，MAC 是文件里的占位值
-   `00:0c:43:26:60:00`；删掉该文件则用 efuse 的真 MAC `b8:ab:62:09:23:7c`（但会失去文件里的校准表）✓
 
 ## 2 阶梯总表（每步都有判据）
 
@@ -126,14 +140,16 @@ TXWI 各字段 / 带宽 / 监管域 / MAC / 校准 / 固件版本）已全部核
 
 | 东西 | 位置 |
 |---|---|
-| 最新镜像 | `~/coding/m7642-build/out/m7642-wifi118.img`（ext4+quota、安全 `/init`、自动清 BCB、usbmon） |
+| 最新镜像（干净基线） | `~/coding/m7642-build/out/m7642-wifi231.img`（md5 `e99cb201…`；`mstar_hif_reset_after_dl` 默认 0、`tx_vendor`/`fix_rate` 两个开关默认 0） |
+| **快速迭代（不刷机）** | 编模块 → 推到 **p26 的 `/local/kmods`** → `tools/host/wifi-reboot.sh`（~2.5 min）。Debian 里 `findmnt /` = `mmcblk0p26[/local/root]`，所以要先 `mount /dev/mmcblk0p26 /mnt/p26` 再写 `/mnt/p26/local/kmods/`（**直接写 `/data/local/kmods` 会写进 Debian 自己的根，静默无效**）。用完必须删掉，否则一直盖住镜像里的模块 |
+| 厂方反汇编报告 | `~/coding/m7642-build/ref/vendor-wifi/analysis/{vendor-tx-desc,vendor-wtbl-bits}.md` |
 | 已验证基线 | `m7642-net75.img`（md5 `ab329e75…`，preflight 只认它） |
 | initramfs 源 | 仓库 `initramfs/init.c` + `initramfs/etc/*.sh`；**改了必须手工 `aarch64-buildroot-linux-gnu-gcc -static -O2 -o init init.c`**（`build-image.sh` 不编它） |
 | 电源脚本 | `tools/host/{poweroff,poweron,ir-switch,powercycle,_mihome.sh}` |
 | 上游补丁 | `Documentation/mstar/m7642/upstream/`（eMMC 分区表解析器已就绪；USB/PHY/mt76 按用户决定**暂缓**，等 WiFi 通了再复核） |
 | 救援包 | `~/coding/m7642-build/backups/fix/rescue-fast.bin`（47,263,776 B，md5 `7e8ef7a7…` ✓ 与 `RULES §6` 一致） |
 | 被锁死时 | U 盘救援：改名 `V8-T652T03-LF1V147.bin` 放 U 盘根，**关机状态按住机身电源键**插电 10–15 s |
-| 构建树怎么选 | `linux-735-base`=基线（`--check`）／`linux-735-fs`=文件系统实验（`--with-fs`）／`linux-735-wifi2`=WiFi（`--with-wifi`）／`linux-735-wifi`、`linux-735-net`=旧，弃用或仅作基线 |
+| 构建树怎么选 | **WiFi 线当前用 `linux-735-net`**（`wifi227`–`wifi231` 都是它；`--with-net` 配置）／`linux-735-base`=基线（`--check`）／`linux-735-fs`=文件系统实验（`--with-fs`）／`linux-735-wifi2`（`--with-wifi`）、`linux-735-wifi`=旧，未纳入 preflight |
 
 ## 6 未完成/未测/待整理清单
 

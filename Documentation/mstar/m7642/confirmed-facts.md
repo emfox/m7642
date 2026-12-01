@@ -11677,3 +11677,102 @@ ping  :  5 transmitted, 0 received
 ⟹ 结合 eth0 抓包（广播帧也没上桥）与 URB 全部 `status 0` 完成：
    **固件把数据帧交给 MAC 后，空口上没有出现可被接收的帧** ✓
    这条与"加密/QoS/端点/速率/带宽/密钥"全部无关，是固件内部的数据帧发射路径 ✗
+
+## 2026-12-01 16:10–17:05：★★ 修好"开机就死"的假故障，并做掉六个厂方对齐开关（全部阴性）
+
+### 0 这一轮的镜像
+
+| tag | 内容 | 结果 |
+|---|---|---|
+| `wifi229` | `fix_rate` 改成真正生效（见 §2） | 连续 3 发开机都死在 MCU 端点（§1） |
+| `wifi230` | + `tx_vendor` 四个厂方位（§3/§4） | 同上 |
+| **`wifi231`** | **干净基线**：`mstar_hif_reset_after_dl=0` + 上面两个开关默认关 | ✅ 开机正常、关联 5 s、基线 airtest 0/6 |
+
+`wifi231` md5 `e99cb201c9b434017c34984ce09c2904`。
+
+### 1 ★ 真 bug：**固件下载后的 `usb_reset_endpoint()` 把 MCU 端点打死**
+
+| 项 | 事实 |
+|---|---|
+| 现象 | 开机后驱动加载到 `mstar: HIF reset after firmware load` 之后就**再也不动**：`mcu cmd 0x47ed send ret 0` 是最后一条，随后 `mstar: ordered send timeout ep0x4 len 84 cmd=0x27ed` / `0x8ed` / `0x26ed` / `0x25ed` / `0x2aed` 成串，`wlan0` 注册了但起不来 |
+| 位置 | `mt7615/usb_mcu.c` 固件下载末尾那段"vendor startTxRx"：`usb_reset_endpoint()` 打 ep 4..9（OUT）+ `0x84`/`0x85`（IN） |
+| 机制 | reset **bulk-IN** 会取消挂起的 RX URB；之后 OUT 传输也再拿不到完成 ⟹ MCU 的应答永远不来 ⟹ 每条命令超时 |
+| 判据 | `mstar_hif_reset_after_dl=0` 跳过该块：同一次开机 dmesg 有 `HIF reset after firmware load SKIPPED`、`ordered send timeout` **0 条**、`init_work` 走完、`ip link set wlan0 up` 后 5 s `wpa_state=COMPLETED` ✓ |
+| 代价 | 这一轮因此**白烧 3 发**（每发 ~6 min），且症状看起来像"内核起不来" |
+| 现状 | 该开关默认已改成 **0**（`wifi231` 起） |
+
+> 注意：`mstar_hif_reset_in_probe` 是**另一个**开关（probe 里的一次性 reset），与本条无关；两次开机日志里都没有它的打印。
+
+### 2 两个**插桩假阴性**（都"做过"，其实从没跑过）
+
+| 开关 | 假在哪里 | 后果 |
+|---|---|---|
+| `fix_rate`（旧实现） | 写在 `txwi[6]` 之后，而通用速率块第一行就是 `txwi[4] = 0; txwi[6] = 0;` ⟹ 固定速率被清掉 | TODO §1.3 里"速率（固定 1 Mbps）已排除"**无效** |
+| `mt7615_mcu_set_txpower_sku()` 的 `sku[0..15]` 打印 | 在函数末尾，而 mt7663 在 `is_mt7663()` 分支里**提前 return** | `wifi228` 那次"TX 功率 SKU 表"实验**从没跑过** |
+
+两者都已修（`wifi230` 起）：`fix_rate` 移到速率块**之后**，并按 `1=CCK 1M / 2=OFDM 6M / 3=不带 TXWI 速率（固件用 WTBL 表）` 取值；SKU 打印挪进 `is_mt7663()` 分支，打印 `tx_power`（表里每个字节都是它）。
+
+> 顺带：mt7663 的 SKU 表就是"一个值填满整表"，`memset(sku, tx_power, MT_SKU_4SS_DELTA+1)`。
+> 首次（init 早期、还没定信道）调用算出来是 `tx_power=-6`（-3 dBm），但**工作状态下 `iw dev wlan0 info` 报 `txpower 19.00 dBm`** ⟹ 这个 -6 是早期调用的产物，
+> 不能当成"功率表解成最低功率"的证据（TODO §1.5 第 0 条要按这个修正）。
+
+### 3 厂方 TX 描述符（反汇编 `wlan_mt76x3_usb.ko`，报告在 `~/coding/m7642-build/ref/vendor-wifi/analysis/vendor-tx-desc.md`）
+
+一个 URB = `[4B USB HIF TXD][32B HW_MAC_TX_DESC][32B CONNAC append][802.11 帧][pad]`；
+mt76 的 64 字节 TXWI 与之**一一对应**（`MT_USB_TXD_SIZE = 32+32` 正好对上）。数据帧的厂方取值：
+
+```
+DW0 = (len+64) | ((hdr+4+llc)>>1)<<16 | port(0=LMAC)<<31 | qidx(4*ac)<<26
+DW1 = wlanIdx | (hdrlen>>1)<<8 | LONG_FORMAT<<15 | HDR_FMT(2)<<13 | TID<<21 | PKT_FMT(1)<<24
+DW2 = type/subtype | MAX_TX_TIME(1)<<16 | power<<24
+DW3 = 30<<11 | PROTECT
+DW4 = 0（PN 由 WTBL 决定，厂方从不写进 TXD）
+DW5 = pid | TX_STATUS_TO_MCU<<9
+DW6/DW7 = 0（速率取自 WTBL）
+```
+
+我们与厂方**真正不同**的只有四处，都做成了 `tx_vendor` 位（bit0..bit3），见 §4。
+
+### 4 六个开关的 A/B（干净基线 `wifi231`，判据 `tools/host/wifi-airtest.sh`）
+
+| 开关 | 值 | 来自我们 MAC 的 ARP | 同抓包内其它设备 ARP | 结论 |
+|---|---|---|---|---|
+| 基线 | `tx_vendor=0 fix_rate=0` | **0** | 6 | 复现"不上空口" ✓ |
+| `tx_vendor` | 1（DW0 ETHER_TYPE_OFFSET=19） | 0 | 6 | ✗ |
+| `tx_vendor` | 2（DW2 MAX_TX_TIME=1） | 0 | 15 | ✗ |
+| `tx_vendor` | 4（DW5 TX 状态给 MCU 而非 HOST） | 0 | 5 | ✗ |
+| `tx_vendor` | 8（DW3 REM_TX_COUNT=30） | 0 | 6 | ✗ |
+| `fix_rate` | 1（**1 Mbps CCK / BW20 / 非 AMPDU**） | 0 | 10 | ✗ |
+| `fix_rate` | 2（6 Mbps OFDM） | 0 | 10 | ✗ |
+| `fix_rate` | 3（TXWI 不带速率，固件用 WTBL 表） | 0 | 9 | ✗ |
+
+开关确实生效（dmesg 有 `mstar: tx_vendor=0x1 applied` / `mstar: fix_rate=1 applied to data frames`）✓
+
+**最重要的一条**：`fix_rate=1` 让数据帧的 PHY 参数与"能通的管理帧"**完全一致**（1 Mbps CCK、BW20、无 AMPDU、无 SGI/LDPC），
+**仍然不上空口** ⟹ **速率 / PHY 类型 / 带宽 / WTBL 速率表都不是门** ✓
+（也顺带说明 AP 的 `HT protection: 20 MHz`、我们关联成 `width 40 MHz` 这些都不相关）
+
+### 5 干净基线 `wifi231` 的读数（可作为下一轮的对照档）
+
+```
+开机     : HIF reset ... SKIPPED，ordered send timeout 0 条
+关联     : wpa_state=COMPLETED（5 s），BSSID 68:dd:b7:0c:83:3b，freq 2412
+接口     : channel 1 (2412 MHz), width: 40 MHz, center1: 2422 MHz, txpower 19.00 dBm
+MAC      : b8:ab:62:09:23:7c（efuse）
+airtest  : 来自我们 MAC 的 ARP 0 个；同抓包内其它设备 6 个（方法有效）
+```
+
+### 6 快速迭代通道（不用重刷 32 MB 的正确用法）
+
+`initramfs/etc/load-wifi.sh` 会**优先**用 `/data/local/kmods/*.ko`，所以驱动改动可以是"编模块 → 推进去 → 切插座"（~2.5 min，不用刷机）。
+**路径陷阱**（本轮踩过）：Debian 里 `findmnt /` 是 `mmcblk0p26[/local/root]` ⟹ initramfs 的 `/data/local/kmods` 等于 **p26 的 `/local/kmods`**，
+在 Debian 里必须 `mount /dev/mmcblk0p26 /mnt/p26` 再写 `/mnt/p26/local/kmods/`；直接写 `/data/local/kmods` 会写进 Debian 自己的根，静默无效。
+用完**必须删掉**，否则它会一直盖住镜像里的模块（这类"静默用旧驱动"正是 RULES 里最贵的一类坑）。
+
+### 7 下一步（按信息量）
+
+1. **拿厂方 WTBL 原始字**：`iwpriv wlan0 driver "get_mcr 0x820e0000"`（每表项 +0x100，每字 +4）——厂方 `get_wtbl` 那份是**固件解码过的**（子代理核实：`wlanoidQueryWlanInfo` → MCU `CMD_ID_WLAN_INFO 0xCD`，`.ko` 里没有任何 WTBL 位定义），
+   而 `get_mcr` 走 `CMD_ID_ACCESS_REG` 是真寄存器。在 **Android 关联成功时**读 idx 4/5，与我们 `mt76_rr_copy` 读到的同索引表项**逐字**对照。
+2. 已经能确定"不是门"的清单再补三条：速率/PHY 类型/带宽、XTD 四个厂方位、固件下载后的 HIF reset（那是 bug 不是门）。
+3. 剩下的差别只有 **wcid / STA 表项内容** 与 **加密**；`fix_rate=1` 的阴性把"PHY 层"彻底排除之后，加密仍是最可疑的一层
+   （明文对照无法用封包判据证伪：AP 对明文数据帧本来就不转发）。

@@ -592,3 +592,32 @@ mt7663u      : mstar_hif_reset_in_probe=1
 
 **用它能到哪一步**：`wlan0` up ✓、扫描 10 个 BSS ✓、关联 + 4 次握手 + 链路保持 ✓（`COMPLETED`、-28 dBm）；
 **ping 不通**（数据帧不上空口，见 TODO §1.2）。
+
+## 2026-12-01 17:0x  WiFi：`wifi231` 成为干净基线（并修掉"开机就死"）
+
+| 镜像 | md5 | 说明 |
+|---|---|---|
+| `wifi229` | `712a9fb3d8a6d790953384ce415a22d1` | `fix_rate` 改成真正生效；开机死在 MCU 端点（下面那条 bug） |
+| `wifi230` | `669fb21c7751f390117d7730358ad366` | + `tx_vendor` 四个厂方位（`tx_vendor=1/2/4/8` 全阴性） |
+| **`wifi231`** | `e99cb201c9b434017c34984ce09c2904` | **当前干净基线**：`mstar_hif_reset_after_dl` 默认 0 + 上面两个开关默认 0 |
+
+`wifi231` 实测：开机 `HIF reset after firmware load SKIPPED`、`ordered send timeout` 0 条；
+`ip link set wlan0 up` + `wpa_supplicant` 后 **5 s** `wpa_state=COMPLETED`（BSSID `68:dd:b7:0c:83:3b`，2412 MHz）；
+`iw dev wlan0 info` = `width 40 MHz`、`txpower 19.00 dBm`；`wifi-airtest.sh` = 来自我们 MAC 的 ARP **0**，同抓包其它设备 **6**（方法有效）。
+
+```sh
+# 干净基线的复现步骤（板子在 Android 时）
+FAST=1 WAIT_S=170 tools/host/run-image.sh wifi231     # 结束是 NO RETURN：这一版 switch_root 进 Debian，属正常
+ssh root@192.168.10.61 'ip link set wlan0 up; iw reg set CN; wpa_supplicant -B -i wlan0 -c /root/wpa.conf -Dnl80211'
+tools/host/wifi-airtest.sh
+```
+
+**新开关（都在 `mt7615-common` / `mt7663u`，sysfs 可在线改）**
+
+| 开关 | 默认 | 作用 |
+|---|---|---|
+| `mstar_hif_reset_after_dl`（`mt7663u`） | **0** | 固件下载后是否 reset 所有 HIF 端点。**=1 时在本机会打死 MCU 端点**（3 次开机验证）|
+| `tx_vendor`（`mt7615-common`） | 0 | bitmask：1=TXD0 `ETHER_TYPE_OFFSET`、2=TXD2 `MAX_TX_TIME`、4=TXD5 TX 状态给 MCU、8=TXD3 `REM_TX_COUNT=30` |
+| `fix_rate`（`mt7615-common`） | 0 | 1=CCK 1M、2=OFDM 6M、3=TXWI 不带速率（固件用 WTBL 表）|
+
+> 注意：这三个参数**只有 `fix_rate`/`tx_vendor` 能在线改**（每帧都读）；`mstar_hif_reset_after_dl` 只在固件下载时读一次，改它必须重启。
