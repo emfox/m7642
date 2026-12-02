@@ -13983,3 +13983,50 @@ wlan0 变 DOWN / iw 显示 Not connected        （链路自己掉了，无法�
 |---|---|---|---|---|
 | legacy（厂方 `_rebb`）| ✅ 稳定 | ❌ | ✅ 已证实到达局域网 | 好（除 0x11 等有害参数）|
 | UNI（`mixed_uni`）| ✅ 一次 | ❌ | ❌ | 关联后掉线 |
+
+## 2026-12-02 14:3x：★★ 找到"厂方真值"的入口（Android 上的 MCR 读 + 调试接口）
+
+用户提出的论点成立：厂方 `.ko` 自包含，深挖一定能复刻。这轮找到了**直接读取厂方运行时状态**的入口：
+
+### 1 Android 侧可用的调试接口（`/proc/net/wlan/`）
+
+```
+country  dbgLevel  disconn_info  driver  efuse_dump  get_temperature
+get_txpwr_tbl  mcr  pktDelay  setCAM
+```
+
+- `dbgLevel`：`echo 0x00:0x1f > /proc/net/wlan/dbgLevel`，命令流会打到 dmesg
+  （格式 `nicTxCmd:(INIT TRACE) TX CMD: ID[0x11] SEQ[215] SET[1] LEN[44]`）；
+  **实测长度与我们的结构一致**：`0x11`→44-32=12、`0x1C`→56-32=24 ✓
+- **`mcr`：能读任意 MAC 寄存器**（这是关键能力）：
+  ```sh
+  echo 0x820d0000 > /proc/net/wlan/mcr ; cat /proc/net/wlan/mcr
+  → MCR (0x820d0000h): 0x0467c033
+  ```
+- `get_wtbl`（`iwpriv wlan0 driver "get_wtbl N"`）能跑，但它自己的 dump 全零
+  （读取基址不对），所以**要走 `mcr` 直接读 WTBL 原始字**。
+
+### 2 已确认的 WTBL 寻址（我们驱动侧）
+
+```c
+addr = MT_WTBL_BASE(dev) + wcid * 0x100 + word * 4      /* MT_WTBL_BASE = 0x820d0000 */
+```
+
+在 Android 上按 `0x820d0000 + idx*0x100` 读 12 个字：只有 **idx=0** 有内容
+（`0x0467c033 0 0 0x80000010 0x4000003c 0 0 0x040e2b60 0x0000376d …`），其余全零，
+且里面**不含我们的 MAC**（b8:ab:62:09:23:7c）⟹ 这块是 ADM/BMC 区，STA 表在另一个基址
+（很可能 `MT_WTBL1_BASE = 0x820d8000` 一侧，或需要先写 `MT_WTBL_UPDATE` 选索引）。
+
+### 3 下一轮的具体做法（已明确，成本很低）
+
+1. 在 Android 上（厂方驱动已连网，`wpa_state=COMPLETED`）先用 `mcr` 扫
+   `0x820d0000~0x820dffff` 找含 `b8ab62`/`09237c` 的表项 → 定位厂方 STA 表项；
+2. dump 该表项的 **w0..w37**，与我们在 Linux 侧 `m7642_wtbl_dump` 的输出**逐字比对**；
+3. 重点看：`KEY_IDX`、`RX_KEY_VALID`、`cipher/key type`、`w4/w5`（我们已有 `0x000000e0`/`0x80080288`）、
+   以及 `w9`(AAD_OM/Addr40) 等；
+4. 差异就是我们要补的配置 —— 这是**唯一能拿到厂方真值的路径**，且不需要空口、不需要源码。
+
+### 4 辅助接口
+
+- `setCAM`：可写 CAM/WTBL 条目（厂方 rt2x00 风格的调试口），可能直接给出写法的权威格式；
+- `efuse_dump` / `get_txpwr_tbl`：可用于核对射频配置。
