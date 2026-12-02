@@ -13918,3 +13918,28 @@ iw phy phy0 info → Band 1（2.4G）: Capabilities 0x1ff / HT20-HT40 / MCS 0-15
 **决定性对照实验（成本很低）**：用**另一台完全不同的 AP**（例如手机热点）连一下。
 - 能连上 ⟹ 我们的关联请求没问题 ⟹ 问题在 TP-Link 这台 AP 的策略/固件；
 - 连不上 ⟹ 我们的关联请求确实有 AP 不接受的内容，再逐项裁剪（先试 `HT` 关掉）。
+
+## 2026-12-02 14:0x：退回已知可用配置成功；`0x11`(vendor_bss=1) 再次把固件搞死
+
+### 1 退回旧配置立刻可用（用户建议，正确）
+
+```
+MAC = efuse b8:ab:62:09:23:7c     配置 = /root/wpa.conf（不钉 BSSID 的 zzz）
+→ wlan0: Associated with 80:ae:54:bd:64:4a   HANDSHAKE-OK   wpa_state=COMPLETED
+```
+
+⟹ 之前那一连串 `ASSOC-REJECT status 1` 是"新 MAC + 钉 `zzz_24G`/换 config"的组合造成的，
+   **退回 efuse MAC + 原 `wpa.conf` 就能连**。这条以后作为基线：
+  **基线 = efuse MAC + /root/wpa.conf**。
+
+### 2 基线链路上 RX 依旧为零
+
+```
+路由器清 .250 邻居 + ping -c4 .250 → 0/4；板子 rx: 2 → 2；wpa_state 保持 COMPLETED
+```
+
+### 3 `vendor_bss=1`（发 `0x11 BSS_ACTIVATE_CTRL`）第三次把固件搞死
+
+开启后（`activate_bmc=127`）关联立刻失败，随后 ssh banner 超时、只能重启。
+累计三次（第 36 轮两次、本轮一次）⟹ **我们的 `0x11` 载荷对固件是有害的**，
+`vendor_bss` 必须保持 0（代码里 `0x11` 仍留作实验，但默认关闭）。
