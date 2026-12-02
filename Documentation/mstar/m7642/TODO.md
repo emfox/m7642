@@ -1,3 +1,32 @@
+## 2026-12-02 12:4x —— ★ 板子一上线就照这个顺序跑（用户已建好 2.4G-only SSID `zzz_24G`）
+
+### 背景
+- 用户新建了**只开 2.4 GHz** 的 SSID `zzz_24G`，用来绕开双频合一 `zzz` 的 band steering
+  （那台 AP 会主动拒绝我们的 2.4G 关联：`AUTH-REJECT status_code=1 / auth_failures=2`）。
+- 驱动侧已加 **`no_5g`** 开关（提交 `7f8f5ef16`）：在 `mt76_register_device()` 之前
+  把 `phy.cap.has_5ghz` 清零，wiphy 里干脆不出现 5 GHz 频段，让 AP 只看到 2.4G 客户端。
+- 当前 `/local/m7642-extra-opts` = `vendor_uni=0 prefer_offload_fw=0 mixed_uni=0 no_5g=1`。
+
+### 步骤（每步都要留存证据）
+
+1. **等板子上线**：`ping 192.168.10.61`；22 端口开 = Debian，5555 开 = Android（需写 BCB 再冷启动）。
+2. **确认 5G 已隐藏**：`iw phy phy0 info | grep -c "Band 2"` 应为 0；
+   `cat /sys/module/mt7615_common/parameters/no_5g` 应为 `Y`。
+3. **建 `zzz_24G` 的 wpa 配置**（PSK 待确认；若与 `zzz` 相同则用 `zcbm2576`）
+   → `/root/wpa24g.conf`，**不要**写 `bssid=`（独立 SSID 无需 pin）。
+4. **关联**：`wpa_supplicant -B -i wlan0 -c /root/wpa24g.conf -Dnl80211 -f /tmp/g.log`，
+   等 `Key negotiation completed`；记 `wpa_state`。
+5. **判据 A（RX 是否活）**：`awk '/wlan0/{print $3}' /proc/net/dev` 前后对比，
+   同时在路由器侧 `ip neigh del 192.168.10.250 dev br-lan` 后 `ping -c3 192.168.10.250`。
+6. **判据 B（MIB）**：`cat /sys/kernel/debug/ieee80211/phy0/mt76/m7642_mib` 前后对比
+   （`SDR3 fcs_err`、`SDR36 txtime` 有效；**`SDR37 rxtime` 已证实恒为 0，不可用**）。
+7. **若 RX 通了**：`ping -I wlan0 192.168.10.1` → 目标达成，立刻更新 BASELINES 并标记 goal complete。
+
+### 坑（已踩过）
+- 红外 POWER 是**开关**，连按会把电视关掉；断电重开要"插头 off ≥12 s → on → **一次** IR"。
+- 若电视没开，远程无法可靠点亮 —— 需要用户按一下遥控/机身键。
+- `wifi-reboot` 热重启不一定能恢复 USB 设备；设备从总线上消失时只能**冷启动**。
+
 ## 2026-12-02 08:1x —— 工作方式变化：**主机已不在家（无嗅探能力）**
 
 用户已上班，从单位远程连回家（主机经 WireGuard 到家里 LAN）。实测：
