@@ -14740,3 +14740,29 @@ MIB：SDR9 busy 正常增长（信道忙），SDR37 rxtime 恒 0（该字段不�
 
 EAPOL（四次握手）能收到，IP 数据收不到 ⟹ 仍然指向"固件认为端口未授权/数据帧被丢弃"。
 但厂方驱动**没有**独立的 port-secure 命令，STA 状态最大就是 `STA_STATE_3 = 2`（我们已经发 2）。
+
+## 2026-12-02 21:5x：per-BSS 滤镜（阴性）+ `0xCD` 查询会把板子搞死（危险！）
+
+### 1 `rx_filter_per_bss=1`（`ucIsPerBssFilter=1` + `ucBssIndex`）
+
+```
+per_bss=Y mask=0x0b → HANDSHAKE-OK，rx=2（多两个帧），但 ping 仍 0/4、ARP INCOMPLETE
+```
+⟹ 阴性。
+
+### 2 ⚠️ `0xCD CMD_ID_WLAN_INFO` 查询会让 MCU 卡死
+
+新加的 debugfs `m7642_wlaninfo` 会发 `0xCD`（160 字节请求）并等响应；实测**等不到响应**，
+随后板子进入"能 ping、22 端口 open、ssh 无输出"的瘫痪状态（和之前误用 `regidx` 读寄存器那次一样）。
+⟹ **不要再用 `0xCD` 查询**；这条 instrument 保留但标为危险。
+
+### 3 本轮小结（两个真实修复）
+
+1. **组播帧不要 `MT_TXD5_TX_STATUS_HOST`**（上游补丁）→ 队列不再被组播帧永久堵死；
+2. **`0x1d` 的 `buf[41]` = SSID 长度**（从厂方反汇编得出）→ AC 队列被正确配置，**TX 全部完成**。
+
+```
+修复后：10 单播 + 5 广播 → submit 13 done 13，所有队列 queued=0，0 超时
+```
+
+RX 仍未通（`rx` 0~2、ARP 不解析、EAPOL 可收、IP 数据收不到）。
