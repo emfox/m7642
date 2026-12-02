@@ -14,6 +14,9 @@
    `cat /sys/module/mt7615_common/parameters/no_5g` 应为 `Y`。
 3. **建 `zzz_24G` 的 wpa 配置**（PSK 待确认；若与 `zzz` 相同则用 `zcbm2576`）
    → `/root/wpa24g.conf`，**不要**写 `bssid=`（独立 SSID 无需 pin）。
+4a. **先试 `activate_bmc=127`**（本轮新增，见 confirmed-facts 2026-12-02 12:5x）：
+   `echo 127 > /sys/module/mt7615_common/parameters/activate_bmc`，再关联；
+   这是 `0x11` 的 `ucBMCWlanIndex`，固件靠它找组播/BMC 的 WTBL 表项（GTK 所在）。
 4. **关联**：`wpa_supplicant -B -i wlan0 -c /root/wpa24g.conf -Dnl80211 -f /tmp/g.log`，
    等 `Key negotiation completed`；记 `wpa_state`。
 5. **判据 A（RX 是否活）**：`awk '/wlan0/{print $3}' /proc/net/dev` 前后对比，
