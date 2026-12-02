@@ -13300,3 +13300,50 @@ rx_filter_mask=0x1   → 0x3 → 0x7 → …（每次关联一次，看 rx 计�
 - 主机已不在家（WireGuard 远程），**空口抓包不可用**；所有判据只能来自板子自身与路由器计数。
 - `/local/m7642-extra-opts` 目前不存在（恢复时没写成功），模块用代码默认值：
   `vendor_bss=Y flat_sta_rec=Y rx_filter=Y rx_filter_fmt=0 dbg=N`。
+
+## 2026-12-02 08:3x：远程方法学修正 + 一个新工具（本轮实测）
+
+### 1 ★ 之前很多"ping 到 .250 成功"是**假阳性**
+
+板子的 `eth0(192.168.10.61)` 与 `wlan0(192.168.10.250)` 在同一网段，默认 `arp_ignore=0`，
+于是**内核会在 eth0 上代答 .250 的 ARP**；路由器若还留着旧 ARP 表项，ICMP 也会走 eth0。
+
+实测（同一时刻）：
+
+| 条件 | 从主机/路由器 ping .250 |
+|---|---|
+| 默认（`arp_ignore=0` + 路由器旧 ARP） | **3/3 成功**（假阳性！） |
+| `arp_ignore=1` + 路由器 `ip neigh del 192.168.10.250` | **0/3**（真实情况） |
+
+⟹ **正确的下行判据**（以后每次都这么做）：
+```sh
+# 板子
+for i in all eth0 wlan0; do sysctl -w net.ipv4.conf.$i.arp_ignore=1; done
+# 路由器（或主机）
+ip neigh del 192.168.10.250 dev br-lan
+ping -c3 192.168.10.250      # 0/3 = 无线下行确实不通
+```
+（这也解释了本轮早些时候"3/3 成功但板子 RX 没动"的矛盾。）
+
+### 2 新工具：`m7642_rxfilter`（运行时重发过滤器）
+
+```
+echo 0x3 > /sys/kernel/debug/ieee80211/phy0/mt76/m7642_rxfilter
+```
+不必重新关联就能扫掩码（配合 `rx_filter_fmt=1` 用主线 connac 布局）。
+
+### 3 又一次设备摘除
+
+带新 debugfs 的模块启动后，`wlan0` 一度消失，dmesg 尾部是
+`mt7663u 1-1:1.2: timed out waiting for pending tx` ⟹ mt76 把设备标记为 REMOVED。
+电源重启后恢复（`N9 Firmware Version: 7663mp1827`）。这类摘除在"有 TX 流量 + 固件不回完成"时会复发。
+
+### 4 下一轮
+
+干净启动后，按下面的顺序扫（每步之间**必查 ssh 是否还活**）：
+
+```
+rx_filter_fmt=1；echo <mask> > m7642_rxfilter
+mask: 0x1 → 0x7 → 0xff → 0xffff → 0xffffffff
+每次：路由器侧清 ARP + ping .250，看板子 rx 计数是否增长、板子是否还活
+```
