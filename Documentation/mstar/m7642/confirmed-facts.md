@@ -14068,3 +14068,27 @@ Android /proc/net/wlan/mcr : echo 0xADDR > mcr; cat mcr  → "MCR (0xADDRh): 0xV
 Android /proc/net/wlan/dbgLevel : echo 0x00:0x1f > …  → 命令流进 dmesg（含 LEN）
 Android iwpriv wlan0 driver "get_wtbl N" : 可跑但全零
 ```
+
+## 2026-12-02 15:0x：拆开 0x11 与 0x12 —— 只发 0x12 不卡，但 RX 仍死
+
+### 1 新增开关 `no_bss11`（提交 `f1a5b4a` 附近）
+
+`0x11 BSS_ACTIVATE_CTRL` 的 `ucBMCWlanIndex` 在厂方是 **`secPrivacySeekForBcEntry()` 的返回值**
+（即 GTK 所在的表项），我们填 `0xff`/127/0 都试过 —— 每次发 0x11 固件都会卡。
+于是把 0x11 与 0x12/0x13 拆开：`no_bss11=1` 时只发 0x12。
+
+### 2 冷启动 + 单次关联 + 只发 0x12
+
+```
+HANDSHAKE-OK；0x12 sent=1；0x11 sent=0；ordered send timeout=0     ← 固件没卡！
+后续下行判据：路由器 ping .250 → 0/4；板子 rx 仍不动
+（随后做 TX 测试时固件再次卡死）
+```
+
+⟹ **0x12 本身不卡固件**（这是新信息），但**它也没有打开 RX**。
+
+### 3 本环境的一条硬规律（反复验证）
+
+**每次开机后只能成功关联一次**；第二次关联（无论是否改参数）几乎必然把固件卡死
+（`ordered send timeout ep0x4 cmd=0x8ed` → 扫描 0 个 BSS）。
+所以任何实验都必须是：**冷启动 → 设参数 → 一次关联 → 立刻测量**。
