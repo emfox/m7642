@@ -13626,3 +13626,30 @@ HANDSHAKE-OK（关联与 4 次握手正常）
 
 ⟹ **"两套协议混用导致固件状态混乱"这条也不成立**：只用厂方 legacy 命令时 RX 依旧死。
    已把 marker 恢复为已知可用组合。
+
+## 2026-12-02 11:4x：端点全貌 + USB 设备会整体消失
+
+### 1 USB 端点清单（本轮从板子 sysfs 实读）
+
+```
+1-1:1.0: ep_02 ep_81 ep_82
+1-1:1.1: ep_03 ep_83
+1-1:1.2: ep_04 ep_05 ep_06 ep_07 ep_08 ep_09 ep_84 ep_85     ← 我们的数据接口
+```
+
+IN 端点只有 **0x84（RX 帧）** 和 **0x85（MCU 回应）**，两个驱动都在用
+（我们能收到 beacon、能收到 MCU 回应即为证）。
+⟹ **"固件把数据帧送到另一条未使用的 IN 管道"这条假设排除**。
+
+### 2 `0x16 PM_BSS_CONNECTED` 的字段（静态解出）
+
+`nicPmIndicateBssConnected` 写命令缓冲（基址 = 栈+56）：
+`+0` bss idx、`+1` = `BSS_INFO+144`、`+2..3` = `BSS_INFO+142`、`+4..5` = `BSS_INFO+138`、
+`+6..7` = `BSS_INFO+140`（DTIM/AID/beacon interval 之类）。
+长度 12 与我们一致；它只是功耗管理指示，**不太可能卡 RX**。
+
+### 3 USB 设备会整体从总线上消失（重要运维事实）
+
+多次 `timed out waiting for pending tx` 之后，`/sys/bus/usb/devices/1-1` **整条不见了**
+（只剩根 hub），`wlan0` 也随之消失。只有**冷启动（断电）**才会重新枚举；
+`wifi-reboot` 这种热重启不一定能恢复。
