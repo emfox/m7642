@@ -1,3 +1,22 @@
+## 2026-12-02 13:2x —— ★ 当前正确做法（覆盖下面 12:4x 那一版）
+
+### 结论先行
+- **`no_5g` 必须关闭**（默认就是关）。它是之前 `ASSOC-REJECT status_code=1` 的真凶：
+  去掉 5 GHz 频段后驱动生成的关联请求被 AP 判为无效。已实测对照（见 confirmed-facts 13:1x）。
+- `/local/m7642-extra-opts` 应是：`vendor_uni=0 prefer_offload_fw=0 mixed_uni=0`（**不含 no_5g**）。
+- 用户新建的 `zzz_24G`（独立 2.4G SSID）在正常驱动下**可以稳定关联**（已验证一次 COMPLETED）。
+- RX 仍然是死的：稳定链路上 路由器 ping .250 依旧 0/6、板子 rx 不增长。
+- `vendor_bss=1`（即发 `0x11`）**疑似会破坏关联/扫描**（第 36 轮出现 SCAN-FAILED -16 与连不上），
+  需要干净复现再判定。
+
+### 每轮的标准流程
+1. `ping 192.168.10.61`；22=Debian / 5555=Android（Android 需写 BCB 再冷启动）。
+2. 关联：`pkill wpa_supplicant; ip link set wlan0 up; sleep 3; ip addr replace 192.168.10.250/24 dev wlan0;
+   wpa_supplicant -B -i wlan0 -c /root/wpa24g.conf -Dnl80211 -f /tmp/x.log` → 等 `Key negotiation completed`。
+3. 判据 A：路由器 `ip neigh del 192.168.10.250 dev br-lan` 后 `ping -c4 .250`；板子 `rx` 前后对比。
+4. 判据 B：`m7642_mib`（SDR3/SDR36 有效；SDR37 恒 0 不可用；注意 mac_work 会周期性清零）。
+5. 单变量：一次只改一个 param，改完**必须重新关联**（很多 param 在关联时才读）。
+
 ## 2026-12-02 12:4x —— ★ 板子一上线就照这个顺序跑（用户已建好 2.4G-only SSID `zzz_24G`）
 
 ### 背景
