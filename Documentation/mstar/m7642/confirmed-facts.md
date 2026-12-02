@@ -14324,3 +14324,47 @@ wpa_state=COMPLETED
 
 （此前 `dbg=1` 的测量已证明：下行期间 `FILL-FAIL=0`、`rx ok=14`（只有 beacon），
  即**数据帧根本没到主机**，不是格式/解析问题。）
+
+## 2026-12-02 17:3x：厂方 RX 数据路径反汇编 + 固件确实接受了我们的 STA 记录
+
+### 1 厂方主机侧 RX 数据路径（反汇编得出）
+
+```
+nicRxProcessRFBs / halRxUSBEnqueueRFB
+   → nicRxProcessDataPacket                     (0x31150)
+       ├─ nicRxFillRFB  失败 → nicRxReturnRFB（丢）
+       ├─ secGetBssIdxByWlanIdx(rfb->wlanIdx)   → 写回 rfb->bssIdx
+       └─ 判据:
+            312b8  cbz  x24, 312d4        ; rfb->prStaRec == NULL → 直接交付
+            312c0  cmp  w0, #0x1a        ; wlanIdx > 26（非 STA）→ 直接交付
+            312c8  ldrb w0, [x24, #41]   ; staRec->ucStaState
+            312cc  cmp  w0, #0x1
+            312d0  b.ls  316b8           ; state <= 1 → nicRxReturnRFB（丢）★
+   → qmHandleRxPackets → nicRxProcessPktWithoutReorder / nicRxProcessForwardPkt
+   → kalProcessRxPacket（交给内核网络栈）
+```
+
+★ 这条正是厂方日志 `(RX ERROR) staRec < state3 [%d] drop` 的代码位置。
+
+### 2 我们的 STA 记录：固件**接受**了（新证据）
+
+把 `0x13` 改成"等回应"后：
+
+```
+mstar: flat sta_rec idx=1 aid=13 bss=0 qos=1 htcap=0x6e mcs0=0xff
+mstar: flat sta_rec bytes:
+  01 41 80ae54bd644a 0d00 0000 00 13 ff0f ff0f 01 00 02 ff 0000 ffff …
+  ↑  +20 = 02  ⟹ ucStaState = 2 (STA_STATE_3) ✓  +12 = 00 (bss_idx) ✓  +2..7 = AP MAC ✓
+mstar: flat sta_rec rsp len=36 hdr=240000e0…      ← 固件回了响应，没有报错
+```
+
+⟹ 固件**接受**了这条记录（状态 2 ≥ 2，能通过上面那条判据）。
+
+### 3 但 RX 仍然为 0
+
+```
+路由器 ping .250 → 0/4；板子 rx=2；板子 ping 网关 3 发 0 收
+```
+
+⟹ 厂方主机侧的所有判据我们都能满足，而**数据帧压根没送到主机** ——
+   说明固件在**更上游**就丢了它们，且与主机侧配置无关。
