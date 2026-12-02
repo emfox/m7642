@@ -14982,3 +14982,30 @@ aisFsmStateInit_JOIN:  bssCreateStaRecFromBssDesc → rlmSetMaxTxPwrLimit
    需要在早发时**改用驱动里已缓存的 SSID 长度**，而不是 `vif->cfg.ssid_len`。
 ⟹ **`0x70`（整份 284B 配置，含 AmpduRx/AmsduInAmpduRx/SgiRx/LdpcRx/StbcRx/Sta2gBw 等
    固件侧 RX 能力位）在驱动初始化时发一次、配置密钥时再发一次**，我们从未发过。
+
+## 2026-12-03 00:2x：`0x1d` 时机修正 —— 诊断证明现在带的是正确长度
+
+加了诊断打印后，一次关联里的完整序列（板子实测）：
+
+```
+143.79  wmm_parms ssid: cached=0 cfg=0      ← sta_add 早发：此时 SSID 确实还未知（安全跳过发送）
+144.07  wmm_parms ssid: cached=0 cfg=0
+144.18  cached ssid len=3 from assoc-req    ← 关联请求发出，缓存 len=3（"zzz"）
+144.86  wmm_parms ssid: cached=3 cfg=3      ← AUTHORIZE 那次带着 **正确长度 3** 发出
+```
+
+TX 也随之正常：`submit 10 done 10`，**所有队列 queued=0（无卡死）** ✓
+
+⟹ 结论：`buf[41]` 的问题彻底修好（之前那次 0 是因为 AUTHORIZE 早于关联请求）。
+   但 **RX 依旧是 2（无数据帧），ARP FAILED** —— 与 `0x1d` 无关。
+
+### 已实现并验证被固件接受的命令（11 条）
+
+`0x05`(PM CAM)、`0x07`(key)、`0x09`(infra)、`0x0a`(filter)、`0x12`(BSS)、`0x13`(STA rec)、
+`0x16`(BSS connected)、`0x1c`(ch priv)、`0x1d`(WMM，时机+长度均已对齐厂方)、`0x2a`(keep full pwr)
+—— 全部 `-> 0`（固件接受），RX 仍为 0。
+
+### 尚未实现（按 SHIM-PLAN 优先级）
+
+`0x70`(284B 配置，含 RX 能力位)、`0x1e`(U-APSD)、`0x1f`/`0x20`(AMPDU/ADDBA)、
+`0xc1`(组播表)、`0x58`(挂起通知)、`0x0f`(域信息)。
