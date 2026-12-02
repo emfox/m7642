@@ -13347,3 +13347,41 @@ rx_filter_fmt=1；echo <mask> > m7642_rxfilter
 mask: 0x1 → 0x7 → 0xff → 0xffff → 0xffffffff
 每次：路由器侧清 ARP + ping .250，看板子 rx 计数是否增长、板子是否还活
 ```
+
+## 2026-12-02 08:5x：掩码扫描结果 —— 过滤器**不是** RX 的闸门
+
+### 对照
+
+| 配置 | 关联 | 10 个 ping | 板子 |
+|---|---|---|---|
+| `rx_filter_fmt=0`（厂方布局）+ mask 0xffffffff | ✅ | 完成 | **稳定**（load 0.65）|
+
+（所以让板子挂的既不是"发过滤器"这件事，也不是 mask 本身。）
+
+### 扫描（`fmt=1` 主线 connac 布局，用 `m7642_rxfilter` 运行时重发）
+
+```
+mask=0x1        downlink_ping=no   box=alive
+mask=0x7        downlink_ping=no   box=alive
+mask=0xff       downlink_ping=no   box=alive
+mask=0xffff     downlink_ping=no   box=alive
+mask=0xffffffff downlink_ping=no   box=alive
+```
+
+判据：板子 `arp_ignore=1` + 路由器 `ip neigh del 192.168.10.250` 后，从主机 ping .250
+（0/3 = 无线下行不通；3/3 = 通）。
+
+⟹ **五种掩码下下行都不通**，且板子全部存活。
+   **结论：RX 过滤器（无论布局还是掩码）不是这道闸门。**
+
+### 工具状态
+
+- `masksweep.sh`（主机侧）已能自动：换 MAC 关联 → 逐个写掩码 → 清路由器 ARP → 测下行 → 查活性。
+- 该脚本里读 `rx` 计数的 awk 引号有 bug（`rx=? -> ?`），下次顺手修。
+
+### 下一轮方向（过滤器排除后）
+
+RX 只剩下三类可能：
+1. 固件里**站点/BSS 记录**仍未被真正接受（legacy `0x12/0x13` 的**字段值**不对，而不只是长度）；
+2. 固件的 RX 需要一条我们还没发的命令（关联瞬间还没覆盖的：`0x1B/36`、`0x17/36`、`0x14/36`、`0x1C/56`）；
+3. 芯片/固件本身在这个 SKU 上就不做 STA 模式的数据 RX（可能性低，因为厂方驱动能上网）。
