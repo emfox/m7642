@@ -14134,3 +14134,31 @@ HANDSHAKE-OK；wpa_state=COMPLETED
 4. 全部不发（纯 TLV）→ RX 无效
 
 **结论：RX 的缺失不在"哪条 legacy 命令"上。**
+
+## 2026-12-02 16:2x：`no_rx_agg`（关掉 UDMA RX 聚合）—— 阴性
+
+依据（源码级真值，来自 `chips/mt7663/mt7663.c`）：
+
+```c
+.u4UdmaWlCfg_0 = (UDMA_WLCFG_0_TX_EN(1) | UDMA_WLCFG_0_RX_EN(1) |
+                  UDMA_WLCFG_0_RX_MPSZ_PAD0(1) | UDMA_WLCFG_0_1US_TIMER_EN(1))
+```
+厂方**没有** `RX_AGG_EN`，而 mt76 设了 `MT_WL_RX_AGG_EN | MT_WL_RX_AGG_LMT=32`。假设：
+数据帧被聚合缓存、管理帧不聚合 → 正好"管理帧能收、数据帧收不到"。
+
+实测（`no_rx_agg=1`，一次干净关联）：
+
+```
+HANDSHAKE-OK；wpa_state=COMPLETED
+路由器 ping .250 → 0/4；板子 rx 仍是 2；板子 ping 网关 3 发 0 收
+rx-queues: head == tail（URB 都正常回收）
+```
+
+⟹ **阴性**。RX 聚合不是闸门。
+
+### 另外两条本轮的源码级收获（都可复用）
+
+1. **RX 滤镜真值**：`common/wlan_oid.c` 里 `u4RxPacketFilter` 填的是 **NDIS 位**
+   （`DIRECTED 0x1 | MULTICAST 0x2 | ALL_MULTICAST 0x4 | BROADCAST 0x8`，`SUPPORTED` = 0x0F），
+   厂方对超范围的值直接拒发。实测 `0x0b` 也不行 ⟹ 滤镜确定不是闸门。
+2. **UDMA 配置**：我们的 `MT_UDMA_WLCFG_0` 与厂方一致（除聚合位），已可选关闭。
