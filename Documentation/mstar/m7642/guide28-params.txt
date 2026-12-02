@@ -1,0 +1,146 @@
+## 2.1.1       Qos
+    Description: Qos enable or disable WMM Qos flow control which prioritize data packet by voice, video, best effort, and background. Value: 0 (Disable) MT7668 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.2        StaHT
+    Description: Station support HT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.3        StaVHT
+    Description: Station support VHT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 MT7668 chip           support 7668           O 7663           O
+## 2.1.4        ApHT
+    Description: SoftAP support HT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.5        ApVHT
+    Description: SoftAP support VHT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O MT7668 chip           support 7663           O
+## 2.1.6        P2pGoHT
+    Description: P2P GO support HT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.7        P2pGoVHT
+    Description: P2P GO support VHT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O MT7668
+## 2.1.8        P2pGcHT
+    Description: P2P GC support HT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.9        P2pGcVHT
+    Description: P2P GC support VHT rate or not.. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.10       AmpduRx
+    Description: RX AMPDU capability. Value: 0 (Disable) 1 (Enable) MT7668 Default: 1 chip           support 766            O 7663           O
+## 2.1.11       AmpduTx
+    Description: TX AMPDU capability Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.12       AmsduInAmpduRx
+    Description: RX AMPSU in AMPDU capability. This value is invalid if AmpduRX is disable. Value: 0 (Disable) 1 (Enable) Default: 1 MT7668 chip           support 7668           O 7663           O
+## 2.1.13       AmsduInAmpduTx
+    Description: TX AMPSU in AMPDU capability. This value is invalid if AmpduTX is disable. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 766            O
+## 2.1.14       HtAmsduInAmpduRx
+    Description: HT support RX AMPSU in AMPDU capability. This value is invalid if AmpduRX or AmsduInAmpduRX is disable. Value: 0 (Disable) 1 (Enable) Default: 0 MT7668 chip           support 7668           O 7663           O
+## 2.1.15       HtAmsduInAmpduRx
+    Description: HT support TX AMPSU in AMPDU capability. This value is invalid if AmpduTX or AmsduInAmpduTX is disable. Value: 0 (Disable) 1 (Enable) Default: 0 chip           support 7668           O 7663           O
+## 2.1.16       VhtAmsduInAmpduRx
+    Description: VHT support RX AMPSU in AMPDU capability. This value is invalid if AmpduRX or AmsduInAmpduRX is disable. Value: 0 (Disable) 1 (Enable) Default: 1 - © 2017 - 2021 MediaTek Inc. MT7668 chip           support 7668           O 7663           O
+## 2.1.17       VhtAmsduInAmpduTx
+    Description: VHT support TX AMPSU in AMPDU capability. This value is invalid if AmpduTX or AmsduInAmpduTX is disable. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.18       SgiTx
+    Description: Support TX short GI packet Value: 0 (Disable) 1 (Enable) Default: 1 MT7668 chip           support 7668           O 7663           O
+## 2.1.19       SgiRx
+    Description: Support RX short GI packet Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.20       LdpcTx
+    Description: Support TX LDPC packet Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O - © 2017 - 2021 MediaTek Inc. MT7668 chip           support 7663           O
+## 2.1.21       LdpcRx
+    Description: Support RX LDPC packet Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.22       StbcTx
+    Description: Support TX STBC Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O MT7668
+## 2.1.23       StbcRx
+    Description: Support RX STBC Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.24       GfTx
+    Description: Support TX Green field mode Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.25       GfRx
+    Description: Support RX Green field mode Value: 0 (Disable) 1 (Enable) MT7668 Default: 1 chip           support 7668           O 7663           O
+## 2.1.26       StaHTBfee
+    Description: Support HT mode Beamformee. MT7668 only has one Rx beamformee hardware. If DBDC is enabled and StaHTBfee is enanled, the 5G band beamformee feature can be used but 2.4G cannot be used. If DBDC is disabled, the StaHTBfee can be enabled. MT7668 works under 2x2 Rx either 2.4G band or 5G band. Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           
+## 2.1.27       StaVHTBfee
+    Description: Support VHT mode Beamformee Value: 0 (Disable) 1 (Enable) MT7668 Default: 1
+## 2.1.28       StaVHTMuBfee
+    Description: Support VHT MU RX Beamformee Value: 0 (Disable) 1 (Enable) Default: 1 chip           support 7668           O 7663           O
+## 2.1.29       ApSco
+    Value: 0: SCN: No Secondary Channel - Description: AP secondary channel offset field. The Secondary Channel Offset field represents the osition of the secondary channel relative to the primary channel. 1: SCA: Secondary Channel Above 2: RES: Reserve 3: SCB: Secondary Channel Below Default: 0 chip           support 7668           O 7663           O MT7668
+## 2.1.30       P2pGoSco
+    Description: P2P secondary channel offset field. The Secondary Channel Offset field represents the position of the secondary channel relative to the primary channel. Value: 0: SCN: No Secondary Channel 1: SCA: Secondary Channel Above 2: RES: Reserve 3: SCB: Secondary Channel Below Default: 0 chip           support 7668           O 7663           O
+## 2.1.31       StaBw
+    Description: Setup Station mode maximum BW capability. This value limit station maximum bandwidth no matter what Sta2gBW or Sta5gBW are. Value: 0 (MAX_BW_20MHZ) 1 (MAX_BW_40MHZ) 2 (MAX_BW_80MHZ) Default: 2 chip           support 7668           O MT7668 chip           support 7663           O
+## 2.1.32       Sta2gBw
+    Description: Setup Station mode 2.4G maximum BW Value: 0 (MAX_BW_20MHZ) 1 (MAX_BW_40MHZ) Default: 0 chip           support 7668           O 7663           O
+## 2.1.33       Sta5gBw
+    Description: Setup Station mode 5G maximum BW Value: 0 (MAX_BW_20MHZ) 1 (MAX_BW_40MHZ) 2 (MAX_BW_80MHZ) Default: 2 chip           support 7668           O 7663           O MT7668
+## 2.1.34       P2p2gBw
+    Description: Setup P2P mode 2.4G maximum BW Value: 0 (MAX_BW_20MHZ) - 1 (MAX_BW_40MHZ) Default: 1 chip           support 7668           O 7663           O
+## 2.1.35       P2p5gBw
+    Description: Setup P2P mode 5G maximum BW Value: 0 (MAX_BW_20MHZ) 1 (MAX_BW_40MHZ) 2 (MAX_BW_80MHZ) Default: 2 chip           support 7668           O 7663           O MT7668
+## 2.1.36       ApChannel
+    Description: Ignore the Channel number setting by upper layer and force to use this configuration as the target channel number of AP mode Value: 0 (Honor the parameter from upper layer) Others: AP Channel Default: 0 r chip            support 7668            O 7663            O
+## 2.1.37       ApChnlDefFromCfg
+    Description: align AP bandwidth, secondary channel offset, channel center frequency segment 0/1 configuration from wifi.cfg or cfg80211 . Value: 0 (align cfg80211) 1 (align wifi.cfg) Default: 1 chip            support 7668            O 7663            O
+## 2.1.38       ApBw
+    Description: Setup softAP mode BW maximum capability. This value limit AP maximum bandwidth no matter what Sta2gBW or Sta5gBW are. Value: 0 (MAX_BW_20MHZ) 1 (MAX_BW_40MHZ) MT7668 2 (MAX_BW_80MHZ) Default: 2 chip           support 7668           O 7663           O
+## 2.1.39       Ap2gBw
+    Description: Setup softAP mode 2.4G BW Value: 0 (MAX_BW_20MHZ) 1 (MAX_BW_40MHZ) Default: 1 chip           support 7668           O 7663           O
+## 2.1.40       Ap5gBw
+    r Description: Setup softAP mode 5G BW Value: 0 (MAX_BW_20MHZ) 1 (MAX_BW_40MHZ) 2 (MAX_BW_80MHZ) Default: 2 MT7668 chip           support 7668           O 7663           O
+## 2.1.41       Nss
+    Description: Chip stream number capability. Note!!! Chip will force Nss=1 if chip ID is MT7658. Value: 0 (invalid value) 1 (1 stream) 2 (2 stream) Default: 2 chip           support 7668           O 7663           O
+## 2.1.42       MacOverride
+    Description: Indicated driver override MAC by MacAddr parameter Value: 0 (Not override) 1 (Override) Default: 0 chip           support 7668           O MT7668 chip           support 7663           O
+## 2.1.43      MacAddr
+    Description: WIFI MAC address. Address format =>                         0:0c:e7:76:68:dd Value: WIFI MAC address Default: Get from efuse. If efuse MAC address is invalid, software will random generate MAC ADDR. chip           support 7668           O 7663           O
+## 2.1.44      TpTestMode
+    Description: Enable WIFI throughput test mode. Disable                 Disable                 Keep Ps                 Disable                  Proposal for Roaming                 Online scan             mode to                 Beacon lost              future CAM and                 detection                supporting block mode changes from upper layer TpTestMode = 1          Y                  
+## 2.1.45       SigmaTestMode
+    Description: Enable WIFI throughput test mode. Disable                  Disable                 Keep Ps                 Disable                  Proposal for Roaming                  Online scan             mode to                 Beacon lost              future CAM and                 detection                supporting block mode changes from upper layer TpTestMode = 1           Y               
+## 2.1.46       DisRoaming
+    Description: Disable Roaming function. Value: 0: Roaming function is enable. 1: Roaming function is disable. Default: 0 (default enable roaming) MT7668 chip            support 7668            O 766             O
+## 2.1.47       DisBcnLostDetection
+    Description: Disable Beacon lost detection. If set TRUE(1), firmware will NOT report beacon lost event. Value: 0: Beacon Lost Detection is enable. 1: Beacon Lost Detection is disable. Default: 0 (default enable beacon lost detection) chip            support 7668            O 7663            O
+## 2.1.48       DisOnlineScan
+    Description: Disable online scan Value: 0: online scan is NOT disable. 1: online scan is disable. Default: 0 chip            support 7668            O 7663            O MT7668
+## 2.1.49       DbdcMode
+    Description: DBDC mode selection. Value: 0: non-DBDC 1: static DBDC 2: dynamic DBDC Default: 0 chip           support 7668           O 7663           X
+## 2.1.50       EfuseBufferModeCal
+    Description: efsue buffer mode enable. If enable efuse buffer mode, WIFI driver would download EEPROM_MT7668.bin to replace efuse content. Value: 0 (Disable) 1 (Enable) Default: 0 chip           support 7668           O 7663           O
+## 2.1.51       Edcca
+    Description: EDCCA enable Value: 0: disable EDCCA MT7668 1: enable EDCCA Default: 1 chip           support 7668           O 7663           O
+## 2.1.52       RegP2pIfAtProbe
+    Description: Create p2p0 (and also ap0 if ap mode is supported) interface at module probe time Value: 0: Disable 1: Enable Default: 1 chip           support 7668           O 7663           O
+## 2.1.53       Wow
+    Description: Enable WOW when USB suspend, and leave WOW when resume Value: 0: Disable 1: Enable Default: 0 chip           support 7668           O MT7668 chip           support 7663           O
+## 2.1.54       SetChip0 KeepFullPwr 0
+    Description: Keep chip full power mode (NOT enter deep sleep). Value: 0: Not keep full power. Allow chip enter sleep. 1: Keep chip full power. Disallow chip enter sleep. Default: 1 chip           support 7668           O 7663           O
+## 2.1.55       CoexModeCtrl
+    Description: Set COEX mode. Value: 0: Keep default setting. Please refer to coexistence document. 1: Force FDD mode (eFuse also need to support FDD). 2: Force TDD mode. Default: 0 chip           support 7668           O 7663           O MT7668
+## 2.1.56         FddFavorPeak
+    Description: Set FDD parameter. Value: 0: Use near-far parameter, but peak will degrade. 1: Use FDD parameter for higher peak, but has near-far issue. Default: 1 chip            support 7668            O 7663            X
+## 2.1.57         ApForwardBufferCnt
+    Description: This value limit total count of maximum forwarding packet buffer in chip. Only AP mode support packet forward. Value: Default: 128 chip            support 7668            O 7663            O
+## 2.1.58         TxBaSize
+    Description: Set HW maximum TX aggregation size. Value: 1~64 Default: 64 MT7668 chip           support 7668           O 7663 ia      O - MT7668
+## 2.1.59       ActScanFixedInterval
+    Description: The interval of each channel during active scan should be fixed or not. Value: 0: The interval of each channel during active scan is flexible 1: Fix the interval of each channel to 80ms during active scan Default: 0 chip           support 7668           O 7663           X
+## 2.1.60       ActScanExtProbeReq
+    Description: Additional Probe Request packet counts to be sent during active scan after 20ms after the first Probe Req sent Value: 0: No additional Probe Req will be sent 1: 1 additional Probe Req will be sent during active scan after the first Probe Req sent Default: 0 chip           support 7668           O 7663           X
+## 2.1.61       AdapScan/PassiveToActiveScan
+    Description: During executing Passive Scan, if AP Beacon/Probe Resp is received on a channel, automatically turn to active scan by sending Probe Req on that channel Value: 0: Disable 1: Enable MT7668 Default: 0 chip            support 7668            O 7663            O (rename to PassiveToActiveScan)
+## 2.1.62         AdapScanExtProbeReq
+    Description: During the active scan which is changed from passive scan, execute the default flexible active scan or dynamic passive scan Value: 0: This means that the active scan changed from passive scan i                                          le interval active scan 1: This means the active scan changed from passive scan is dynamic active scan which will send one Probe Req if the remaining in
+## 2.1.63         PassiveScanChTime
+    Description: During the passive scan, the stay time (ms) at passive scan channel Range: 80~220 Default: 100 chip            support 7668            O MT7668 chip           support 7663           X
+## 2.1.64       FwReplyProbResp
+    Description: At SoftAP mode, the Probe Response reply at firmware or not Value: 0: Probe Request forward to host driver, and don’t reply Probe Response at firmware 1: Probe Request handle and Probe Response reply at firmware Default: 1 chip           support 7668           O 7663           X
+## 2.1.65       FastTxMode
+    Description: The FastTxMode related to WMM param setting Value: 0: Keep BestEffort’s Transmission Opportunity (TxOP) equal to zero 1: Increase BestEffort’s Transmission Opportunity (TxOP) to enhance the network efficiency Default: 1 chip           support 7668           O 7663           X MT7668
+## 2.1.66        SpeIdxCtrl
+    Description: use to control Probe Request/Association Tx path Value: 0: WF0 1: WF1 2: duplicate 2T Default: 0 chip            support 7668            O 7663            O
+## 2.1.67        AgeNullPeriod
+    Description: Keep-alive period for sending out null frame Range: 1~255 Default: 30 chip            support 7668            O 7663            X
+## 2.1.68        CoexIsoCtrl
+    Description: Set COEX isolation Range: 1~255 Value: Unit is 5 dB (value <= 8), Unit is 1 dB (value > 8) Default: 0 MT7668 chip           support 7668           O 7663           O
+## 2.1.69       FddPerPkt
+    Description: Set FDD solution Value: 0: Legacy FDD 1: Per-packet Default: 1 chip           support 7668           O 7663           O
+## 2.1.70       Usb2DisconMode
+    Description: Set USB DP disconnect Mode Value: 0: No control of USB DP 1: USB DP pull low when usb suspend Default: 0 chip           support 7668           O 7663           X MT7668
+## 2.1.71       Usb2DisconGPIONotifyMode
+    Description: GPIO notify pin to release DP control Value: 0: Disable 1: Enable (GPIO5_PU_MASK, Active Low) Default: 0 chip           support 7668           O 7663           X
+## 2.1.72       DowngradeTxStreamHighTemp
+    Description: Force to 1 Nss if temperature was higher than the specified temperature Value: High temperature value Default: 0 chip           support 7668           O 7663           O
+## 2.1.73       DowngradeTxStreamLowTemp
+    Description: Release the 1 Nss force mode if temperature was lower than the specified temperature Value: Low temperature value Default: 0 MT7668 chip           support 7668           O 7663           O MT7668 3        iwpriv wlan0 usage This section describes parameters set using iwpriv. 3.1           Read Chip Register Description: Read chip register Format: iwpriv wlan0 driver “get_mcr _ADDR_” E
