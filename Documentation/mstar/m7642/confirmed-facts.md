@@ -14835,3 +14835,41 @@ d93b4d7b4ca94cfe4372a50f03ad84a5  ref/vendor-wifi/.../MT7663_AARCH/FW/WIFI_RAM_C
 1. 厂方 `nic_rx.c`（源码包里只给了头文件）；
 2. 找到固件的解密/加壳方式（在 ROM 或厂方下载工具里，我们都没有）；
 3. 接受现状：**TX 已完全打通，RX 卡在固件内部**。
+
+## 2026-12-02 22:4x：固件「脱壳」的完整尝试（全部失败，已定论）
+
+### 1 固件确实是**压缩**而不是简单加密（有新证据）
+
+- `chips/common/fw_dl.c` 里有 `CFG_SUPPORT_COMPRESSION_FW_OPTION`、
+  `wlanImageSectionGetCompressFwInfo()`（读 tailer 的 `u4CRC` / `u4RealSize`）；
+- `include/chips/fw_dl.h`: `TAILER_REGION_FORMAT_T { u4CRC; u4RealSize; u4BlockSize; rsv[4];
+  u4Addr; u4Len; ucFeatureSet; rsv[15] }` —— **明文 tailer 在文件尾部**（版本串也在那里）；
+- `include/nic_init_cmd_event.h`: `INIT_CMD_ID_DECOMPRESSED_WIFI_START = 0xFF`、
+  `WIFI_FW_DECOMPRESSION_FAILED` ⟹ **解压是芯片 ROM 做的**。
+- 尾部确实能读到形如 `{addr→0x00118000, len→0x0004ff80, …}` 的条目。
+
+### 2 标准压缩算法全部不匹配
+
+对整文件尝试：zlib / gzip / raw-deflate / xz / lzma-alone / bz2 / lz4-frame —— 全部失败（错误都在头几个字节）。
+按 magic 扫描：xz/lz4/zstd/7z 无；`78 9c`/`1f 8b`/`BZh` 各有几处**随机巧合**（448 KB 属于正常期望值）。
+
+⟹ MTK 私有分块压缩（tailer 里的 `u4BlockSize` 就是分块大小），算法只在 ROM 里。
+
+### 3 厂商驱动里没有解压器
+
+`wlan_mt76x3_usb.ko` 里既无 `lzma/inflate/deflate/uncompress` 符号，也无算法字符串
+⟹ 主机只是把密文按地址写进去，**ROM 负责解压**。
+
+### 4 想从 RAM 里拿明文：`0xC6`（WIFI_RAM_DUMP）也会卡死
+
+```
+echo "1048576 64" > m7642_fw_dump   →  固件不回应 → MCU 阻塞 → 板子 ssh 无响应
+```
+
+与 `0xCD`（WLAN_INFO 查询）完全一样的症状 ⟹ **这颗固件不支持这两类查询命令，勿用**。
+
+### 5 结论
+
+**固件无法脱壳**（没有 ROM 的压缩算法、也没有厂方下载工具的解压实现）⟹
+"反汇编固件找 RX 判据"这条路**彻底关闭**。
+继续推进 RX 只剩：厂方 `nic_rx.c` 源码，或换一块非 Omada 的固定 AP 做更长时间的观察。
