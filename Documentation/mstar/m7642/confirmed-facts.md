@@ -13696,3 +13696,43 @@ SDR37 rxtime=0        ← 接收空口时间  ← 关键：>0 说明射频真的
 ⟹ **下一轮第一步：先让关联稳定下来**（查为什么从 COMPLETED 掉回 SCANNING —— 很可能是 AP 的
    band steering 主动踢我们，换个新 MAC 并观察 `/tmp/*.log` 里的 deauth 原因），
    然后在**稳定关联**下重做"MIB 前后对比 + downlink"。
+
+## 2026-12-02 12:0x：AP 侧开始全面拒绝关联；5 GHz 也不是出路
+
+### 1 两台 AP 都拒绝关联
+
+新 MAC 也不行：
+
+```
+wlan0: CTRL-EVENT-SSID-TEMP-DISABLED ... auth_failures=2 reason=CONN_FAILED
+wpa_state=DISCONNECTED        （换 pin 到 80:ae:54:bd:64:4a 同样 Not connected）
+```
+
+⟹ 双频合一的 band steering 会把 2.4 GHz 客户端往 5 GHz 推，拒绝 2.4 GHz 关联；
+   反复失败之后 AP 侧状态更差。**这是当前最大的测试障碍，且在 AP 侧、我们无法从板子上解决。**
+
+### 2 5 GHz 不是出路
+
+```
+iw phy phy0 info | sed -n '/Band 2/,/Band 3/p' | grep -c '[5'
+→ count=2
+```
+
+我们的驱动虽然枚举了 Band 2，但**只有 2 个 5 GHz 频点**，实际不可用。
+
+### 3 本轮 MIB 读数（关联不稳定，仅供参考）
+
+```
+SDR3 fcs_err: 50 → 8166（噪声/坏帧在涨）
+SDR36 txtime: 有时 1998（发送在跑）
+SDR37 rxtime: 始终 0        ← 该字段在本芯片/本掩码下可能无效，不能用作判据
+```
+
+⟹ `SDR37 rxtime` 作为"射频是否在收"的判据**不可靠**（可能掩码/相位不对），
+   下一轮若要用 MIB，应先确认 SDR37 的掩码定义与它在 2.4G 相位上的有效性。
+
+### 4 结论与建议（需要用户侧动作）
+
+- **测试阻塞在 AP 侧**：请关掉 `zzz` 的 band steering，或建一个**只开 2.4 GHz 的独立 SSID**；
+  否则每轮都要赌关联能不能成。
+- RX 根因仍缺外部输入：厂方 RX 源码，或"主机在家"时的空口抓包。
