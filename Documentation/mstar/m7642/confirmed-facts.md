@@ -13754,3 +13754,32 @@ ping 192.168.10.61/.1       → 不通
    板子很可能一直好好的。
 
 ⟹ 恢复远程工作需要用户侧重连 VPN（或确认隧道服务端状态）。
+
+## 2026-12-02 12:5x：`no_5g` 生效；`zzz_24G` 被 AP 拒绝关联（`ASSOC-REJECT status 1`）
+
+### 1 2.4G-only 驱动开关验证通过
+
+```
+no_5g=Y   band2=0        ← iw phy phy0 info 里 Band 2 已经不存在
+```
+
+### 2 用户新建的 `zzz_24G`（只开 2.4 GHz）扫描到的安全配置
+
+```
+Group cipher: CCMP / Pairwise ciphers: CCMP / Authentication suites: PSK
+Capabilities: 1-PTKSA-RC 1-GTKSA-RC (0x0000)      ← 未要求 PMF
+```
+⟹ 是普通 WPA2-PSK/CCMP，我们的驱动理论上完全支持。
+
+### 3 但 AP 直接拒绝关联（换 MAC 也一样）
+
+```
+wlan0: CTRL-EVENT-ASSOC-REJECT bssid=6a:dd:b7:2d:7c:ed status_code=1   （连续 5 次）
+wpa_state=SCANNING      rx=0（扫描能成功，说明射频与驱动没问题）
+```
+
+`status_code=1` = "unspecified failure"，发生在**关联阶段**（还没进四次握手），所以**不是密码问题**。
+可能原因（都在 AP 侧，需要用户在 AP 上确认）：
+- 该 SSID 上开了 **MAC 过滤 / 客户端数量限制**；
+- AP 在反复失败后把我们加入黑名单（我们这几个 MAC：`…7c`、`…5e`、`…b2` 等都被拒）；
+- 该 SSID 绑定了我们不具备的能力要求（如强制 11ax / 强制 PMF，虽然扫描显示没有）。
