@@ -15212,3 +15212,38 @@ mstar: rx urb actual=424 entry=420 head=a401004e0601183cff0000e0320000c000...
 `rx ok` / `FILL-FAIL` 这类"解析后计数"**不能**用来判断"固件是否交付帧" ——
 解析前的静默丢弃（`mt76u_get_rx_entry_len() < 0`、`rx_check` 返回 0）完全不可见。
 要看交付，必须在 `rx_check` 之前插桩（本轮的 `mstar_rx_urb`）。
+
+## 2026-12-03 07:4x：★★ 卡死真凶找到了 —— 是我们自己在 AUTHORIZE 发的**命令风暴**
+
+### 实验（单变量，一次关联）
+
+关掉 AUTHORIZE 时的四条命令（`flat_sta_rec=0 feature_to_fw=0 pm_profile=0 keep_full_pwr=0`，
+只保留 `wmm_parms`），然后关联：
+
+```
+state=wpa_state=COMPLETED      ← 关联成功
+板子**没有卡死**（3 秒后 ssh 仍通、ping 也可执行、dmesg 正常输出 MMCDBG 行）
+```
+
+对照：这十几轮里，凡是开着这四条命令去关联，**几乎每次都在 HANDSHAKE-OK 之后立刻卡死**。
+
+⟹ **卡死是我们自己的命令风暴造成的**（`0x13`→`0x1d`→`0x05`→`0x2a`→`0x70`×3 在几毫秒内连发），
+  而厂方发这些命令是**分散在不同时刻**、并且有命令队列 + done/timeout 机制在管的。
+
+### 稳定链路上的 RX 复测（重要：这次没有卡死干扰）
+
+```
+rx0=3 → rx1=3，4 次 ping 0/4，ARP INCOMPLETE
+带数据的 URB 数 = 0
+```
+
+⟹ 即使关联**完全稳定、无卡死**，**RX 仍然是 0**。排除了"卡死导致 RX 测不到"这个可能。
+
+### 下次继续的入口（按顺序）
+
+1. **先查是哪一条命令导致卡死**：逐条加回（`feature_to_fw` → `pm_profile` → `keep_full_pwr` → `flat_sta_rec`），
+   找出元凶后改成"错开时间/只发一次"；
+2. **端点探针**（debugfs `m7642_ep_probe`，写 `"2 2048"` 测 0x82、`"4 2048"` 测 0x84）：
+   在**稳定关联**状态下确认固件是否把数据发到我们没读的 **0x82** 端点（设备有 4 个 IN 端点，
+   mt76 只用 0x84/0x85）；
+3. 注意：每次 ssh 先 `mount -t debugfs none /sys/kernel/debug`，否则 debugfs 文件不存在。

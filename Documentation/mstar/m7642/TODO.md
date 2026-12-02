@@ -1,3 +1,23 @@
+## 2026-12-03 07:4x —— ★ 恢复工作从这里开始
+
+### 已确认
+1. **卡死是我们在 AUTHORIZE 连发的 4 条命令造成**：
+   `flat_sta_rec=0 feature_to_fw=0 pm_profile=0 keep_full_pwr=0` → 关联稳定、不卡死；
+2. 稳定链路上 **RX 仍为 0**（`rx` 不涨、带数据的 URB = 0、ARP INCOMPLETE）；
+3. 设备有 **4 个 IN 端点**（0x81 中断 / 0x82 bulk / 0x84 / 0x85），**mt76 只用 0x84+0x85**，
+   厂方 HAL 的 `halRxUSBReceiveData` 用的是 "pipe 3" ⟹ **0x82 是未读端点，重点怀疑**。
+
+### 下一步（按此顺序）
+1. 用 debugfs `m7642_ep_probe`（写 `"2 2048"` / `"4 2048"`）在**稳定关联**下探 0x82；
+2. 逐条加回那 4 条命令，找出卡死元凶，改成错开/只发一次；
+3. 每次 ssh 先 `mount -t debugfs none /sys/kernel/debug`。
+
+### 常用命令
+- 推模块：`tools/host/push-kmods.sh`（自动判断 Debian/Android，并重启到新模块）
+- 进 Debian：`tools/host/boot-file.sh wifi240`（Android 状态下也能跑）
+- 冷启动：`tools/host/powercycle`（断电 10s→上电→3s→一次红外）
+- 关联：`wpa_supplicant -B -i wlan0 -c /root/wpa43.conf -Dnl80211`（`zzz`，scan_freq=2412）
+
 ## 2026-12-02 22:2x —— ★★ 最新状态（覆盖下面所有旧版本）
 
 ### 已修好并验证（TX 完全正常）
