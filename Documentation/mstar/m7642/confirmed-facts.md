@@ -14956,3 +14956,29 @@ int m7642_mcu_keep_full_pwr(struct mt7615_dev *dev)   /* 0x2a, {1,0,0,0} */
 已枚举全部 70+ 条 `(id, len, 调用函数)`，可作为 shim 的"命令覆盖核对表"：
 `0x05/0x09/0x0a/0x11/0x12/0x13/0x14/0x15/0x16/0x17/0x1b/0x1c/0x1d/0x1e/0x2a/0x30/0x5a/0xc1/0xc6/0xcd/0xfe …`
 其中我们已实现 9 条，`0x2a` 是本轮新增的第 10 条。
+
+## 2026-12-02 23:4x：★ 厂方命令的**时序**（手册没写，从 .ko 调用点还原）
+
+### 1 指南里没有时序章节
+
+`MT766x_Wi-Fi_Driver_Guide_v2.8` 的结构是：1 简介 / 2 wifi.cfg 参数(73) / 3 iwpriv /
+4 wpa_supplicant 起网 / 5 softAP / 6 P2P / 7 WoWLAN / 8 DBDC / 9 SingleSku
+—— **纯配置参考，没有驱动↔固件的时序**。
+
+### 2 时序从调用点还原
+
+```
+wlanCfgInit            -> wlanCfgParse         (0x70, 284B)   ← 驱动初始化时，一次
+wlanoidSetKeyCfg       -> wlanFeatureToFw      (0x70, 284B)   ← 配置密钥时**再推一次**
+mqmProcessBcn          -> nicQmUpdateWmmParms  (0x1d,  44B)   ← 收到 beacon/关联响应时
+mqmProcessAssocRsp     -> nicQmUpdateWmmParms  (0x1d,  44B)   ← 关联响应时
+aisFsmSteps            -> nicActivateNetwork   (0x11,  12B)   ← AIS 状态机迁移时
+aisFsmStateInit_JOIN:  bssCreateStaRecFromBssDesc → rlmSetMaxTxPwrLimit
+                       → mboxSendMsg / cnmStaRecChangeState (0x13, 136B)  ← 发起关联时
+```
+
+⟹ **`0x1d` 厂方是在"收到关联响应/beacon"时就发**，而我们放在 AUTHORIZE（四次握手之后）。
+   顺序差了一步；`wmm_early=Y` 本来就是这个时机，但它会让 `buf[41]`（SSID 长度）为 0 ——
+   需要在早发时**改用驱动里已缓存的 SSID 长度**，而不是 `vif->cfg.ssid_len`。
+⟹ **`0x70`（整份 284B 配置，含 AmpduRx/AmsduInAmpduRx/SgiRx/LdpcRx/StbcRx/Sta2gBw 等
+   固件侧 RX 能力位）在驱动初始化时发一次、配置密钥时再发一次**，我们从未发过。
