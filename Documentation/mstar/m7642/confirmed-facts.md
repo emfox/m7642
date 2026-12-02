@@ -13476,3 +13476,23 @@ echo "1 0 0x16800000" > m7642_wtbl_poke     # KEY_IDX(BIT24:23)=1, RX_KEY_VALID 
    原始字读不到；MCR 窗口不给 WTBL）—— 也已确认不可行。
 
 ⟹ 这一轮之后，RX 这条线在**没有新输入**（厂方源码/带载荷的命令流）的情况下已经很难推进。
+
+## 2026-12-02 09:3x：`0x13` STA 记录的布局**逐字段与厂方一致**（最后一块内容差异也排除了）
+
+反汇编 `cnmStaSendUpdateCmd`（`0x13`/136 的构建函数）看到它对命令缓冲的写入偏移是：
+
+```
+1, 4, 8, 10, 12, 13, 14, 16, 18, 19, 20, 21, 22, 32, 34, 36, 40, 42, 44, 48, 49, 50, 51,
+56, 60, 62, 64, 66, 69, 74 …
+```
+
+与我们 `struct m7642_sta_rec`（见 [refs/vendor-sta-record.md](refs/vendor-sta-record.md)）**完全对应**：
+`ucStaType@1`、`aucMacAddr@2`、`u2AssocId@8`、`u2ListenInterval@10`、`ucBssIndex@12`、
+`ucDesiredPhyTypeSet@13`、两套速率集 `@14/@16`、`ucIsQoS@18`、`ucStaState@20`、MCS `@21/@22`、
+`aucRxMcsBitmask@24`、`u2RxHighestSupportedRate@34`、`u4TxRateInfo@36`、HT cap/ext `@40/@42`、
+TxBF `@44`、`ampdu@48`、`rcpi@50`、`need_resp@51`、`wlan_idx@54`、`bmc@55` …
+
+⟹ **布局、长度、字段位置都已对齐**（`ucStaState=2`、`ucStaType=0x41`、`phy_type_set=0x13` 也对）。
+
+**这样"内容不对"这一整类原因也被排除**：`0x11/0x12/0x13/0x16` 四条 legacy 命令现在
+在长度、布局、关键取值上都与厂方一致，而 RX 仍然不通。
