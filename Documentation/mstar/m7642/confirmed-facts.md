@@ -13254,3 +13254,49 @@ netdev: RX 2 pkts / 290 B, 0 dropped, 0 mcast
 
 ⟹ **RX 对任何来源都是死的**（AP 的 ARP 应答、ICMP 应答都收不到）。
    这不是"某个上层过滤"的问题，而是**固件根本不把数据帧交上来**。
+
+## 2026-12-02 08:2x：RX 过滤器**布局**可能是关键（一次"疑似生效"的实验）
+
+### 1 主线 mt7921 的 `SET_RX_FILTER` 用的是**不同布局**
+
+同样是 68 字节，但字段完全不同：
+
+```c
+/* mt76/mt7921/mcu.c: mt7921_mcu_set_rxfilter() */
+struct { u8 rsv[4]; u8 mode; u8 rsv2[3]; __le32 fif; __le32 bit_map;
+         u8 bit_op; u8 pad[51]; }        /* mode = fif ? 1 : 2,
+                                            bit_op: BIT(0)=SET, BIT(1)=CLR */
+```
+
+而厂方头文件（`CMD_RX_PACKET_FILTER`）是 `u32 u4RxPacketFilter` 在 **+0**。
+两者尺寸相同、字段错位 ⟹ 我们之前发的命令在固件看来可能是"mode/fif/bit_map 全 0"的无意义组合。
+
+### 2 用主线布局 + `bit_map=0xFFFFFFFF, bit_op=CLR`（清掉所有丢弃位）实测
+
+```
+fmt=1, 新 MAC 关联成功（HANDSHAKE-OK），rx0=3
+随后 5 次单播 ping → **板子卡死**（eth0 能 ping、22 超时）
+```
+
+两种解释（下一轮区分）：
+1. **过滤器真的生效了**，于是我们开始收到**全信道**所有帧（bit_map 全清 = 什么都收），
+   USB RX 路径被淹没 → 内核卡死；
+2. 该布局对固件非法 → 卡死。
+
+### 3 下一轮（明确、低风险）
+
+用**窄掩码**逐步试（每次只改一个 bit，测完立刻检查 ssh 是否还活着）：
+
+```
+rx_filter_fmt=1
+rx_filter_mask=0x1   → 0x3 → 0x7 → …（每次关联一次，看 rx 计数是否开始增长）
+```
+
+若某个掩码让 `rx` 计数开始增长而板子不卡，就证明"布局对了、只是掩码太宽"，
+再逐步缩到"只收本 BSS 的数据帧"。
+
+### 4 提醒
+
+- 主机已不在家（WireGuard 远程），**空口抓包不可用**；所有判据只能来自板子自身与路由器计数。
+- `/local/m7642-extra-opts` 目前不存在（恢复时没写成功），模块用代码默认值：
+  `vendor_bss=Y flat_sta_rec=Y rx_filter=Y rx_filter_fmt=0 dbg=N`。
