@@ -13812,3 +13812,37 @@ HT capabilities (有) / VHT capabilities (0x33c17992，2.4G 上也有) / RM enab
 最像 **AP 侧的 band steering / 客户端策略**在起作用（它经常就是用一个含糊的 status 1 把人推开）。
 需要在 AP 上确认：band steering 是否真的关掉、该 SSID 是否开了 MAC 过滤或客户端上限、
 以及用手机连 `zzz_24G` 是否正常。
+
+## 2026-12-02 13:1x：★★ 关联被拒的真凶是**我自己加的 `no_5g`**；`zzz_24G` 现在关联成功
+
+### 1 单变量对照（决定性）
+
+| 配置 | 关联 `zzz_24G` |
+|---|---|
+| `no_5g=1`（wiphy 里去掉 5 GHz，`band2=0`）| **`ASSOC-REJECT status_code=1`**（换 MAC 也一样）|
+| `no_5g=0`（保留 5 GHz 频段）| **`Associated with 6a:dd:b7:2d:7c:ed` + `Key negotiation completed`**，`wpa_state=COMPLETED` |
+
+⟹ 去掉 5 GHz 频段后，驱动生成的关联请求被 AP 判为无效（`status 1`）。
+   **`no_5g` 必须保持关闭**（默认就是关，之前的 marker 里写 `no_5g=1` 是我引入的坑）。
+
+### 2 现在有了**稳定**的 2.4G 链路
+
+用户新建的 `zzz_24G`（AP 侧独立 2.4G SSID）在正常驱动配置下关联稳定（`COMPLETED` 前后不变），
+不再需要每次换 MAC —— band steering 那条线到此结束。
+
+### 3 但 RX 仍然是死的（在稳定链路上测）
+
+```
+下行动作：路由器清 192.168.10.250 邻居 + ping -c6 .250
+结果：0/6；板子 rx: 2 → 2；wpa_state 前后都是 COMPLETED
+MIB：SDR3 fcs_err 87→12、SDR9 busy 6→7131（被 mac_work 周期性清零，跨窗口比较不可靠）
+     SDR37 rxtime 恒 0（该字段不可用）
+```
+
+⟹ 关联稳定后 RX 依旧为零，问题**不在关联、不在 band steering**，而在固件的数据 RX。
+
+### 4 下一步（在稳定链路上重做之前做不成的实验）
+
+1. `m7642_rxfilter` 扫掩码（现在链路稳定，差异才可信）；
+2. `activate_bmc=127`（0x11 的 BMC 索引，需 `vendor_bss=1`）；
+3. 若仍不行，用 `m7642_mib` 在**紧邻事件前后立即采样**（绕开 mac_work 的清零）。
