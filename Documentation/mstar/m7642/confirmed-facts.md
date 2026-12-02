@@ -14476,3 +14476,38 @@ DA:01:00:5e:00:00:fb ← SA:b8:ab:62:09:23:7c              电视的 mDNS 组播
 00 SSID | 01 rates | 32 ext-rates | 21 power-cap | 30 RSN | 2d HT-cap(26B)
 7f ext-cap(11B) | 46 RM-enabled(5B) | 3b supported-op-classes(21B) | dd WMM
 ```
+
+## 2026-12-02 20:1x：★ 同一 BSS 的最终 A/B（厂方驱动 vs 我们）
+
+```
+Android 厂方驱动 → 连 68:dd:b7:dd:7c:ed（**正是拒绝我们的那台 BSS**）
+                   数据流正常，-50 ~ -63 dBm，抓到它的 Data 帧（KeyID 0/1）
+我们的 mt76 驱动 → 同一 BSS、同一位置、同一时刻 → ASSOC-REJECT status_code=1
+```
+
+⟹ **结论确定**：AP 接受厂方驱动的关联、拒绝我们的。
+   与硬件、天线、距离、信道、band steering（用户已关）都无关 ——
+   **差异在我们生成的 Association Request 内容**。
+
+### 抓"厂方关联请求"的尝试（未成功）
+
+多次尝试强制 Android / 主机重连并抓包，都没抓到 `Assoc Request/Response` 帧：
+
+```
+非 Data 帧只有：Beacon(zzz)、Probe Response(5G)、Action(RM, category 5)
+```
+
+推测：关联请求是 1 Mb/s DSSS 短前导的管理帧，这张 Intel 卡的 monitor 模式对这类帧的
+接收/解码不稳定（同一张卡能收到 Android 的 Data 帧，-50 dBm）。
+
+### 我们那份请求（`dbg` 已能打印，见 17:3x）
+
+```
+00 SSID | 01 rates | 32 ext-rates | 21 power-cap | 30 RSN | 2d HT-cap(26B)
+7f ext-cap(11B) | 46 RM-enabled(5B) | 3b supported-op-classes(21B) | dd WMM
+```
+
+值得怀疑的点（下一个实验按此顺序裁）：
+1. `46 RM enabled capabilities`（11k）—— 如果 AP 未启用 11k，某些固件会拒绝；
+2. `3b Supported Operating Classes`（21 字节）；
+3. `2d HT capabilities` 里的 40 MHz / STBC 位组合。
