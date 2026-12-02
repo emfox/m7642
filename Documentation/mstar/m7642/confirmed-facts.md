@@ -15032,3 +15032,23 @@ DbdcMode 0   Wow 1  WowEnable 1   HybridBaSize 64  HybridTh -65
 
 `wlanFeatureToFw()` 的写入都是**栈偏移**（112/113/114/188/192/194/228/232/2760/2796/37），
 需要先把栈布局映射到 284 字节的载荷上 —— 这是一项独立的反汇编工作（数小时量级）。
+
+## 2026-12-03 00:5x：★ 那份付费包**不能编译**（源码被裁剪了 90 个文件）
+
+```
+Makefile 需要对象文件 : 103
+包里实际存在的 .c     :  13
+缺失                  :  90
+```
+
+缺失的都是核心（`ais_fsm`、`assoc`、`auth`、`bss`、`cnm`、`cmd_buf`、`gl_cfg80211`、`gl_kal`…），
+对应目录 **`os/`、`nic/`、`mgmt/`、`hif/` 全部缺失** —— 而 `README.md` 的目录树里明明写着 `os/linux/`。
+
+⟹ 结论：**这份包无法构建厂方驱动**（README 描述的是原始完整树，卖家只给了 `chips/`、`common/`、
+`include/` 三块 + 固件 + 配置 + 文档）。
+   ⟹ "把厂方驱动编进我们的内核做对照"这条路，**用这份包走不通**。
+
+### 需要的话，只能再找
+
+- 完整的 MT7663 Linux 驱动树（`os/linux` + `nic` + `mgmt` + `hif`）；
+- 或 MediaTek 官方 SDK/porting kit。
