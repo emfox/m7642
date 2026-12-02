@@ -14117,3 +14117,20 @@ HANDSHAKE-OK；Associated with 80:ae:54:bd:64:4a
 | legacy 命令 | `0x11`（有害）、`0x12`（单独发不卡但无效）、`0x13`、`0x16`、`0x1C`、`0x1D`、`0x09`、`0x0A`、`0x07` |
 | 传输层 | 端点 0..5、队列 AC/PSD、Q_IDX、加密软/硬、速率 |
 | WTBL 真值读取 | `mcr`（地址别名）、`get_wtbl`（全零）、字面量池（运行时计算）都未取到 |
+
+## 2026-12-02 15:4x：最后一组组合（只发 `0x16` + `0x13`）—— 阴性
+
+```
+HANDSHAKE-OK；wpa_state=COMPLETED
+0x13 (UPDATE_STA_RECORD) sent=3、0x16 (PM_BSS_CONNECTED) sent=3、ordered send timeout=0
+路由器 ping .250 → 0/4；板子 rx=2（不动）
+板子 ping 网关 → 3 发 0 收（这是 RX 死的必然结果，TX 本身仍可用）
+```
+
+⟹ 至此 **legacy 命令的四种组合** 都测过：
+1. `0x11+0x12+0x13+0x16`（vendor_bss+flat_sta_rec）→ 卡固件（0x11 有害）
+2. `0x12` 单独（no_bss11）→ 不卡，但 RX 无效
+3. `0x13+0x16`（本轮）→ 不卡，但 RX 无效
+4. 全部不发（纯 TLV）→ RX 无效
+
+**结论：RX 的缺失不在"哪条 legacy 命令"上。**
