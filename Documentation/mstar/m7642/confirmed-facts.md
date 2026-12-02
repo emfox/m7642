@@ -14638,3 +14638,43 @@ TX 计数：submit 32 done 17 —— **15 个帧提交后从未完成**（再发
 
 - 先解决 TX 的"提交后不完成"（15 帧）：这是我们能在热点上稳定复现的、可控的实验环境；
 - 再查 RX：在同一条链路上做 `m7642_mib` / `rx-queues` 对照。
+
+## 2026-12-02 21:2x：★★ 找到并修好了一个真实的 TX 卡死 bug（组播帧），单播仍卡在 q2
+
+### 1 实现上游那条补丁：组播帧不要向主机要 TX 状态
+
+`mt7615_mac_write_txwi()` 原来**无条件**设置 `MT_TXD5_TX_STATUS_HOST`（组播也一样）。
+上游补丁 `mt7615: skip MT_TXD5_TX_STATUS_HOST for MT7663 group frames` 正是为此：
+组播帧可能一直等到下一个 DTIM，把固件队列**永久堵死**。
+新增参数 `status_group`（默认 1）：组播帧只带 PID、不要 host TX 状态。
+
+### 2 效果（手机热点上实测，同一环境可复现）
+
+```
+修前：submit 32 done 17   q2 head=20 tail=5 queued=15   ← 15 个组播帧永久卡住
+修后：submit 9  done 9    → 5 个广播 ping → submit 12 done 12，q2 queued=0  ✅
+```
+
+**组播/广播帧现在全部完成，队列不再被堵死。** 这是本轮最实的进展。
+
+### 3 但单播帧仍然卡在同一个队列
+
+用静态 ARP（绕过 RX 才能做的 ARP 解析）直接发单播 ICMP：
+
+```
+ip neigh replace 10.164.71.56 lladdr ee:4a:d0:66:98:e6 dev wlan0 nud permanent
+ping -I wlan0 -c4 10.164.71.56      → 0/4
+submit 26 done 25 → submit 31 done 25     （5 个提交后不完成）
+q2 head=11 tail=5 queued=6                ← 单播 ICMP 卡在 q2
+STUCK len=124 qid=2 a3=ee:4a:d0:66:98:e6  ← 就是这些 ICMP
+```
+
+⟹ **q2 这条 AC 队列对单播帧仍然不工作**（组播已修好）。
+   下一步很明确：查 q2 对应的硬件队列映射/使能（`qid = wmm_idx*4 + ac`，q2 = wmm0 的 VI？），
+   以及固件是否服务这个硬件队列。
+
+### 4 RX 依旧为零
+
+```
+rx 计数 1~3，ARP 不解析（即使静态 ARP 也收不到回包）
+```
