@@ -15009,3 +15009,26 @@ TX 也随之正常：`submit 10 done 10`，**所有队列 queued=0（无卡死�
 
 `0x70`(284B 配置，含 RX 能力位)、`0x1e`(U-APSD)、`0x1f`/`0x20`(AMPDU/ADDBA)、
 `0xc1`(组播表)、`0x58`(挂起通知)、`0x0f`(域信息)。
+
+## 2026-12-03 00:4x：★★ 包里有厂方真实配置 `wifi_mt7663.cfg`（已存入 refs/）
+
+`MT7663_AARCH/wifi_mt7663.cfg`（92 行，60+ 项），关键值：
+
+```
+LdpcRx 1   GfTx 0  GfRx 0   Sta2gBw 1  StaBw 2  Nss 2
+RxMaxMpduLen 1   RxNapi 1   AdvPws 0   EapolOffload 0
+SetChip0 KeepFullPwr 0        ← 厂方真实配置是 **0**（允许休眠）
+DbdcMode 0   Wow 1  WowEnable 1   HybridBaSize 64  HybridTh -65
+```
+
+### 两个直接结论
+
+1. **`KeepFullPwr` 不是 RX 的闸门** —— 厂方自己配 0（允许芯片休眠）却能正常收发。
+   我们发 `0x2a {1,0,0,0}`（保持全功率）是"更保险"的方向，但显然不是缺失项。
+2. 注意 `GfTx 0 / GfRx 0`（Greenfield 关闭）、`Sta2gBw 1`（2.4G 40MHz）——
+   我们驱动可能在能力上报上与厂方不同，但这属于"能力差异"，不是"数据帧不交付"。
+
+### `0x70` 载荷布局尚未解开
+
+`wlanFeatureToFw()` 的写入都是**栈偏移**（112/113/114/188/192/194/228/232/2760/2796/37），
+需要先把栈布局映射到 284 字节的载荷上 —— 这是一项独立的反汇编工作（数小时量级）。
