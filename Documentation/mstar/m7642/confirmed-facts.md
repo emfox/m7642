@@ -14291,3 +14291,36 @@ dbg=Y，rfcr=0xce70b（与厂方逐位一致），HANDSHAKE-OK，wpa_state=COMPL
 legacy 记录已发），而固件仍不转发数据帧。
 ⟹ 剩下的只可能是**固件内部某条我们没触发/没配置的判据**，而它不可观测：
    WTBL 读不到（0x820e0000 窗口全零）、`get_wtbl` 全零、`dbgLevel` 只给 id/len。
+
+## 2026-12-02 17:3x：fullmac 推论 → "不要主机写 WTBL 密钥" 实验（阴性，但确认了固件自己装密钥）
+
+### 1 我们的芯片是 MT7663，指南是 MT766x 家族手册
+
+- 芯片：**MT7663**（USB `0e8d:7663`，内核 `mt7615`/`mt7663u`）
+- 指南封面写 "MT7668 Wi-Fi Driver Guide v2.7"，文件名 v2.8；参数表每项都列 `7668`/`7663` 两列，均标 `O`
+- 我们分析的 `wlan_mt76x3_usb.ko` **是从这台电视里提取的**，就是同一套代码
+
+### 2 架构差异（指南里的关键句）
+
+> 7668 driver is **fullmac** driver with cfg80211 … KAL … RX packet indication
+
+- 厂方 = **fullmac**：固件管关联/收发/**WTBL**，主机只发命令（`0x12/0x13/0x16`、密钥 `0x07`）和搬数据
+- mt76 = **softmac**：主机直接写 WTBL 寄存器（表项 + 密钥材料）
+
+推论：我们在替 fullmac 固件写它自己维护的 WTBL，可能互相打架。
+
+### 3 实验：`no_wtbl_key=1`（主机不写 WTBL 密钥，只发 `0x07`）
+
+```
+wtbl_key=Y  rfcr=0xce70b
+HANDSHAKE-OK   ← 四次握手照样成功！
+wpa_state=COMPLETED
+路由器 ping .250 → 0/4；rx 仍 = 2
+```
+
+两个结论：
+1. **固件确实能自己装密钥**（仅凭 `0x07` 命令就完成握手）—— fullmac 行为得到确认；
+2. 但 **RX 依然不通** ⟹ "主机写 WTBL 与固件冲突"也不是 RX 的原因。
+
+（此前 `dbg=1` 的测量已证明：下行期间 `FILL-FAIL=0`、`rx ok=14`（只有 beacon），
+ 即**数据帧根本没到主机**，不是格式/解析问题。）
