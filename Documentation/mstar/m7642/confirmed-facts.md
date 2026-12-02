@@ -14162,3 +14162,32 @@ rx-queues: head == tail（URB 都正常回收）
    （`DIRECTED 0x1 | MULTICAST 0x2 | ALL_MULTICAST 0x4 | BROADCAST 0x8`，`SUPPORTED` = 0x0F），
    厂方对超范围的值直接拒发。实测 `0x0b` 也不行 ⟹ 滤镜确定不是闸门。
 2. **UDMA 配置**：我们的 `MT_UDMA_WLCFG_0` 与厂方一致（除聚合位），已可选关闭。
+
+## 2026-12-02 16:4x：★ "全部配置一起开" —— 仍然阴性（用户提出的组合假设已排除）
+
+按用户建议，把所有**已核对为真值**的配置一次性全部启用（不是单独测）：
+
+```
+marker: vendor_uni=0 prefer_offload_fw=0 mixed_uni=0 no_rx_agg=1
+        vendor_bss=1 no_bss11=1 flat_sta_rec=1
+        rx_filter=1 rx_filter_mask=0x0b rx_filter_fmt=0 mcu_key=1
+实测参数: mask=0x0b agg=Y vbss=Y no11=Y flat=Y key=Y
+```
+
+一次干净关联后：
+
+```
+HANDSHAKE-OK；wpa_state=COMPLETED
+命令全部发出：0x12=1、0x13=3、0x16=3、0x0A=2、0x07=2
+路由器 ping .250 → 0/4；板子 rx = 2（不动）；板子 ping 网关 3 发 0 收
+```
+
+⟹ **"组合/全开"假设也排除了**。即：
+- 滤镜值（0x0b，源码真值）、
+- 聚合关闭（厂方真值）、
+- BSS 记录 0x12、STA 记录 0x13、PM 0x16、密钥 0x07 全部就位、
+- 且不触发有害的 0x11
+
+—— 全部同时成立时，固件**仍然不把数据帧交给主机**。
+
+这是目前最强的阴性结论：**主机侧"能配的都配对了"依然无效，闸门在固件内部逻辑。**
