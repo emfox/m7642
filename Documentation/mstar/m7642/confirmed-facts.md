@@ -14030,3 +14030,41 @@ addr = MT_WTBL_BASE(dev) + wcid * 0x100 + word * 4      /* MT_WTBL_BASE = 0x820d
 
 - `setCAM`：可写 CAM/WTBL 条目（厂方 rt2x00 风格的调试口），可能直接给出写法的权威格式；
 - `efuse_dump` / `get_txpwr_tbl`：可用于核对射频配置。
+
+## 2026-12-02 14:4x：WTBL 真值的两条路都没走通（但把下一步定位了）
+
+### 1 `mcr` 读有地址别名/限制
+
+```
+0x820d0000 → 0x0467c033
+0x820d8000 → 0x0467c033   ← 与上面同值
+0x820d9000 → 0x00000000
+```
+
+`0x820d8000` 与 `0x820d0000` 返回同一组值 ⟹ 该 procfs 接口**对地址做了别名/掩码处理**
+（或只允许特定窗口），不能直接用来 dump WTBL。
+
+### 2 `get_wtbl` 自己也是全零
+
+`iwpriv wlan0 driver "get_wtbl N"`（N=0,1,2）全部返回 `Addr=00:00:00:00:00:00 / KID:0/RKV:0` 等，
+说明厂方这个 dump 路径在这颗芯片/固件上**也读不到真值**。
+
+### 3 静态：WTBL 基址是 `.rodata` 里的常量
+
+反汇编里没有 `0x820d....` 立即数，`secPrivacyDumpWTBL` 等函数通过 `ldr x22, <literal>`
+从字面量池取地址 ⟹ 需要**读那些字面量的内容**才能拿到 WTBL 的确切基址与访问方式。
+
+### 4 下一步（机械但明确）
+
+1. 解析 `secPrivacyDumpWTBL` / `priv_driver_get_wtbl_info` 附近的字面量池，取出 WTBL 基址
+   （很可能不是 0x820d0000，而是 `0x820d8000`+ 某个 offset，或需要先写 `WTBL_UPDATE` 选索引）；
+2. 用 `mcr`（或 `setCAM`）按该基址读厂方 STA 表项 → 与我们 Linux 侧 `m7642_wtbl_dump` 逐字比对；
+3. 差异即答案。
+
+### 5 本轮确认的可用能力（以后直接用）
+
+```
+Android /proc/net/wlan/mcr : echo 0xADDR > mcr; cat mcr  → "MCR (0xADDRh): 0xVALUE"
+Android /proc/net/wlan/dbgLevel : echo 0x00:0x1f > …  → 命令流进 dmesg（含 LEN）
+Android iwpriv wlan0 driver "get_wtbl N" : 可跑但全零
+```
