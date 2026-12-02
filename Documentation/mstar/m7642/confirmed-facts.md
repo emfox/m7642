@@ -15052,3 +15052,48 @@ Makefile 需要对象文件 : 103
 
 - 完整的 MT7663 Linux 驱动树（`os/linux` + `nic` + `mgmt` + `hif`）；
 - 或 MediaTek 官方 SDK/porting kit。
+
+## 2026-12-03 01:0x：★★ 厂方 C 源码里有完整协议 —— 读完 `wlan_lib.c`（159 个函数 / 19 条命令）
+
+用户提醒得对：包里那 13 个 .c **包含了协议本身**。系统性读完 `common/wlan_lib.c`（11720 行）后：
+
+### 1 初始化时序（`wlanAdapterStart`，源码可读）
+
+```
+nicpmSetDriverOwn → nicInitializeAdapter → nicInitSystemService
+→ wlanInitFeatureOption(读 wifi.cfg) → nicTxInitialize / nicRxInitialize / halHifSwInfoInit
+→ wlanWakeUpWiFi → wlanSetChipEcoInfo → wlanDownloadFW
+→ wlanCheckWifiFunc → wlanQueryNicResourceInformation → wlanSendDummyCmd
+→ wlanQueryNicCapability → wlanUpdateNicResourceInformation → wlanPrintVersion
+→ **wlanUpdateBasicConfig(0x02)** → wlanUpdateNetworkAddress → nicApplyNetworkAddress
+```
+
+### 2 三条关键命令的**源码级**规格（不再是反汇编推断）
+
+| 命令 | 函数 | 源码规格 |
+|---|---|---|
+| `0x02` | `wlanUpdateBasicConfig` | `struct CMD_BASIC_CONFIG` = 12 字节 |
+| `0x48` | `wlanLoadManufactureData` | `struct CMD_PHY_PARAM { u8 aucData[144]; }` = **144 字节 efuse** |
+| `0x70` | `wlanFeatureToFw` | `CMD_HEADER`(284) = header + 最多 4 个 `CMD_FORMAT_V1`(68) 键值对 |
+
+`0x70` 的布局用**编译期断言**验证过（拿厂方结构定义编译）：
+
+```
+sizeof(CMD_HEADER) = 284  ✓ 与实测命令长度完全一致
+offset itemNum=8, cmdBufferLen=10, buffer=12  ✓
+sizeof(CMD_FORMAT_V1) = 68 ✓
+```
+
+### 3 已实现并上机验证
+
+```
+mstar: set_phy_param (0x48) -> 0 (eeprom 19880 bytes)    ← 固件接受校准数据
+```
+
+⚠️ 静态检查抓到一个真 bug：我最初按枚举表的 `0x48 len=512` 写成 512 字节，
+而源码里 `sizeof(struct CMD_PHY_PARAM) = 144` ⟹ **已修正为 144**。
+
+### 4 现场
+
+板子在关联时又卡死（ssh 无响应），需冷启动；`boot-file.sh wifi240` 是正确入口
+（模块从 `/data/local/kmods` 加载，由 `push-kmods.sh` 维护）。
