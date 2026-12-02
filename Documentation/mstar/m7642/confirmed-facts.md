@@ -13573,3 +13573,41 @@ netdev RX = 0     ← 连 beacon 都没有了（正常情况下能收到 beacon�
 vendor_uni=0 prefer_offload_fw=0 mixed_uni=0
 ```
 （注意：Debian 的 `/` 不是 p26，必须 `mount /dev/mmcblk0p26 /mnt/p26` 后写 `/mnt/p26/local/...`）
+
+## 2026-12-02 11:1x：`MT_DMA_RCFR0` 的语义搞清楚了，但它也不是可改的闸门
+
+### 1 那些字段是**目的选择器**，不是"丢弃"
+
+搜到 mt7915（同族、更新）的 `init.c`：
+
+```c
+set = FIELD_PREP(MT_MDP_RCFR1_MCU_RX_BYPASS,   MT_MDP_TO_HIF) |
+      FIELD_PREP(MT_MDP_RCFR1_RX_DROPPED_UCAST, MT_MDP_TO_HIF) |
+      FIELD_PREP(MT_MDP_RCFR1_RX_DROPPED_MCAST, MT_MDP_TO_HIF);
+```
+而 `mt7915/regs.h: #define MT_MDP_TO_HIF 0`。
+
+⟹ 这些字段的值是"**送到哪里**"（MCU / HIF…）。mt7615 写 **2**，mt7915 写 **0**，两代编码不同。
+   所以我们上一轮"跳过写入"让寄存器回落到固件默认（很可能是送给 MCU）⟹ 实测 RX 直接变 0，**完全吻合**。
+
+### 2 两种改法都试了，都会破坏启动
+
+| 改法 | 结果 |
+|---|---|
+| `no_rcfr0=1`（跳过整段写入）| wlan0 能 up，但一直 SCANNING、RX=0（连 beacon 都没有）|
+| `rcfr0_zero=1`（把两个目的字段写成 0，学 mt7915）| WiFi 初始化失败，整机落到 Android |
+
+⟹ **`MT_DMA_RCFR0` 的这次写入（值 2）是必需的**，改它只会更糟。
+   已恢复已知可用 marker：`vendor_uni=0 prefer_offload_fw=0 mixed_uni=0`。
+
+### 3 顺带记录的两个位定义
+
+```
+mt7615/regs.h: MT_DMA_RCFR0_MCU_RX_BYPASS = BIT(21)   （单比特，不是 2 位字段）
+mt7915/regs.h: MT_MDP_TO_HIF               = 0
+```
+
+### 4 结论
+
+RX 的闸门不在 `MT_DMA_RCFR0`（也不在之前排除的那些）。**能改的寄存器/命令都已经试过**，
+剩下的只能是固件内部状态，而固件不给我们看。
