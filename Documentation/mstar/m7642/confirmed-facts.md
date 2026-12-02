@@ -13653,3 +13653,46 @@ IN 端点只有 **0x84（RX 帧）** 和 **0x85（MCU 回应）**，两个驱动
 多次 `timed out waiting for pending tx` 之后，`/sys/bus/usb/devices/1-1` **整条不见了**
 （只剩根 hub），`wlan0` 也随之消失。只有**冷启动（断电）**才会重新枚举；
 `wifi-reboot` 这种热重启不一定能恢复。
+
+## 2026-12-02 11:5x：新仪器 `m7642_mib` + 厂方 RX 丢帧原因清单
+
+### 1 确认 `STA_STATE_3 = 2`，我们的取值没错
+
+厂方 `include/nic/mac.h:341`：`#define STA_STATE_2 1` ⟹ 0-based，`STA_STATE_3 = 2`。
+厂方 RX 里的规则是 `(RX ERROR) staRec < state3 [%d] drop` —— 我们发的正是 **2**，
+不小于 state3，所以**这条规则不是原因**。
+
+### 2 厂方 RX 的丢帧原因（从 `.ko` 字符串里挖出来）
+
+```
+(RX ERROR) staRec < state3 [%d] drop
+(RSN INFO) Drop icv error
+(RSN INFO) Drop plain text during security connection
+(RSN INFO) Drop de-amsdu fail
+(RSN INFO) Drop fragmented broadcast and multicast
+(RX INFO) non-cont FragNo or PN, drop it.
+(QM TRACE) Drop the Packet for inactive Bss %u / no STA_REC / Sta[%u] not in USE
+```
+⟹ 如果密钥确实没被固件正确应用，表现就会是 `Drop icv error` —— 与"加密帧全丢、明文 beacon 正常"一致，
+   所以密钥**取值**仍是首要嫌疑（格式已验证、固件也返回 0）。
+
+### 3 新仪器：`m7642_mib`（安全；走驱动自己的寄存器读路径）
+
+```
+$ cat /sys/kernel/debug/ieee80211/phy0/mt76/m7642_mib
+SDR3  fcs_err=101     ← FCS 错误计数（GENMASK(15,0)）
+SDR9  busy=4483       ← 信道忙计数
+SDR36 txtime=1998     ← 发送空口时间
+SDR37 rxtime=0        ← 接收空口时间  ← 关键：>0 说明射频真的在收
+```
+
+首次读数（空闲 → 关联后）：`fcs_err 101 → 252`、`busy 4483 → 16610`，说明射频在收能量（含噪声）。
+
+### 4 本轮的下行测量被"掉关联"毁掉
+
+做定向测量时 `wpa_state` 变成 **SCANNING**（关联掉了），于是 downlink 0/5 无意义。
+记录到的计数器重置也说明 `mac_work` 在周期性清零 SDR9/36/37。
+
+⟹ **下一轮第一步：先让关联稳定下来**（查为什么从 COMPLETED 掉回 SCANNING —— 很可能是 AP 的
+   band steering 主动踢我们，换个新 MAC 并观察 `/tmp/*.log` 里的 deauth 原因），
+   然后在**稳定关联**下重做"MIB 前后对比 + downlink"。
