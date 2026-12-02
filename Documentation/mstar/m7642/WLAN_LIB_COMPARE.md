@@ -63,3 +63,36 @@
 1. **`0x31`（已改对号）** —— 原始 efuse，144 字节；之前发错成 `0x48`，等于固件从未收到校准；
 2. **`0x48`（512B NVRAM）** —— 数据源是 `prNvramSettings`，包里没给文件，但**可能可以从 efuse 推导**
    （`WIFI_CFG_PARAM_STRUCT` 的头部是版本号 + 功率表，mt76 的 `eeprom.data` 里可能已有一份）。
+
+## 四、`0x48`/`0x41`/`0x42`/`0x36`/`0x43` 的数据来源（重要）
+
+`struct REG_INFO`（`include/wlan_lib.h:825`）里写着：
+
+```c
+struct NEW_EFUSE_MAPPING2NVRAM *prOldEfuseMapping;   /* 由 NVRAM 数据映射而来 */
+uint8_t aucNvram[512];                               /* 512 字节 NVRAM 原始块 */
+struct WIFI_CFG_PARAM_STRUCT *prNvramSettings;       /* 它的解析视图 */
+```
+
+而 `wlanLoadManufactureData()` 里所有功率/校准命令都从 `prRegInfo->prOldEfuseMapping` 取值：
+
+```c
+kalMemCopy(&rCmdNvramSettings.rNvramSettings,
+           &prRegInfo->prNvramSettings->u2Part1OwnVersion,
+           sizeof(struct WIFI_CFG_PARAM_STRUCT));
+ASSERT(sizeof(struct WIFI_CFG_PARAM_STRUCT) == 512);
+```
+
+⟹ **这 5 条命令的数据全部来自「NVRAM 文件」（厂方的 `EEPROM_MT7663.bin` 一类），而包里没有这个文件**
+   （`FW/` 只有 `WIFI_MT7663_RAM_CODE` 和 `mt7663_patch_e2_hdr.bin`）。
+
+### 所以能做的和不能做的
+
+| 命令 | 数据来源 | 能否忠实实现 |
+|---|---|---|
+| `0x31` SET_PHY_PARAM (144B) | **芯片 efuse**（`prRegInfo->aucEFUSE`）| ✅ 能 —— 我们有 `dev->mt76.eeprom.data` |
+| `0x48` SET_NVRAM_SETTINGS (512B) | NVRAM 文件 | ❌ 文件缺失 |
+| `0x41`/`0x42`/`0x36`/`0x43` | NVRAM 文件（映射后的功率表）| ❌ 文件缺失 |
+
+**结论**：`0x31` 是唯一能忠实实现、且恰好就是"射频校准"的那条 —— 而它之前**从未真正送达**
+（命令号错发成 `0x48`）。其余 5 条要等拿到 NVRAM 文件才能做对，否则就是瞎填（不做）。
