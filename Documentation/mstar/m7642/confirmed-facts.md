@@ -15097,3 +15097,30 @@ mstar: set_phy_param (0x48) -> 0 (eeprom 19880 bytes)    ← 固件接受校准�
 
 板子在关联时又卡死（ssh 无响应），需冷启动；`boot-file.sh wifi240` 是正确入口
 （模块从 `/data/local/kmods` 加载，由 `push-kmods.sh` 维护）。
+
+## 2026-12-03 01:2x：★★ 校准(0x48)+整份配置(0x70) 都发成功，RX 依然为 0
+
+```
+state=wpa_state=COMPLETED                       ← 关联正常
+mcu send cmd=0x70 from m7642_mcu_feature_to_fw  ← 配置连发 3 包，固件接受
+（更早一次实测）mstar: set_phy_param (0x48) -> 0 (eeprom 19880 bytes)   ← 校准被接受
+rx0=2 → rx1=2，ping 网关 0/5                     ← RX 依然完全不通
+```
+
+### 到这里已经实现 13 条厂方命令（全部被固件接受）
+
+`0x02`(basic cfg, 源码规格已知) `0x05`(PM CAM) `0x07`(key) `0x09`(infra) `0x0a`(filter)
+`0x12`(BSS) `0x13`(STA rec) `0x16`(BSS connected) `0x1c`(ch priv) `0x1d`(WMM，时机+长度对齐)
+`0x2a`(keep full pwr) **`0x48`(efuse 校准)** **`0x70`(整份 wifi.cfg)**
+
+其中 `0x48`/`0x70`/`0x02` 的规格来自**厂方 C 源码**（不是反汇编推断），`0x70` 布局还做过编译期断言。
+
+### 结论
+
+**主机侧能给固件的东西已经给全了**（校准数据、整份配置、站点/BSS 记录、密钥、滤镜、WMM、功耗），
+RX 仍然是 0 ⟹ 闸门在**固件内部逻辑**，而固件是加密的（keyidx 3，entropy 7.98）。
+
+### 尚未试（期望值低）
+
+`0x0f`(域信息) `0x1e`(U-APSD) `0x1f`/`0x20`(AMPDU/ADDBA) `0xc1`(组播地址表) `0x58`(挂起通知)
+—— 它们都不是"数据帧交付"的开关，且同类已试 13 条全阴性。
