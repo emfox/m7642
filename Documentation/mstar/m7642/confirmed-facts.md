@@ -13783,3 +13783,32 @@ wpa_state=SCANNING      rx=0（扫描能成功，说明射频与驱动没问题�
 - 该 SSID 上开了 **MAC 过滤 / 客户端数量限制**；
 - AP 在反复失败后把我们加入黑名单（我们这几个 MAC：`…7c`、`…5e`、`…b2` 等都被拒）；
 - 该 SSID 绑定了我们不具备的能力要求（如强制 11ax / 强制 PMF，虽然扫描显示没有）。
+
+## 2026-12-02 13:0x：`zzz_24G` 是标准 WPA2-PSK/CCMP，但关联始终被拒（`status 1`）
+
+### 1 这个 BSS 的完整特征（扫描实读）
+
+```
+BSS 6a:dd:b7:2d:7c:ed   SSID: zzz_24G   freq: 2412 (ch1)
+capability: ESS Privacy APSD RadioMeasure (0x1811)
+RSN: Version 1 / Group CCMP / Pairwise CCMP / Authentication suites: PSK
+HT capabilities (有) / VHT capabilities (0x33c17992，2.4G 上也有) / RM enabled
+```
+
+⟹ 纯 WPA2-PSK，无 PMF 要求。**却始终 `ASSOC-REJECT status_code=1`**（换新 MAC 也一样）。
+
+### 2 本轮试过的单变量
+
+| 变量 | 结果 |
+|---|---|
+| 新 MAC（`…3b`、`…2c`）| 仍被拒 |
+| `no_5g=1`（wiphy 里去掉 5G，`band2=0`）| 仍被拒（但这条本身是有效的，保留）|
+| `activate_bmc=127` + `vendor_bss=1` | 仍被拒 |
+| `no_qos=1` | 接口直接 `INTERFACE_DISABLED`（不能这么测），已回滚 |
+
+### 3 判断
+
+`status_code=1`（unspecified failure）在**关联阶段**被拒，且两个 SSID（`zzz` 与 `zzz_24G`）都这样，
+最像 **AP 侧的 band steering / 客户端策略**在起作用（它经常就是用一个含糊的 status 1 把人推开）。
+需要在 AP 上确认：band steering 是否真的关掉、该 SSID 是否开了 MAC 过滤或客户端上限、
+以及用手机连 `zzz_24G` 是否正常。
