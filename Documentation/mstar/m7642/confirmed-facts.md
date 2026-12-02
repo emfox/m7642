@@ -13943,3 +13943,43 @@ MAC = efuse b8:ab:62:09:23:7c     配置 = /root/wpa.conf（不钉 BSSID 的 zzz
 开启后（`activate_bmc=127`）关联立刻失败，随后 ssh banner 超时、只能重启。
 累计三次（第 36 轮两次、本轮一次）⟹ **我们的 `0x11` 载荷对固件是有害的**，
 `vendor_bss` 必须保持 0（代码里 `0x11` 仍留作实验，但默认关闭）。
+
+## 2026-12-02 14:1x：上网查到的线索 + UNI 模式复测
+
+### 1 上游已知的 MT7663 问题（查到的都不是我们的 RX 症结）
+
+| 条目 | 内容 | 我们树里 |
+|---|---|---|
+| [CVE-2026-68195 / PATCH 0/3](https://ci.syzbot.org:443/patches/45bcfce3-d0aa-426b-a41b-f761a44e82da) | `PKT_TYPE_TXRX_NOTIFY` 是 mmio-only，mt7615 在 USB 上也会调用 `mt7615_mac_tx_free()` → NULL 指针 | **已有 `mt76_is_mmio()` 保护** ✓ |
+| [mt7615: replace sta_state with sta_add/sta_remove](https://android-kvm.googlesource.com/linux/+/3e3848280f7d9c3f434c6a8bf9006b41882eb2d1) | 固件需要在**创建时**就知道 AID，否则站点状态出错 | **已是 `sta_add`** ✓ |
+| [openwrt/mt76 #1015](https://github.com/openwrt/mt76/issues/1015#1) | MT7663U TX 队列尾指针冻结（TX 侧）| 与我们 RX 无关 |
+| [skip MT_TXD5_TX_STATUS_HOST for group frames](https://lists.infradead.org/pipermail/linux-mediatek/2026-August/111237.html) | 组播帧可能卡在固件队列（TX 侧）| 与我们 RX 无关 |
+| 厂方 FW v2.1 说明 | ES2.0 硬件 bug：USB 控制器 FSM 卡在 WAIT_DATA → 后续 USB 传输全挂 | 与我们的"卡死"吻合；厂方 2023 固件应已含该 workaround |
+
+⟹ **没有找到能直接解决"RX 收不到数据帧"的现成补丁**。
+
+### 2 回到 UNI 模式复测（`mixed_uni=1`：厂方 patch + 上游 `n9_v3` + V3/UNI）
+
+```
+N9 Firmware Version: 3.1.1, Build Time: 20200604161656
+wlan0: Associated with 68:dd:b7:0c:83:3b
+wlan0: WPA: Key negotiation completed [PTK=CCMP GTK=CCMP]  ← 关联与握手都成功
+ordered send timeout = 0                                     ← 固件没卡
+```
+
+但随后：
+
+```
+路由器 ping .250 → 0/4；板子 rx: 2 → 2        （下行仍死）
+wlan0 变 DOWN / iw 显示 Not connected        （链路自己掉了，无法再 up）
+```
+
+⟹ UNI 模式下**关联能成、固件不卡，但链路随后掉线且 RX 仍为零**；
+   与 legacy 模式（稳定但 RX 死）是两种不同的失败，**都没有打通数据通路**。
+
+### 3 两种模式的对比（本轮结论）
+
+| 模式 | 关联 | RX | TX | 稳定性 |
+|---|---|---|---|---|
+| legacy（厂方 `_rebb`）| ✅ 稳定 | ❌ | ✅ 已证实到达局域网 | 好（除 0x11 等有害参数）|
+| UNI（`mixed_uni`）| ✅ 一次 | ❌ | ❌ | 关联后掉线 |
