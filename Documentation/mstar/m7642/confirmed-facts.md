@@ -14911,3 +14911,48 @@ region 3: addr=0x0203d000 size=0x07b70  feature=0x07  ENCRYPT + keyidx3
 网上同类工作的结论也一致 —— [cyrozap/mediatek-wifi-re](https://github.com/cyrozap/mediatek-wifi-re#1) 只能解析 tailer/分区
 （**格式**），拿不到明文代码；[Nullcon 2025 的 MTK WiFi 固件逆向](https://confpad.io/conferences/nullcon-berlin-2025/unlock-hidden-superpowers-in-mediatek-wi-fi-chips)
 讲的也是针对 **NDS32/RISC-V** 那代核心的 ROM dump 与 XOR/AES 绕过，不是我们这颗 ARM connac。
+
+## 2026-12-02 23:1x：★ 从指南挖到一条从未发过的命令 —— `0x2a KEEP_FULL_PWR`
+
+### 1 依据（不是猜的）
+
+指南 2.1.54：
+
+```
+SetChip0 KeepFullPwr   Description: Keep chip full power mode (NOT enter deep sleep)
+  0: Allow chip enter sleep
+  1: Disallow chip enter sleep
+  Default: **1**            ← 厂方默认就"保持全功率、不许休眠"
+```
+
+反汇编 `wlanKeepFullPwr()`（@0xe688）：命令 id = **0x2a**、长度 **4**，
+载荷是栈上一个**单字节标志**（`strb w20, [x29,#48]`）+ 3 字节填充。
+
+再对照全量命令清单（本轮把所有 `wlanSendSetQueryCmd` 调用点枚举出来了，共 70+ 条），
+`0x05 nicConfigPowerSaveProfile`（PM 模式，`Param_PowerModeCAM = 0`）和 `0x2a wlanKeepFullPwr`
+**我们从来没发过**。
+
+⟹ 如果固件/芯片会进 deep sleep，**收到的数据帧会被丢、而 EAPOL 仍能透传** ——
+   这与我们"EAPOL 能收、IP 数据收不到"的现象完全吻合。
+
+### 2 已实现（默认开启）
+
+```c
+/* drivers/.../mt7615/mcu.c */
+int m7642_mcu_keep_full_pwr(struct mt7615_dev *dev)   /* 0x2a, {1,0,0,0} */
+```
+在 AUTHORIZE 时发送，打印 `mstar: keep_full_pwr (0x2a) -> <ret>`。
+
+### 3 测试尚未跑成（环境原因）
+
+- 手机热点已**自动关闭**（扫描里没有 `Xiaomi15`）；
+- Omada 的 2.4G BSS 当前也**不在板子的扫描结果里**（只看到邻居的 TP-LINK/美的等）。
+
+⟹ 需要用户重新打开热点（或让 Omada 2.4G 可见）后，再跑这一发：
+关联 → 看 `keep_full_pwr (0x2a) -> 0` → 判 `rx` / ARP 是否变化。
+
+### 4 顺带产出：厂方命令全量清单
+
+已枚举全部 70+ 条 `(id, len, 调用函数)`，可作为 shim 的"命令覆盖核对表"：
+`0x05/0x09/0x0a/0x11/0x12/0x13/0x14/0x15/0x16/0x17/0x1b/0x1c/0x1d/0x1e/0x2a/0x30/0x5a/0xc1/0xc6/0xcd/0xfe …`
+其中我们已实现 9 条，`0x2a` 是本轮新增的第 10 条。
