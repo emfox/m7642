@@ -660,3 +660,31 @@ mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/boot/our.img; 
 - 已排除：端点 0..5、WTBL 表项（1/31/127/0）、速率/带宽、TX 状态目标、TXWI 队列号、
   FRAME_TYPE 编码。
 - 结论：固件不消费单播数据帧；管理帧同路径正常。
+
+## 2026-12-02 13:4x —— 会话末状态（第 37 轮）
+
+### 已经确证的能力
+
+| 能力 | 状态 | 关键证据 |
+|---|---|---|
+| 设备启动（Debian / Android 双系统）| ✅ | 冷启动进 Debian；`boot-recovery` 写 misc 可进我们的内核 |
+| 厂方固件加载（`7663mp1827`, 2023-04-21）| ✅ | `N9 Firmware Version: 7663mp1827` |
+| 关联 + 4 次握手（PTK/GTK = CCMP）| ✅ | `Associated with…` + `Key negotiation completed`（多次）|
+| **TX（广播 + 单播）** | ✅ | 路由器 `InEchos/OutEchoReps` 计数上涨；ARP 表学到我们的 MAC |
+| **RX（数据帧）** | ❌ | netdev 累计 2 包；稳定链路上路由器 ping `.250` 为 0/6 |
+| 稳定性 | ⚠️ | 打印降噪后连续 30 ping 不卡；但**关联失败几次后固件必卡**（`ordered send timeout`）|
+
+### 当前的环境约束（本轮实测）
+
+- AP 对**同一 2.4G BSS 的关联请求反复返回 `status_code=1`**（`zzz` 与 `zzz_24G` 都是），
+  换新 MAC 也只在第 35 轮成功过一次；
+- 每次关联尝试失败后，固件很快进入 `ordered send timeout ep0x4 cmd=0x8ed` →
+  扫描 0 个 BSS → `SCAN-FAILED ret=-16`，只能**冷启动**恢复；
+- 主机不在家（只有 WireGuard），**没有空口抓包能力**。
+
+### 因此：RX 的最后一层（固件为什么不把数据帧交上来）在本环境下无法继续推进
+
+需要的三选一（都是外部输入）：
+1. 厂方 `nic_rx.c` / HAL RX 实现（源码包只给了头文件）；
+2. 厂方驱动"带载荷"的命令抓包（`dbgLevel` 只给 id/len）；
+3. 主机（或一台小机器）回到家里 2.4G 覆盖内做空口抓包，判定 AP 到底有没有把帧发给我们。
