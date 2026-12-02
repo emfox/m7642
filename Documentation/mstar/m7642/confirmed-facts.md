@@ -14191,3 +14191,47 @@ HANDSHAKE-OK；wpa_state=COMPLETED
 —— 全部同时成立时，固件**仍然不把数据帧交给主机**。
 
 这是目前最强的阴性结论：**主机侧"能配的都配对了"依然无效，闸门在固件内部逻辑。**
+
+## 2026-12-02 16:4x：★★ 拿到厂方 RX 滤镜真值并写进我们驱动 —— 完全一致，RX 仍然死
+
+### 1 先纠正一个地址错误（之前"地址别名"是我搞错了窗口）
+
+```c
+usb_sdio.c: [MT_WTBL_BASE_ADDR] = 0x820e0000     ← WTBL 在 0x820e0000
+            [MT_RMAC_BASE]      = 0x820f5000     ← RX 滤镜 MT_WF_RFCR = 0x820f5000
+```
+我之前按 0x820d0000 读，当然读不到东西。
+
+### 2 厂方真值（Android `iwpriv wlan0 driver "get_mcr 0x820f5000"`，已联网状态）
+
+```
+厂方 MT_WF_RFCR(band0) = 0x000ce70b
+     band1            = 0x00000000
+解码: DROP_STBC_MULTI|DROP_FCSFAIL|DROP_VERSION|DROP_A3_MAC|DROP_A3_BSSID|
+      DROP_A2_BSSID|DROP_CTL_RSV|DROP_CTS|DROP_RTS|DROP_OTHER_UC|DROP_OTHER_TIM
+```
+
+而我们驱动里 **`phy->rxfilter` 从未初始化（=0）**，`mt7615_bss_info_changed/config` 会把它写进
+`MT_WF_RFCR` ⟹ 等于把固件设好的滤镜覆盖成"什么都不丢"。
+（上游 `mt7615_phy_init` 有"保留固件默认值"的逻辑，我们这棵树缺这段。）
+
+### 3 新增 `rfcr` 参数并按厂方真值写入
+
+```
+marker: ... rfcr=0xce70b
+读回:  /sys/kernel/debug/ieee80211/phy0/mt76/{regidx,regval} → RFCR = 0x000ce70b   ✅ 写入成功
+```
+
+### 4 结果：仍然阴性
+
+```
+HANDSHAKE-OK；wpa_state=COMPLETED；rx=3（仅多 1 帧）
+路由器 ping .250 → 0/4；板子 ping 网关 3 发 0 收
+```
+
+⟹ **RX 滤镜寄存器现在与厂方逐位一致，RX 依然不通。滤镜彻底、确定地排除。**
+
+### 5 顺带得到的新工具
+
+既然 WTBL 基址是 **0x820e0000**，就可以用 Android 的 `get_mcr` 读厂方 STA 表项真值了
+（之前用错基址 0x820d0000 才读不到）。
