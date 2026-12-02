@@ -14704,3 +14704,39 @@ q2 (VI?)  : head=18 tail=5 queued=13       ❌ URB 提交后永不完成
    如果它实际是"AC 队列使能位图"，填 0 就可能让某些 AC 不被服务；
 2. **`0x11 BSS_ACTIVATE_CTRL`**：厂方在激活 BSS 时才启动这些队列，而我们因为"发它必卡"一直没发
    —— 若它才是队列服务的开关，就得先把它发对（BMC 索引来自 `secPrivacySeekForBcEntry`）。
+
+## 2026-12-02 21:3x：★★ 第二个 TX 修复 —— `0x1d` 的 `buf[41]` 是 **SSID 长度**，填 0 会让 AC 队列不被配置
+
+### 1 逆向确认
+
+`BSS_INFO+195` 只有两个写者，都写"长度"：
+
+```
+wlanoidSetSsid():      ldr w0,[x19] ; strb w0,[x21,#2692]   ← PARAM_SSID.u4SsidLen 的低字节
+aisFsmStateInit_JOIN(): ldrb w1,[x22,#48] ; ... strb w1,[adapter+2692]
+```
+
+而 `mqmFillAcQueParam()` 把 `BSS_INFO+195` 填进 `0x1d` 的 `buf[41]`，我们一直填 0。
+
+### 2 修复后：TX 彻底通了
+
+```
+buf[41] = vif->cfg.ssid_len
+```
+
+```
+修前：q2 head=18 tail=5 queued=13，submit 41 done 28（永远差 13）
+修后：10 个单播 + 5 个广播 → submit 13 done 13，**所有队列 queued=0**，timeouts=0 ✅
+```
+
+⟹ **TX 现在在所有 AC 上都正常完成**（组播修复 + SSID 长度修复，两个都是真实 bug）。
+
+### 3 RX 仍然为 0
+
+```
+rx 计数 0；ARP 始终 INCOMPLETE；rx-queues 的 head==tail（URB 都正常回收，但没数据帧）
+MIB：SDR9 busy 正常增长（信道忙），SDR37 rxtime 恒 0（该字段不可用）
+```
+
+EAPOL（四次握手）能收到，IP 数据收不到 ⟹ 仍然指向"固件认为端口未授权/数据帧被丢弃"。
+但厂方驱动**没有**独立的 port-secure 命令，STA 状态最大就是 `STA_STATE_3 = 2`（我们已经发 2）。
