@@ -14092,3 +14092,28 @@ HANDSHAKE-OK；0x12 sent=1；0x11 sent=0；ordered send timeout=0     ← 固件
 **每次开机后只能成功关联一次**；第二次关联（无论是否改参数）几乎必然把固件卡死
 （`ordered send timeout ep0x4 cmd=0x8ed` → 扫描 0 个 BSS）。
 所以任何实验都必须是：**冷启动 → 设参数 → 一次关联 → 立刻测量**。
+
+## 2026-12-02 15:2x：UNI 模式 + 关掉 legacy 密钥（`mcu_key=0`）→ 两个方向都不通
+
+```
+N9 Firmware Version: 3.1.1 (20200604161656)          ← 上游固件（UNI/offload 路径）
+HANDSHAKE-OK；Associated with 80:ae:54:bd:64:4a
+路由器 ping .250      → 0/4      （RX 死）
+板子 ping 网关 5 个   → 路由器 InEchos +0（TX 也没通）
+板子 netdev rx       → 2        （RX 死）
+```
+
+⟹ **UNI 模式下 RX 与 TX 都不工作**（第 8 轮那次 4222 帧 RX 属于一次性异常）。
+   而 legacy 模式至少 **TX 是通的**。
+   ⟹ 结论没变：**legacy 基线是唯一"半通"的配置**，RX 的缺失与固件模式无关。
+
+### 到目前为止 RX 的完整排除表（跨 39 轮）
+
+| 维度 | 已排除 |
+|---|---|
+| 固件模式 | legacy（`_rebb`）、UNI（`n9_v3`+V3 ops）、以及本轮"UNI + 无 legacy 密钥" |
+| 过滤器 | `0x0A`（厂方/connac 两种布局 × 5 掩码）、`MT_DMA_RCFR0`（三种取值）|
+| 密钥 | 表项位置、slot 0/1、KEY_IDX、legacy 0x07 发/不发 |
+| legacy 命令 | `0x11`（有害）、`0x12`（单独发不卡但无效）、`0x13`、`0x16`、`0x1C`、`0x1D`、`0x09`、`0x0A`、`0x07` |
+| 传输层 | 端点 0..5、队列 AC/PSD、Q_IDX、加密软/硬、速率 |
+| WTBL 真值读取 | `mcr`（地址别名）、`get_wtbl`（全零）、字面量池（运行时计算）都未取到 |
