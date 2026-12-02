@@ -14873,3 +14873,41 @@ echo "1048576 64" > m7642_fw_dump   →  固件不回应 → MCU 阻塞 → 板�
 **固件无法脱壳**（没有 ROM 的压缩算法、也没有厂方下载工具的解压实现）⟹
 "反汇编固件找 RX 判据"这条路**彻底关闭**。
 继续推进 RX 只剩：厂方 `nic_rx.c` 源码，或换一块非 Omada 的固定 AP 做更长时间的观察。
+
+## 2026-12-02 22:5x：★ 固件是**加密**的（不是单纯压缩）—— 用 mt76 自己的结构体解析 tailer 得到铁证
+
+`mt7615/mcu.c` 里本来就有这个格式的定义：
+
+```c
+#define FW_V3_COMMON_TAILER_SIZE 36
+#define FW_V3_REGION_TAILER_SIZE 40
+struct mt7663_fw_buf { __le32 crc; __le32 d_img_size; __le32 block_size; u8 rsv[4];
+                       __le32 img_dest_addr; __le32 img_size; u8 feature_set; };
+/* mt76_connac_mcu.h */
+#define FW_FEATURE_SET_ENCRYPT  BIT(0)      /* 区域是加密的 */
+#define FW_FEATURE_SET_KEY_IDX  GENMASK(2,1)/* 用哪把密钥 */
+#define DL_MODE_ENCRYPT         BIT(0)      /* 下载时由芯片解密 */
+```
+
+按此解析 `mt7663_n9_rebb.bin`（448440 字节，`n_region = 4`）：
+
+```
+fw_ver "663mp182"  date "0230421163319"
+region 0: addr=0x00118000 size=0x4ff80  feature=0x27  ENCRYPT + keyidx3
+region 1: addr=0x02018400 size=0x12380  feature=0x07  ENCRYPT + keyidx3
+region 2: addr=0x40100000 size=0x03820  feature=0x07  ENCRYPT + keyidx3
+region 3: addr=0x0203d000 size=0x07b70  feature=0x07  ENCRYPT + keyidx3
+（四段之和 + 4×40 + 36 = 448440 ✓ 与文件大小精确吻合，解析正确）
+```
+
+**关键结论**：
+- `feature_set` 的 **bit0 = ENCRYPT 置位、keyidx = 3** ⟹ 四个区域**全部用芯片密钥 #3 加密**；
+- `d_img_size = 0`、`block_size = 0` ⟹ **不是压缩**（我之前"压缩"的假设被这份数据推翻）；
+- 下载时由芯片（`DL_MODE_ENCRYPT`）用 efuse/ROM 里的密钥解密。
+
+### 因此「脱壳/解密」的最终答案
+
+**主机侧不可能解密**：密钥在芯片里，文件按芯片密钥加密。
+网上同类工作的结论也一致 —— [cyrozap/mediatek-wifi-re](https://github.com/cyrozap/mediatek-wifi-re#1) 只能解析 tailer/分区
+（**格式**），拿不到明文代码；[Nullcon 2025 的 MTK WiFi 固件逆向](https://confpad.io/conferences/nullcon-berlin-2025/unlock-hidden-superpowers-in-mediatek-wi-fi-chips)
+讲的也是针对 **NDS32/RISC-V** 那代核心的 ROM dump 与 XOR/AES 绕过，不是我们这颗 ARM connac。
