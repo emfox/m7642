@@ -13385,3 +13385,50 @@ RX 只剩下三类可能：
 1. 固件里**站点/BSS 记录**仍未被真正接受（legacy `0x12/0x13` 的**字段值**不对，而不只是长度）；
 2. 固件的 RX 需要一条我们还没发的命令（关联瞬间还没覆盖的：`0x1B/36`、`0x17/36`、`0x14/36`、`0x1C/56`）；
 3. 芯片/固件本身在这个 SKU 上就不做 STA 模式的数据 RX（可能性低，因为厂方驱动能上网）。
+
+## 2026-12-02 09:0x：★ legacy `0x12` 的真实构建函数解出来了，两个字段填错
+
+### 1 所有 legacy 命令的构建函数与长度（静态确认）
+
+| 命令 | 长度 | 构建函数 |
+|---|---|---|
+| `0x12` SET_BSS_INFO | 116 | `nicUpdateBss` |
+| `0x13` UPDATE_STA_RECORD | 136 | `cnmStaSendUpdateCmd` |
+| `0x16` PM_BSS_CONNECTED | 12 | `nicPmIndicateBssConnected` |
+| `0x17` PM_BSS_ABORT | 4 | `nicPmIndicateBssAbort` |
+| `0x1B` SCAN_CANCEL | 4 | `scnFsmMsgAbort` / `scnEventReturnChannel` |
+| `0x14` REMOVE_STA_RECORD | 4 | （`cnmTimerDoTimeOutCheck` 内联）|
+| `0x1C` CH_PRIVILEGE | 24 | `cnmChMngrRequestPrivilege` |
+
+⟹ 长度与我们用的结构体**完全一致**（进一步确认之前的 +32 是 MCU 帧头）。
+
+### 2 `nicUpdateBss` 的字段写入，逐字节对上了我们的 `CMD_SET_BSS_INFO`
+
+它把 BSS_INFO 的值写到命令缓冲（基址 = 栈 +96）的这些偏移：
+`+0..3`（bss/conn/opmode/ssidlen）、`+4..35` SSID、`+36..41` BSSID、`+42`、`+44/+46` 速率集、
+`+48` staRecIdx、`+50` 默认速率、`+52..59`（phy/auth/enc/physet/wapi/ismap/bmc/hidden）、`+64` private、
+`+90`、`+91`、`+93` —— **与我们的结构体布局一致**。
+
+**但有两个值我们填错了：**
+
+| 偏移 | 字段 | 厂方 | 我们（改前）|
+|---|---|---|---|
+| **+90** | `ucDBDCAction` | **常量 4** | 0 |
+| **+91** | `ucWmmSet` | `BSS_INFO+340` = **WMM index** | 0 |
+
+而我们的 TX 用的是 `q_idx = wmm_idx*4 + ac`（站点 = 1，即 4..7）——
+**固件被告知"WMM set 0"，而我们按 set 1 发帧**，这是一个真实的错配。
+
+### 3 已修复并推送
+
+```c
+info.wmm_set    = mvif->mt76.wmm_idx;   /* 原为 0 */
+info.dbdc_action = 4;                    /* 原为 0 */
+```
+
+### 4 本轮测试未完成
+
+推完模块后板子连续两次进入"能 ping、22 端口开、ssh 无输出"的忙死状态（两次都靠
+电源循环 + Android 中转恢复）。修复后的关联/RX 判据**还没测到**，下一轮第一件事就是重测。
+
+下一轮同样用这个办法解 `cnmStaSendUpdateCmd`（`0x13`/136）的字段值，逐项与我们的扁平记录对齐。
