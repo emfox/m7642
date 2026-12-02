@@ -14511,3 +14511,36 @@ Android 厂方驱动 → 连 68:dd:b7:dd:7c:ed（**正是拒绝我们的那台 B
 1. `46 RM enabled capabilities`（11k）—— 如果 AP 未启用 11k，某些固件会拒绝；
 2. `3b Supported Operating Classes`（21 字节）；
 3. `2d HT capabilities` 里的 40 MHz / STBC 位组合。
+
+## 2026-12-02 20:2x：纠正 + 新 MAC 复测（健康状态）
+
+### 1 纠正：capability 字段其实正常
+
+我的插桩用 `capab=%02x%02x` 按字节顺序打印，读出的 `3114` 实际是 **`0x0431`**：
+```
+bit4 Privacy | bit5 ShortPreamble | bit10 ShortSlotTime   ← 标准 STA 能力
+```
+（之前怀疑的 CF-Poll/RadioMeasurement 是我看错字节序。）同理 IE 列表也正常。
+
+### 2 全新 MAC + 健康固件（timeouts=0）→ 仍被拒
+
+```
+MAC b8:ab:62:09:23:9d（全新）
+wlan0: CTRL-EVENT-ASSOC-REJECT bssid=68:dd:b7:dd:7c:ed status_code=1
+ordered send timeout = 0
+```
+
+⟹ 不是"AP 记住了旧 MAC"。**AP 就是拒绝我们这份关联请求**，与 MAC 无关。
+
+### 3 已排除
+
+- 距离/信道/band steering（用户已关）/固件卡死（scan_freq 解决）/旧 MAC 记忆/请求里的 capability 与 IE 异常。
+- 同一 BSS 上，**Android 厂方驱动可以正常关联并收发**（-50~-63 dBm）。
+
+### 4 与 AP 型号相关的线索
+
+AP = **TP-Link TL-XAP3007GC**（Omada，WiFi 6）。这类 AP 的 `status 1` 常见于：
+- 无线模式限制（仅 11ax/11ac）—— 但厂方 11n 客户端能连，存疑；
+- ACL / 客户端上限；
+- AP 侧的客户端状态异常。
+⟹ **需要看 AP 日志**（Omada: 日志 → 客户端事件），或换一台 AP 交叉验证。
