@@ -13896,3 +13896,25 @@ wlan0: CTRL-EVENT-ASSOC-REJECT bssid=6a:dd:b7:2d:7c:ed status_code=1
 ```
 
 ⟹ 现在做一次实验的代价是"一次冷启动（约 4 分钟）"，而且失败即卡。
+
+## 2026-12-02 14:0x：为什么"换 MAC 但同 IP"不会改变关联结果 + 一个可疑点的排除
+
+### 1 关联阶段 AP 看不到 IP
+802.11 的时序是 探测/认证/关联 → 四次握手 → 之后才有 IP（DHCP 或静态）。
+`ASSOC-REJECT` 发生在**关联响应**里，此时 AP 只知道我们的 MAC 与关联请求里的 IE，
+**不可能知道 IP**。所以"换 MAC 用同一个 IP"不会改变结果。
+（而且我们已换过 10 个以上 MAC，全部被拒 ⟹ "按 MAC 过滤"也基本不成立。）
+
+### 2 已排除：我们的 2.4G 关联请求里没有 VHT
+```
+iw phy phy0 info → Band 1（2.4G）: Capabilities 0x1ff / HT20-HT40 / MCS 0-15
+                    没有 VHT 段（Band 1 与 Band 2 之间无 VHT）
+```
+⟹ "在 2.4G 上带 VHT 被判非法"这条排除。
+
+### 3 剩下唯一"每次都一样"的东西：我们的关联请求本身
+候选：HT capabilities 的具体位、Supported Rates、Extended Capabilities 等。
+
+**决定性对照实验（成本很低）**：用**另一台完全不同的 AP**（例如手机热点）连一下。
+- 能连上 ⟹ 我们的关联请求没问题 ⟹ 问题在 TP-Link 这台 AP 的策略/固件；
+- 连不上 ⟹ 我们的关联请求确实有 AP 不接受的内容，再逐项裁剪（先试 `HT` 关掉）。
