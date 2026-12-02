@@ -13529,3 +13529,47 @@ mstar: ch_privilege (0x1c) -> 0     （关联时发 2 次，都被接受）
 | 速率 | fix_rate 1/2/3 |
 
 **TX 已完全打通；RX 在这些条件下从任何来源都收不到数据帧。**
+
+## 2026-12-02 10:2x–11:1x：★ 一条上游线索（`MT_DMA_RCFR0`）与它的实测证伪
+
+### 1 上游提交 daf250f8："mt7663: keep Rx filters as the default"
+
+[上游提交](https://github.com/xanmod/linux/commit/daf250f89f4c5261997b76abc13323be0dc0205e#1)（Sean Wang, 2020-05）
+在 `mt7615_init_mac_chain()` 里把对 `MT_DMA_RCFR0(chain)` 的写入改成**只在非 offload 固件时**做，
+因为那段代码设的是：
+
+```c
+FIELD_PREP(MT_DMA_RCFR0_RX_DROPPED_UCAST, 2) | FIELD_PREP(MT_DMA_RCFR0_RX_DROPPED_MCAST, 2)
+```
+
+我们的树**有**这个 `if (!mt7615_firmware_offload(dev))` 保护；但 `mt7615_firmware_offload()`
+判的是 `dev->fw_ver > V2`，而我们跑厂方 `_rebb` 时 `fw_ver = V2` ⟹ **判定为非 offload ⟹ 会写这个寄存器**。
+从名字看 `RX_DROPPED_UCAST/MCAST` 像是"把收到的单播/组播丢掉"，与"beacon 能收、数据收不到"高度吻合，
+于是加了一个专用开关 `no_rcfr0` 只跳过这一次写入（不用 `force_offload`，那会把 hw_scan 等一起改掉，
+实测 `force_offload=1` 会让 `ip link set wlan0 up` 直接 `Connection timed out`）。
+
+### 2 实测结果：假设**不成立**
+
+`no_rcfr0=1`（其余 marker 齐全）冷启动后：
+
+```
+wlan0 能 up（NO-CARRIER）；但 wpa_supplicant 一直 SCANNING，
+netdev RX = 0     ← 连 beacon 都没有了（正常情况下能收到 beacon）
+```
+
+⟹ 跳过这次写入会让 RX **更糟**，说明 `RX_DROPPED_*=2` 的含义是"**交给主机**"而不是丢弃，
+   这次写入是**必需**的。假设证伪，`no_rcfr0` 保留但默认关。
+
+### 3 顺带修掉一个会误导配置的默认值
+
+`m7642_vendor_uni` 原来默认 **true**；只要 marker 文件写得不全（漏掉 `vendor_uni=0`），
+就会走 V3/UNI 命令集 —— 那套命令这颗固件不回应（`0x4eed/0x45ed/0x46ed` 全部超时），
+`mt7615_start` 直接 `set_mac_enable -> -110`，wlan0 根本起不来。
+本轮我因此浪费了一次排查。**已把默认值改为 off**（experiment opt-in）。
+
+### 4 已知可用 marker（写在 p26 的 `/local/m7642-extra-opts`）
+
+```
+vendor_uni=0 prefer_offload_fw=0 mixed_uni=0
+```
+（注意：Debian 的 `/` 不是 p26，必须 `mount /dev/mmcblk0p26 /mnt/p26` 后写 `/mnt/p26/local/...`）
