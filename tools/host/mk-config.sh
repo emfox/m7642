@@ -193,6 +193,12 @@ if [ "${WITH_WIFI:-0}" = 1 ]; then
 	for opt in NET NETDEVICES WIRELESS WLAN PACKET UNIX INET; do
 		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
 	done
+	# Keep the wired port as the management link: once eth0 is being replaced by
+	# the upstream macb driver we need at least one known-good way in, and until
+	# then it is the only one.  (Previously this profile silently dropped
+	# MSTAR_EMAC, so eth0 vanished from the WiFi image.)
+	$SRC/scripts/config --file "$OUT/.config" --enable MSTAR_EMAC
+	$SRC/scripts/config --file "$OUT/.config" --enable MII
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_MSTAR
 	$SRC/scripts/config --file "$OUT/.config" --enable PHY_MSTAR_M7642_USB2
 	$SRC/scripts/config --file "$OUT/.config" --enable USB_EHCI_HCD
