@@ -15914,3 +15914,39 @@ rx=2                                          ← 固定 2
 紧接着的 `ping` 命令让板子卡死（ssh banner timeout），**"ping 通网关"这一步还没拿到结果**
 （但 `rx=26` 已经证明数据帧能收）。下次冷启动后需确认：
 `ping -I wlan0 192.168.10.1` 是否回包、ARP 是否解析。
+
+## 2026-12-03 18:0x：暂停（用户下班）—— 交接状态
+
+### 已确认的突破（一次，证据充分）
+
+```
+UDMA_WLCFG_1 = 0x0fffff1e（与厂方一致，RX_AGG_PKT_LMT=30）
+submit 18 done 18 → submit 29 done 29    ← 11 提交 11 完成，零滞留
+rx = 26（此前长期为 2）
+```
+
+⟹ **数据面第一次真正工作**（TX 完成 + RX 收到数据帧）。
+
+### 但"ping 通网关"尚未复现
+
+之后三次尝试：`submit` 不增长（ping 的帧没被提交）、ARP INCOMPLETE、`rx` 停在 3。
+说明**行为不稳定**，还需要：
+1. 复现突破那次的完整条件（静态邻居 + 已完成的 DMASHDL/WLCFG 改动）；
+2. A/B 归因：把 `RX_AGG_PKT_LMT`（30 vs 1）与 DMASHDL 那组分开测，确认哪一个才是关键；
+3. 找 `submit` 不增长的原因（mac80211 层未下发 vs 队列被停）。
+
+### 当前代码状态（已提交）
+
+- `dmas_vendor=1`（默认）：DMASHDL 的 Q_MAP/REFILL/PKT_MAX_SIZE 与 `WLCFG_1.RX_AGG_PKT_LMT` 全按厂方值；
+- `force_ep_idx=5`（数据走 ep9）、`no_wtbl_key=1`、`skip_wtbl_poll=1`、`no_wtbl_rates=1`、
+  `flat_sta_rec=1`（早发关）、`wmm_parms=1`、`feature_to_fw=0`、`vendor_bss=0`；
+- 新工具：只读寄存器探针 `m7642_reg_rd`（写 `"<addr> <count>"`）、端点探针 `m7642_ep_probe`。
+
+### 恢复工作时的第一步
+
+```
+tools/host/boot-file.sh wifi241          # 进 Debian
+# 关联后：
+ip neigh replace 192.168.10.1 lladdr 80:ae:54:bd:64:4a dev wlan0 nud permanent
+ping -I wlan0 -c4 192.168.10.1           # 看是否回包；同时看 m7642_txstat 的 submit/done
+```
