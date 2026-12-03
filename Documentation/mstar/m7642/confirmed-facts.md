@@ -16116,3 +16116,28 @@ wpa: repeatedly "Trying to authenticate with 80:ae:54:bd:64:4b (5180 MHz)"
 2. 验证方法：用 `iw dev wlan0 scan freq 5180` 手动扫一次，然后**立刻**用
    `iw dev wlan0 connect zzz 5180`，中间不断扫 —— 若认证成功即证明是"扫描打断"。
 3. 或者把 `wpa_supplicant` 的 `ap_scan=2`（不做主动扫描，直接连指定 BSS）。
+
+## 2026-12-03 20:3x：本轮 5G 收尾
+
+### 试过且无效
+
+- `ap_scan=2`（跳过主动扫描直连指定 BSS）：wpa_supplicant 仍停在 SCANNING，
+  `mt7615_config` **一次都没被调用**（没有 BSS 扫描缓存时它不会发起连接）✗
+- 真实 chanctx 实现：**不需要** —— mt7915 同样用 `ieee80211_emulate_*`，问题不在 chanctx 类型 ✗
+
+### 5G 的确切缺口（已钉死）
+
+mac80211 在 **5G 扫描信道 ↔ 2.4G 工作信道** 之间反复切换（`config changed=0x40` 日志成对反向出现），
+认证帧落在 2.4G 窗口里发出，AP 在 ch36 自然收不到。
+
+**真正的修法**：让连接阶段不发生"恢复工作信道"。可试：
+1. 在 `mt7615_config` 里，若 `changed & IEEE80211_CONF_CHANGE_CHANNEL` 且**当前仍在扫描**
+   （`MT76_SCANNING`），不要应用新信道（保持扫描信道）—— 需要实验确认不会破坏 2.4G；
+2. 或给 `wpa_supplicant` 提供 `freq_list=5180` + `scan_ssid=1`，让扫描只覆盖 36 信道且
+   扫描后立刻连接（减少切换窗口）；
+3. 或实现 `remain_on_channel` 语义把射频钉在 36。
+
+### 本轮总体成果
+
+- **2.4 GHz 数据面完全打通**（ping 网关/远端、TCP 全通，`submit==done`）✓ ← 主目标达成
+- 5G：修掉 `channel_band` 未初始化、5G 校准中止信道命令两个真 bug；根因定位到"扫描/信道切换时序" ✓
