@@ -15436,3 +15436,45 @@ ping 后: submit 28 done 16   (12 个未完成)
 - **若 RX 因此出现数据，则假设成立**。
 
 （本次尝试在切换后重新关联时卡死，需冷启动重跑。）
+
+## 2026-12-03 13:2x：★★★ 找到并修掉"卡死"的根因 —— MCU 等一个永远不会来的应答
+
+### 关键日志（黑匣子抓到）
+
+```
+165.051  mstar: flat sta_rec idx=1 aid=0 bss=0 qos=0 htcap=0x0 mcs0=0x0
+185.314  mstar: flat sta_rec send -> -110 (no rsp)        ← **20 秒超时**
+```
+
+⟹ `m7642_mcu_send_flat_sta_rec()` 用的是 `mt76_mcu_send_and_get_msg(..., true, ...)`，
+   **等固件的应答**，而固件**从不回应 `0x13`** ⟹ 卡 20 秒、且**持着 MCU 互斥锁** ⟹
+   任何碰驱动的进程（wpa_supplicant/iw/ip）全部阻塞 ⟹ "能 ping、ssh 无响应" ✓✓✓
+   **这就是这几十轮所有"卡死"的真相。**
+
+### 修复
+
+```c
+/* 厂方的 cnmStaSendUpdateCmd 用 fgNeedResp = FALSE */
+ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_STA_REC, &rec, sizeof(rec), false);
+```
+
+### 修复后实测（同一次关联）
+
+```
+mstar: flat sta_rec idx=1 aid=12 bss=0 qos=1 htcap=0x9ef mcs0=0xff   ← 字段全对
+（无 -110 超时）
+HANDSHAKE-OK / COMPLETED / 板子存活
+T0: submit 13 done 13
+```
+
+### 同轮修掉的第二个 bug：`0x12 BSS_INFO` 的 SSID 长度
+
+`info.ssid_len = vif->cfg.ssid_len ?: sizeof(vif->cfg.ssid)` —— 又是 **32 字节兜底**
+（`cfg.ssid_len` 常为 0）⟹ 向固件通告"SSID 长 32"的垃圾 ⟹ 固件匹配不上我们的 BSS ✗
+已改为用关联请求里缓存到的真实长度（未知则跳过发送）。
+
+### 待查
+
+`0x1d` 的 `buf[42]`（WMM set 索引）：文档说厂方对站点用 **1**，但我们的 TXWI 用
+`q_idx = wmm_idx * 4 + ac`，若 `mvif->mt76.wmm_idx == 0` 则应发 **0**。两者必须一致，
+否则 AC 队列仍不被配置（表现为 mac80211 把队列停住、`submit` 不涨）。
