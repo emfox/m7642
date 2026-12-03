@@ -16697,3 +16697,39 @@ macb 全用 `dma_alloc_coherent()` 分配描述符环 ✓ ⟹ 环的"总线地�
 **把 macb 的环分配改成线性映射页 + `virt_to_phys` + cache 维护** ✓（DMA API 是平台胶水层的问题，
 不是 macb 逻辑的问题 ✓）。这是一次**集中的、可静态审查**的改造 ✓，不必再靠黑匣子盲试 ✓。
 （顺带：`m7642_xmit_single` 也是用 `dma_alloc_coherent` 的临时绕道 ✗，改造完成后应一并删掉 ✓）
+
+## 2026-12-04 03:4x：macb 第 2 轮 —— 七张镜像的收敛
+
+| 镜像 | 与 macb1 的差别 | 黑匣子结果 |
+|---|---|---|
+| `macb1` | **spike 原样** | 走到 `/init` ✓：eth0 配置成功 ✓、`RBQP=0` ✗、`sendto EAGAIN` ✗ |
+| `macb2` | 删面包屑（含 bblog 门控）| 只到 `late_initcall` ✗ |
+| `macb3` | + `m7642_set_dma_window()` | **无 tick** ✗（写 XIU16 窗口当场上电死 ✓）|
+| `macb4` | 撤窗口 + `late_initcall` defer | 只到 `late_initcall` ✗ |
+| `macb5` | 同上 + DMA 地址测量 | —（未单独取证）|
+| `macb6` | 恢复 `m7642_bblog_ready()` 门控 + 测量 | 只到 `late_initcall` ✗ |
+| `macb7` | 再 + 显式 `msleep(3000)` | 只到 `late_initcall` ✗ |
+
+### 本轮确定的两件事
+
+1. **`m7642_set_dma_window()`（写 XIU16 的 `0x11c/0x120/0x124`）会当场把机器打死** ✓✓
+   —— `macb3` 连第一个 tick 都没有，与 spike 里那句 A/B 注释完全一致 ✓
+2. **面包屑本身不是"无害的调试"** ✓：它们写 eMMC 很慢 ✗，删掉后 probe 时序变化 ✓；
+   但**加 3 秒显式延迟也没救回来** ✗（`macb7` 同样只到 `late_initcall`）⟹
+   说明 macb1 能走到 `/init` 还有**别的原因**，尚未定位 ✗
+
+### 目标进度（对照 goal）
+
+| 里程碑 | 状态 |
+|---|---|
+| macb probe | ✅ **达成**（macb1：`probe completed` ✓）|
+| netdev 出现 | ✅ **达成**（eth0 存在且被 `/init` 配置 ✓）|
+| up + ping 通 | ❌ 未达成（`RBQP=0`、`tx_pkt=0`、`sendto EAGAIN` ✗）|
+
+### 下一步（两条，都已在文档里给出判据）
+
+- **A（主线）**：把 macb 的环分配从 `dma_alloc_coherent` 改成**线性映射页 + `virt_to_phys` + cache 维护**
+  （RULES §7 的实测结论：该 handle 在本 SoC 上不是物理地址 ✗）。这是收发不动的**已定位根因** ✓
+- **B（回归 macb1 的可达性）**：先弄清"为什么 macb1 能走到 `/init` 而清理版不能" ✗
+  —— 建议做法：在 `macb2` 的基线上**逐条**恢复 macb1 的差异（面包屑调用 / 打印 / 门控顺序），
+  一次一个，用黑匣子的 tick 有无作为判据 ✓
