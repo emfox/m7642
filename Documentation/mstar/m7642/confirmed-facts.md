@@ -15631,3 +15631,29 @@ ep 9 上**前几个帧能完成，随后又卡住**（`submit 43 done 16`）⟹ 
 数据帧现在能完成一部分（ep 9），但**空口无 ACK** ⟹ 队列很快再次堵塞 ⟹ ARP 不解析 ⟹ 单播 RX 为 0。
 下一步应聚焦"速率是否合法"：WTBL 速率写入后，读回 w5 确认 rate index/带宽是否有效，
 以及 `0x13` 里固件自选速率的依据（`u2DesiredNonHTRateSet`/HT caps 是否为固件接受）。
+
+## 2026-12-03 15:3x：本轮收尾（固定速率实验未完成 —— 关联后卡死）
+
+### 本轮净结果
+
+**修好的真 bug（4 个，全部有实测对照）**
+
+| # | Bug | 证据 |
+|---|---|---|
+| 1 | `0x13` 等一个永不来的应答（20 s + 持 MCU 锁）| 黑匣子日志 `send -> -110` |
+| 2 | WTBL 寄存器读改写在 USB 上超时（5 s 轮询）| dmesg 栈回溯 `usb_control_msg → ___mt76u_rr → mt7663u_rmw` |
+| 3 | `0x1d` 的 SSID 长度（reassoc 未命中 → 永远跳过）| `cached=0 cfg=0` → 修后 `cached=3` |
+| 4 | `0x12` 用 32 字节兜底 SSID | 同上 |
+| **5** | **数据帧走的 ep 6 固件根本不抽取** | **改 ep 9 后 3/3 完成** |
+
+**当前默认已固化**：`force_ep_idx=5`、`no_wtbl_key=1`、`skip_wtbl_poll=1`、WTBL 速率开启、
+`flat_sta_rec=1`（早发关）、`wmm_parms=1`、`feature_to_fw=0`、`vendor_bss=0`。
+
+**仍差最后一步**：帧能在 ep 9 上完成，但**空口无 ACK** ⟹ 队列再次堵塞 ⟹ ARP 不解析 ⟹ 单播不通。
+RX 侧组播数据帧已能收到（5 packets），单播仍为 0。
+
+### 下一步（明确且收敛）
+
+1. **固定速率**（`iw set bitrates legacy-2.4 6`）—— 让 TXD 带 FIX_RATE，绕开 WTBL 速率表；
+2. 读回 WTBL w5/RIUCR 确认速率字段合法（`val0=128` 存疑）；
+3. 若固定速率能让 AP 回 ACK ⟹ 就锁定"WTBL 速率无效"这个根因。
