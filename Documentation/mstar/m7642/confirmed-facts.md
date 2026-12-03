@@ -15247,3 +15247,25 @@ rx0=3 → rx1=3，4 次 ping 0/4，ARP INCOMPLETE
    在**稳定关联**状态下确认固件是否把数据发到我们没读的 **0x82** 端点（设备有 4 个 IN 端点，
    mt76 只用 0x84/0x85）；
 3. 注意：每次 ssh 先 `mount -t debugfs none /sys/kernel/debug`，否则 debugfs 文件不存在。
+
+## 2026-12-03 08:2x：★★ 卡死元凶精确到 `0x70`（CMD_ID_GET_SET_CUSTOMER_CFG）
+
+| 配置 | 关联结果 |
+|---|---|
+| 四条全关（只留 `wmm_parms`）| **稳定**：COMPLETED，板子 39 分钟未卡死 ✓ |
+| **只开 `feature_to_fw`（0x70）** | **关联时卡死**（ssh banner timeout）✗ |
+
+⟹ **`0x70` 单独就是元凶**（我们连发 4 包 284 字节）。
+
+### 为什么
+
+厂方是在 **`wlanAdapterStart()`（初始化期）** 调 `wlanFeatureToFw()` 发 `0x70`，那时**固件刚下载、BSS 还没建**；
+而我们在 **AUTHORIZE（关联完成后）** 才发 —— 时机与厂方完全不符，很可能因此把固件推进非法状态。
+
+### 处理
+
+- 默认关掉 `feature_to_fw`（marker 里写 `feature_to_fw=0`）；
+- 若要重试，应该放在**初始化期**（`mt7615_init_work`，和 `0x31` 同一位置），而不是关联后。
+
+### 其它三条（`pm_profile` / `keep_full_pwr` / `flat_sta_rec`）尚未单独验证
+下次逐条加回即可，方法同上（改运行参数 → 重新关联 → 看是否卡死）。
