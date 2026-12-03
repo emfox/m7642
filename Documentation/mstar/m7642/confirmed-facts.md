@@ -16665,3 +16665,35 @@ eth0 192.168.10.61 ✓
 - **B：把 defer 推迟到真正晚的时机**（例如等 `/init` 首次访问 eth0 时再 probe）✓
 
 板子已恢复 Android（BCB 已消费），`wifi243` 镜像与 `macb1..4` 都在 `out/` 里可随时重装 ✓。
+
+## 2026-12-04 03:3x：macb 收发不动的**精确根因**
+
+### 寄存器映射本身是对的 ✓
+
+spike 的访问器对 `off < 0x100` 用 `bp->regs + (off << 1)`，而 `bp->regs = ioremap(0x1f3a4200)` ✓
+⟹ `RBQP(0x18)` 落在 **`0x1f3a4200 + 0x30`** ✓ —— **正好符合 RULES §7 那条**
+"MStar 寄存器号不是字节偏移：`address = base + (reg << 1) - (reg & 1)`" ✓✓
+
+### 但 `RBQP` 读回 0 ✗
+
+黑匣子（macb1）：`emacreg[h00]: ISR=0 IER=00001f98 RBQP=00000000` ✗、`tx_pkt=0`、`sendto -> EAGAIN`
+
+⟹ 写进 `RBQP` 的值是 **0 或无效** ✓ ⟹ **环的 DMA 地址不对** ✗
+
+### 根因：`dma_alloc_coherent()` 的 handle 在这颗 SoC 上不是物理地址
+
+RULES §7 早已记录（2026-11-29 有线网实测）：
+
+> 该 handle 在本 SoC 上**不是** CPU 物理地址（DT 里有 DMA 地址平移）。判据是 canary：
+> `/init` 经 `/dev/mem` 往 PA 写标记，驱动经那个 VA 读回 **0**。
+> ⟹ 要给设备"物理地址"的驱动必须用**线性映射页**（`__get_free_pages` + `virt_to_phys`）
+>    + 显式 cache 维护
+
+macb 全用 `dma_alloc_coherent()` 分配描述符环 ✓ ⟹ 环的"总线地址"是错的 ✗ ⟹ MAC 从错误地址取描述符
+⟹ TX/RX 都不动 ✓✓
+
+### 所以 macb 路线剩下的工作只有一件
+
+**把 macb 的环分配改成线性映射页 + `virt_to_phys` + cache 维护** ✓（DMA API 是平台胶水层的问题，
+不是 macb 逻辑的问题 ✓）。这是一次**集中的、可静态审查**的改造 ✓，不必再靠黑匣子盲试 ✓。
+（顺带：`m7642_xmit_single` 也是用 `dma_alloc_coherent` 的临时绕道 ✗，改造完成后应一并删掉 ✓）
