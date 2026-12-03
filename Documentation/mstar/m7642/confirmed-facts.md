@@ -17042,3 +17042,27 @@ static void m7642_inval(void *va, size_t len) { dcache_inval_poc(...); }
 这类 debugfs 只有在能 ssh 时才读得到 ✗，所以下一步应该：
 1. 让 `/init` 在 **eth0 存在但 ping 不通**时也**转储 dmesg + 关键寄存器**到 p26（现在只在 eth0 缺失时转储 ✗）
 2. 或把 `RBQP`/`TBQP`/`tx_pkt`/`rx_pkt` 写进黑匣子（内核侧就能做 ✓，不依赖网络 ✓）
+
+## 2026-12-04 06:1x：第 9 轮 —— 观测代码 WIP + 一个构建坑
+
+### 构建坑（值得记）
+
+`make -C ... O=... clean` 会把 `arch/arm64/boot/dts/mstar/*.dtb` 删掉 ✓，而
+`arch/arm64/kernel/m7642-dtb.S` 用 `.incbin` 引用它 ✓ ⟹ 紧接着 `make vmlinux`
+会报 `Error: file not found: ...m7642-tcl-65s535d.dtb` ✗。
+**先 `make dtbs` 再编 vmlinux** 即可 ✓（`build-image.sh` 的 [1/4] 本来就会做，但手工迭代时容易漏 ✓）。
+
+### 观测代码（WIP，已 stash）
+
+想让 macb 每 5 秒把 `RBQP/TBQP/ISR/IER` 与 netdev 计数器写进黑匣子 ✓（不依赖网络 ✓），
+但两处静态错误还没修完就被我停下了 ✓：
+1. `m7642_readl`/`m7642_writel` 的前向声明位置要在 helper **之前**
+2. 探针末尾的插入点被 `err_disable_rxclk:` 误匹配（那是 `macb_clk_init` 的标签，`bp` 不在作用域 ✗）
+
+已 `git stash`（`stash@{0}`），树已恢复可构建 ✓，`macb17` 由**已提交状态**重新编出 ✓（md5 `9337e2bd`）。
+
+### 本轮净结论
+
+- **硬挂已解决** ✓✓（线性页替代 `dma_alloc_coherent`，两次独立验证 ✓）
+- cache 维护已加 ✓ 且不挂 ✓
+- **eth0 仍无流量** ✗ —— 下一步需要"无网络也能读出 macb 计数器"的观测手段 ✓（上面那份 WIP ✓）
