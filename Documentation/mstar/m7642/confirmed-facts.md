@@ -16639,3 +16639,29 @@ eth0 192.168.10.61 ✓
 **config 二分**：从 `probes/configs/m7642-735-emmc.config` + `--with-wifi` 的最小集合出发，
 按组加回，找出导致 `uni_add_dev` 超时的那个选项；同时把 `wifi243` 时期的旧配置尽量重建出来。
 在此之前**不要**动 eth0（`--with-macb` 会关掉 `MSTAR_EMAC` ✗，若 WiFi 又是坏的 ⟹ 完全没有管理通路 ✗）。
+
+## 2026-12-04 03:2x：macb 四条镜像的完整对照（黑匣子取证）
+
+| 镜像 | 改动 | 结果（黑匣子） |
+|---|---|---|
+| `macb1` | spike 原样（含脚手架）| **走到 `/init`** ✓：`ip: eth0 address 192.168.10.61` ✓、`emacreg: IER=00001f98` ✓、**`RBQP=00000000`** ✗、`ping: sendto -> -1, errno=11(EAGAIN)` ✗ |
+| `macb2` | 去掉脚手架（含 bblog 门控 ✗）| 只到 `late_initcall`，**无 tick** ✗（probe 在 ~1 s 就挂 ✓，正是 spike 注释说的 "blocked inside the block-device open"）|
+| `macb3` | 上一版 + **启用 `m7642_set_dma_window()`** | **连 tick 都没有** ✗ ⟹ **写 XIU16 窗口当场上电死** ✓✓（与 spike 的 A/B 注释完全一致）|
+| `macb4` | 撤掉 DMA 窗口，改用 `late_initcall` 标志做 `-EPROBE_DEFER` | 只到 `late_initcall`，**无 tick** ✗ ⟹ defer 时机**不够晚** ✗ |
+
+### 结论（都有对照 ✓）
+
+1. **macb 能 probe + 能 open + 能注册 eth0** ✓✓ —— `macb1` 里 `/init` 成功配置了地址/掩码，
+   接口存在且 UP。**目标里"probe → netdev 出现"两个里程碑已达成** ✓
+2. **收发不动** ✗ —— `RBQP=0`（RX 环基址为 0）、`tx_pkt=0`、`sendto` 返回 `EAGAIN` ✓
+3. **程序 DMA 窗口会直接搞死机器** ✗✗ —— 这是本芯片上最硬的一条边界（XIU16 写 `0x11c/0x120/0x124`）
+4. **probe 时机必须晚于块设备就绪** ✓ —— 早于它会卡在 "block-device open"
+
+### 下一步（收敛到两点）
+
+- **A：找一条安全的 DMA 窗口编程路径** —— 厂方在 `MDev_EMAC_MemInit()` 里做，但走的是 **RIU16**
+  (`0x1f204000`) 还是别处需要确认；XIU16 写会死机（已验证 ✗）。RULES §7 也记着
+  "厂商 HAL 的寄存器表处处适用" 这条教训 ✓
+- **B：把 defer 推迟到真正晚的时机**（例如等 `/init` 首次访问 eth0 时再 probe）✓
+
+板子已恢复 Android（BCB 已消费），`wifi243` 镜像与 `macb1..4` 都在 `out/` 里可随时重装 ✓。
