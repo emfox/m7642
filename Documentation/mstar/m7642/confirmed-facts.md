@@ -15316,3 +15316,48 @@ rx0=3 → rx1=3，4 次 ping 0/4，ARP INCOMPLETE
 1. 多 ping 卡死单独归因（单发 1 个不卡、多个可能卡）；
 2. `0x1d` 的 SSID 长度来源仍不稳（`vif->cfg.ssid_len` 常为 0，而 TX 这次却是干净的 11/11）；
 3. 若要重试 `0x70`/`0x13`，必须**移到厂方时机**（初始化期 / 关联状态变化时），不能在 AUTHORIZE 连发。
+
+## 2026-12-03 09:3x：`0x1d` 的 SSID 长度问题**彻底解决**（reassoc + 一个自引入 bug）
+
+### 1 根因：钩子只匹配 association，错过 reassociation
+
+原钩子条件 `(data[0] & 0xfc) == 0x00` 只匹配 **association request（subtype 0）**，
+而第二次连同一台 AP 发的是 **reassociation（subtype 2）** ⟹ 从没命中 ⟹ SSID 长度永远 0
+⟹ `0x1d` 一直被跳过 ⟹ AC 队列没配置 ⟹ q2 卡住。
+
+### 2 修复过程中我自己引入并修掉的一个 bug
+
+第一版改成 `(data[0] & 0xf0) == 0x00 || == 0x20` —— 只看 subtype **没检查 type**。
+数据帧 `data[0] = 0x08`（type=2, subtype=0），高半字节恰好是 0 ⟹ **每个数据帧都被当成关联请求**，
+缓存垃圾 SSID 长度 → 发出非法 `0x1d` → 把 MCU 搞死（板子更容易卡死）。
+
+正确条件（type 必须是管理帧 + subtype ∈ {0,2}）：
+
+```c
+if (skb->len >= 28 && (skb->data[0] & 0x0c) == 0x00 &&
+    ((skb->data[0] & 0xf0) == 0x00 || (skb->data[0] & 0xf0) == 0x20))
+```
+
+### 3 修复后实测（链路完全正确）
+
+```
+168.540  mstar: assoc-req len=144 capab=3104
+168.541  mstar: cached ssid len=3 from assoc-req        ← 缓存成功
+169.327  mstar: wmm_parms ssid: cached=3 cfg=3 → 0x1d 带长度 3 ✓
+169.701  mstar: wmm_parms ssid: cached=3 cfg=3 → AUTHORIZE 再发 ✓
+submit 11 done 11                                        ← TX 干净
+```
+
+⟹ **AC 队列现在是真的被正确配置了**（这是之前多轮"TX 卡住"的根因）。
+
+### 4 仍然：RX = 0
+
+```
+5 个 ping（经 wlan0、静态 ARP）→ 0/5，rx=2 不变；随后板子卡死
+```
+
+### 5 环境现状（重要）
+
+板子现在**一有流量就卡死**（比之前更频繁），每次实验都要 5 分钟冷启动恢复。
+下一步若继续，建议先在 `mstar_rx_urb` + `m7642_txstat` 上**抓最后一次成功状态**，
+或改用"关联后完全不发流量、只用 debugfs 观察"的方式做实验。
