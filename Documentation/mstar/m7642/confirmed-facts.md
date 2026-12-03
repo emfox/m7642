@@ -17241,3 +17241,35 @@ boot 470: 5 条 tick ✓（内核活着 25 秒+）
 
 **现在的瓶颈非常明确**：不是 macb 了 ✓，而是**"WiFi 在这个配置下起不来"** ✗ ——
 只有把 WiFi 弄起来，才能真正做到"正常启动后再观察 macb" ✓（用户提的路线 ✓）。
+
+## 2026-12-04 08:3x：第 20 轮 —— 观测链条断在 `/init`，而且我确认黑匣子看不到它
+
+### 静态读完 `init.c` 的 main 流程
+
+顺序是：`msync`（保存区）→ mount devtmpfs/proc/sysfs → **手工 mknod USB 设备节点**（`/dev/bus/usb/BBB/DDD`）
+→ `emmc_probe()` → 网络设置 → **`execl /etc/load-wifi.sh`**（第 2489 行）
+
+### 决定性事实
+
+`boot 470` 的黑匣子里 **`wifi-load:` 一条都没有** ✗ —— 而 `load-wifi.sh` 第二行就会写它 ✓
+⟹ **`/init` 在调用 `load-wifi.sh` 之前就停住了** ✗✓
+
+而更关键的是：`/init` 自己的诊断走的是 **`/dev/kmsg`/`kmsg()`** ✓，
+**黑匣子只记录它自己的 `m7642_bb_log()`** ✗ ⟹ **`/init` 的报错在黑匣子里根本看不到** ✗✓
+（要看到它，得靠 `LOG_PA` 的 dmesg 转储 + panic 复位 + `probeRW` 读回 ✓，但 `/init` 没走到那一步 ✗）
+
+### 结论：目标被"观测"这一环死死卡住
+
+| 环节 | 状态 |
+|---|---|
+| macb 硬挂 | ✅ 已解决（线性页 + tieoff，两次独立确认）|
+| 两处 `dma_alloc_coherent` | ✅ 已替换 |
+| cache 维护 | ✅ 已加 |
+| 构建链 | ✅ 全部修通 |
+| macb probe 日志可见 | ❌ 黑匣子收不到 |
+| `/init` 的报错可见 | ❌ 黑匣子只记自己的日志 |
+| WiFi 管理链路 | ❌ `/init` 没走到 `load-wifi.sh` |
+| **eth0 / ping** | ❌ 未达成 |
+
+**每一条"❌"背后都是同一个原因：没有可用的用户空间观测通道** ✗ ——
+WiFi 起不来、黑匣子看不到 `/init`、`probeRW` 需要 panic 复位而 `/init` 没走到 ✓。
