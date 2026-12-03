@@ -16055,3 +16055,33 @@ wpa: repeatedly "Trying to authenticate with 80:ae:54:bd:64:4b (5180 MHz)"
 
 - **2.4 GHz 数据面完全可用**（ping/TCP 已通）✓
 - **5 GHz 还差最后一两步**，但方向已经明确（信道参数已修对，剩下认证帧/扫描覆盖）✗
+
+## 2026-12-03 20:1x：5G 认证失败的精确原因 —— **认证帧是在 ch1 上发的**
+
+### 证据（同一次 5G 关联的完整时序）
+
+```
+168.373  set_channel 2412 (ch1)
+168.383  set_channel 5180 (ch36)  → 0x8ed 载荷 24 24 … channel_band=1 ✓（我们修的）
+168.485  set_channel 2412 (ch1)   ← **扫描结束后恢复工作信道**
+173.780  mgmt auth 帧发出          fc=b000, open-system, seq=1 —— 帧内容完全正确 ✓
+         …但此时射频在 ch1 ✗ ⟹ AP 在 ch36 收不到 ⟹ 永远 "Trying to authenticate"
+```
+
+- 我们的认证帧（`fc=b000`、`body=0000 0100 0000`）是**标准 open-system 请求**，没有任何问题 ✓
+- 探针请求的 IE 也正常（rates / HT caps / ext caps / VHT caps ✓）
+- 唯一的问题：**发认证帧时射频不在 5G 信道上** ✗
+
+### 为什么会这样
+
+驱动用的是 mac80211 的**模拟 chanctx**（`ieee80211_emulate_add_chanctx` 等），
+扫描结束会把信道恢复到"工作信道"（ch1），而 vif 在认证阶段**没有被切到 5180** ✗
+（日志里 168.485 之后直到认证都没有再出现 `set_channel 5180`）。
+
+⟹ 这是**单 phy 芯片 + 模拟 chanctx** 组合下的信道切换时序问题，属于更深一层的驱动问题。
+
+### 下一步（如果要继续攻 5G）
+
+1. 在 `mt7615_set_channel` 里**记录每次调用的来源**（扫描 / config / 恢复），确认认证前是否真的没有被调用；
+2. 试 `ieee80211_hw` 的真实 chanctx 实现（不用 emulate），让 vif 的 5G 信道能真正生效；
+3. 或者：认证前手工把信道切到 36（通过 cfg80211 的 remain-on-channel 或直接调 config）。
