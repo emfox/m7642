@@ -59,6 +59,25 @@ m7642_txstat: submit 87 done 87   （零滞留）
 ARP: 8e:d6:73:67:09:50 REACHABLE
 ```
 
+## ★ 必须注意：MAC 地址（2026-12-03 查明的"时好时坏"根源）
+
+我们的网卡默认 MAC 是 **`b8:ab:62:09:23:7c`，也就是这台电视自己的 WiFi MAC**。
+AP 里若还留着电视 Android 的会话，会把新关联当成重复设备**直接拒绝**
+（`CTRL-EVENT-AUTH-REJECT … status_code=1`），表现为"关联失败"或"关联成功但 ping 不通"。
+
+**所以：每次验证都用随机 MAC**（wpa_supplicant 的 `mac_addr=1`），
+或 `ip link set wlan0 address 02:xx:…` 改成不同 MAC。
+
+```
+network={
+    ssid="zzz"
+    psk="…"
+    mac_addr=1        ← 关键
+}
+```
+
+用原 MAC 时是否成功，取决于 AP 里有没有残留会话 —— 这是**环境**问题，不是驱动问题。
+
 ## 注意
 
 - **一台 AP 一次关联**：同一 boot 内二次关联不稳，实验前冷启动。
