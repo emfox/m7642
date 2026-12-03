@@ -17273,3 +17273,49 @@ boot 470: 5 条 tick ✓（内核活着 25 秒+）
 
 **每一条"❌"背后都是同一个原因：没有可用的用户空间观测通道** ✗ ——
 WiFi 起不来、黑匣子看不到 `/init`、`probeRW` 需要 panic 复位而 `/init` 没走到 ✓。
+
+## 2026-12-04 07:5x：★ 找到"永远没有 eth0"的根因 —— DT compatible 与 vendor 驱动不匹配
+
+### 事实（静态可查）
+
+```
+vendor 驱动：drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c:4307
+             {.compatible = "mstar-emac"}                      ← 它只认这个
+spike 的 DT：  ethernet@1f3a4200 { compatible = "mstar,m7642-emac"; }   ← 被改了 ✗
+```
+
+**⟹ 从 spike 分支编出来的每一张镜像，vendor 驱动都绑不上那个节点** ✗
+**⟹ 从来就没有 eth0** ✗ ⟹ `/init` 每次都在"没有 eth0"的路径上失败 ⟹ 复位到 Android ✓
+
+这也是为什么我一直觉得"基线可用"却复现不出来 ✓ —— `wifi243` 用的是**改之前**的 DTS ✓。
+
+### 本轮的两处修复（提交 `1c132ae4b`）
+
+1. DT 恢复 `compatible = "mstar-emac";` ✓（并加注释说明原因）
+2. macb 的 `of_match` 同时接受 `"mstar-emac"` 和 `"mstar,m7642-emac"` ✓
+   ⟹ 两个驱动都能匹配同一节点，谁绑由 probe 结果决定 ✓
+
+### macb 改为"按需 probe"（用户提的路线，现在真的实现了）
+
+```c
+static bool m7642_enable;
+module_param_named(m7642_enable, m7642_enable, bool, 0644);
+...
+if (!m7642_enable) return -ENODEV;      /* 开机绝不碰设备 */
+```
+
+内建驱动也有参数目录（`macb-y := macb_main.o` ⟹ `/sys/module/macb/parameters/` ✓），
+所以**不需要模块** ✓，`bind`/`unbind` 对 `=y` 完全有效 ✓：
+
+```
+echo 1 > /sys/module/macb/parameters/m7642_enable
+echo <dev> > /sys/bus/platform/drivers/mstar-emac/unbind
+echo <dev> > /sys/bus/platform/drivers/macb/bind
+```
+
+### 仍未解决 ✗
+
+`macbho2`（上述修复 + `--with-wifi` 配置）启动后：**boot 472 只有 11 个 tick（约 55 秒）然后复位**
+⟹ 内核熬过了 probe ✓，但 `/init` 阶段仍然失败 ⟹ 还是没拿到可用的基线 ✗
+
+已排除：DTB 没编进镜像 ✗（`m7642-dtb.o` 07:12:30 比 `dtb` 07:12:29 新 ✓，`.incbin` 确实重编了 ✓）
