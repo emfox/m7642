@@ -16532,3 +16532,30 @@ iw reg set CN        # 实测 → country CN: DFS-FCC，5180 从 (no IR) 变为�
 我们的 **5G 扫描能收到 5G BSS** ✓ ⟹ AP 收到了我们的 **broadcast probe request 并回复了** ✓
 ⟹ **5G 的广播/探测发送是通的** ✓，但 **5G 的单播认证到不了 AP** ✗
 （与 2.4G 当初"组播能发、单播不发"同一类问题 ✓，但 2.4G 已被 DMASHDL 修复 ✓，说明这条不是同一个根因 ✗）
+
+## 2026-12-04 02:0x：eth0 上游化（macb）阶段性记录
+
+### 代码谱系（重要，之前一直混淆）
+
+| 分支 | 是否可编 | 是否有 `m7642-handover.c` | 备注 |
+|---|---|---|---|
+| `m7642` | ✅ vmlinux 可编 | ❌ **没有** ⟹ `build-postmmu.sh` 失败，**编不出镜像** | 较旧 |
+| `m7642-macb-clean` | ✅（退回 ehci 引用后）| ✅ 有 | **含全部 WiFi 提交** + macb spike 起点 |
+| `m7642-macb-spike` | — | ✅ | 完整的 spike（含脚手架）|
+
+### 本轮修掉的两个构建阻塞（都是静态可见的）
+
+1. `mk-multi.sh`/`build-postmmu.sh` 需要 `m7642_handover_save`/`m7642_handover_table`
+   两个符号；`m7642` 分支没有对应文件 ⟹ 只能从 `m7642-macb-clean` 起编 ✗→✓
+2. 该分支的 `ehci-hcd.c`/`ehci-q.c` 引用 `m7642_ehci_dbg`，而定义它的
+   `ehci-mstar.c` 因 `CONFIG_USB_EHCI_MSTAR` 未开而不参与编译 ⟹ 链接失败 ✗
+   → 把这两个文件退回 `m7642` 的版本 ✓（`wifi247`/`wifi248` 由此编出）
+
+### 未完成 / 待复核
+
+- `wifi247`（含 initramfs 里自动拉起 2.4G WiFi 的段落）**上机起不来** ✗
+  —— 已把该段从 `load-wifi.sh` 撤掉重编 `wifi248`，但**电视此时完全无法唤醒** ✗，
+  还没能验证 `wifi248` 是否正常。备存的带 WiFi 段版本在
+  `/home/emfox/coding/m7642-build/load-wifi.with-wifi.sh`。
+- 电视的 IR 多次发送都未能唤醒（插座 `plug_state=True` ✓，但 ping/adb 都不通 ✗），
+  需要人工按一下电视电源或遥控器。
