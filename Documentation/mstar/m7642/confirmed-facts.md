@@ -16908,3 +16908,36 @@ probe 本身 ✗（macb1 成功过）、面包屑 ✓（确会挂，已删）、
 probe 时机 ✗、配置差异 ✗、增量/混编构建 ✗、`load-wifi.sh` 的 eth0 up ✗、保存区压 initramfs ✗
 
 **仍无法解释**：为什么同一份 macb 源码，只有 `macb1` 那一次能走到 `/init` ✗
+
+## 2026-12-04 05:3x：断言已修 + macb1 重试 0/3
+
+### 断言修复（已提交 `c2e914d`）
+
+`build-postmmu.sh` 原本只查 `ir_s .. ir_s + 2 MB` ✗；改成查 `__initramfs_start .. __init_end`
+的完整区间 ✓。修好后跑一次：
+
+```
+handover storage: save=0xffffffc080d7b000 table=0xffffffc080d7a000
+  image=0xffffffc080000000..0xffffffc080e00000
+  initramfs=0xffffffc0806fe204..0xffffffc080cb0000      ← 真实区间
+```
+
+`save` 在 `__init_end`（`0x80cb0000`）之后 800 KB ⟹ **不重叠，断言正确通过** ✓
+⟹ 这条确认**不是**死机原因 ✗，但断言本身是个真缺陷（已修 ✓）。
+
+### macb1 三次重试：0/3 ✗
+
+```
+第 1 次: did not reach Debian within 200 s
+第 2 次: box is neither Debian nor Android
+第 3 次: box is neither Debian nor Android
+```
+
+⟹ `macb1` 那次成功**完全不可复现** ✗ —— 之前 6 轮里的一次成功到现在仍是孤例 ✓。
+
+### 到此为止的净结论
+
+- **代码层面**：面包屑清理 ✓、断言修复 ✓、`mk-config.sh` 保留 eth0 ✓、构建阻塞解决 ✓（都已提交）
+- **macb 能力**：probe/注册/eth0 配置**被证明可达成一次** ✓，**无法复现** ✗
+- **收发根因**：`dma_alloc_coherent` 的 handle 不是物理地址 ✗（RULES §7，`RBQP=0` 是直接证据 ✓）—— 改法明确但**无法验证** ✗
+- **阻塞点**：镜像在 `late_initcall` 之后**无声硬挂** ✗，8 项对照全部排除 ✓，仍无解释 ✗
