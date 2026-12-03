@@ -16836,3 +16836,40 @@ boot 458: 仍然只有 "reached late_initcall"，无 tick ✗
 - 里程碑 1/2（probe、netdev 出现）**由 `macb1` 证明可达成** ✓，但**五次尝试仅成功一次** ✗
 - 里程碑 3（up + ping 通）**从未达成** ✗
 - 板子在 Android ✓；`macb11`、`macb10` 等镜像都在 `out/` ✓
+
+## 2026-12-04 05:0x：macb 第 6 轮 —— 发现"硬断言"可能根本没在执行
+
+### 能串起全部现象的那条解释（RULES §7）
+
+> 写死"镜像内地址"曾把 stub 的保存区写进 `.init.data`＝内置 initramfs ⟹ 解包失败 ⟹
+> async work 里 panic，**交接不成立，整机无声停住**（无 `/init`、无介质记录）
+
+这**完全对上**本次的全部观察：同源代码不同构建、有的一次能起一次不能、黑匣子停在
+`late_initcall` 之后、没有 panic ✓✓
+
+### 但那个"硬断言"这次没有生效 ✗
+
+`build-postmmu.sh` 里明明有（`print("ASSERT FAIL: %s is %r, not .bss")` + `__initramfs_start` 重叠检查），
+可**实际构建日志里一行断言输出都没有** ✗：
+
+```
+11 行的完整日志（mkchk.log）只有：
+  resolve: payload base 0x0, align 0x685b7c, slot 0x52cc00..0x52d480, _etext 0x530000
+    d0 -> 0x683968 : bl 0x52d000
+    nop at 0x6881b8
+  tramp 2636 B at Image+0x52cc00 (PA 0x207acc00, VA 0xffffffc08052cc00)
+  patch at 0x4 / 0x683968 / 0x2b640
+  kernel 14039552 B + stub 812 B ...
+  md5 c9807c0626658f80c680815bff0686fb
+```
+
+`tramp 2636 B ...` 说明脚本**已经执行到断言之后** ✓ ⟹ **断言段被跳过** ✗✓
+
+### 下一步（纯静态，不上机）
+
+1. 把 `build-postmmu.sh` 从 `mk-multi.sh` 里**单独**调一次（同样的 env：`KERNEL/TRAMP_AT/KADDR/WDT_MS`），
+   看 `save X->Y` 与 `handover storage:` 两行会不会出现 ✓ —— 判断是"被 env 短路"还是"断言段本身有 bug" ✓
+2. 若断言确实失效，**先修断言**（它保护的是"交接是否成立"这个前提 ✓），再谈 macb ✓
+3. 修好后重新构建：若断言报 `ASSERT FAIL`，就直接证明了 RULES §7 的机制就是本次的根因 ✓✓
+
+**在断言恢复之前，任何 macb 上机实验的结论都不可信** ✗（因为镜像可能根本没交接成功 ✓）。
