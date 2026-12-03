@@ -16468,3 +16468,33 @@ regulatory 修好后，射频**确实**在 5180 上（`set_channel 5180` ✓、`
 - **eeprom 校准位**：我们的 `cal52=00 cal53=00`，与厂方 `/proc/net/wlan/efuse_dump` 的 `0x052=0x00` **完全一致** ✓
   ⟹ 厂方**也不跑** DPD/DCOC ⟹ 校准不是 5G 的门 ✗
 - **固件**：已换成厂方真品（`4fdb777b` + `05756a5a`，与 RULES §10.3 一致 ✓）
+
+## 2026-12-04 01:0x：5G 本轮小结（修好 regulatory + 两处站点记录，认证仍无回应）
+
+### 已修（提交）
+
+1. **regulatory 域**：`iw reg set CN` ✓ —— world 域下 5G 全信道 `no IR`，cfg80211 根本不允许关联 ✓
+   （已核实 5180 从 `(no IR)` 变成可用 ✓）
+2. **`phy_type_set`**：我们从 `0x13`（HR|ERP|HT = 2.4G 组合）改成按频段取 ✓
+   5G 用 `PHY_TYPE_SET_802_11ANAC` = **0x38**（OFDM|HT|VHT ✓，与厂方 5G 表项 HT/VHT=1/1 一致 ✓）
+3. **`nonht_rateset`/`basic_rateset`**：原来固定取 `supp_rates[NL80211_BAND_2GHZ]`，5G 下无意义 ✗ → 按频段取 ✓
+
+### 但认证仍然没有回应
+
+```
+iw phy: 5180 ... (19.0 dBm)          ← regulatory 已生效 ✓
+0x8ed: ch36 / channel_band=1 ✓       ← 信道命令正确 ✓
+auth 帧: fc=b000 open-system ✓       ← 内容正确 ✓
+tx submit len 104 ret 0 ✓            ← 已提交 ✓
+结果: 反复 "Trying to authenticate"，AP 从不回应 ✗
+```
+
+### 说明：`sta_rec` 的修复对认证无效（时序问题）
+
+`0x13` 站点记录是在 **AUTHORIZE**（关联之后）才发的 ✓，而认证发生在更早 ✗ ——
+所以 `phy_type_set` 修好也救不了认证 ✗（这条修复对**关联之后**的数据通路仍有意义 ✓）
+
+### 5G 剩下的问题
+
+主机侧已无可对比项：regulatory ✓、信道 ✓、帧 ✓、提交 ✓、加密 ✓、eeprom 与厂方一致 ✓。
+**AP 就是不回应 5G 的认证帧** ✗。要再往下需要外部视角（AP 侧日志 / 5G 抓包）。
