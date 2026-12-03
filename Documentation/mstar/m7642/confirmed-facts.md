@@ -16794,3 +16794,45 @@ macb 运行所需的东西；一旦 `make clean`，这部分就没了 ✗。
 3. 用 `nm vmlinux | grep -c` 之类对比两次构建的**符号存在性**，确认不是少编了某个驱动 ✓
 
 **在这一步做完之前不再烧镜像** ✗（每次 10 分钟且成功率目前为 0 ✓）。
+
+## 2026-12-04 04:4x：macb 第 5 轮 —— 一个高价值嫌疑被排除
+
+### 找到的高价值嫌疑
+
+`load-wifi.sh` 里有：
+
+```sh
+ifconfig eth0 192.168.10.61 netmask 255.255.255.0 up 2>/dev/null
+```
+
+它由 `/init` **在 late_initcall 之后立刻**执行 ✓ —— 而黑匣子显示所有干净构建都**正好死在
+`late_initcall` 之后** ✓✓。加上文档早已记着 **"`macb_open()` 卡死"** ✗，
+这条嫌疑非常大 ✓。
+
+### 结果：加了保护也没用 ✗
+
+`macb11` 在 macb 在场时**跳过**这句（按 `/sys/bus/platform/drivers/macb` 判断 ✓，`sh -n` 通过 ✓）：
+
+```
+boot 458: 仍然只有 "reached late_initcall"，无 tick ✗
+```
+
+⟹ **`load-wifi.sh` 里的 `ifconfig eth0 up` 不是死点** ✗（至少不是唯一的 ✗）。
+
+### 五轮下来已排除的
+
+| 假设 | 结论 |
+|---|---|
+| macb probe 本身有问题 | ✗ 反例：`macb1` 完整 probe + 注册了 eth0 ✓ |
+| 面包屑（atomic 上下文写 eMMC）| ✓ 确实会挂（`macb_get_stats`）——已删除 |
+| 写 XIU16 DMA 窗口 | ✓ **当场上电死**（`macb3` 无 tick）|
+| probe 时机太早 | ✗ 3 s / 30 s 延迟都无效 |
+| 配置差异 | ✗ 四张 macb 镜像 config 完全相同（`c31407df`）|
+| 增量/混编构建 | ✗ 干净构建与混编构建都失败，只有 `macb1` 那一次成功 |
+| `load-wifi.sh` 的 `ifconfig eth0 up` | ✗ 加了保护仍死 |
+
+### 现状
+
+- 里程碑 1/2（probe、netdev 出现）**由 `macb1` 证明可达成** ✓，但**五次尝试仅成功一次** ✗
+- 里程碑 3（up + ping 通）**从未达成** ✗
+- 板子在 Android ✓；`macb11`、`macb10` 等镜像都在 `out/` ✓
