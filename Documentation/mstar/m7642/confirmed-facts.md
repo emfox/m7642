@@ -15478,3 +15478,50 @@ T0: submit 13 done 13
 `0x1d` 的 `buf[42]`（WMM set 索引）：文档说厂方对站点用 **1**，但我们的 TXWI 用
 `q_idx = wmm_idx * 4 + ac`，若 `mvif->mt76.wmm_idx == 0` 则应发 **0**。两者必须一致，
 否则 AC 队列仍不被配置（表现为 mac80211 把队列停住、`submit` 不涨）。
+
+## 2026-12-03 14:2x：★★★ 两个"卡死根因"都已定位并修掉（驱动侧真 bug）
+
+### 根因 A：`0x13` 在等一个永远不会来的应答（20 秒 + 持有 MCU 互斥锁）
+
+```
+165.051  flat sta_rec aid=0 qos=0 htcap=0x0 mcs0=0x0     ← 早发时字段还没填
+185.314  flat sta_rec send -> -110 (no rsp)              ← 20 秒超时
+```
+
+修复：`mt76_mcu_send_and_get_msg(..., true, ...)` → `mt76_mcu_send_msg(..., false)`
+（厂方 `cnmStaSendUpdateCmd` 就是 `fgNeedResp = FALSE`）。
+**修复后同一路径立刻正常**：`aid=12 qos=1 htcap=0x9ef mcs0=0xff`，无超时。
+
+### 根因 B：**所有 WTBL 寄存器访问在 USB 上都超时**
+
+栈回溯（dmesg 实测）：
+
+```
+usb_control_msg → __mt76u_vendor_request → ___mt76u_rr → mt7663u_rmw
+  → __mt7615_mac_wtbl_set_key → mt7615_set_key → mac80211 drv_set_key
+```
+
+`mt7615_mac_wtbl_update()` 同样做 `mt76_rmw(MT_WTBL_UPDATE, …)` + **5 秒轮询**，
+而且它在 `sta_add` 里被调用 ⟹ 每次关联都可能卡 5 秒以上，最终整机无响应。
+
+而**厂方驱动完全不碰 WTBL**（`vendor-wtbl-bits.md` §3 已证：没有任何 WTBL 基址/访问器/poke）。
+
+修复：`no_wtbl_key` 默认 **true**，一并跳过 WTBL 的 update / rate / key 三条访问路径。
+密钥仍通过 `0x07` 下达（握手一直都能成功）。
+
+### 现在的状态（关联稳定、板子不再卡）
+
+```
+HANDSHAKE-OK / COMPLETED / alive
+T0: submit 13 done 12   → 3 次 ping 后 T1: submit 18 done 12
+卡住的帧: qid=2, len=96, a3=33:33:00:00:00:02（IPv6 组播），我们的 ICMP 不在其中
+rx: 2 → 3（多收到 1 帧，非数据帧）
+```
+
+⟹ **剩下的唯一问题：TX URB 提交后永不完成**（任何帧类型），因此数据发不出去、AP 不回、
+RX 自然是 0。`unlink_ms` 未能回收（日志为 0）。
+
+### 已试过的、与"URB 不完成"有关的开关（都无效）
+
+`all_hcca`（数据走 ep 9）、`one_queue`、`force_ep_idx`、`unlink_ms=300/50`、
+`hdr_fmt=2`（厂方取值）、`status_mcu=1`（厂方取值）、`no_wtbl_*`。
