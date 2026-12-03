@@ -17011,3 +17011,34 @@ static void *m7642_alloc_linear(struct device *dev, size_t size, dma_addr_t *dma
 - 但 **eth0 的网络仍不通** ✗（本次启动没有 ssh ✗）—— 下一步是 **cache 维护**：
   线性页是 cacheable 的 ✗，描述符/缓冲需要显式的 clean/invalidate 才能被 MAC 正确读写 ✓
   （`dma_wmb()` 只保证写顺序，不清 cache ✗）
+
+## 2026-12-04 05:4x：cache 维护已加，内核稳定，但收发仍未通
+
+### 本轮结果
+
+| 镜像 | 改动 | 黑匣子 |
+|---|---|---|
+| `macb14b` | 线性页分配（无 cache 维护）| ✅ tick 持续 |
+| **`macb15`** | 线性页 + **显式 `dcache_clean_poc`/`dcache_inval_poc`** | ✅ **tick 持续**（boot 463）|
+
+⟹ **cache 操作本身不会挂** ✓（这点重要：说明 `dma_alloc_coherent` 的挂点不在
+`arch_dma_prep_coherent` 的 flush 上 ✗，而在别处 ✓）；内核稳定 ✓、probe 完整 ✓
+
+但 **eth0 的网络仍不通** ✗（没有 ssh ✓，说明 `/init` 的 `ifconfig`/ping 链路不成立 ✓）
+
+### 已实现（提交见下）
+
+```c
+static void m7642_clean(void *va, size_t len) { dcache_clean_poc(...); }
+static void m7642_inval(void *va, size_t len) { dcache_inval_poc(...); }
+```
+- TX：`macb_start_xmit` 在 `wmb()` 前 clean 整个 TX 环 ✓
+- RX：`gem_rx`/`macb_rx` 开头 invalidate RX 环 + RX 缓冲 ✓
+
+### 下一步要看的东西
+
+环和缓冲现在都是**普通可缓存内存** ✓，但 MAC 侧的地址/描述符格式是否真的对得上还没验证 ✓。
+需要的是**在没有网络的情况下**取出 macb 自己的计数器 —— 目前 `m7642_ee`/`m7642_reg_rd`
+这类 debugfs 只有在能 ssh 时才读得到 ✗，所以下一步应该：
+1. 让 `/init` 在 **eth0 存在但 ping 不通**时也**转储 dmesg + 关键寄存器**到 p26（现在只在 eth0 缺失时转储 ✗）
+2. 或把 `RBQP`/`TBQP`/`tx_pkt`/`rx_pkt` 写进黑匣子（内核侧就能做 ✓，不依赖网络 ✓）
