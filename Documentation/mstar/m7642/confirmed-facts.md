@@ -15950,3 +15950,36 @@ tools/host/boot-file.sh wifi241          # 进 Debian
 ip neigh replace 192.168.10.1 lladdr 80:ae:54:bd:64:4a dev wlan0 nud permanent
 ping -I wlan0 -c4 192.168.10.1           # 看是否回包；同时看 m7642_txstat 的 submit/done
 ```
+
+## 2026-12-03 19:3x：5 GHz 现状（厂方好、我们的驱动还不行）
+
+### 厂方驱动（Android）—— 5G 完美
+
+```
+bssid=68:dd:b7:0c:83:3c  freq=5180  wpa_state=COMPLETED
+Last TX Rate = 6M BW80 OFDM      LinkSpeed = 780 Mbps（11ac 2SS）
+Tx Fail = 0
+ping 网关: 5/5 收到, **0% 丢包**, RTT 2.33~2.68 ms
+```
+
+### 我们的驱动 —— 5G 只到"能发、不能连"
+
+```
+扫描: 能收到 5G BSS（80:ae:54:bd:64:4b @ -62 dBm，82:ae:54:be:64:4b @ -59）
+认证: 帧发出且完成（submit 68 done 68，tx submit ep0x5 pipe0x9 ret 0）
+     但 **AP 不回应**：wpa 反复 "Trying to authenticate ... ignore list incremented"
+```
+
+⟹ **5G 的 RX（扫描）和 TX（发送完成）都正常，缺的是"AP 对我们认证请求的回应"**。
+
+### 为什么值得做 5G
+
+家里 3 台 Omada AP 全挤在 **2.4G 的 ch1**（扫描：ch1 有 6 个 AP，其中 3 个是自己），
+互相干扰导致厂方驱动在 2.4G 上也有 83.6% CRC 错误、100% PER；而 5G 上厂方是 0% 丢包。
+⟹ **5G 才是通往好吞吐的路**。
+
+### 下一步（5G 专项）
+
+1. 抓/对比我们 5G 认证帧的内容（IE 是否缺 VHT Cap/Operation，或 5G 的信道宽度/中心频点字段）；
+2. 检查 `mt7615_mcu_set_chan_info` 在 5G 上发的 `0x8ed` 载荷（band/带宽/中心频点）是否被固件接受；
+3. 若 AP 对 11n 客户端在 5G 上有策略限制，可考虑显式声明 VHT。
