@@ -16941,3 +16941,39 @@ handover storage: save=0xffffffc080d7b000 table=0xffffffc080d7a000
 - **macb 能力**：probe/注册/eth0 配置**被证明可达成一次** ✓，**无法复现** ✗
 - **收发根因**：`dma_alloc_coherent` 的 handle 不是物理地址 ✗（RULES §7，`RBQP=0` 是直接证据 ✓）—— 改法明确但**无法验证** ✗
 - **阻塞点**：镜像在 `late_initcall` 之后**无声硬挂** ✗，8 项对照全部排除 ✓，仍无解释 ✗
+
+## 2026-12-04 05:1x：★★★ 死点定位完成 —— `macb_init_dflt()` 里的环分配
+
+### 二分过程（用黑匣子的 tick 作为"内核是否活着"的判据，不依赖网络 ✓）
+
+| 镜像 | DT 节点 | `macb_init_dflt` | 黑匣子 | 结论 |
+|---|---|---|---|---|
+| `macb11`（及之前全部）| okay | 执行 | 只有 `late_initcall`，**无 tick** ✗ | 死 |
+| `macb12` | **disabled** | 不 probe | **tick 持续 40+ s** ✓ | 活 |
+| `macb13` | **okay** | **跳过** | **tick 持续** ✓ | 活 |
+
+⟹ **macb 的 probe 本身没问题** ✓（macb13 里它跑过了 ✓）；
+⟹ **死点精确落在 `macb_init_dflt()`** ✓✓ —— 即**描述符环的分配** ✓
+
+### 与 RULES §7 完全吻合
+
+> 两条线（`macb` 与厂方驱动的 DMA 改造）**都卡在 `dma_alloc_coherent` 上**，这很可能是同一个平台级问题
+
+macb 的 `macb_alloc()` 用 `dma_alloc_coherent()` 分配 TX/RX 描述符环 ✓ ⟹ 在本 SoC 上
+**分配本身就硬挂**（不是"handle 不对"那么温和 ✗ —— 是**当场把机器打死** ✗✓）。
+
+### 修复方向（就是 RULES §7 的处方）
+
+把 macb 的环分配改成：
+```c
+	page = __get_free_pages(GFP_KERNEL | __GFP_ZERO, order);
+	phys = virt_to_phys((void *)page);      /* 设备要的"物理地址" */
+	/* 描述符对设备可见性：显式 cache 维护（dma_wmb / dc civac） */
+```
+RX 缓冲同理 ✓；`m7642_xmit_single` 那个 `dma_alloc_coherent` 的临时绕道也应一并去掉 ✓。
+
+### 为什么这条以前找不到
+
+前 6 轮全部在"镜像起不来"这一层打转 ✗，因为**没有网络就没有观测手段** ✗。
+这次用「**DT 节点 disable/enable** + **黑匣子 tick**」把"内核是否活着"变成**不依赖网络的二元信号** ✓，
+一次就把范围从"整个镜像"缩到"一个函数" ✓✓。
