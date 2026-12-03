@@ -17210,3 +17210,34 @@ Kconfig 里它是 `tristate "Cadence MACB/GEM support"` ✓（本该能 `=m` ✗
 查清 `olddefconfig` 为什么把 `MACB` 提成 `=y` ✓ —— 候选：
 `select PHYLINK` 的可见性、`PTP_1588_CLOCK_OPTIONAL` 的取值、或 baseline 配置里某个 `MACB= y` 的残留被 `olddefconfig` 保留 ✓。
 查清后 `MACB=m` 才能成立，模块方案才能跑通 ✓。
+
+## 2026-12-04 08:0x：`MACB=y` + 无 vendor emac + 内建 mt76 —— 内核活，WiFi 没起来
+
+### 镜像 `macbwifi1`（config 硬确认：`MT7663U=y` `MACB=y` `# CONFIG_MSTAR_EMAC is not set`）
+
+```
+boot 470: 5 条 tick ✓（内核活着 25 秒+）
+无 ssh（两个候选 IP 都不通）✗
+```
+
+**两条**：
+1. ✅ **macb 在节点启用（`status="okay"`）时不再硬挂** ✓✓ —— 这是线性分配器的**第二次**独立确认
+   （`macb20` 一次、`macbwifi1` 一次 ✓）
+2. ❌ **WiFi 没起来** ✗ ⟹ 没有管理链路 ✗ ⟹ 还是看不到 macb 的 probe 结果 ✗
+
+### WiFi 没起来的可能原因（未验证）
+
+`MT7663U=y` 是**内建** ✗，而 `load-wifi.sh` 的自动 WiFi 块是 `insmod mt76*.ko` ✓ ⟹
+模块不存在会失败 ✓。虽然驱动在内核里、`wlan0` 应该存在 ✓，但 supplicant 那一步可能没跑到 ✓。
+
+### 阶段结论（诚实）
+
+| 项 | 状态 |
+|---|---|
+| macb 硬挂 | ✅ **已解决**（线性页 + tieoff，两次独立确认）|
+| 构建链 | ✅ 全部修通 |
+| 管理链路（WiFi）| ❌ **在本配置下不通** —— 卡在这里 |
+| eth0 / ping | ❌ 未达成 |
+
+**现在的瓶颈非常明确**：不是 macb 了 ✓，而是**"WiFi 在这个配置下起不来"** ✗ ——
+只有把 WiFi 弄起来，才能真正做到"正常启动后再观察 macb" ✓（用户提的路线 ✓）。
