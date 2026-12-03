@@ -15983,3 +15983,37 @@ ping 网关: 5/5 收到, **0% 丢包**, RTT 2.33~2.68 ms
 1. 抓/对比我们 5G 认证帧的内容（IE 是否缺 VHT Cap/Operation，或 5G 的信道宽度/中心频点字段）；
 2. 检查 `mt7615_mcu_set_chan_info` 在 5G 上发的 `0x8ed` 载荷（band/带宽/中心频点）是否被固件接受；
 3. 若 AP 对 11n 客户端在 5G 上有策略限制，可考虑显式声明 VHT。
+
+## 2026-12-03 19:5x：5G 进展 —— 找到并修了一处真 bug，但信道命令仍没发出
+
+### 已修（提交见内核树）
+
+1. **`mt7615_mcu_set_chan_info()` 的 `channel_band` 从未赋值**（永远 0 = 2.4G）✗
+   → 已按 `chandef->chan->band == NL80211_BAND_5GHZ ? 1 : 0` 填 ✓
+2. 顺带补 `.band_idx = phy->mt76->band_idx`（单 phy 芯片恒为 0，正常，但显式化）✓
+
+### 但 5G 的信道命令仍然没发出
+
+```
+dmesg:  set_channel 2412 MHz, band 0      → mcu cmd 0x8ed data 01 01 00 ...（control_chan=1 ✓）
+        set_channel 5180 MHz, band 0      → **没有对应的 0x8ed** ✗
+```
+
+`mt7615_set_channel()` 里 `0x8ed` 之前的步骤是：
+
+```c
+	if (is_mt7615(&dev->mt76) && dev->flash_eeprom) {
+		ret = mt7615_mcu_apply_rx_dcoc(phy);  if (ret) goto out;   ← 5G 很可能在这里失败
+		ret = mt7615_mcu_apply_tx_dpd(phy);   if (ret) goto out;
+	}
+	if (m7642_chan_switch)
+		ret = mt7615_mcu_set_chan_info(...);  ← 于是到不了这里
+```
+
+⟹ **下一步**：跳过 5G 的 DPD/DCOC 校准（或让它们失败也继续），看 `0x8ed` 是否带上
+`control_chan=36 / channel_band=1` 发出；若发出后 AP 仍不回应，再查认证帧的 5G IE。
+
+### 现状
+
+- **2.4G 数据面已完全可用**（ping/TCP 都通）✓
+- 5G：厂方驱动完美（0% 丢包、780 Mbps），我们差"信道命令+校准"这一步 ✗
