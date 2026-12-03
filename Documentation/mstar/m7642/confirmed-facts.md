@@ -16085,3 +16085,34 @@ wpa: repeatedly "Trying to authenticate with 80:ae:54:bd:64:4b (5180 MHz)"
 1. 在 `mt7615_set_channel` 里**记录每次调用的来源**（扫描 / config / 恢复），确认认证前是否真的没有被调用；
 2. 试 `ieee80211_hw` 的真实 chanctx 实现（不用 emulate），让 vif 的 5G 信道能真正生效；
 3. 或者：认证前手工把信道切到 36（通过 cfg80211 的 remain-on-channel 或直接调 config）。
+
+## 2026-12-03 20:2x：5G 认证失败的**最终精确原因** —— 信道在 5180/2412 之间反复切换
+
+给 `mt7615_config()` 加日志后（`changed` / 驱动当前 chandef / `hw->conf` 请求的 chandef）：
+
+```
+166.027  changed=0x100(idle)      chandef=2412  hw->conf=2412
+166.040  changed=0x040(channel)   chandef=2412  hw->conf=**5180**
+166.156  changed=0x040            chandef=5180  hw->conf=**2412**   ← 反向
+166.168  changed=0x100(idle)      chandef=2412  hw->conf=2412
+166.175  changed=0x040            chandef=2412  hw->conf=**5180**
+167.299  changed=0x040            chandef=5180  hw->conf=**2412**
+…
+173.780  auth 帧发出（落在 2412 的窗口里）✗
+```
+
+**mac80211 在 5G 扫描信道(5180) 与工作信道(2412) 之间来回切**，
+每次扫描结束都会恢复到 2412，而认证/关联帧就发在这段"2412 窗口"里 ⟹ AP 在 ch36 收不到。
+
+### 所以 5G 的缺口是**扫描与连接的时序**，不是 chanctx 类型
+
+（mt7915 也用同样的 `ieee80211_emulate_*`，所以换成真实 chanctx 并不会解决这个问题 ✗）
+
+### 下一步的正确方向
+
+1. 让 **auth/assoc 期间不再有"恢复工作信道"**：mac80211 在 `prep_connection` 时应当
+   已经把 hw conf 切到目标信道并**停止扫描**；反复切换说明扫描还在跑（supplicant 的
+   `scan_freq=5180` 扫描结束后紧接着又扫了一次）。
+2. 验证方法：用 `iw dev wlan0 scan freq 5180` 手动扫一次，然后**立刻**用
+   `iw dev wlan0 connect zzz 5180`，中间不断扫 —— 若认证成功即证明是"扫描打断"。
+3. 或者把 `wpa_supplicant` 的 `ap_scan=2`（不做主动扫描，直接连指定 BSS）。
