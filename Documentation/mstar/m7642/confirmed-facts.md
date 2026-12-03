@@ -17066,3 +17066,41 @@ static void m7642_inval(void *va, size_t len) { dcache_inval_poc(...); }
 - **硬挂已解决** ✓✓（线性页替代 `dma_alloc_coherent`，两次独立验证 ✓）
 - cache 维护已加 ✓ 且不挂 ✓
 - **eth0 仍无流量** ✗ —— 下一步需要"无网络也能读出 macb 计数器"的观测手段 ✓（上面那份 WIP ✓）
+
+## 2026-12-04 06:3x：第 11 轮 —— 又一处 `dma_alloc_coherent` 被找到并替换
+
+### 找到的第二个实例（关键）
+
+`macb_alloc_tieoff()` 也用了 `dma_alloc_coherent` ✗，而它就排在 **`register_netdev()` 之前** ✓：
+
+```c
+	err = macb_alloc_tieoff(bp);
+	if (err)
+		goto err_out_unregister_mdio;      /* ← 这里一失败，netdev 就不注册 */
+```
+
+这解释了第 10 轮的现象：**内核活着（tick 持续）但没有 eth0** ✗ —— 不是挂 ✗，是 **probe 返回 -ENOMEM** ✓。
+已改成 `m7642_alloc_linear()` ✓（与环、RX 缓冲一致 ✓）。
+
+顺带修了一个 cosmetic bug：`register_netdev` 后的诊断因为少了大括号，**只在成功时**才打印 ✗。
+
+### 本轮结果（macb19）
+
+```
+boot 465: tick 持续 ✓（内核活着）
+macb probe 日志: 一条都没有 ✗
+```
+
+⟹ 黑匣子**没有收到** macb 里 `m7642_bb_log()` 的记录 ✗ —— 这条观测通路本身还没打通 ✓
+（`extern` 已放对位置、链接通过 ✓，所以怀疑是 `m7642_bb_log` 的可用性/门控 ✗，或 probe 压根没跑 ✗）
+
+### 到目前为止的完整账
+
+| 项 | 状态 |
+|---|---|
+| 硬挂（`dma_alloc_coherent` 分配环）| ✅ **已解决**（线性页，两次独立验证）|
+| `macb_alloc_tieoff` 的同类调用 | ✅ **已解决**（本轮）|
+| cache 维护 | ✅ 已加且不挂 |
+| kernel 稳定 / tick | ✅ 持续 |
+| probe 日志进黑匣子 | ❌ **没打通**（本轮新增观测手段失败）|
+| eth0 出现 / ping 通 | ❌ 仍未达成 |
