@@ -16873,3 +16873,38 @@ boot 458: 仍然只有 "reached late_initcall"，无 tick ✗
 3. 修好后重新构建：若断言报 `ASSERT FAIL`，就直接证明了 RULES §7 的机制就是本次的根因 ✓✓
 
 **在断言恢复之前，任何 macb 上机实验的结论都不可信** ✗（因为镜像可能根本没交接成功 ✓）。
+
+## 2026-12-04 05:1x：更正 —— "保存区压 initramfs"不成立
+
+`System.map` 实测布局：
+
+```
+__initramfs_start   0xffffffc0806fe204
+__init_end          0xffffffc080cb0000      ← 内置 initramfs 的终点
+_sdata              0xffffffc080cb0000
+__bss_start         0xffffffc080d63a00
+m7642_handover_table 0xffffffc080d7a000  (B) ← .bss
+m7642_handover_save  0xffffffc080d7b000  (B) ← .bss
+_end                0xffffffc080e00000
+```
+
+⟹ **保存区在 initramfs 结束之后约 800 KB** ✓ —— **不重叠** ✗，所以我上一轮"S7 机制是根因"的
+判断**是错的** ✓（当时我只看到 `initramfs>=0x806fe204` 就把两个地址当成同一区间了 ✗）。
+
+### 但顺带查出一个真的（潜在）缺陷 ✓
+
+`build-postmmu.sh` 的重叠断言写的是：
+
+```python
+if ir_s and ir_s <= lo < ir_s + 0x200000:     # 2 MB 窗口
+```
+
+而 initramfs 实际有 `0x80cb0000 - 0x806fe204 ≈ 5.7 MB` ✗ ⟹ **落在 2 MB 之外的重叠会被漏掉** ✗。
+这个断言是 RULES §7 用一整个下午换来的，窗口却不够 —— **应该改成 `lo >= ir_s` 或按真实尺寸判断** ✓。
+
+### 六轮累计排除
+
+probe 本身 ✗（macb1 成功过）、面包屑 ✓（确会挂，已删）、XIU16 DMA 窗口 ✓（当场上电死）、
+probe 时机 ✗、配置差异 ✗、增量/混编构建 ✗、`load-wifi.sh` 的 eth0 up ✗、保存区压 initramfs ✗
+
+**仍无法解释**：为什么同一份 macb 源码，只有 `macb1` 那一次能走到 `/init` ✗
