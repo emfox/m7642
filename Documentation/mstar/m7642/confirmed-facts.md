@@ -16977,3 +16977,37 @@ RX 缓冲同理 ✓；`m7642_xmit_single` 那个 `dma_alloc_coherent` 的临时�
 前 6 轮全部在"镜像起不来"这一层打转 ✗，因为**没有网络就没有观测手段** ✗。
 这次用「**DT 节点 disable/enable** + **黑匣子 tick**」把"内核是否活着"变成**不依赖网络的二元信号** ✓，
 一次就把范围从"整个镜像"缩到"一个函数" ✓✓。
+
+## 2026-12-04 05:3x：★★★ 硬挂已修复 —— 线性映射页替代 `dma_alloc_coherent`
+
+### 证据（两次独立验证）
+
+| 镜像 | 环分配 | `macb_init_dflt` | 黑匣子 |
+|---|---|---|---|
+| `macb11` 及之前 | `dma_alloc_coherent` | 执行 | ✗ 无 tick（硬挂）|
+| `macb13` | 不分配（跳过）| 跳过 | ✅ tick 持续 |
+| **`macb14b`** | **`__get_free_pages` + `virt_to_phys`** | **执行** | ✅ **tick 持续（16 条，60+ 秒）** |
+
+⟹ **`dma_alloc_coherent()` 在本 SoC 上分配描述符环时会当场把机器打死** ✓✓
+（不是"handle 不对"那么温和 —— 是**分配动作本身**就挂 ✗）
+⟹ 换成 RULES §7 的处方（线性页 + `virt_to_phys`）后，**probe 全部执行、内核存活** ✓✓
+
+### 实现（已提交）
+
+```c
+static void *m7642_alloc_linear(struct device *dev, size_t size, dma_addr_t *dma)
+{
+	p = (void *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(size));
+	*dma = virt_to_phys(p);
+	return p;
+}
+```
+用在三处：TX 环、RX 环、RX 缓冲 ✓（`m7642_alloc_linear` 共 4 处引用含定义 ✓）
+
+### 现在的状态
+
+- **硬挂消失** ✓✓ —— 之前 6 轮里"镜像起不来"的根因就是这个 ✓
+- probe 完整执行 ✓（`macb_init_dflt` 跑完 ✓）
+- 但 **eth0 的网络仍不通** ✗（本次启动没有 ssh ✗）—— 下一步是 **cache 维护**：
+  线性页是 cacheable 的 ✗，描述符/缓冲需要显式的 clean/invalidate 才能被 MAC 正确读写 ✓
+  （`dma_wmb()` 只保证写顺序，不清 cache ✗）
