@@ -1,3 +1,72 @@
+# ★ 基线：2.4 GHz 数据面打通（2026-12-03，已验证）
+
+**这是本项目第一个"WiFi 真的能用"的基线。以后任何实验之前，先能回到这里。**
+
+## 内核代码
+
+| 内容 | 标识 |
+|---|---|
+| 内核提交（含 DMASHDL/RX 聚合修复）| `79fec383d`，git tag **`m7642-24g-working`** |
+| 追加"WTBL 速率写保持关闭" | `9305f5349`，git tag **`m7642-24g-working-v2`** |
+| 5G 尝试（**未打通**，仅供参考）| 分支 **`5g-attempts`**（`b961b2c03`）|
+
+## 模块 md5（必须是这三个组合）
+
+```
+mt7615-common.ko             4e8d73b801c1
+mt7663-usb-sdio-common.ko    eee60bb203b4
+mt76-usb.ko                  2582f380bd0a
+```
+
+## 驱动默认参数（全部是默认值，无需手动设置）
+
+```
+dmas_vendor=1        ← 关键：DMASHDL Q_MAP/REFILL/PKT_MAX_SIZE + RX_AGG_PKT_LMT 用厂方值
+force_ep_idx=5       ← 数据帧走 out_ep[5] = endpoint 9（ep6 上永不完成）
+no_wtbl_key=1        ← 不做 WTBL 寄存器访问（USB 上必超时）
+no_wtbl_rates=1      ← 不写 WTBL 速率（会卡死；代价是 TX 停在 MCS0）
+skip_wtbl_poll=1
+flat_sta_rec=1       ← 发厂方 136 字节站点记录（早发关，不等应答）
+wmm_parms=1
+feature_to_fw=0      ← 0x70 关联后会卡
+vendor_bss=0         ← 0x11 有害
+no_calib=0  hold_5g=0   ← 保持默认关（开了会破坏 2.4G）
+hdr_fmt=-1
+```
+
+## 复现步骤
+
+```bash
+tools/host/boot-file.sh wifi241          # 或任何含上述模块的镜像
+mount -t debugfs none /sys/kernel/debug
+ip link set wlan0 up
+ip addr flush dev wlan0 && ip addr add 192.168.10.250/24 dev wlan0
+ip route replace 192.168.10.1/32 dev wlan0 src 192.168.10.250
+wpa_supplicant -B -i wlan0 -c /root/wpa43.conf -Dnl80211
+# 等 "Key negotiation"
+ip neigh del 192.168.10.1 dev wlan0   # 让真 ARP 跑一遍
+ping -I wlan0 -c10 192.168.10.1
+```
+
+## 验证过的结果（2026-12-03 18:4x）
+
+```
+ping 网关 192.168.10.1   → 15/20 ~ 17/20 收到，RTT 2.6~107 ms
+ping 远端 192.168.10.100 → 3/5 ~ 4/5 收到
+TCP 192.168.10.100:3080  → TCP-OK
+RX: 149496 字节 / 685 包；TX: 9042 字节 / 81 包
+m7642_txstat: submit 87 done 87   （零滞留）
+ARP: 8e:d6:73:67:09:50 REACHABLE
+```
+
+## 注意
+
+- **一台 AP 一次关联**：同一 boot 内二次关联不稳，实验前冷启动。
+- 绑定 AP 时要用当时的 BSSID；换了信道/BSSID 后静态 ARP 会失效（表现为 ping 不通但 ARP 能解析）。
+- 若 ping 不通但 `ip neigh` 能 REACHABLE ⟹ 单播 TX 有问题；若 ARP 都不解析 ⟹ RX/TX 都断了。
+
+---
+
 # 基线清单与回退手册（BASELINES）
 
 > **⚠ 本文是镜像台账**：历史条目里写 `run-image.sh <tag>`（刷 recovery 槽）的都是**当时**的做法。
