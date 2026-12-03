@@ -16428,3 +16428,43 @@ head = 3c 21 44 4f 43 54 59 50 45 = "<!DOCTYPE html>"
    为什么 `check_eeprom` 会失败；
 2. 对比厂方的 `get_mcr` 能否读到 efuse 内容（`iwpriv wlan0 driver "get_mcr 0x78011000"`）；
 3. efuse 读通后，`flash_eeprom` 也会变 true，校准才会真正跑起来。
+
+## 2026-12-04 00:5x：★★★ 5G 不通的**第一个真因**找到了 —— regulatory 域是 world
+
+### 证据（只读命令）
+
+```
+$ iw reg get
+country 00: DFS-UNSET                      ← world 域（regulatory.db 没被接受）
+$ iw phy phy0 info | grep 5180
+* 5180.0 MHz [36] (19.0 dBm) **(no IR)**   ← 5G 全信道 no IR ✗
+* 5200.0 MHz [40] (19.0 dBm) **(no IR)**
+...
+
+$ iw reg set CN
+$ iw reg get
+country CN: DFS-FCC                        ✓
+$ iw phy phy0 info | grep 5180
+* 5180.0 MHz [36] (19.0 dBm)               ← **no IR 消失** ✓✓✓
+```
+
+**world 域下 5G 全是 no-IR ⟹ cfg80211 不允许在 5G 上发起关联** ✓✓
+这正是 RULES §10.3 第 240 行记着的那个坑（"缺 regulatory.db 也能上 5 GHz | 不行"）。
+
+### 修复
+
+- 运行时：`iw reg set CN` ✓（已验证 5G 信道变成可用 ✓）
+- 持久化：应该在 `initramfs-mt76/etc/load-wifi.sh` 里加 `iw reg set CN`（下次编镜像时带上）
+
+### 但 5G 还有第二个问题
+
+regulatory 修好后，射频**确实**在 5180 上（`set_channel 5180` ✓、`hold_5g` 触发 10 次 ✓），
+认证帧也**确实**提交了（`tx submit ep0x5 pipe0x9 len 104 ret 0` ✓），但 **AP 仍不回应** ✗
+
+⟹ 5G 有两个独立问题：① regulatory（**已修** ✓）② AP 不回应认证（**未解** ✗）
+
+### 顺带排除掉的（本日新增，都有对照）
+
+- **eeprom 校准位**：我们的 `cal52=00 cal53=00`，与厂方 `/proc/net/wlan/efuse_dump` 的 `0x052=0x00` **完全一致** ✓
+  ⟹ 厂方**也不跑** DPD/DCOC ⟹ 校准不是 5G 的门 ✗
+- **固件**：已换成厂方真品（`4fdb777b` + `05756a5a`，与 RULES §10.3 一致 ✓）
