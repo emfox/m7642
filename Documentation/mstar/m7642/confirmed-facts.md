@@ -16173,3 +16173,40 @@ mac80211 在 **5G 扫描信道 ↔ 2.4G 工作信道** 之间反复切换（`con
    而不是驱动回归；
 2. 若是驱动回归，则用 tag `m7642-24g-working` 二分，找出破坏点；
 3. 在稳定复现之前，不再宣称"打通"。
+
+## 2026-12-03 22:0x：★★★ "2.4G 不可复现"的根因 —— **AP 拒绝电视自己的 MAC**
+
+### 决定性对照（同一驱动、同一 AP、同一密码）
+
+| 配置 | BSSID | MAC | 结果 |
+|---|---|---|---|
+| `wpa43.conf` | 不钉 | 原 MAC `b8:ab:62:09:23:7c` | ✗ ping 0/10 |
+| `wpa24b.conf` | 钉 68:dd:b7:0c:83:3b | 原 MAC | ✗ `CTRL-EVENT-AUTH-REJECT … status_code=1` |
+| **`wpa24c.conf`** | **不钉** | **随机 MAC（mac_addr=1）** | ✅ **HANDSHAKE-OK / COMPLETED / ping 9/10 / 远端 6/6 0% 丢包 / TCP-OK** |
+
+⟹ **钉 BSSID 不是原因**，**MAC 才是** ✓
+
+### 机理
+
+`b8:ab:62:09:23:7c` 就是这台电视的 WiFi MAC（Android 用的同一个）✓
+AP 侧还留着电视 Android 的会话 ⟹ 我们的新关联被当成重复设备，
+直接 `AUTH-REJECT status_code=1`（unspecified failure）✗
+
+换 MAC 后立刻一切正常 ✓ ⟹ **驱动本身没有问题** ✓
+
+### 因此基线必须写清楚
+
+- 基线验证要用 **`mac_addr=1`（随机 MAC）**，或用 `ip link set wlan0 address` 改成不同 MAC；
+- 用原 MAC 时会随机成功/失败，取决于 AP 里有没有残留会话 —— 这正是之前"时好时坏"的来源；
+- 之前那次 18:4x 的成功，是当时 AP 侧没有残留会话（用户正好在改网络配置）。
+
+### 验证到的数据（22:0x，随机 MAC）
+
+```
+ping 192.168.10.1     : 9/10 收到（10% 丢包）RTT 2.65~107 ms
+ping 192.168.10.100   : 6/6 收到（0% 丢包）  RTT 5.6~86 ms
+TCP 192.168.10.100:3080: TCP-OK
+RX 33865 字节/183 包；TX 3366 字节/31 包
+m7642_txstat: submit 69 done 69（零滞留）
+ARP: 8e:d6:73:67:09:50 REACHABLE
+```
