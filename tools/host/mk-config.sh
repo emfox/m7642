@@ -46,7 +46,21 @@ verify() {
 			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (no ethernet)" >&2; bad=1; }
 		done
 	fi
-	if [ "${WITH_MACB:-0}" = 1 ]; then
+	if [ "${WITH_MACB_MOD:-0}" = 1 ]; then
+	for opt in NET NETDEVICES INET PACKET UNIX MDIO PHYLIB OF_MDIO PHYLINK; do
+		$SRC/scripts/config --file "$OUT/.config" --enable "$opt"
+	done
+	$SRC/scripts/config --file "$OUT/.config" --module MACB
+	$SRC/scripts/config --file "$OUT/.config" --enable COMMON_CLK
+	# No vendor emac: the WiFi stack is the management link.  Booting without eth0 and
+	# then loading macb by hand is simpler than letting the vendor driver own the node and
+	# unbinding it -- an unbind dance was pointless (the user was right).
+	$SRC/scripts/config --file "$OUT/.config" --disable MSTAR_EMAC
+	$SRC/scripts/config --file "$OUT/.config" --set-str INITRAMFS_SOURCE \
+		"$HOME/coding/m7642-build/initramfs-mt76"
+fi
+
+if [ "${WITH_MACB:-0}" = 1 ]; then
 		for kv in CONFIG_NET=y CONFIG_INET=y CONFIG_NETDEVICES=y \
 			  CONFIG_MACB=y CONFIG_PHYLIB=y CONFIG_OF_MDIO=y; do
 			grep -qx "$kv" "$OUT/.config" || { echo "  MISSING $kv (macb spike)" >&2; bad=1; }
@@ -85,6 +99,11 @@ for a in "$@"; do
 	[ "$a" = "--with-wifi" ] && WITH_WIFI=1
 	[ "$a" = "--with-net" ] && WITH_NET=1
 	[ "$a" = "--with-macb" ] && WITH_MACB=1
+	# --with-macb-mod: keep the WiFi stack AND the vendor eth0 (so the box always has a
+	# management link), but build macb as a *module*.  Then the probe can be run on a
+	# booted, observable system with `insmod macb.ko` instead of at boot, which is what
+	# made every earlier attempt blind: a boot-time hang leaves no evidence.
+	[ "$a" = "--with-macb-mod" ] && WITH_WIFI=1 && WITH_MACB_MOD=1
 	[ "$a" = "--wifi-builtin" ] && WIFI_BUILTIN=1
 	[ "$a" = "--with-wifi-mod" ] && WIFI_MOD=1
 done
@@ -120,6 +139,7 @@ done
 # profile builds *upstream* macb plus a small m7642 glue instead of the ported
 # vendor driver.  MSTAR_EMAC must be off: both would claim the same node.
 [ "${1:-}" = "--with-macb" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
+[ "${1:-}" = "--with-macb-mod" ] && CFG=$ROOT/probes/configs/m7642-735-emmc.config
 
 if [ "${1:-}" = "--check" ]; then
 	echo "== verifying $OUT/.config"

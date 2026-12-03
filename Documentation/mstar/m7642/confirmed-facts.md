@@ -17171,3 +17171,42 @@ macb probe / macb-stat 日志: 一条都没有 ✗
 | **观测工具** | ✅ **本轮造好**（`read-dmesg.sh` + `probeRW`）|
 | **eth0 出现 / ping 通** | ❌ **仍未达成** |
 | 最近这次启动 | ✗ 挂住，连 `/init` 的复位都没发生 |
+
+## 2026-12-04 07:3x：按"正常启动后再 probe"改造（用户提的方向）——撞到一个 Kconfig 问题
+
+### 用户的意见（正确，记下来）
+
+> 为什么要一遍遍重启在开机时检测？不能正常启动后再 probe 然后加载 eth0 吗？
+> 又为什么要先加载 eth0 再 unbind 掉？
+
+两点都对 ✓：
+- 管理链路用 WiFi 就够 ⟹ **vendor emac 不该编进去**（已改成 `# CONFIG_MSTAR_EMAC is not set` ✓）
+- probe 应该在**已起来、可观测**的系统上做 ⟹ **macb 编成模块** ✓
+
+### 撞到的问题：`CONFIG_MACB=m` 会被 `olddefconfig` 提升成 `=y`
+
+```
+$ scripts/config --file .config --module MACB
+$ grep ^CONFIG_MACB= .config   →  CONFIG_MACB=m     ✓
+$ make olddefconfig
+$ grep ^CONFIG_MACB= .config   →  CONFIG_MACB=y     ✗ 被提升
+```
+
+Kconfig 里它是 `tristate "Cadence MACB/GEM support"` ✓（本该能 `=m` ✗），
+`depends on HAS_DMA && COMMON_CLK && PTP_1588_CLOCK_OPTIONAL`，`select PHYLINK/CRC32` ✓。
+把 `MACB_USE_HWSTAMP`/`MACB_PTP` 关掉也没用 ✗ —— 提升照旧 ✓。
+
+**这一步必须先解决** ✓，否则"开机后再 probe"的方案不成立 ✓（`=y` 就只能在开机时绑定 ✓，
+又回到"盲试 + 可能硬挂"的老路 ✗）。
+
+### 另外查到一个假阳性（重要）
+
+`mk-config.sh` 的 `verify()` 只检查 `CFG80211`/`MAC80211` ✓，**不检查 `MT7663U`** ✗ ⟹
+`--with-macb-mod` 那次"验证通过"其实 **mt76 根本没编** ✗（`macbmod2` 启动后内核活着但完全没有网络 ✓）。
+`--with-wifi` 生成的配置里 mt76 是 **`=y`（内建）** ✓，所以 initramfs 里找不到 `.ko` 是正常的 ✓。
+
+### 下一步（纯静态）
+
+查清 `olddefconfig` 为什么把 `MACB` 提成 `=y` ✓ —— 候选：
+`select PHYLINK` 的可见性、`PTP_1588_CLOCK_OPTIONAL` 的取值、或 baseline 配置里某个 `MACB= y` 的残留被 `olddefconfig` 保留 ✓。
+查清后 `MACB=m` 才能成立，模块方案才能跑通 ✓。
