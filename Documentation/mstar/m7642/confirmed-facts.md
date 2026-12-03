@@ -16385,3 +16385,46 @@ AP:  -36 dBm，本机扫描可见 ✓
 ### 2.4G 状态（未受影响）
 
 0% 丢包、12 Mbps、ping/TCP 小请求全通 ✓
+
+## 2026-12-04 00:3x：★★★ 5G 不通的根本原因（纯离线检查发现）
+
+### 我们的 eeprom 文件里**没有校准数据**
+
+板子在 `check_eeprom` 失败时会退回厂方 eeprom 文件
+（`m7642_eeprom_from_file()`，`eeprom.c:353`）。把那个文件直接读出来看：
+
+```
+fw-official/mt7663_eeprom.bin.vendor-file  size=1536  head=63760002000c4326
+  CALDATA_FLASH (偏移 0x52) = 0x0000   ⟹  TX_DPD = NO ✗
+```
+
+而 `mt7615_mcu_apply_tx_dpd()` 的第一句就是：
+
+```c
+	if (!(eep[MT_EE_CALDATA_FLASH] & MT_EE_CALDATA_FLASH_TX_DPD))
+		return 0;                       /* 没有 DPD 数据 → 静默跳过 */
+```
+
+⟹ **DPD 校准从未执行** ✓✓ 这也解释了 dmesg 里看不到任何校准命令 ✓
+
+### 另一个坑：`fw-official/mt7663_eeprom.bin` 是 HTML
+
+```
+head = 3c 21 44 4f 43 54 59 50 45 = "<!DOCTYPE html>"
+```
+
+那是当年下载时存下的**网页错误页** ✗，不是 eeprom ✗ —— 以后不要用它。
+
+### 结论
+
+- **2.4G 能用**：靠的是默认 calibration（不需要 DPD）
+- **5G 不能发**：DPD 缺失 ⟹ 5G TX 未校准 ⟹ AP 收到的是无效信号 ⟹ 认证无响应 ✓✓
+- 真正的修法是**让 efuse 读成功**（efuse 里有厂方写入的完整校准 + DPD 数据），
+  而不是退回到那个没有校准数据的文件 ✗
+
+### 下一步（静态优先）
+
+1. 查 `mt7615_eeprom_load()` 在 USB 上的读取路径（`MT_EFUSE_*`，基址 `0x78011000`），
+   为什么 `check_eeprom` 会失败；
+2. 对比厂方的 `get_mcr` 能否读到 efuse 内容（`iwpriv wlan0 driver "get_mcr 0x78011000"`）；
+3. efuse 读通后，`flash_eeprom` 也会变 true，校准才会真正跑起来。
