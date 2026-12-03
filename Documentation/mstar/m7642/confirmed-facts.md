@@ -15361,3 +15361,43 @@ submit 11 done 11                                        ← TX 干净
 板子现在**一有流量就卡死**（比之前更频繁），每次实验都要 5 分钟冷启动恢复。
 下一步若继续，建议先在 `mstar_rx_urb` + `m7642_txstat` 上**抓最后一次成功状态**，
 或改用"关联后完全不发流量、只用 debugfs 观察"的方式做实验。
+
+## 2026-12-03 10:2x：★ 稳定配置确定 —— **`wmm_early=0`**
+
+### 结论
+
+| 配置 | 关联 | 5 个 ping |
+|---|---|---|
+| `wmm_early=1`（早发 + AUTHORIZE 各一次）| **卡死** | – |
+| **`wmm_early=0`（只在 AUTHORIZE 发一次）** | ✅ 稳定，5 秒后仍活 | ✅ **活着** |
+
+配合修好的 SSID 缓存（reassoc 匹配 + 检查帧类型），`0x1d` 现在**只发一次、且长度正确**：
+
+```
+163.901  mstar: cached ssid len=3 from assoc-req
+165.043  mstar: wmm_parms ssid: cached=3 cfg=3   ← 带长度 3 发出
+submit 11 done 11，q0..q4 全部 queued=0          ← TX 完全干净
+```
+
+⟹ **AC 队列配置问题解决**（这是"TX 卡住"的根因），而且关联不再卡死。
+
+### 但 ping 仍然不产生 TX
+
+```
+5 个 ping（路由 192.168.10.1/32 → wlan0，静态 ARP）→ 0/5
+submit 11 → 11（一个都没提交），rx=2 不变
+```
+
+⟹ **mac80211 根本没把帧交给驱动**。这不是我们的 TX 队列问题，而是**上层判定不发给这个 vif**
+  （最可能：station 未 authorized、或 netdev 状态/路由问题）。
+
+### 下一步（明确）
+
+1. 查为什么 mac80211 不下发：`ip -br link show wlan0`（是否 UP）、`iw dev wlan0 station dump`（authorized 标志）、
+   `ip -s link show wlan0` 的 TX 计数是否增长；
+2. 若 TX 计数增长而 `submit` 不动 ⟹ 在 mac80211 层被丢（authorized/PS 状态）；
+3. 若 TX 计数也不动 ⟹ 路由/邻居问题（已知 eth0 与 wlan0 同网段，必须用 /32 主机路由）。
+
+### 环境
+
+板子仍会在若干次操作后卡死（每次需 5 分钟冷启动）；`wmm_early=0` 是必须的。
