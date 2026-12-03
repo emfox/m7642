@@ -16559,3 +16559,37 @@ iw reg set CN        # 实测 → country CN: DFS-FCC，5180 从 (no IR) 变为�
   `/home/emfox/coding/m7642-build/load-wifi.with-wifi.sh`。
 - 电视的 IR 多次发送都未能唤醒（插座 `plug_state=True` ✓，但 ping/adb 都不通 ✗），
   需要人工按一下电视电源或遥控器。
+
+## 2026-12-04 02:5x：macb 目标进展 + 一个我自己引入的回归
+
+### 修好的（真实进展 ✓）
+
+1. **构建阻塞一**：`build-postmmu.sh` 需要 `m7642_handover_save`/`m7642_handover_table`；
+   `m7642` 分支没有 `arch/arm64/kernel/m7642-handover.c` ⟹ **编不出镜像** ✗
+   → 改用 `m7642-macb-clean`（含该文件 ✓ 且含全部 WiFi 提交 ✓）
+2. **构建阻塞二**：该分支的 `ehci-hcd.c`/`ehci-q.c` 引用 `m7642_ehci_dbg`，
+   而定义它的 `ehci-mstar.c` 因 `CONFIG_USB_EHCI_MSTAR` 缺失而不参与编译 ⟹ 链接失败 ✗
+   → 根因是 **`linux-735-net/.config` 早已不是 `mk-config.sh` 生成的** ✗
+   → 用 `mk-config.sh --with-wifi` 重新生成 ✓（并在该 profile 里补回 `MSTAR_EMAC`/`MII` ✓，
+     否则 WiFi 镜像会**没有 eth0** ✗，连管理口都没了）
+3. 由 `wifi250` 验证：**能起 Debian、eth0 正常** ✓
+
+### 我自己引入的回归（未解决）
+
+重新生成配置后，**WiFi 起不来了** ✗：
+
+```
+ip link set wlan0 up   → rc=0 但接口保持 DOWN
+wpa_supplicant         → "Failed to initialize driver interface"
+dmesg                  → mt7663u 1-1:1.2: Message 00020001 (seq N) timeout   ← 20 秒超时
+```
+
+`0x20001` = `uni_add_dev`，属于 `mt7615_start`；它超时 ⟹ `start` 失败 ⟹ wlan0 起不来 ✗
+
+**已排除**：固件（`wifi252` 把 `_rebb` 换回能用的那对，照样超时 ✗）。
+而且查明 **`prefer_offload_fw=0` 实际加载的是 `mt7663_n9_v3.bin`(448440/d93b4d7b)** ✓，
+之前按 RULES §10.3 改的 `mt7663_n9_rebb.bin` **根本没被用到** ✗ —— RULES 那条需要更正 ✓。
+
+**结论**：回归来自**新生成的 config**（与能用的 f16d5917 差异未知，旧 `.config` 已被覆盖 ✗）。
+下一步应做 **config 差分**：从 `probes/configs/m7642-735-emmc.config` + `mk-config.sh --with-wifi`
+的最小集合出发，对比旧镜像能用时的行为，找出导致 `uni_add_dev` 超时的那个选项。
