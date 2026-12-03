@@ -16017,3 +16017,41 @@ dmesg:  set_channel 2412 MHz, band 0      → mcu cmd 0x8ed data 01 01 00 ...（
 
 - **2.4G 数据面已完全可用**（ping/TCP 都通）✓
 - 5G：厂方驱动完美（0% 丢包、780 Mbps），我们差"信道命令+校准"这一步 ✗
+
+## 2026-12-03 20:1x：5G 当前结论（有进展，仍未连通）
+
+### 已修复（真 bug）
+
+1. `mt7615_mcu_set_chan_info()` 的 **`channel_band` 从未赋值**（永远 0）→ 已按频率填 1/0 ✓
+2. 显式补 `.band_idx = phy->mt76->band_idx` ✓
+3. 新增 `no_calib`：跳过 `apply_rx_dcoc`/`apply_tx_dpd`（它们会中止 set_channel）✓
+
+### 修复后的实际效果
+
+```
+5180 的 0x8ed 载荷：24 24 00 02 03 00 00 51 00 00 **01** 00 …
+                     ^^ ^^                            ^^
+                 control/center = ch36          channel_band = 1 ✓
+```
+
+⟹ **信道命令终于带上了正确的 5G 参数**（之前这条命令根本没发出来）。
+
+### 但仍然连不上
+
+```
+wpa: repeatedly "Trying to authenticate with 80:ae:54:bd:64:4b (5180 MHz)"
+     → "ignore list count incremented"  （认证无响应）
+扫描：只看到 2 个 5G BSS（82:ae / 80:ae，均 -59 dBm）；
+      电视旁那台（68:dd:b7:0c:83:3c，-40 dBm）反而扫不到 ✗
+```
+
+### 下一步（5G 专项，未完成）
+
+1. 查为什么扫不到电视旁那台的 5G（信道是否不是 36？我们只扫了配置的信道？）；
+2. 抓我们 5G 认证帧的 IE（是否缺 VHT Cap/Operation，或 5G 下速率集/功率不对）；
+3. 检查 5G 的 TX 功率（`txpower_sku` 在 0x8ed 里，5G 段是否为 0）。
+
+### 结论
+
+- **2.4 GHz 数据面完全可用**（ping/TCP 已通）✓
+- **5 GHz 还差最后一两步**，但方向已经明确（信道参数已修对，剩下认证帧/扫描覆盖）✗
