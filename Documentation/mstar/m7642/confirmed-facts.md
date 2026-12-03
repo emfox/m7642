@@ -16593,3 +16593,49 @@ dmesg                  → mt7663u 1-1:1.2: Message 00020001 (seq N) timeout   �
 **结论**：回归来自**新生成的 config**（与能用的 f16d5917 差异未知，旧 `.config` 已被覆盖 ✗）。
 下一步应做 **config 差分**：从 `probes/configs/m7642-735-emmc.config` + `mk-config.sh --with-wifi`
 的最小集合出发，对比旧镜像能用时的行为，找出导致 `uni_add_dev` 超时的那个选项。
+
+## 2026-12-04 03:0x：本轮结论 —— 基线确认 + 回归定性
+
+### 完好的基线（已装回板上）
+
+`wifi243`（md5 `488ce9c4…`）：
+```
+0x20001 超时次数 0 ✓
+wlan0 UP ✓   wpa_state=COMPLETED ✓
+eth0 192.168.10.61 ✓
+```
+⟹ **eth0 + WiFi 双通路都可用** ✓，是继续 macb 工作的正确起点。
+
+### 本轮修好的（真实进展）
+
+1. `m7642` 分支缺 `arch/arm64/kernel/m7642-handover.c` ⟹ `build-postmmu.sh` 找不到
+   `m7642_handover_save`/`_table` ⟹ **编不出镜像** ✗
+   → 用 `m7642-macb-clean`（有该文件 ✓ 且含全部 WiFi 提交 ✓）
+2. 该分支 `ehci-hcd.c`/`ehci-q.c` 引用 `m7642_ehci_dbg`，而定义它的 `ehci-mstar.c`
+   因 `CONFIG_USB_EHCI_MSTAR` 缺失不参与编译 ⟹ 链接失败 ✗
+   → 根因：**`linux-735-net/.config` 早已不是 `mk-config.sh` 生成的** ✗
+   → 重新生成 ✓，并在 `--with-wifi` profile 里补回 `MSTAR_EMAC`/`MII` ✓
+     （否则 WiFi 镜像**没有 eth0** ✗，管理口一起没了）
+   → 结果：`wifi250` 能起 Debian ✓、eth0 正常 ✓
+
+### 我引入的回归（未解决，已定性）
+
+新配置下 WiFi **起不来** ✗：`mt7663u: Message 00020001 (seq N) timeout` ⟹ `mt7615_start` 失败 ⟹ wlan0 DOWN ✗。
+- 不是固件 ✗（`wifi252` 换回能用的固件对，照样超时）
+- 不是 `skip_set_pm` ✗（`wifi253` 用 `=0`，照样超时）
+- 旧 `.config`（md5 `f16d5917`）**已不可恢复** ✗（没有备份，且 `CONFIG_IKCONFIG` 未开、
+  无法从镜像里抽出来 ✗）
+
+### 顺带更正的 RULES 条目（§10.3）
+
+> "厂方真正用的是 `WIFI_RAM_CODE_MT7663.bin`（445800，`4fdb777b`）…源码包 FW/ 里那份（448440）不是它"
+
+**这条对"我们驱动的实际加载"是错的** ✗：`load-wifi.sh` 用 `prefer_offload_fw=0`，
+而该分支加载的是 **`mt7663_n9_v3.bin`（448440 / `d93b4d7b`）** ✓ ——
+也就是**源码包那份** ✓。改 `mt7663_n9_rebb.bin` 没有任何效果 ✗（已验证）。
+
+### 下一步（明确）
+
+**config 二分**：从 `probes/configs/m7642-735-emmc.config` + `--with-wifi` 的最小集合出发，
+按组加回，找出导致 `uni_add_dev` 超时的那个选项；同时把 `wifi243` 时期的旧配置尽量重建出来。
+在此之前**不要**动 eth0（`--with-macb` 会关掉 `MSTAR_EMAC` ✗，若 WiFi 又是坏的 ⟹ 完全没有管理通路 ✗）。
