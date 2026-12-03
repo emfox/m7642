@@ -15657,3 +15657,34 @@ RX 侧组播数据帧已能收到（5 packets），单播仍为 0。
 1. **固定速率**（`iw set bitrates legacy-2.4 6`）—— 让 TXD 带 FIX_RATE，绕开 WTBL 速率表；
 2. 读回 WTBL w5/RIUCR 确认速率字段合法（`val0=128` 存疑）；
 3. 若固定速率能让 AP 回 ACK ⟹ 就锁定"WTBL 速率无效"这个根因。
+
+## 2026-12-03 16:4x：第 2 轮收敛（`cmd 2d074cb18`）
+
+### 本轮修进内核的（全部有对照）
+
+| 修复 | 证据 |
+|---|---|
+| `0x13` 改为**不等应答** | 黑匣子 `send -> -110`（20 s，持 MCU 锁）→ 修后 0 超时 |
+| **完全不做 WTBL 寄存器访问**（update/rate/key）| dmesg 栈 `usb_control_msg → ___mt76u_rr → mt7663u_rmw`；WTBL_UPDATE 忙轮询 5 s |
+| **数据帧改走 out_ep[5]（ep 9）** | 同一次运行：ep6 `submit 33 done 12`（0 完成）vs ep9 `submit 36 done 15`（**3/3 完成**）|
+| 新增 `0x02 BASIC_CONFIG`（init 期）| 厂方 `wlanUpdateBasicConfig()`；实测 `basic_config -> 0` |
+| `0x1d` 的 `buf[41]` / `0x12` 的 SSID 长度 | 用关联请求缓存值（含 reassoc），不再用 32 字节兜底 |
+
+### 本轮观察到的进展
+
+- **RX 不再是 0**：`ip -s link show wlan0` 出现 `RX: 5~8 packets`（组播数据帧能收到了）；
+- 板子在多次「关联 + ping」后**仍然存活**（卡死次数显著下降）。
+
+### 仍然卡住的最后一步
+
+数据帧提交到 ep 9（`ret 0`），但 `done` 不涨；同一端点上的**管理帧**却能完成 ⟹
+**固件不处理我们的数据帧 TXD**，因此不消费端点、URB 不完成、帧不上空口 ✓
+（与历史结论"单播帧从未辐射"一致）。
+
+TX 与 RX 的组播都通、单播都不通，这仍是同一条「站点路径」。
+
+### 下一步（静态可做的部分）
+
+用 `dbg=1` 的 `txwi[]`/`hdr[]` 转储，把我们的 64 字节 USB TXD **逐字段**与
+`refs/vendor-tx-desc.md` 对照（尤其 DW1 的 HDR_FMT/PKT_FMT、DW2 的 BA_DISABLE/POWER_OFFSET、
+DW5 的 TX_STATUS），找出固件不认的那一位。
