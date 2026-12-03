@@ -79,6 +79,11 @@ for line in open(sys.argv[1]):
 text = syms["_text"][0]
 end = syms["_end"][0]
 ir_s = syms.get("__initramfs_start", (0, ""))[0]
+# The initramfs lives in .init.data and that whole section is covered by
+# __initramfs_start..__init_end.  An earlier version of this check only looked
+# 2 MB past __initramfs_start, while the initramfs is ~5.7 MB on this board, so
+# an overlap in the upper half would have gone unnoticed.
+ir_e = syms.get("__init_end", (0, ""))[0] or (ir_s + 0x200000 if ir_s else 0)
 ir_sz_sym = syms.get("m7642_initramfs_size_probe", (0, ""))[0]
 bad = 0
 for sym, name, va in (("m7642_handover_save", "save", int(sys.argv[2], 16)),
@@ -88,10 +93,11 @@ for sym, name, va in (("m7642_handover_save", "save", int(sys.argv[2], 16)),
     lo, hi = va, va + 0x1000
     if not (text <= lo and hi <= end):
         print("ASSERT FAIL: %s %#x..%#x outside the image" % (name, lo, hi)); bad = 1
-    if ir_s and ir_s <= lo < ir_s + 0x200000:
-        print("ASSERT FAIL: %s %#x overlaps __initramfs_start %#x" % (name, lo, ir_s)); bad = 1
-print("handover storage: save=%#x table=%#x  image=%#x..%#x  initramfs>=%#x"
-      % (int(sys.argv[2], 16), int(sys.argv[3], 16), text, end, ir_s))
+    if ir_s and lo < ir_e and hi > ir_s:
+        print("ASSERT FAIL: %s %#x..%#x overlaps the initramfs %#x..%#x"
+              % (name, lo, hi, ir_s, ir_e)); bad = 1
+print("handover storage: save=%#x table=%#x  image=%#x..%#x  initramfs=%#x..%#x"
+      % (int(sys.argv[2], 16), int(sys.argv[3], 16), text, end, ir_s, ir_e))
 sys.exit(bad)
 PYCHK
 SYMDEFS=""
