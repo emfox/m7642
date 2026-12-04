@@ -31,6 +31,11 @@ if grep -qx 'CONFIG_MODULES=y' "$HERE"/kernel/config.used; then
     mkdir -p "$MDIR"
     find $OUT/build -name '*.ko' -exec cp -f {} "$MDIR"/ \;
 fi
+# git cannot store empty directories, and the initramfs needs /dev /proc /sys /run /tmp to exist
+# before anything can be mounted -- without them /init fails at its very first mount and the box
+# looks hung (measured 2026-12-04: 48 vs 44 cpio entries, and the 44-entry build never booted).
+for d in dev proc run sys tmp; do mkdir -p "$INIRD/$d"; done
+
 # make does NOT notice when the initramfs content changes: initramfs_data.o stays stale and
 # the old archive is embedded (measured 2026-12-04: md5 unchanged after adding 19 .ko files).
 rm -f $OUT/build/usr/initramfs_data.o $OUT/build/usr/initramfs_data.cpio \
