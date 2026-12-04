@@ -1,7 +1,7 @@
 From d3219e9a14d53b4e7889866dade037a0a1c4f427 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 1 Dec 2026 03:28:17 +0800
-Subject: [PATCH 36/40] mmc: mstar-mci: advertise one segment while the
+Subject: [PATCH 36/42] mmc: mstar-mci: advertise one segment while the
  non-ADMA path is in use
 
 The non-ADMA data path programmes a single buffer: mstar_mci_pre_dma_read()

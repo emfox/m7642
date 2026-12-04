@@ -1,7 +1,7 @@
 From 17529f33116d0b07d5afe3dbcc41b048d3410c95 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Wed, 25 Nov 2026 20:59:20 +0800
-Subject: [PATCH 21/40] mmc: mstar-mci: keep the eMMC write cache disabled
+Subject: [PATCH 21/42] mmc: mstar-mci: keep the eMMC write cache disabled
  (CONFIG_M7642_DISABLE_CACHE)
 
 Root cause of the silent write loss, found by an independent static review:

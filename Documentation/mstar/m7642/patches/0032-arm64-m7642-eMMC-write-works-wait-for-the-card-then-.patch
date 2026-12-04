@@ -1,7 +1,7 @@
 From c0a7d9834f4a75d5981c524ff504f3abcb11b167 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@localhost>
 Date: Fri, 27 Nov 2026 23:06:46 +0800
-Subject: [PATCH 32/40] arm64: m7642: eMMC write works -- wait for the card,
+Subject: [PATCH 32/42] arm64: m7642: eMMC write works -- wait for the card,
  then prove it on the medium
 
 The write test now waits (up to 15 s) for mmcblk0p7 to appear.  late_initcall

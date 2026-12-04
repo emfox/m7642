@@ -1,7 +1,7 @@
 From d15e96048cbfbcc5ce9b418d224ec645f8ac5049 Mon Sep 17 00:00:00 2001
 From: m7642 bring-up <m7642@local>
 Date: Fri, 4 Dec 2026 13:04:11 +0800
-Subject: [PATCH 39/40] mmc: mstar-mci: give the two reset while(1) loops a
+Subject: [PATCH 39/42] mmc: mstar-mci: give the two reset while(1) loops a
  real exit
 
 Both loops only printed on 'FCIE reset fail' and then kept polling, so a failed reset

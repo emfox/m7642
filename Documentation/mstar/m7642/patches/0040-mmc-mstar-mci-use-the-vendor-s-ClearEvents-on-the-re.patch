@@ -1,7 +1,7 @@
 From 675f044d0dcd76827e916d245846101a86c45d4f Mon Sep 17 00:00:00 2001
 From: m7642 bring-up <m7642@local>
 Date: Fri, 4 Dec 2026 14:04:36 +0800
-Subject: [PATCH 40/40] mmc: mstar-mci: use the vendor's ClearEvents on the
+Subject: [PATCH 40/42] mmc: mstar-mci: use the vendor's ClearEvents on the
  request path
 
 ClearEvents_Reg0() leaves SD_STATUS[5:0] (R_CRC_ERR|W_FAIL|W_CRC_ERR|RSP_TIMEOUT|

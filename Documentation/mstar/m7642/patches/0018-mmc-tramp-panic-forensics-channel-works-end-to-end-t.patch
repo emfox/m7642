@@ -1,7 +1,7 @@
 From 7921d7b55b6c68227a879bc5698e2467a01c1807 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Wed, 25 Nov 2026 14:53:37 +0800
-Subject: [PATCH 18/40] mmc/tramp: panic forensics channel works end to end
+Subject: [PATCH 18/42] mmc/tramp: panic forensics channel works end to end
  (tramp blr -> m7642_panic_dump -> kmsg_dump -> DRAM 0x230a0000 -> readable
  from Android); ext4 panic found to be pre-logging
 

@@ -1,0 +1,156 @@
+From f99eb73ef7353603a6ac4652550121bfc746f92e Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Fri, 4 Dec 2026 14:08:56 +0800
+Subject: [PATCH 42/42] mmc: restore drivers/mmc/ to the state of 150906025
+ (the last eMMC fix, 2026-12-01 03:38)
+
+I had replaced drivers/mmc/ wholesale with the m7642 branch's version in abf37d5ed, which
+deleted 839 lines -- including d3219e9a1 (max_segs=1), e097b2b54 and 150906025 (ADMA back
+off).  The reference kernel was built on 2026-12-04 02:16, after 150906025 and with no mmc
+commits in between, so that tree IS the eMMC code the working baseline had.  This commit
+puts it back verbatim.
+---
+ drivers/mmc/host/mstar-mci/eMMC_hal_v5.c  | 43 -----------------------
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 17 +++------
+ 2 files changed, 4 insertions(+), 56 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+index 84a29d7e9..dd3b19d26 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+@@ -529,44 +529,9 @@ void eMMC_FCIE_CheckResetDone(void)
+ 	}
+ }
+ 
+-/*
+- * LOCAL BRING-UP AID -- see Documentation/mstar/m7642/static/L-ext4-path.md §7.
+- *
+- * Four loops in this file are `while(1)` with no exit but a vendor print that
+- * nobody can see (this board has no serial console).  A controller that never
+- * raises the expected bit therefore spins forever and leaves no evidence at all:
+- * no panic -> the hand-over trampoline never runs -> neither the DRAM beacon nor
+- * the panic log page is ever read back.  That is exactly what the 2026-11-27
+- * mount rounds looked like.
+- *
+- * Panic instead.  Panic is the supported escape here: the panic entry is
+- * patched to hand over to the factory kernel, and CONFIG_M7642_PANIC_LOG has
+- * already copied the printk ring to 0x230a0000.  bbf2 (2026-11-28) proved this
+- * turns a dead box into one that comes back with data.
+- *
+- * NOTE: the reset loops below use a U16 counter that wraps at 65536, so a
+- * separate u32 counter is used for the bound.
+- */
+-#define M7642_SPIN_LIMIT_CLEAR	1000000u	/* register writes, no delay */
+-#define M7642_SPIN_LIMIT_RESET	2000000u	/* 1 us each => ~2 s */
+-
+-static void m7642_fcie_stuck(const char *where, u32 u32_seen, u32 u32_status)
+-{
+-	printk(KERN_ERR "m7642: FCIE stuck in %s: event=%#x status=%#x ctrl=%#x mode=%#x\n",
+-	       where, u32_seen, u32_status,
+-	       (u32)REG_FCIE(FCIE_SD_CTRL), (u32)REG_FCIE(FCIE_SD_MODE));
+-	printk(KERN_ERR "m7642: FCIE blk_cnt=%#x blk_size=%#x dma_len=%#x dma_addr=%#x\n",
+-	       (u32)REG_FCIE(FCIE_JOB_BL_CNT), (u32)REG_FCIE(FCIE_BLK_SIZE),
+-	       (u32)REG_FCIE(FCIE_MIU_DMA_LEN_15_0),
+-	       (u32)REG_FCIE(FCIE_MIU_DMA_ADDR_15_0));
+-	panic("m7642: FCIE stuck in %s (event=%#x status=%#x)", where,
+-	      u32_seen, u32_status);
+-}
+-
+ U32 eMMC_FCIE_Reset(void)
+ {
+     U16 u16Cnt;
+-    u32 u32_n = 0;
+     U16 u16_clk = g_eMMCDrv.u16_ClkRegVal;
+ 
+     //eMMC_debug(1, 1, "eMMC_FCIE_Reset()\n");
+@@ -587,8 +552,6 @@ U32 eMMC_FCIE_Reset(void)
+ 
+         if(u16Cnt++>=1000)
+             eMMC_debug(1, 0, "eMMC Err: FCIE reset fail!\n");
+-        if(++u32_n > M7642_SPIN_LIMIT_RESET)
+-            m7642_fcie_stuck("Reset(assert)", 0, (u32)REG_FCIE(FCIE_RST));
+     }
+ 
+     REG_FCIE_SETBIT(FCIE_RST, BIT_FCIE_SOFT_RST_n);
+@@ -602,8 +565,6 @@ U32 eMMC_FCIE_Reset(void)
+ 
+         if(u16Cnt++>=1000)
+             eMMC_debug(1, 0, "eMMC Err: FCIE reset fail2!\n");
+-        if(++u32_n > M7642_SPIN_LIMIT_RESET)
+-            m7642_fcie_stuck("Reset(deassert)", 0, (u32)REG_FCIE(FCIE_RST));
+     }
+ 
+     eMMC_clock_setting(u16_clk);
+@@ -787,16 +748,12 @@ void eMMC_FCIE_ClearEvents(void)
+ void eMMC_FCIE_ClearEvents_Reg0(void)
+ {
+ 	volatile U16 u16_reg;
+-	u32 u32_n = 0;
+ 
+ 	while(1){
+ 		REG_FCIE_W(FCIE_MIE_EVENT, BIT_ALL_CARD_INT_EVENTS);
+ 		REG_FCIE_R(FCIE_MIE_EVENT, u16_reg);
+ 		if(0==(u16_reg&BIT_ALL_CARD_INT_EVENTS))
+ 			break;
+-		if(++u32_n > M7642_SPIN_LIMIT_CLEAR)
+-			m7642_fcie_stuck("ClearEvents_Reg0", (u32)u16_reg,
+-					 (u32)REG_FCIE(FCIE_SD_STATUS));
+ 		REG_FCIE_W(FCIE_MIE_EVENT, 0);
+ 		REG_FCIE_W(FCIE_MIE_EVENT, 0);
+ 	}
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 4e53bb060..70542006b 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -506,7 +506,7 @@ static void mstar_mci_pre_adma_read(struct mstar_mci_host *pMStarHost_st)
+                                  (uintptr_t)virt_to_phys(gAdmaDesc_st),
+                                  sizeof(struct _AdmaDescriptor)*pData_st->sg_len);
+ 
+-    eMMC_FCIE_ClearEvents();	/* vendor parity: this one W1Cs SD_STATUS[5:0]; _Reg0 does not, so a stale error flag latches on every later transfer (see L-ext4-path.md R3) */
++    eMMC_FCIE_ClearEvents_Reg0();
+ 
+     REG_FCIE_W(FCIE_JOB_BL_CNT, 1);
+ 
+@@ -737,7 +737,7 @@ static U32 mstar_mci_post_dma_read(struct mstar_mci_host *pMStarHost_st)
+         /* sbc: ClearEvents() also W1C's the sticky SD_STATUS write-error
+          * bits; ClearEvents_Reg0() does not, so one past failure would make
+          * every later write fail forever. */
+-        eMMC_FCIE_ClearEvents();	/* vendor parity: this one W1Cs SD_STATUS[5:0]; _Reg0 does not, so a stale error flag latches on every later transfer (see L-ext4-path.md R3) */
++        eMMC_FCIE_ClearEvents_Reg0();
+         pSG_st = sg_next(pSG_st);
+ 
+         dmaaddr = sg_dma_address(pSG_st);
+@@ -1145,7 +1145,7 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+         /* sbc: ClearEvents() also W1C's the sticky SD_STATUS write-error bits
+          * (W_FAIL/W_CRC_ERR); ClearEvents_Reg0() does not, so one past
+          * failure would make every later write fail forever. */
+-        eMMC_FCIE_ClearEvents();	/* vendor parity: this one W1Cs SD_STATUS[5:0]; _Reg0 does not, so a stale error flag latches on every later transfer (see L-ext4-path.md R3) */
++        eMMC_FCIE_ClearEvents_Reg0();
+ 
+         /* sbc: dmalen<512 makes dmalen>>9 == 0, and JOB_BL_CNT=0 lets the
+          * controller "complete" with zero blocks and no error at all.  The
+@@ -1485,15 +1485,6 @@ u32 mstar_mci_WaitD0High(u32 u32_us)
+     {
+         u32 w0h_err = eMMC_FCIE_WaitEvents(FCIE_MIE_EVENT, BIT_BUSY_END_INT, u32_us);
+ 
+-        /* Vendor parity, and the reason the SECOND request hangs: the vendor's
+-         * eMMC_WaitCompleteIntr() clears BIT_BUSY_DET_ON after every successful wait,
+-         * but in this port the only two CLEARs live inside
+-         * #if ENABLE_eMMC_INTERRUPT_MODE, which is 0 here.  So the bit stays set, the
+-         * controller keeps treating DAT0 as busy, and the next request's busy wait
+-         * never completes.  Measured 2026-12-04: the first raw pread returns, the
+-         * second one never does. */
+-        REG_FCIE_CLRBIT(FCIE_SD_CTRL, BIT_BUSY_DET_ON);
+-
+ #if IS_ENABLED(CONFIG_M7642_BUSYDBG)
+         {
+             static u8 u8_shown = 0;
+@@ -1663,7 +1654,7 @@ static void mstar_mci_send_command(struct mstar_mci_host *pMStarHost_st, struct
+     pMStarHost_st->cmd = pCmd_st;
+     pData_st = pCmd_st->data;
+ 
+-    eMMC_FCIE_ClearEvents();	/* vendor parity: this one W1Cs SD_STATUS[5:0]; _Reg0 does not, so a stale error flag latches on every later transfer (see L-ext4-path.md R3) */
++    eMMC_FCIE_ClearEvents_Reg0();
+ 
+     if(12!=pCmd_st->opcode)
+     {

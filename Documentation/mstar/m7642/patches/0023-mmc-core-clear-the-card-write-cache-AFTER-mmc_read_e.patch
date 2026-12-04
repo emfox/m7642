@@ -1,7 +1,7 @@
 From 417f3a4b00a5710941c57f38231bdd4c840b1da4 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 26 Nov 2026 00:33:17 +0800
-Subject: [PATCH 23/40] mmc: core: clear the card write cache AFTER
+Subject: [PATCH 23/42] mmc: core: clear the card write cache AFTER
  mmc_read_ext_csd, not in init_card
 
 mmc_init_card() calls ->init_card() at the top, long before mmc_read_ext_csd()

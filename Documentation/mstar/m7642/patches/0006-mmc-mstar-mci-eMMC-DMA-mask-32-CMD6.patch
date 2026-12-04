@@ -1,7 +1,7 @@
 From 2cd5dc2f4905afc7d695a8231f1f8c92cf1cb88a Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Wed, 25 Nov 2026 12:42:44 +0800
-Subject: [PATCH 06/40] =?UTF-8?q?mmc:=20mstar-mci:=20=E4=BF=AE=E5=A5=BD=20?=
+Subject: [PATCH 06/42] =?UTF-8?q?mmc:=20mstar-mci:=20=E4=BF=AE=E5=A5=BD=20?=
  =?UTF-8?q?eMMC=20=E6=95=B0=E6=8D=AE=E9=80=9A=E8=B7=AF=EF=BC=88DMA=20mask?=
  =?UTF-8?q?=2032=20=E4=BD=8D=EF=BC=89+=20=E6=8A=91=E5=88=B6=20CMD6=20?=
  =?UTF-8?q?=E8=AE=A9=E5=8D=A1=E6=9E=9A=E4=B8=BE=E6=88=90=E5=8A=9F?=

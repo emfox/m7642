@@ -1,7 +1,7 @@
 From d09dd2d81bc6bb8c4164765f28d318c4d59ed70f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Wed, 25 Nov 2026 14:31:48 +0800
-Subject: [PATCH 16/40] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FPANI?=
+Subject: [PATCH 16/42] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FPANI?=
  =?UTF-8?q?C=5FLOG=EF=BC=88kmsg=5Fdump=20=E2=86=92=20PA=200x230a0000?=
  =?UTF-8?q?=EF=BC=89?=
 MIME-Version: 1.0

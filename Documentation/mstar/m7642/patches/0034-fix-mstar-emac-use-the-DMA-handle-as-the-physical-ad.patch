@@ -1,7 +1,7 @@
 From 9b817c4bfed38c427703c9463070b64d2d9c4f25 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@localhost>
 Date: Sun, 29 Nov 2026 11:20:32 +0800
-Subject: [PATCH 34/40] fix(mstar-emac): use the DMA handle as the physical
+Subject: [PATCH 34/42] fix(mstar-emac): use the DMA handle as the physical
  address (identity on this bus)
 
 Measured on net85: dma_alloc_coherent() returns handle 0x21100000 for memory at

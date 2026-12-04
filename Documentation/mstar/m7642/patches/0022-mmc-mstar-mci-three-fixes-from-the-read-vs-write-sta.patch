@@ -1,7 +1,7 @@
 From c80db0edc5980f77db655bcacf01e1e6d2459962 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 26 Nov 2026 00:24:59 +0800
-Subject: [PATCH 22/40] mmc: mstar-mci: three fixes from the read-vs-write
+Subject: [PATCH 22/42] mmc: mstar-mci: three fixes from the read-vs-write
  static audit
 
 1) CONFIG_M7642_DISABLE_CACHE was dead code: the whole init_card() and its

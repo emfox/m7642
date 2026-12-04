@@ -1,7 +1,7 @@
 From cd989b14ed18790247460c6ecbf9b443079c5bf8 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Wed, 25 Nov 2026 14:05:52 +0800
-Subject: [PATCH 14/40] =?UTF-8?q?mmc:=20mstar-mci:=20eMMC=20=E8=B7=91?=
+Subject: [PATCH 14/42] =?UTF-8?q?mmc:=20mstar-mci:=20eMMC=20=E8=B7=91?=
  =?UTF-8?q?=E9=80=9A=E7=9C=9F=E6=AD=A3=20HS=20=E2=80=94=E2=80=94=2052=20MH?=
  =?UTF-8?q?z=20/=208-bit=20/=20HS=20=E6=97=B6=E5=BA=8F?=
 MIME-Version: 1.0

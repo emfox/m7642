@@ -1,7 +1,7 @@
 From 021331e913a8066805c3d3e457abb9c8c849e419 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Wed, 25 Nov 2026 13:33:56 +0800
-Subject: [PATCH 12/40] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FCAP?=
+Subject: [PATCH 12/42] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FCAP?=
  =?UTF-8?q?=5FCLOCK=EF=BC=88=E5=8F=AA=E9=92=89=20f=5Fmax=20=E4=B8=8D?=
  =?UTF-8?q?=E5=8A=A8=20caps=EF=BC=8C=E7=94=A8=E4=BA=8E=E9=9A=94=E7=A6=BB?=
  =?UTF-8?q?=E6=97=B6=E9=92=9F=E9=97=AE=E9=A2=98=EF=BC=89?=

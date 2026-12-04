@@ -1,7 +1,7 @@
 From c2ab6109cffce260cafa82a10795459353364958 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@localhost>
 Date: Sat, 28 Nov 2026 13:55:25 +0800
-Subject: [PATCH 33/40] arm64: m7642: freeze the bring-up tree state the 11-28
+Subject: [PATCH 33/42] arm64: m7642: freeze the bring-up tree state the 11-28
  rounds were built from
 
 These files were sitting uncommitted in the working tree while images were

@@ -1,7 +1,7 @@
 From 08790c8a5cf8d1fac49bdc37a4ce1cc16fea8dc7 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 26 Nov 2026 02:48:00 +0800
-Subject: [PATCH 26/40] mmc: core: revert the cache_size hack entirely - the
+Subject: [PATCH 26/42] mmc: core: revert the cache_size hack entirely - the
  card rejects CACHE_CTRL=0, so the cache has to be used properly via
  FLUSH_CACHE instead of disabled. With cache_size restored, fsync really does
  issue FLUSH_CACHE now, and it hangs in the R1b busy wait, which is the last

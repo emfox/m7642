@@ -1,7 +1,7 @@
 From cc3ecacb2b650a30f04b9254beeb261a5cabc2bf Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 26 Nov 2026 09:14:41 +0800
-Subject: [PATCH 30/40] phy: add MStar m7642 USB2 PHY, and enable EHCI port 3
+Subject: [PATCH 30/42] phy: add MStar m7642 USB2 PHY, and enable EHCI port 3
  in the board DTS
 
 The SoC dtsi already described all four EHCI ports and the USB2 PHYs, and

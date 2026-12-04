@@ -1,7 +1,7 @@
 From 150906025f748545f7f21a87b7fb0678c4d564ff Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 1 Dec 2026 03:38:52 +0800
-Subject: [PATCH 38/40] mmc: mstar-mci: put ADMA back off -- it kills the box
+Subject: [PATCH 38/42] mmc: mstar-mci: put ADMA back off -- it kills the box
  on a 32 MiB write
 
 wifi125 (ADMA on) died on the first 32 MiB write with no panic and no network,

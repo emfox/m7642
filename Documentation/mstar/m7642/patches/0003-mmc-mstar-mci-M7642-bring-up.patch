@@ -1,7 +1,7 @@
 From 94f1621f09d4cf872440f7318980d825975168b1 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Wed, 25 Nov 2026 11:29:41 +0800
-Subject: [PATCH 03/40] =?UTF-8?q?mmc:=20mstar-mci:=20=E5=8A=A0=20M7642=20?=
+Subject: [PATCH 03/42] =?UTF-8?q?mmc:=20mstar-mci:=20=E5=8A=A0=20M7642=20?=
  =?UTF-8?q?=E5=9F=8B=E7=82=B9=E4=B8=8E=E5=BC=BA=E5=88=B6=E4=BD=8E=E9=80=9F?=
  =?UTF-8?q?=E5=BC=80=E5=85=B3=EF=BC=88bring-up=EF=BC=89?=
 MIME-Version: 1.0
