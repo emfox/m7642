@@ -2834,6 +2834,12 @@ int main(void)
 				if (q)
 					limit = atoi(q + 11);
 				static const char *mods[] = {
+					/* macb (upstream cadence driver) for eth0: loaded FIRST so
+					 * a probe/register result is visible in the kernel log even
+					 * if the WiFi path later misbehaves.  Both are modules, so
+					 * CONFIG_MODULES=y is required; phylink must come before macb. */
+					"/lib/modules/phylink.ko",
+					"/lib/modules/macb.ko",
 					"/lib/modules/libarc4.ko",
 					"/lib/modules/cfg80211.ko",
 					"/lib/modules/mac80211.ko",
