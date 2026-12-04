@@ -283,3 +283,29 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 只有**必须靠硬件才能判定**的事（寄存器读回值、空口是否辐射、AP 是否回应）才允许上机；
 其余（编译、落点、API 用法、上下文、边界条件）一律先静态解决。
 
+## 基线存档：必须连源文件一起存（2026-12-04 血泪）
+
+**只存 `.img` + `.config` 不叫基线。** 2026-12-04 我在改 macb 的过程中把
+`initramfs-mt76/init`（12-01 编出的 943032 字节二进制）覆盖了 ✗，而"备份"是在覆盖**之后**
+才拷的 ✗ —— 结果：同一个 git 提交、同一份 `.config`，我再也编不出能在板上启动的镜像 ✗，
+`tramp_at` 从基线的 `0x68cc00` 变成 `0x687c00` ✗，而 `.meta` 里**没有记录用的是哪个提交** ✗，
+连"是不是提交的问题"都判断不了 ✓。
+
+**规则**：
+
+1. 每个"验收通过"的镜像，**立刻**用 `tools/host/archive-baseline.sh <tag>` 存档 ✓。
+   它会把这些一起冻进 `m7642-build/baselines/<tag>/`：
+   - `image.img` + `image.meta`（含 `tramp_at`/`kimage`/`align` 这些**指纹**）
+   - `kernel.config`（构建时真正用的那份）
+   - `initramfs-mt76.tar.gz`（**整个 initramfs 目录**，含编译好的 `init` 和各种 `.ko`）
+   - `kernel.git`（提交 + 分支）、`kernel.worktree.diffstat`、`scripts.md5`
+   - `MANIFEST.md`（含**验收判据**和重建步骤）
+2. `init.c` 这类"仪器"改之前先 `cp init init.<日期>.bak`，**并在改之前**确认备份存在 ✓
+   （RULES 早已写"`/init` 就是仪器"✓，这次证明了后半句：仪器本身也要存档 ✓）
+3. 复现一个基线，判据是**指纹相等**，不是"看起来一样"：`.meta` 里的
+   `tramp_at` / `kimage` / `align` / `nop` 四项全等 ✓。
+4. **一次只改一个变量**：配置 ✗、DT ✗、`init` ✗、内核提交 ✗ —— 这四样我 2026-12-04 一次性
+   全改了 ✓，于是每次失败都不可归因 ✓，白烧了二十几张镜像 ✓。
+
+`init` 源码的真身在 `m7642/initramfs/init.c`（12-01 10:26）✓，能编出 943032 字节的同一份 ✓ ——
+`probes/initramfs-init.c`（11-29）编出的 938608 字节**不能替代** ✗（实测不启动 ✓）。
