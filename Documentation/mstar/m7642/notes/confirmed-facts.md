@@ -17797,3 +17797,34 @@ fixed_phy fwnode_mdio libphy macb mdio_bus mdio_devres of_mdio phylink selftests
 已排除：打包槽位未变 ✓、保存区不重叠 ✓、`kernel_size` 装得下 ✓、`build-postmmu.sh` 的断言通过 ✓。
 **下一步**：在 `initramfs` 解包路径上加记录（`/init` 之前唯一能写的只有 eMMC 与 `REPORT_PA`），
 或者二分"多大才开始失败"（1 MB 是上限还是起点 ✗）。
+
+## 2026-12-04 22:3x：两个候选被排除 —— "大 1 MB 就不启动"仍未解释
+
+子代理 `size-analyst` 做了完整静态分析 ✓，纠正了我两处错误 ✓（记错的 `_end`、把 `rwmod` 的行当成能启动那版 ✓），
+并给出一个很强的**一般性排除** ✓：
+
+**位移恰好是 `0x100000`** ✓，而 `0x100000` 是所有相关对齐（`SZ_2K` 的 `.mmuoff.data`、4 KiB 页、
+64 KiB 的 `SEGMENT_ALIGN`）的整数倍 ✓，唯一与 2 MiB 对齐有关的量 `kimage_limit` 在两版里**完全相同**
+（`0x81200000`）✓。**⟹ 任何"对齐/边界敏感"的机制都不可能区分这两版** ✓
+
+它留下两个候选 ✓，我都实测了 ✓：
+
+| 候选 | 做法 | 结果 |
+|---|---|---|
+| #1 `free_initmem()` 的 `vunmap_range`（唯一长度相关的页表手术 ✓，且在 `run_init_process` 之前 ✓）| `if (0) vunmap_range(...)` ✓ | **仍然不启动** ✗ |
+| #2 异步 initramfs 解包永不完成（唯一无限阻塞的等待 ✓）| cmdline 加 `initramfs_async=0` ✓（改成同步解包 ✓，不动代码 ✓）| **仍然不启动** ✗ |
+
+**⟹ 两个候选都排除** ✓ —— 机制仍未知 ✗
+
+### 同时纠正的两个历史结论
+
+1. **"硬断言被跳过了"** ✗ —— `build-postmmu.sh` 的 stdout 被 `mk-multi.sh` 用 `>/dev/null` 吃掉 ✓，
+   但脚本是 `set -eu` ✓、断言失败会中止构建 ✓ ⟹ **那次断言跑了且通过了** ✓
+2. **`HANDOVER_PA = KADDR + STUB_AT + 0x200`** 与桩的实际落点 `max(len(kern), 0x1400000)`（页对齐 ✓）
+   在 `len(kern) > 0x1400000` 时会分歧 ✓ —— **今天 17 MB 还没触发** ✓，但这是一个**潜在的**隐患 ✓
+
+### 工程决定
+
+**接受尺寸预算** ✓：`ws.sh build` 在 `image_size > 0x1080000` 时报警 ✓（已实现 ✓）。
+当前目标（macb）在 `0x1010000` 这个尺寸上推进 ✓，不受此问题影响 ✓。
+**继续挖这个 bug 需要可靠的早期观测手段（UART/earlycon）** ✓，否则只能靠猜测 ✓。
