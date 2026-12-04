@@ -10,6 +10,25 @@
 > 在此之前（11-26 全天）所有"挂住"的判定都是**假阴性**，因为它们没有对照、也没有验证过通道。
 > 读这份文件 + [RULES.md](RULES.md) 就够开工了。
 
+> ## 🔴 先读这一段（2026-12-04 更新）
+>
+> **本文描述的 11-26 `klog` 基线，它的三个"冻结物证"已经全部不存在了 ✗**：
+> `m7642-klog.img` / `m7642-fbdbg.img` / `m7642-base0.img` 在 `output/` 里都找不到 ✓。
+> 所以 §一～§四 现在只有**史料价值** ✓，不能当"现在就能跑"的依据 ✗。
+>
+> **当前真正能跑的镜像只剩两个** ✓，都已按新规则存档 ✓：
+>
+> | 镜像 | md5 | 能力 | 存档 |
+> |---|---|---|---|
+> | `wifi243` | `488ce9c4125ab1e5c3df241c3676ff7d` | eth0 ✓ + WiFi ✓（双通路） | `m7642-build/baselines/wifi243/` |
+> | `wifi250` | `f7a89477e16dd8b98e214bc45247f365` | 能启动到 Debian ✓（WiFi 驱动报 `0x20001` 超时 ✗） | `m7642-build/baselines/wifi250/` |
+>
+> **基线存档规则见 §九**（只存 `.img`+`.config` 不算基线 ✗ —— 2026-12-04 因此丢掉了一个
+> `init` 二进制 ✗，见 [RULES.md](RULES.md) 的"基线存档"一节 ✓）。
+>
+> 单一交接入口仍然是 [TODO.md](TODO.md) ✓。
+
+
 ## 一、基线是什么（三个冻结的物证）
 
 | 项 | 值 |
@@ -149,3 +168,34 @@ tools/host/run-image.sh <tag>                    # 刷写 + 启动 + 读回 dmes
 - 仓库里 223 个文件的 `Debian/m7642` 路径已批量改为 `coding/m7642`；各 out-of-tree 构建树的
   `$O/Makefile`、`include/config/auto.conf.cmd` 也已同步改掉，所以 `make O=...` 不再依赖旧路径。
 - 新写脚本一律用 `$HOME/coding/...`。
+
+## 九、基线存档规则（2026-12-04 定，血泪）
+
+**只存 `.img` + `.config` 不叫基线 ✗。** 2026-12-04 我在改 macb 时把
+`initramfs-mt76/init`（943032 字节的 12-01 二进制）覆盖了 ✗，备份是覆盖后才拷的 ✗ ——
+结果同一个提交、同一份 config，再也编不出能启动的镜像 ✗（`tramp_at` 从 `0x68cc00`
+变成 `0x687c00` ✗），而且 `.meta` 里没记提交 ✗，连"是不是提交的问题"都判断不了 ✓。
+
+**做法**：每次验收通过立刻
+
+```bash
+tools/host/archive-baseline.sh <tag> boots
+```
+
+它把下面这些冻进 `m7642-build/baselines/<tag>/` ✓：
+
+| 文件 | 内容 |
+|---|---|
+| `image.img` + `image.meta` | 镜像本体 + `tramp_at`/`kimage`/`align`/`nop` **指纹** |
+| `kernel.config` | 构建时真正用的 config |
+| `initramfs-mt76.tar.gz` | **整个 initramfs 目录**（含编译好的 `init`、`.ko`、firmware） |
+| `kernel.git` | 提交 + 分支（detached 会注明）+ 工作区状态 |
+| `toolchain.txt` | gcc 版本与路径 |
+| `scripts.md5` | `tools/host/*` **和 `probes/handoff/*`**（后者决定 `tramp_at`/`align` ✗ 以前漏了）|
+| `board-prereq.md` | `/data/local/root` 里必须存在什么（`.m7642-switch-root` 等）|
+| `MANIFEST.md` | boot status + 验收判据 + **可直接复制的重建与校验命令** |
+
+**判据是"指纹相等"，不是"看起来一样"** ✓：`tramp_at` / `kimage` / `align` / `nop` 四项全等 ✓。
+
+**扩展名与状态**：`boots`（实测进 Debian ✓）/ `broken`（实测不启动 ✗）/ `unverified` ✓ ——
+把 `broken` 的目录当"基线"引用是错的 ✗（我干过一次 ✓）。
