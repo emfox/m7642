@@ -1581,3 +1581,59 @@ step2: up rc=0                    ← ★★★ ip link set eth0 up 成功返回
 1. **`ip addr add` 为什么卡住** ✓ —— 可能是 `fixed-link` 下的地址配置路径 ✓
 2. **确认 `up rc=0` 之后 `eth0` 的状态**（`operstate`、`Link is Up`）✓
 3. 若 `ip addr add` 有问题，**改用 `ifconfig` 或先 `ip link set` 再 `ip addr replace`** ✓
+
+## 2026-12-05 07:4x：★★★★★ 达成 —— macb 完全跑通（probe → netdev → up → ping）
+
+### 实测证据
+
+```
+eth0  192.168.10.61/24  fd88:d2e4:6221:0:...  fe80::...     ← IPv4 + IPv6 SLAAC ✓
+
+RX: 82790 bytes / 706 packets, 0 errors, 1 dropped
+TX: 22949 bytes / 127 packets, 0 errors, 0 dropped
+
+ping -c 3 192.168.10.1
+  3 packets transmitted, 3 received, 0% packet loss
+  rtt min/avg/max/mdev = 0.710/0.735/0.774/0.027 ms
+```
+
+**⟹ `eth0` 由 macb 驱动，双向零错误，ping 0% 丢包，机器未挂死** ✓✓
+
+### 决定性的判断修正
+
+**我之前"这颗 MAC 是 AT91RM9200 风格"的结论**寄存器层面是对的**（`REG_ETH_TAR=0x0C`、
+`REG_ETH_TCR=0x10` 确实是 AT91 的布局 ✓），**但据此切换驱动路径是错的** ✗**
+
+**⟹ 这颗 MAC 的**DMA/发送模型实际是 GEM 的**（`TBQP` 在 `0x1C` 被硬件当作 TX ring 基址 ✓，
+厂方把它命名为 `REG_ETH_BUFF` 是"Buffer 配置"的另一个语义，不代表"这里没有 TBQP" ✓）**
+
+**⟹ 证据链**：
+| 提交 | 配置 | 结果 |
+|---|---|---|
+| `46ff809` | **GEM 路径**（`caps = 0`）| ✅ **ping 3/3、0% 丢包、0.86 ms** |
+| 之后 | 加了 `MACB_CAPS_MACB_IS_EMAC`（AT91）| ❌ 12 次尝试全部失败 |
+| 本轮 | **撤掉 caps，回 GEM 路径** | ✅ **ping 3/3、0% 丢包、0.74 ms** |
+
+### 最终可用的配置（八项修复）
+
+| # | 修复 | 作用 |
+|---|---|---|
+| 1 | DT 加 `reg = <0x0 0x1f204000 0x0 0x1000>` | 让 `of_platform_populate()` 创建平台设备 |
+| 2 | 厂方 `remove` 加 `free_irq()` | 解绑后释放 IRQ，macb 才能拿到 |
+| 3 | `CONFIG_MACB=y` + `PHYLIB=y` + `PHYLINK=y` | `=m` 被 `libphy.ko` 的 120 个未导出符号堵死 |
+| 4 | `GFP_DMA32` + 16 KiB 对齐（ring 分配）| ring 落到 4 GB 以下 |
+| 5 | DT `fixed-link`（放在属性之后）| 绕过能力位读 0 的 PHY |
+| 6 | **`caps = 0`（GEM 路径）** | **不要切 AT91** ✗ |
+| 7 | `RBQP`/`TAR` 减 `0x20000000`（厂方 `MIU0_BUS_BASE`）| 地址翻译 |
+| 8 | 交接脚本用 `setsid nohup` + 等 `IFF_UP` | `eth0` 一解绑会话就断 |
+
+### 交接流程（已自动化 ✓）
+
+`/etc/init.d/macb-handover` + `/etc/rc2.d/S99macb-handover` ✓：
+1. 等厂方 `eth0` 的 `IFF_UP`（`flags & 1`，**不是 `operstate`** —— 这颗 MAC 报 `unknown` ✗）
+2. 先跑一遍流量（`ping`）—— 实测必需 ✓
+3. `echo 1 > /sys/module/macb/parameters/m7642_enable`
+4. `unbind Mstar-emac` → `bind macb`（注意驱动名大写 M ✓）
+5. `ip link set eth0 up` + 配地址
+
+**⟹ 代价**：厂方驱动在启动阶段跑约 20 秒 ✓，之后完全由 macb 接管 ✓
