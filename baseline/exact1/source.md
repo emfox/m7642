@@ -15,3 +15,8 @@
 `initramfs/init`（943032 字节，md5 `eae713ad638b`）**暂时无法由 `init.c` 重建**：
 `m7642/initramfs/init.c` 编出来是 md5 `01df1a35580c`。按 `BASELINE-STANDARD.md` §1.3，
 本基线标记为 `init:non-reproducible`，属于"证据级基线"。
+
+## initramfs 的组成与来源
+
+见 `initramfs/PROVENANCE.md`（逐文件：字节数、md5、A/B/C 类别、来源）。
+A 类（我们自己产的）必须能由源码重建；B/C 类是被 pin 住的第三方输入，不是可复现对象。
