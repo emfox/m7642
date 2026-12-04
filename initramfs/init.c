@@ -1297,6 +1297,12 @@ static void fs_probe(void)
 	 * file test on whichever succeeds.
 	 */
 	BB_STEP("fs: mount userdata(rw)");
+	/* The card needs a moment after its block device appears: mounting any earlier
+	 * blocks inside ext4 and only returns much later (measured 2026-12-04: a
+	 * minimal /init that slept 15 s first mounted in 15.6 s, one that did not
+	 * sat in mount() for minutes). */
+	BB_STEP("fs: settle 15s before the first mount");
+	sleep(15);
 	run_step("mount userdata rw", 300, s_mount_userdata);
 	if (sr->rc) {
 		BB_STEP("fs: mount userdata(rw, noload) instead");
