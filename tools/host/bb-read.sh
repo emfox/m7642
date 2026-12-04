@@ -117,8 +117,8 @@ if not recs:
 recs.sort()
 print("== %d records, boots %d..%d" % (len(recs), recs[0][0], recs[-1][0]))
 for b, seq, tag, ms, text in recs:
-    print("  boot %-3d seq %-4d %-4s %7.3fs  %s" %
-          (b, seq, TAGS.get(tag, str(tag)), ms / 1000.0, text))
+    print("  boot %-3d seq %-4d %-4s %7.3fms  %s" %
+          (b, seq, TAGS.get(tag, str(tag)), ms , text))
 
 # The interesting line: a step with no result after it in the same boot.
 last = {}

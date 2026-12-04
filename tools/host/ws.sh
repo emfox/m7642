@@ -238,6 +238,15 @@ PYIMG
 		[ "$nmod" -eq 0 ] || ok "note: $nmod .ko present but CONFIG_MODULES is off (inert, harmless)"
 	fi
 	ok "modules in initramfs: $nmod"
+	# Size guard.  Measured 2026-12-04: this board boots at image_size 0x1010000 and stops
+	# booting at 0x1110000, reproduced purely by adding a 1 MB inert file to the initramfs.
+	# The mechanism is still unknown, so treat it as a hard budget until it is understood.
+	isize=$(python3 -c "import struct;print(struct.unpack_from('<Q',open('$d/build/arch/arm64/boot/Image','rb').read(),16)[0])")
+	if [ "$isize" -gt $((0x1080000)) ]; then
+		printf '   WARN image_size=%#x exceeds the known-good budget 0x1080000 (0x1010000 boots, 0x1110000 does not)\n' "$isize"
+	else
+		ok "$(printf 'image_size=%#x within budget' "$isize")"
+	fi
 
 	say "[5/5] meta"
 	{
