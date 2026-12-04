@@ -457,3 +457,34 @@ dmesg: wlan0: RX AssocResp from 68:dd:b7:0c:83:3b (capab=0x31 status=0 aid=12)
 稳定性问题另算 ✓。
 
 **工具**：`tools/tv/debian/wifi-24g`（SSID/PSK 可用环境变量覆盖 ✓）
+
+## 2026-12-05 01:5x：WiFi 现状 —— **RX 通了、关联通了、TX 会把板子堵死**
+
+### 已经好的（都是实测 ✓）
+
+| 项 | 结果 |
+|---|---|
+| `ip link set wlan0 up` | ✅ 退出码 0 ✓ |
+| 扫描 | ✅ 8 个 BSS ✓ |
+| 关联 + 四次握手 | ✅ `COMPLETED`（最快 5 秒 ✓）|
+| 随机 MAC | ✅ `address=56:73:b6:e4:80:2c` ✓ |
+| SLAAC | ✅ 拿到 `fd88:d2e4:6221:0:...` ✓ |
+| **RX 路径** | ✅ **`rx urb census: ok=400 eproto=0 timeout=0 other=0`** ✓ |
+| 9 个模块参数 | ✅ 全部生效（`mt7663_usb_sdio_common` 里 `dmas_vendor=Y`、`no_wtbl_rates=Y`、`skip_wtbl_poll=Y`；`mt76_usb` 里 `force_ep_idx=5`）✓ |
+
+### 坏的：**一发数据就堵死** ✗
+
+- `ping -I wlan0` → **ssh 会话无响应** ✓、`ip addr add ... dev wlan0` 同样 ✓
+- 但 **`eth0` 的 ICMP 仍然通** ✓ ⟹ **板子没死** ✓、**内核没 panic** ✓、`load average 1.05` ✓ 有任务卡住 ✓
+- 与 `confirmed-facts.md` 记的 **"TX URB 永不完成"** 完全一致 ✗
+
+**⟹ 结论：TX 路径仍未修好** ✗ —— 而 `SUCCESS-2026-12-03.md` 记的那次 ping 15/20 成功，
+说明当时 TX 是通的 ✓ ⟹ **`dmas_vendor`/`force_ep_idx` 之外还有别的差异** ✗（**未定位** ⚠️）
+
+### 下一步的候选（按可能性）
+
+1. **`TX_AGG` / `UDMA_TX_CFG`** —— 厂方值可能和 `dmas_vendor` 一起才完整 ✓（`SUCCESS` 只提了 RX 侧的
+   `RX_AGG_PKT_LMT`，TX 侧没提 ✓）
+2. **`flat_sta_rec` 的 136 字节记录**里 TX 相关的字段 ✓
+3. 用 `m7642_txstat`（`submit`/`done` 计数 ✓）确认是**提交不出去**还是**完成不回来** ✓ ——
+   `SUCCESS` 记的是 `submit 68 done 68` ✓ 零滞留 ✓，现在应该不是 ✓
