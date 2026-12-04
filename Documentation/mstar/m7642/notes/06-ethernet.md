@@ -1005,3 +1005,48 @@ warm 之所以能工作，是因为厂方已经：
 - 可能还清了 `REG_ETH_BUFF`(0x1C)
 
 **⟹ 把这些搬进 `m7642_unmask_intc`（端口 init）即可** ✓
+
+## 2026-12-05 04:1x：★★★ 厂方 `MDev_EMAC_open()` 的两个关键事实
+
+### ① 厂方用 **10 ms 定时器轮询 RX**，不依赖中断
+
+```c
+timer_setup(&m7642_rx_poll, m7642_rx_poll_fn, 0);
+mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(10));
+...
+/* IER on this chip reads 0, i.e. the RX interrupt is never enabled, so the
+ * ring is only drained from here.  Keep it at 10 ms for bring-up. */
+if (m7642_simple_rx(dev) == 0) {
+	if (++idle >= 100) { idle = 0; m7642_rx_restart(dev); }
+}
+mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(10));
+```
+
+**⟹ 厂方自己承认"IER 在这颗芯片上读出 0，RX 中断从没使能过"** ✓ ⟹ **⟹ 所以只能轮询** ✓
+
+### ② 但这不解释 warm 为什么能工作
+
+warm 时厂方驱动已被 **unbind** ✓，它的定时器 `netif_running(dev)` 检查会早退 ✓
+⟹ **warm 时是 macb 自己的 RX 路径在工作** ✓ ⟹ **⟹ 说明硬件初始化好之后，IER/RX 中断是可用的** ✓
+
+**⟹ 所以"IER 读出 0"是**未初始化状态的症状**，不是硬件缺陷** ✓
+
+### ③ 厂方 open 里我们还缺的
+
+```c
+uRegVal = MHal_EMAC_Read_CTL();
+uRegVal |= EMAC_CSR;                 /* ★ 置 CSR 位 ★ */
+MHal_EMAC_Write_CTL(uRegVal);
+
+MDev_EMAC_update_linkspeed(dev);     /* ★ 链路速度/双工 ★ */
+MHal_EMAC_enable_phyirq();
+MHal_EMAC_Write_IDR(EMAC_INT_ALL);   /* 先全清 */
+```
+
+**⟹ `EMAC_CSR`（Copy Statistics Register？）和 `update_linkspeed` 是 `at91ether_open` 里没有的** ✗
+
+### 下一步（按性价比）
+
+1. **在端口 init 里置 `NCR |= EMAC_CSR`** ✓ —— 一行，先试 ✓
+2. **在 `at91ether_open` 里调 `MDev_EMAC_update_linkspeed` 等价的 `NCFGR` 设置** ✓
+3. 若仍不行，**照厂方加一个 10 ms 的 RX 轮询定时器**（`at91ether_rx` 直接调）✓
