@@ -1,8 +1,8 @@
 tag: exact1
 date: 2026-12-04
-purpose: 第一份从源码重建并能进 Debian 的基线（含真实 initramfs）
+purpose: 第一份**经独立复现验证**能启动的基线
 boot: boots
 kernel_base: 988117cc1 (Linux 7.3.5)
 kernel_branch: 5g-attempts
-kernel_head: f99eb73ef
 commits: 189
+repro_verified: 2026-12-04 15:44  全新目录 git clone + 189 patches + 归档 initramfs → Debian 13.8

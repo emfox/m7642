@@ -1,7 +1,10 @@
+# 闸门取值（2026-12-04 独立复现后核实）
 tramp_at: 0x68cc00
 image_size: 0xfb0000
-kimage_md5: 57033c3d0e0add2cd761263d5cd23028
+kimage_md5: NOT-A-GATE  # 同源码同配置的两次构建 md5 不同（非确定性），不能当闸门
 init_md5: dec5f6bde427153e9b24ae7c32f3d560
 init_size: 943032
-init_source: initramfs/init.c (built by reproduce.sh, NOT a pinned binary)
-img_md5: b65f40e237127f0f99478a59072a35c0
+init_source: initramfs/init.c（由 reproduce.sh 编译，不是 pin 的二进制）
+cpio_entries: 54  # 48 个真实条目 + 5 个 .gitkeep + 1
+cpio_required_dirs: dev proc run sys tmp  # 缺一个就起不来
+repro_boot: debian 13.8, / = ext4 (ro,relatime,norecovery), eth0 有 IPv4

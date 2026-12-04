@@ -273,7 +273,14 @@ tools/host/baseline-check.sh <tag> $OUT/m7642-<tag>.img
     `build-image.sh` 里那一步的顺序是"先编模块、拷进 initramfs、再链接 Image"——因为 initramfs 是在
     **链接时**嵌进去的。`reproduce.sh` 必须照抄这个顺序；而 `lib/modules/` 这个**空目录 git 不跟踪**，
     必须现场 `mkdir -p`。
-13. **复现测试必须真的在干净目录里跑一次。** 2026-12-04 第一次跑就抓出上面三条；
+13. **空目录必须用 `.gitkeep` 占位。** git 不存空目录。`initramfs` 里的 `dev proc run sys tmp`
+    在 `initramfs-mt76` 里存在，进 git 后就**静默消失**了；少了 `/dev`，`/init` 第一步
+    `mount("devtmpfs","/dev")` 就失败，整台机器看起来就是"挂住"。2026-12-04 的独立复现
+    （cpio 48 条目 vs 44 条目、`.init.data` 差 `0xba0`）就是靠这条才收敛的。
+14. **`kimage` md5 不能当闸门。** 同源码、同配置、同 initramfs，两次干净构建的 md5 不同
+    （`-j` 顺序、`KBUILD_BUILD_TIMESTAMP`、`O=` 路径都会影响）。闸门用：`tramp_at` +
+    `image_size` + `init` md5 + **cpio 条目清单** + **上机启动**。
+15. **复现测试必须真的在干净目录里跑一次。** 2026-12-04 第一次跑就抓出上面三条；
     之前所有"指纹一致"的结论都是**在同一个工作区里**得到的，不算数。
 
 ---
