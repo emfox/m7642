@@ -595,3 +595,48 @@ netdevice: eth0: Incorrect netdev->dev_addr
 
 1. **确认 XIU16 映射本身的基址/属性对不对** ✓ —— 端口说 `XIU16 mapped` ✓，但读回 0 ✗
 2. **对照厂方 `MHal_EMAC_ReadReg32` 的实现** ✓ —— 它可能不是走 XIU16，而是直接 ioremap MAC 寄存器 ✓
+
+## 2026-12-05 03:0x：`dev_addr_check` 是红鲱鱼 —— 它只是 WARN
+
+### `dev_addr_check()` 的真相
+
+`net/core/dev_addr_lists.c:650`：
+
+```c
+void dev_addr_check(struct net_device *dev)
+{
+	if (!memcmp(dev->dev_addr, dev->dev_addr_shadow, MAX_ADDR_LEN))
+		return;
+	netdev_warn(dev, "Current addr:  %*ph\n", MAX_ADDR_LEN, dev->dev_addr);
+	netdev_warn(dev, "Expected addr: %*ph\n", MAX_ADDR_LEN, dev->dev_addr_shadow);
+	netdev_WARN(dev, "Incorrect netdev->dev_addr\n");     /* ← 只是 WARN，不返回错误 */
+}
+```
+
+**⟹ 它不会导致 `ip link set eth0 up` 返回 `Invalid argument`** ✗ —— **是红鲱鱼** ✓
+
+**⟹ 而且 `macb_get_hwaddr()` 用的是 `eth_hw_addr_set()`** ✓（`macb_main.c` 里就是这样 ✓），
+它正确更新 shadow ✓ ⟹ **shadow 为 0 是别处直接写 `dev_addr` 造成的** ⚠️（`of_get_ethdev_address` 路径 ✓）
+
+### 当前确切状态
+
+| 项 | 状态 |
+|---|---|
+| macb probe | ✅ 完整 trace ✓ |
+| netdev 注册 | ✅ `eth0` 出现 ✓（`dev_addr_check` 只 WARN ✓）|
+| bind | ✅ `driver=macb` ✓ |
+| `macb_open` 越过 `macb_alloc` | ✅ EIO → EINVAL ✓ |
+| **`eth0 up`** | ❌ **`Invalid argument`** ✗ —— 真因未定位 ✓ |
+
+### 已排除
+
+- ✗ XIU16 基址（`0x1f204000`，与厂方 `RIU_REG_BASE + 0x204000` **完全相同** ✓）
+- ✗ XIU16 访问模式（`off<<1` 低 16 位、`+4` 高 16 位，与厂方**逐位一致** ✓）
+- ✗ `m7642_hi_implemented` 白名单（`SA1B`/`SA1T` 已加入 XIU16 路径 ✓，读数仍是 0 ✓）
+- ✗ `dev_addr_check` 的 WARN（只是警告 ✓）
+- ✗ `m7642_skip_init_dflt`（删/留都是 EINVAL ✓）
+
+### 下一步
+
+**`dmesg -c` 之后再做一次 `eth0 up`** ✓ —— 前面 `/init` 的 bb 转储把 dmesg 冲掉了 ✓，
+所以 `mstar: macb_open enter` 看不到 ✓。清空后重试就能拿到 `macb_open` 内部的真实失败点 ✓。
