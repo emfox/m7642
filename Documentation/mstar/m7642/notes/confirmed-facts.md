@@ -17720,3 +17720,45 @@ echo hello > /wtest && cat /wtest   → hello                            ✓
 
 **⟹ 这解锁了在线推模块** ✓：不必每次重刷镜像 ✓，`scp` 一个 `.ko` 到 `/lib/modules/` 再 `insmod` 即可 ✓
 （`/lib/modules` 在基线里不存在 ✗，需要 `mkdir -p` ✓）。
+
+## 2026-12-04 21:0x：★★★ "加个不参与启动的开关就起不来"的真因 —— **`build/` 里的陈旧 `.ko`**
+
+用户指出"`MODULES=y` 能启动、加个不加载的 `MACB=m` 就不启动，这绝对不符合逻辑" ✓ —— **确实不合逻辑** ✓，
+所以不是因果关系 ✓。
+
+### 受控对比
+
+同一工作区 `rwquota`，只切 `CONFIG_MACB`：
+
+| 配置 | `image_size` | 结果 |
+|---|---|---|
+| `MACB=n` | `0x1030000` | ✗ 不启动 |
+| `MACB=m` | `0x1030000` | ✗ 不启动 |
+| `MACB=n` + `PHYLIB=n` + `PHYLINK=n` | `0x1030000` | ✗ 不启动 |
+| **清掉 `build/*.ko` 之后** | **`0x1010000`** | ✅ **启动** |
+
+`build/.config` 里明明写着 `# CONFIG_MACB is not set` ✓、`# CONFIG_PHYLIB is not set` ✓，
+但 `build/` 目录里还躺着 **9 个 `.ko`**：
+
+```
+fixed_phy fwnode_mdio libphy macb mdio_bus mdio_devres of_mdio phylink selftests
+```
+
+### 机理
+
+**`make modules` 不会删除上次编出、而这次已经 `=n` 的驱动的 `.ko`** ✗ ⟹ `build/` 目录**累积** ✗ ⟹
+`ws.sh` 用 `find build -name '*.ko'` 收集产物 ✗ ⟹ **把旧的也当成本次产物**拷进 initramfs ✗ ⟹
+**initramfs 白胖约 1 MB**（19 → 28 个 `.ko`）✗ ⟹ 内核内嵌的 initramfs 变大 ⟹ **启动失败** ✗
+
+**⟹ 与"某个 config 开关"毫无关系** ✓ —— 那些 `.ko` 是**上一次** `MACB=m` 时编出来的，之后一直没清 ✓
+
+### 修法
+
+`ws.sh build` 在 `make modules` 之前先 `find "$d/build" -name '*.ko' -delete` ✓，
+并在拷贝后把 initramfs 里"本次没编出来、也不属于归档自带 19 个"的 `.ko` 清掉 ✓。
+
+### 与另一条坑同源
+
+这和"`make` 不察觉 initramfs 内容变化"（必须显式删 `usr/initramfs_data.o`）是**同一类**：
+**kbuild 的增量正确性不覆盖"文件被删掉"和"目录内容变了"这两种情况** ✓ ⟹
+凡是从 `build/` 收集产物的脚本，都必须先清理再收集 ✓。

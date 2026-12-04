@@ -156,10 +156,31 @@ build)
 	make -C "$SRC" O="$d/build" ARCH=arm64 CROSS_COMPILE="$CC" -j"$(nproc)" vmlinux \
 		> "$d/logs/vmlinux.log" 2>&1 || die "vmlinux failed (see logs/vmlinux.log)"
 	if grep -qx 'CONFIG_MODULES=y' "$d/build/.config"; then
+		# make modules never deletes the .ko of a driver that has since become =n, so the
+		# build tree accumulates them and they get copied into the initramfs as if they were
+		# current.  That is how "a module that is not even loaded" appeared to break booting
+		# (measured 2026-12-04: 19 -> 28 .ko, and the cull below could not tell them apart).
+		find "$d/build" -name '*.ko' -delete
 		make -C "$SRC" O="$d/build" ARCH=arm64 CROSS_COMPILE="$CC" -j"$(nproc)" modules \
 			> "$d/logs/modules.log" 2>&1 || die "modules failed (see logs/modules.log)"
 		krel=$(cat "$d/build/include/config/kernel.release" 2>/dev/null || echo unknown)
 		mkdir -p "$d/initramfs/lib/modules/$krel"
+		# Cull modules this build did not produce.  Without this the initramfs keeps every .ko
+		# any earlier build ever emitted, so turning a driver back to =n still grew the
+		# embedded initramfs -- and "a module that is not even loaded broke booting" was really
+		# "the initramfs got bigger" (measured 2026-12-04: 19 -> 28 .ko).
+		built=$(find "$d/build" -name '*.ko' -printf '%f\n' | sort -u)
+		for f in "$d/initramfs/lib/modules/$krel"/*.ko; do
+			[ -e "$f" ] || continue
+			b=$(basename "$f")
+			if ! printf '%s\n' "$built" | grep -qx "$b"; then
+				case "$b" in
+				# the reference baseline ships these deliberately; keep them
+				aead.ko|aes.ko|ccm.ko|cfg80211.ko|crypto_skcipher.ko|ctr.ko|ecb.ko|gcm.ko|libaes.ko|libarc4.ko|libgf128hash.ko|mac80211.ko|mt7615-common.ko|mt7663u.ko|mt7663-usb-sdio-common.ko|mt76-connac-lib.ko|mt76.ko|mt76-usb.ko|sha256.ko) ;;
+				*) rm -f "$f"; say "      culled stale $b" ;;
+				esac
+			fi
+		done
 		n=0
 		while IFS= read -r ko; do
 			cp -f "$ko" "$d/initramfs/lib/modules/$krel/" && n=$((n+1))
