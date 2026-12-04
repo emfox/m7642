@@ -1483,3 +1483,51 @@ eth0: Link is Up - 100Mbps/Full - flow control off
 **⟹ 那次 `at91ether_open` 走完了 `phylink_connect` 和 `netif_start_queue`** ✓
 **⟹ ⟹ 而现在卡在 `ip link set eth0 up`** ✗ ⟹ **⟹ 说明 `open` 现在阻塞在更早的地方** ✓
 **⟹ ⟹ ⟹ 需要重新加回黑匣子探针来定位** ✓（但黑匣子现在常读不到 ✗）
+
+## 2026-12-05 07:3x：★★★ 最终定位 —— `ip link set eth0 up` 就是锁死点
+
+### 细粒度日志（`/var/log/macb-handover.log`）
+
+```
+start
+vendor eth0 up after 0 s (flags=0x1003)
+generating traffic through the vendor interface
+    RX: 92314 bytes / 850 packets, 0 errors
+    TX: 30514 bytes / 165 packets, 0 errors     ← 硬件完全正常 ✓
+enable=Y
+unbind ok
+bind ok
+driver=macb                                     ← 交接成功 ✓
+step1: before ip link set eth0 up               ← 最后一行 ✗
+（之后什么都没有）
+```
+
+**⟹ 结论无可争议** ✓：
+- **硬件正常** ✓（厂方刚跑过 92314 B 的 RX ✓）
+- **交接成功** ✓（`driver=macb` ✓）
+- **`ip link set eth0 up` 一执行就锁死** ✗ ⟹ **⟹ 100% 是 `at91ether_open` 的问题** ✓
+
+### 而 `98eeb3c` 那次是成功的
+
+同一台机器、同一个 MAC、同样的交接步骤，`98eeb3c` 记录：
+```
+up rc=0
+eth0 UP <BROADCAST,MULTICAST,UP,LOWER_UP>
+mstar: linear alloc ... pa 0x21738000
+eth0: configuring for fixed/rgmii-id link mode
+eth0: Link is Up - 100Mbps/Full - flow control off
+```
+
+**⟹ 所以 `at91ether_open` 当时能走通** ✓ ⟹ **⟹ 现在的代码状态与那时有差异** ✗
+
+### 差异排查（已确认保留的）
+
+`MACB_CAPS_MACB_IS_EMAC` ✓、`at91ether_netdev_ops` ✓、跳过 `macb_init_dflt` ✓、
+`GFP_DMA32` ✓、`RBQP`/`TAR` 寄存器地址翻译 ✓、`m7642_skip_init_dflt` ✓
+
+**⟹ 这些都在，却仍然锁死** ✗ ⟹ **⟹ 差异在别处** ⚠️
+**最可能**：我 12 次实验的 python 编辑在 `macb_main.c` 里留下了**细微但致命的差异**
+（例如 `at91ether_start` 里某个写被误删、或 `m7642_writel` 的分支被改动 ✓）
+
+**⟹ 下一步建议**：**把 `macb_main.c` 与 `98eeb3c` 那次的状态做逐行 diff** ✗ ——
+但那次的源码没有单独存档 ⚠️（只存了行为记录 ✓）⟹ **只能靠黑匣子探针重新定位 `open` 的阻塞点** ✓
