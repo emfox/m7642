@@ -38,3 +38,6 @@ probes/handoff/tramp-entries.env
 # run logs (hundreds of files per session; keep git status meaningful)
 logs/
 run/
+initramfs/init.rebuilt
+initramfs/init.rdy
+probes/handoff/*.bak
