@@ -131,8 +131,17 @@ build)
 		say "      CONFIG_MODULES is off, no modules"
 	fi
 
-	# [4] the initramfs object must be regenerated: make does not notice content changes
+	# [4] the initramfs object must be regenerated: make does not notice content changes,
+	# and the workspace's /init must be BUILT FROM ITS OWN init.c, otherwise editing the
+	# source has no effect at all (that is what happened on 2026-12-04: the mount flags were
+	# changed in init.c and the image still carried the archive's prebuilt init).
 	say "[3/5] initramfs"
+	if [ -f "$d/initramfs/init.c" ]; then
+		${MSTAR_CC:-aarch64-buildroot-linux-gnu-}gcc -static -O2 -o "$d/initramfs/init" \
+			"$d/initramfs/init.c" > "$d/logs/init.log" 2>&1 \
+			|| die "compiling initramfs/init.c failed (see logs/init.log)"
+		say "      init rebuilt from init.c ($(stat -c%s "$d/initramfs/init") bytes)"
+	fi
 	rm -f "$d"/build/usr/initramfs_data.o "$d"/build/usr/initramfs_data.cpio \
 	      "$d"/build/usr/.initramfs_data.cpio.cmd
 	for x in dev proc run sys tmp; do mkdir -p "$d/initramfs/$x"; done
@@ -164,7 +173,8 @@ image)
 	panic=$(awk '$3=="panic"{print $1}' "$d/build/System.map" | head -1)
 	[ -n "$panic" ] || die "no panic symbol in System.map"
 	poff=$(python3 -c "print(hex(int('$panic',16) - 0xffffffc080000000))")
-	( cd "$REPO/probes/handoff" && KERNEL="$d/build" PANIC_DUMP_VA=0 \
+	( cd "$REPO/probes/handoff" && env KERNEL="$d/build" PANIC_DUMP_VA=0 \
+		${TRAMP_AT:+TRAMP_AT="$TRAMP_AT"} \
 		./mk-multi.sh "$ws" d0=save "$poff=restore" ) > "$d/logs/pack.log" 2>&1 \
 		|| { tail -5 "$d/logs/pack.log"; die "pack failed"; }
 	tail -3 "$d/logs/pack.log"

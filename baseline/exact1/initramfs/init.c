@@ -2560,7 +2560,7 @@ static void sh_early(void)
 		 * journal -- a burst of writes through the (slow, max_segs=1) mci path.
 		 * Mount read-only and without journal replay first: if the machine now
 		 * survives, the burst is what kills it. */
-		mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);
+		mt = mount("/dev/mmcblk0p26", "/data", "ext4", MS_RDONLY, "noload");
 		if (mt < 0 && errno == EBUSY)
 			mt = 0;
 		bb_log(BB_TAG_STEP, mt == 0 ? "mount /data: ro+noload ok" :
@@ -3533,7 +3533,6 @@ int main(void)
 	dump_proc("/proc/net/route", "route", 6);
 	dump_proc("/proc/net/fib_trie", "trie", 14);
 
-	}
 	bb_dump_tail(6000);
 	emac_desc_probe("after-ping");
 	emac_irq_probe("after-ping");
