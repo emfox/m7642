@@ -17485,3 +17485,42 @@ init[15.58s]: p26 mount returned      ← 本次新记录（uptime 15.58s）✓ 
 2. 或按 §7 把"四行没有出口的 `while(1)`"加上超时/退出 ✓（治标 ✓，但能立刻看到失败而不是永远转 ✓）
 
 **这一条是 25 轮以来第一次有文档支撑、有明确落点的根因方向** ✓ —— 前面所有"挂"都是它的下游 ✓。
+
+## 2026-12-04 13:0x：给 reset 的 while(1) 加出口 —— 失败模式从"静默自旋"变成"panic+复位"
+
+`eMMC_hal_v5.c` 的两处 `while(1)`（`eMMC_FCIE_Reset` 的断言段与释放段）原来只有
+
+```c
+if (u16Cnt++ >= 1000)
+        eMMC_debug(1, 0, "eMMC Err: FCIE reset fail!\n");
+```
+
+**没有 `break`** ✗ —— 复位失败就永远转，不 panic、`hung_task` 也不报 ✗。
+加上 `break;` 之后实测：
+
+```
+wait-boot: android        ← 不再挂死，复位回 Android
+init[0.34s]: start, mounts ok
+init[15.46s]: p26 mount returned     ← mount 成功（15.46 秒）
+/data/init.log: 不存在       ← 之后的第一次文件写失败
+```
+
+**⟹ 结论**：`mount(p26)` 确实成功 ✓；**挂载之后第一次块 I/O 就失败** ✗；
+现在这个失败会走到 panic（而不是静默转圈）✓，机器复位回 Android ✓ —— 可观测性变好了 ✓。
+
+## 2026-12-04 13:0x：穷举证明"基线内核不在任何分支里"
+
+逐个分支编 `Image`，与 `wifi250.kernel.Image` 比**前 256 KiB 代码区**：
+
+| 分支 | 差异 |
+|---|---|
+| `m7642` | 99 % |
+| `m7642-macb-clean` / `9fd98fc2f` / `e88056de9` / `70b92dbf9` | 82.6 % |
+| `m7642-7.3.5` / `m7642-usb-upstream` / `5g-attempts` | 79.4 %（三者编出同一个内核）|
+| `layout-test` / `m7642-usb-mstar` | **编译失败** |
+
+并且 `fs/ext4`、`block`、`mm` 在**所有分支上都没有任何提交** ⟹ 那些层是原版 ✓。
+⟹ **差异全在 mci 驱动，而它的所有版本都编过了，没有一个等于基线** ✗。
+
+基线 initramfs 也抠不出来：`w250.Image` 里唯一的 `070701` 是 busybox 的字符串 ✗，
+gzip/xz 魔数块都解不开 ✗，`image_size` 之后 4.5 MB 全是 0（padding）✗。
