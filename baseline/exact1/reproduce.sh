@@ -15,8 +15,24 @@ git -C $SRC am --3way "$HERE"/kernel/patches/*.patch
 test -z "$(git -C $SRC status --porcelain)" || { echo "ABORT: dirty tree"; exit 1; }
 
 cp "$HERE"/kernel/config.raw $SRC/.config
+# The initramfs must come from THIS archive, never from a machine-local directory.
+$SRC/scripts/config --file $SRC/.config --set-str INITRAMFS_SOURCE "$HERE/initramfs"
+INIRD=$HERE/initramfs
 make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC olddefconfig
 make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC dtbs
+# Modules must be built and copied into the initramfs BEFORE the Image link:
+# the initramfs is embedded during that link, so a later copy only reaches the next build.
+if grep -qx 'CONFIG_MODULES=y' "$HERE"/kernel/config.used; then
+    make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC -j"$(nproc)" modules
+    # git does not track empty directories, and the release string comes from the
+    # kernel itself, so create the staging dir rather than relying on the archive.
+    KREL=$(make -s -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC -f /dev/null 2>/dev/null; \
+           sed -n 's/^VERSION=\(.*\)/\1/p;' /dev/null)
+    KREL=$($SRC/scripts/setlocalversion --no-local $SRC 2>/dev/null || echo 7.3.5+)
+    MDIR="$INIRD/lib/modules/$KREL"
+    mkdir -p "$MDIR"
+    find $OUT/build -name '*.ko' -exec cp -f {} "$MDIR"/ \;
+fi
 make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC -j"$(nproc)" Image
 
 echo "== Image 指纹 =="

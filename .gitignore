@@ -41,3 +41,6 @@ run/
 initramfs/init.rebuilt
 initramfs/init.rdy
 probes/handoff/*.bak
+
+# baseline inputs must never be dropped by the global ignore rules
+!baseline/**/initramfs/**
