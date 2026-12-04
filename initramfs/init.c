@@ -1296,21 +1296,29 @@ static void fs_probe(void)
 	 * So: try the honest rw mount first, fall back to rw+noload, and do the
 	 * file test on whichever succeeds.
 	 */
-	BB_STEP("fs: mount userdata(rw)");
-	/* The card needs a moment after its block device appears: mounting any earlier
-	 * blocks inside ext4 and only returns much later (measured 2026-12-04: a
-	 * minimal /init that slept 15 s first mounted in 15.6 s, one that did not
-	 * sat in mount() for minutes). */
+	/* ORDER MATTERS, and this is the order the reference /init used.  A rw mount
+	 * of p26 first makes ext4 replay the journal, and that is where this
+	 * controller wedges (measured 2026-12-04: rw for ever, ro+noload returns in
+	 * ~15 s and the box goes on to boot Debian with / mounted
+	 * "ext4 (ro,relatime,norecovery)").  The reference kernel's own strings prove
+	 * the order: "mount /data: begin" then "mount /data: ro+noload ok".
+	 *
+	 * The card also needs a moment after its block device appears: mounting any
+	 * earlier blocks inside ext4 and only returns much later. */
+	(void)s_mount_userdata;
+	BB_STEP("mount /data: begin");
 	BB_STEP("fs: settle 15s before the first mount");
 	sleep(15);
-	run_step("mount userdata rw", 300, s_mount_userdata);
+	run_step("mount /data: ro+noload", 300, s_mount_ud_ro_noload);
 	if (sr->rc) {
-		BB_STEP("fs: mount userdata(rw, noload) instead");
-		run_step("mount userdata rw noload", 300, s_mount_ud_rw_noload);
+		BB_STEP("mount /data: ro+noload FAILED");
+		run_step("mount /data: rw+noload", 300, s_mount_ud_rw_noload);
 	}
 	if (sr->rc) {
-		BB_STEP("fs: mount userdata(ro, noload) -- read-only last resort");
-		run_step("mount userdata ro noload", 60, s_mount_ud_ro_noload);
+		BB_STEP("mount /data: rw+noload FAILED, trying plain rw -- last resort");
+		run_step("mount /data: rw", 60, s_mount_userdata);
+	} else {
+		BB_STEP("mount /data: ok");
 	}
 	if (sr->rc)
 		goto bb_out;
@@ -2559,8 +2567,13 @@ static void sh_early(void)
 		int mt = -1, tries;
 
 		mkdir("/data", 0755);
+		/* 2026-12-01 (see the archived /init.c this was recovered from): every
+		 * boot died right here.  The tree is mounted rw by Android when we reboot,
+		 * so our kernel has to replay the journal -- a burst of writes through the
+		 * (slow, max_segs=1) mci path.  Mount read-only and without journal replay
+		 * first: if the machine now survives, the burst is what kills it. */
 		for (tries = 0; tries < 30 && mt < 0; tries++) {
-			mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);
+			mt = mount("/dev/mmcblk0p26", "/data", "ext4", MS_RDONLY, "noload");
 			if (mt < 0 && errno == EBUSY)
 				mt = 0;
 			if (mt < 0)

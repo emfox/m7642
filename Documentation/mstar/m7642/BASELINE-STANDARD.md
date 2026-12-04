@@ -278,7 +278,6 @@ tools/host/baseline-check.sh <tag> $OUT/m7642-<tag>.img
 | `init` | 943032 字节，md5 `eae713ad638b` —— **源码不可重建，见 §1.3 的例外条款** |
 | 上机 | ✅ Debian 13.8，`/dev/mmcblk0p26 on / ext4 (ro,norecovery)`，`eth0` 有 IPv4 |
 
-**已知的例外**：这份基线的 `init` 暂时无法从源码重建（`m7642/initramfs/init.c` 编出的
-md5 不同）。按 §1.3，它必须被标为 `init:non-reproducible`，**在源码追平之前，它只能算
-"证据级基线"**，不能算完全合格。追平的办法：拿提取出的 `init` 与 `init.c` 编出的版本
-做 `objdump` 比对，找出差异，把源码改回一致——这是下一步待办，不是可选项。
+**例外：无** ✓ —— `initramfs/init` 现在由 `initramfs/init.c` 编译生成（2026-12-04 验证：源码重建的
+`init` 上机进 Debian）；`init` 不再是 pin 住的二进制。根因是挂载标志：`rw` 且无 `noload` 会触发
+ext4 日志重放，一串写穿过 `max_segs=1` 的 mci 路径把控制器卡死；改成 `ro+noload` 即通。

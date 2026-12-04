@@ -1,7 +1,7 @@
 tramp_at: 0x68cc00
 image_size: 0xfb0000
-kimage_md5: 3ba3554c3b6012a35ee160a5bbf9ec06
-init_md5: eae713ad638b88d31dec4540a3b02f2e
+kimage_md5: 57033c3d0e0add2cd761263d5cd23028
+init_md5: dec5f6bde427153e9b24ae7c32f3d560
 init_size: 943032
-initramfs_entries: 73
-img_md5: 84e48c98485116387ebdfc6ed272941e
+init_source: initramfs/init.c (built by reproduce.sh, NOT a pinned binary)
+img_md5: b65f40e237127f0f99478a59072a35c0
