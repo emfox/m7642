@@ -17762,3 +17762,38 @@ fixed_phy fwnode_mdio libphy macb mdio_bus mdio_devres of_mdio phylink selftests
 这和"`make` 不察觉 initramfs 内容变化"（必须显式删 `usr/initramfs_data.o`）是**同一类**：
 **kbuild 的增量正确性不覆盖"文件被删掉"和"目录内容变了"这两种情况** ✓ ⟹
 凡是从 `build/` 收集产物的脚本，都必须先清理再收集 ✓。
+
+## 2026-12-04 21:1x：★★★ 受控实验 —— **initramfs 大 1 MB，仅此一项，启动就失败**
+
+用户追问："initramfs 大了约 1 MB 能必然推出启动不了吗？" ✓ —— 好问题，因为那只是相关性 ✓。
+于是做了一个**不含任何代码改动**的受控实验。
+
+### 实验
+
+在**已知能启动**的工作区 `rwquota`（`QUOTA` + `MODULES`，`MACB`/`PHYLIB`/`PHYLINK` 全关，
+0 个模块、initramfs 19 个 `.ko`）里，往 `initramfs/` 放一个 **1 MB 随机数据文件 `bigfile.bin`** ✓，
+**其余一切不变** ✓。
+
+| | 能启动 | +1 MB 惰性数据 |
+|---|---|---|
+| `image_size` | `0x1010000` | **`0x1110000`** |
+| `Image` 字节 | 16,842,752 | **17,224,192** |
+| `_end` | `0xffffffc081030000` | **`0xffffffc081110000`** |
+| 打包槽位 | `slot 0x6a1c00` | `slot 0x6a1c00`（**没变** ✓）|
+| 保存区 vs initramfs | 不重叠 ✓ | 不重叠 ✓ |
+| `kernel_size` | `0x1400800` | `0x1400800`（**装得下** ✓）|
+| **上机** | ✅ Debian | ❌ **timeout** |
+
+黑匣子（`boot 539`）：35 条记录，只有内核那条 `reached late_initcall` ✓，tick 到 210 秒 ✗
+⟹ **内核活着，但 `/init` 从未执行** ✓ —— 与之前几次失败的签名**完全相同** ✓
+
+### 结论
+
+**"initramfs 大 1 MB"确实足以让这台机器起不来** ✓ —— 不是相关性，是可复现的因果 ✓
+**但与"哪个 config 开关"无关** ✓：`MACB=m` 之所以让 initramfs 变大，是因为 `build/` 里的陈旧 `.ko`
+被一起拷了进去 ✓（见上一节 ✓）。
+
+**尚未定位的**：17 MB 的内核在"initramfs 解包 → 执行 `/init`"这一段具体死在哪 ✗。
+已排除：打包槽位未变 ✓、保存区不重叠 ✓、`kernel_size` 装得下 ✓、`build-postmmu.sh` 的断言通过 ✓。
+**下一步**：在 `initramfs` 解包路径上加记录（`/init` 之前唯一能写的只有 eMMC 与 `REPORT_PA`），
+或者二分"多大才开始失败"（1 MB 是上限还是起点 ✗）。
