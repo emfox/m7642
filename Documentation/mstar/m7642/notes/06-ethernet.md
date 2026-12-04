@@ -488,3 +488,31 @@ macb 1f204000.ethernet eth0: Cadence MACB rev 0x00000000 at 0x1f204000 irq 13 (2
   现在 ring 落在 `0x180ae6000`（高地址），**能收发** ✓，说明这条路径可行 ✓
 - **`macb_clk_init ok (pclk=0)`** —— 时钟是 `fixed-clock`，频率值待确认 ✓
 - **`rev 0x00000000`** —— 版本寄存器读出 0，可能是窗口未编程所致 ✓
+
+## 2026-12-05 02:4x：⚠️ 重要限定 —— macb 的成功依赖厂方驱动**先初始化过硬件**
+
+### 两次对照
+
+| | **成功那次** ✓ | **冷启动直接交接** ✗ |
+|---|---|---|
+| 交接前状态 | 厂方驱动已跑过、`eth0` 有过流量（`RX 70619 B / 727 包` 是它的）| 厂方刚绑上就被 unbind |
+| `ip addr add` | `rc=2`（地址已存在）| 正常执行 |
+| `ip link set eth0 up` | ✓ 成功 | **`RTNETLINK answers: Input/output error`** ✗ |
+| ping | **3/3，0.31~0.45 ms** ✓ | `Network is unreachable` ✗ |
+| RX/TX | 70619 B / 23733 B，零错误 ✓ | **0 / 0** ✗ |
+
+**⟹ 结论：macb 的 `eth0 up` 目前依赖厂方驱动**已经把 MAC 初始化过** ✗**
+冷启动时厂方只 `probe` 就被解绑，硬件没进入可工作状态 ⟹ macb 的 `open` 路径拿到 EIO ✗
+
+### 已排除
+
+- **不是 `m7642_skip_init_dflt` 的问题** ✗ —— 删掉它、再回退它，两种状态**都**是 EIO ✓
+  （该开关默认 `false`，`macb_init_dflt` 一直都跑 ✓）
+
+### 下一步（明确）
+
+macb 的 `open` 路径缺厂方在 probe 里做的那部分硬件初始化 ✗。对照点：
+- 厂方 `MDev_EMAC_init()` / `MDev_EMAC_open()` 里对 `MISC`、`IER`、`DMASHDL`、DMA 窗口的写序列
+- 我们端口里 `XIU16 mapped (window NOT programmed)` ⚠️ —— **DMA 地址窗口没编程** ✓
+  （编程它会挂死机器 ✗，所以这条是硬边界 ✓）
+- `rev 0x00000000` ⚠️ —— 版本寄存器读出 0，可能就是窗口没编程的后果 ✓
