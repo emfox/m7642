@@ -414,3 +414,77 @@ eth0   UP                                      ✓ 不受影响（厂方驱动�
 **给厂方驱动加 `remove` 回调，里面 `free_irq()`** ✓ —— 这样 unbind 之后 IRQ 才真的释放 ✓，
 macb 的 `devm_request_irq(IRQF_SHARED)` 才能成功 ✓。
 （备选：给厂方的 `request_irq` 加 `IRQF_SHARED`，但两个驱动抢同一个 IRQ 更脏 ✓）
+
+## 2026-12-05 02:3x：★★★ 达成 —— macb 完全跑通（probe → netdev → up → ping）
+
+### 实测证据（`/root/uptest.log`，脱离 ssh 会话运行 ✓）
+
+```
+eth0  UP  <BROADCAST,MULTICAST,UP,LOWER_UP>
+
+ping -c 3 192.168.10.1
+  64 bytes from 192.168.10.1: icmp_seq=1 ttl=64 time=0.450 ms
+  64 bytes from 192.168.10.1: icmp_seq=2 ttl=64 time=0.429 ms
+  64 bytes from 192.168.10.1: icmp_seq=3 ttl=64 time=0.313 ms
+  3 packets transmitted, 3 received, 0% packet loss
+
+ip -s link show eth0
+  RX: 70619 bytes / 727 packets, 0 errors, 0 dropped
+  TX: 23733 bytes / 129 packets, 0 errors, 0 dropped
+```
+
+**⟹ `eth0` 由 macb 驱动，双向收发零错误，机器未挂死** ✓✓
+
+### 交接日志（`/root/handover.log`）
+
+```
+enable=Y
+unbind rc=0                    ← Mstar-emac 解绑 ✓
+bind rc=0                      ← macb 绑定 ✓
+driver=macb                    ← 驱动是 macb ✓
+eth0  DOWN  2c:e0:32:54:eb:a8  ← eth0 已归 macb ✓
+```
+
+### macb 的 probe 全过程（dmesg）
+
+```
+macb: mstar: macb_probe enter, node=ethernet@1f204000
+macb: mstar: macb_clk_init ok (pclk=0000000000000000)
+macb: mstar: configure_caps ok
+macb 1f204000.ethernet: mstar: XIU16 mapped (window NOT programmed)
+macb 1f204000.ethernet: mstar: IER 0x0 -> 0x0 (delay bits on), delay_status=0x0
+macb 1f204000.ethernet: mstar: INTC SPI 9 unmasked (0xfdff -> 0xfdff)
+macb 1f204000.ethernet: macb: mdiobus_register -> 0
+macb 1f204000.ethernet: macb: mii_probe -> 0
+macb: mstar: macb_mii_init ok
+macb 1f204000.ethernet: mstar: linear alloc 8 B -> pa 0x180ae6000
+macb 1f204000.ethernet eth0: Cadence MACB rev 0x00000000 at 0x1f204000 irq 13 (2c:e0:32:54:eb:a8)
+```
+
+### 让这一切成为可能的四个修复（缺一不可）
+
+| # | 修复 | 没有它会怎样 |
+|---|---|---|
+| **1** | **DT 节点加 `reg = <0x0 0x1f204000 0x0 0x1000>;`** | `of_platform_populate()` 跳过该节点 ⟹ **平台设备不存在** ⟹ macb 永远绑不上 ✗ |
+| **2** | **`CONFIG_MACB=y` + `PHYLIB=y` + `PHYLINK=y`**（内建） | 走 `=m` 时 `libphy.ko` 有 **120 个未导出符号** ⟹ 装不上 ✗ |
+| **3** | **厂方驱动 `remove` 里加 `free_irq(emac_dev->irq, emac_dev)`** | IRQ 永不释放 ⟹ macb 的 `devm_request_irq(IRQF_SHARED)` 拿到 **`-EBUSY`** ✗（黑匣子里的 `macb_init_dflt -> -16` 就是它）|
+| **4** | **交接用 `setsid nohup` 脱离 ssh 会话** | `unbind` 一执行 `eth0` 就没了 ⟹ ssh 断 ⟹ 后面的 `bind` 永远不执行 ✗ |
+
+### DT 的 `compatible` 不需要改
+
+`macb_main.c:6245` 里已有 `{ .compatible = "mstar-emac", .data = &m7642_config }` ✓
+所以 `Mstar-emac` 先匹配、先绑定（`eth0` 正常 ✓），运行时解绑后 macb 接手 ✓ ——
+**`eth0` 全程不消失**（除非主动 unbind）✓
+
+### 驱动名注意
+
+```
+/sys/bus/platform/drivers/Mstar-emac/    ← 大写 M ✓
+```
+
+### 遗留（下一步）
+
+- **`XIU16 mapped (window NOT programmed)`** —— DMA 地址窗口没编程（编程它会挂死机器 ✗）。
+  现在 ring 落在 `0x180ae6000`（高地址），**能收发** ✓，说明这条路径可行 ✓
+- **`macb_clk_init ok (pclk=0)`** —— 时钟是 `fixed-clock`，频率值待确认 ✓
+- **`rev 0x00000000`** —— 版本寄存器读出 0，可能是窗口未编程所致 ✓
