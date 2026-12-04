@@ -964,3 +964,44 @@ echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/bind
 **⟹ 下一步建议**：用**二分**——在 `at91ether_start()` 里逐条加 `m7642_bb_log` 记录，
 每写一个寄存器就落一次黑匣子 ✓，这样能精确到**哪一次写**导致挂死 ✓
 （黑匣子是唯一可行的取证通道，因为冷启动挂死后网络全断 ✓）
+
+## 2026-12-05 04:0x：★★ 黑匣子二分成功 —— 冷启动时 `open` **完整走完**，挂在**有流量之后**
+
+### 黑匣子记录（冷启动，`boot 595`）
+
+```
+at91_start: before RBQP=0x21738000 (MAC sees 0x1738000)
+at91_start: RBQP written ok
+at91_start: NCR read 0x0
+at91_start: writing NCR 0x4 (RE on)
+at91_start: NCR written ok
+at91_start: before IER
+at91_start: IER written ok, start done
+at91_open: at91ether_start done, connecting phylink
+at91_open: phylink connected, starting queue
+at91_open: queue started, open complete          ← ★ open 完整成功 ★
+```
+
+**⟹ 冷启动时 `at91ether_open` 全程无阻塞** ✓ —— 之前以为的"open 挂死"是**误判** ✗
+
+### 真正的挂死点
+
+`open` 完成后，**一有流量就挂死** ✗（`ping` 不通、`ssh` 不通、adb 不在 Android、黑匣子读不到 ✓）
+
+| 路径 | 结果 |
+|---|---|
+| **warm 交接** | ✅ `open` ✓ → `ping 3/3 0% loss 0.86 ms` ✓ → RX/TX 零错误 ✓ |
+| **冷启动交接** | ⚠️ `open` ✓ → **第一个包就挂死** ✗ |
+
+**⟹ 差别只剩：厂方驱动在 probe 阶段对硬件做的初始化** ✓
+（warm 时它做过了 ✓，冷启动时没做 ✗）
+
+### 下一步
+
+**对照厂方 `MDev_EMAC_init()`（probe 阶段）与 `at91ether_init`** ✓ ——
+warm 之所以能工作，是因为厂方已经：
+- 配置了 `DMASHDL`（DMA 调度器）
+- 设置了 `NCFGR` 的 `CLK` 分频、`BIG` 等
+- 可能还清了 `REG_ETH_BUFF`(0x1C)
+
+**⟹ 把这些搬进 `m7642_unmask_intc`（端口 init）即可** ✓
