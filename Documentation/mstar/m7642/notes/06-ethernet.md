@@ -1531,3 +1531,53 @@ eth0: Link is Up - 100Mbps/Full - flow control off
 
 **⟹ 下一步建议**：**把 `macb_main.c` 与 `98eeb3c` 那次的状态做逐行 diff** ✗ ——
 但那次的源码没有单独存档 ⚠️（只存了行为记录 ✓）⟹ **只能靠黑匣子探针重新定位 `open` 的阻塞点** ✓
+
+## 2026-12-05 07:4x：★★★★ 突破 —— **撤掉 `MACB_CAPS_MACB_IS_EMAC` 后 `up rc=0`**
+
+### 关键发现：**切到 AT91 路径是那次回归**
+
+回看提交历史：
+
+| 提交 | 内容 | 结果 |
+|---|---|---|
+| `46ff809` | "REACHED -- probe, netdev, up and ping all work" | ✅ **ping 3/3、0% 丢包、0.86 ms** |
+| `1bbe664` | "eth0 up succeeds... only RX is missing" | ⚠️ up ✓、RX 0 |
+| 之后（本轮前）| **加了 `MACB_CAPS_MACB_IS_EMAC` + `at91ether_netdev_ops`** | ❌ 从此刻起再没通过 |
+
+**⟹ `ping 3/3` 那次用的是 **GEM 路径**（`TBQP` at `0x1C`）✓**
+**⟹ ⟹ 我后来"发现"这颗 MAC 是 AT91 风格、切到 `at91ether_*`，**反而弄坏了** ✗**
+
+### 回退后的实测（`/var/log/macb-handover.log`）
+
+```
+vendor eth0 up after 0 s (flags=0x1003)
+generating traffic through the vendor interface
+    RX: 64542 bytes / 791 packets, 0 errors
+    TX: 16096 bytes / 97 packets, 0 errors
+enable=Y
+unbind ok
+bind ok
+driver=macb
+step1: before ip link set eth0 up
+step2: up rc=0                    ← ★★★ ip link set eth0 up 成功返回 ★★★
+（之后停住）
+```
+
+**⟹ `ip link set eth0 up` **返回 rc=0** ✓✓** —— 这是 12 次失败后第一次成功 ✓
+**⟹ ⟹ 卡在下一步 `ip addr add`** ✗
+
+### 结论
+
+**AT91 的寄存器分析是对的** ✓（`REG_ETH_TAR=0x0C` / `TCR=0x10` 确实是 AT91RM9200 的布局 ✓），
+**但**不能用 AT91 的驱动路径** ✗** ——
+**⟹ 这颗 MAC 的寄存器**看起来像 AT91** ✓，但它的**DMA/发送模型实际是 GEM 的** ✓**
+（`TBQP` 在 `0x1C` 确实被硬件当作 TX ring 基址 ✓ —— 厂方把它叫 `REG_ETH_BUFF` 但可能是
+"Buffer 配置"的另一个语义，不是"这里没有 TBQP" ✓）
+
+**⟹ 这是我这轮最大的判断错误** ✗ —— 从寄存器表推断功能，但没有实测验证就切换了路径 ✓
+
+### 下一步
+
+1. **`ip addr add` 为什么卡住** ✓ —— 可能是 `fixed-link` 下的地址配置路径 ✓
+2. **确认 `up rc=0` 之后 `eth0` 的状态**（`operstate`、`Link is Up`）✓
+3. 若 `ip addr add` 有问题，**改用 `ifconfig` 或先 `ip link set` 再 `ip addr replace`** ✓
