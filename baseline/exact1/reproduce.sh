@@ -26,9 +26,7 @@ if grep -qx 'CONFIG_MODULES=y' "$HERE"/kernel/config.used; then
     make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC -j"$(nproc)" modules
     # git does not track empty directories, and the release string comes from the
     # kernel itself, so create the staging dir rather than relying on the archive.
-    KREL=$(make -s -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC -f /dev/null 2>/dev/null; \
-           sed -n 's/^VERSION=\(.*\)/\1/p;' /dev/null)
-    KREL=$($SRC/scripts/setlocalversion --no-local $SRC 2>/dev/null || echo 7.3.5+)
+    KREL=$(cat $OUT/build/include/config/kernel.release 2>/dev/null || echo 7.3.5+)
     MDIR="$INIRD/lib/modules/$KREL"
     mkdir -p "$MDIR"
     find $OUT/build -name '*.ko' -exec cp -f {} "$MDIR"/ \;
