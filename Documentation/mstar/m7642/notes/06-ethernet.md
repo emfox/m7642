@@ -1,0 +1,349 @@
+# 06 · 以太网：MStar EMAC（厂方驱动）与 macb 移植
+
+## 现在是什么状态
+
+有线口是**真的**、100 Mbps、**SoC 内部 PHY**（代号 Albany，MDIO 地址 0）。两条路并存：
+
+- **厂方驱动移植**（`drivers/net/ethernet/mstar/emac/`，8.6k 行，`CONFIG_MSTAR_EMAC=y`）：
+  **已完全打通** —— 2026-11-29 02:1x 实测 `eth0` 起来、ARP 通、**ping 通**、TCP-OK。
+  这是**目前唯一可用的网络通路**，也是基线的管理通道。
+- **上游 `macb` glue 路线（B′）**：`macb_probe` 走完、`eth0` 注册成功、MAC 地址正确，
+  但 **`eth0` 一旦 UP 就整机硬挂**（`macb_open()` 里）。2026-12-04 把硬挂修掉了
+  （**线性映射页 + `virt_to_phys`** 替代 `dma_alloc_coherent`，两处，两次独立验证），
+  cache 维护也加上了，但 **`eth0` 仍然没有任何流量**（没有 ssh / ping 不通）。
+  ⚠ 未确认：修掉硬挂之后 `eth0` 能不能真收发 —— 观测手段（debugfs 计数器）依赖 ssh，
+  而 ssh 依赖网络 ⟹ 死循环，下一步必须是"把 `RBQP`/`TBQP`/`ISR`/计数器写进黑匣子"。
+
+★ **WiFi 不能当兜底**（`ip link set wlan0 up` 直接超时），所以 **`eth0` 是唯一的管理通路**。
+在动 `MSTAR_EMAC` 或改 DT `compatible` 之前必须知道这一点，否则一改就失联
+（2026-12-04 实际踩到一次：DT 改成 `cdns,macb` 后 `eth0` 消失，上机后无法取证）。
+
+---
+
+## 1. 硬件身份
+
+| 项 | 事实 |
+|---|---|
+| MAC | **MStar/MTK SoC 内置 emac v3**，寄存器表与 **Cadence GEM** 逐项相同 |
+| XIU16 窗口 | `0x1F204000`（= `0x1f000000 + (0x1020 << 9)`）—— **每个 32 位寄存器 = 两个 32 位字，间隔 4 字节** |
+| **XIU32 窗口** | **`0x1F3A4200`**（= `0x1f000000 + (0x1D21 << 9)`）—— **一个寄存器 = 一个 32 位字，地址 = `base + reg*2`** |
+| IRQ | GIC **SPI 9** → Linux virq 15（GIC 线 41）；另有 `emac_man_int = <0 105 4>` |
+| PHY | **SoC 内部 PHY（Albany），MDIO 地址 0**，寄存器直接内存映射，**不需要外部 MDIO/外部芯片** |
+| 主线现成驱动 | ❌ 没有。主线的 `mtk_star_emac` 是 **MT8\* 路由器**的 STAR MAC，与本 IP 不同 |
+| 厂值 MAC | `2c:e0:32:54:eb:a8` |
+
+**关键交叉验证**：`RBQP`（reg 0x18）在 XIU32 上就是 `0x1F3A4200 + 0x30` —— 正是早先扫到的
+`0x01100088`（RX 环指针）所在位置。
+
+⟹ **macb 的访问器必须是 `readl/writel(base + offset*2)` 且 `reg` 指向 `0x1F3A4200`。
+之前所有"寄存器读不到/写不进/锁死"都源于用 `0x1F204000`（XIU16）配 16 位访问。**
+
+---
+
+## 2. 厂方驱动（`CONFIG_MSTAR_EMAC`）：已打通
+
+### 2.1 四个卡点（逐个修掉，`net1`→`net9`）
+
+| 现象 | 根因 | 修法 |
+|---|---|---|
+| `CONFIG_MSTAR_EMAC=y` 却**编不进镜像**（System.map 无符号） | `drivers/net/ethernet/Makefile` 里**没有** `obj-$(CONFIG_MSTAR_EMAC) += mstar/`（只 source 了 Kconfig） | 补这一行 |
+| 真 probe 时**整机在 `/init` 之前挂住** | 探针太早、没有观测通道 | 加 `m7642_emac_late`：probe 只挂 20 s 延时工作，真正的 init 在 `/init` 已落过 dmesg 之后才跑 |
+| `kernel BUG at mdrv_emac_v3.c:3590`（`BUG_ON(!ioremap_wc(pa, 0))`） | 厂驱动靠 `get_boot_mem_info(EMAC_MEM)` 拿预留区，主线没有 ⟹ **size=0** | 用 `__get_free_pages(order 8)` 分配 **1 MiB** 连续内存（厂商预留区就是 `0x100000`）；`dma_alloc_coherent` 因 netdev 无 DMA mask 会失败 |
+| `request_irq(201) -> -22 (EINVAL)` | 厂驱动 `MAC_IRQ`(=201) 在 `MDev_EMAC_init()` 里被用，而 **DT 的 IRQ 是在 init 之后才赋值**（顺序反了） | probe 开头就 `platform_get_irq()` 存进全局，init 里优先用它 |
+
+⟹ `net9`：`eth0` 注册成功（`mstar-emac: DT irq 15`、`register_netdev`、`MDev_EMAC_init returned 0`）。
+
+### 2.2 ★ PHY 在 SoC 内部：必须定义 `CONFIG_ETHERNET_ALBANY`
+
+厂方 HAL 的 MDIO 读有两条路径：
+
+```c
+#if defined(CONFIG_ETHERNET_ALBANY) && !defined(CONFIG_MSTAR_ARM_BD_FPGA)
+    phys_addr_t uRegBase = INTERNEL_PHY_REG_BASE;   /* 内部 PHY，寄存器直接映射 */
+    ...  *(u32*)(uRegBase + address*4) ...
+#else
+    ... 走 EMAC 自己的外部 MDIO 寄存器 ...
+#endif
+```
+
+`INTERNEL_PHY_REG_BASE = RIU_REG_BASE + ((REG_ALBANY0_BANK*0x100)<<1)`。
+**不定义 `CONFIG_ETHERNET_ALBANY` ⟹ 走外部 MDIO ⟹ PHY 永不应答 ⟹ `carrier=0`。**
+加上 `-DCONFIG_ETHERNET_ALBANY=1` 之后 `net13` 立刻 `carrier=1`。
+
+### 2.3 链路与地址
+
+| 镜像 | 改动 | 结果 |
+|---|---|---|
+| `net10` | DT `local-mac-address = [2c e0 32 54 eb a8]` + 把 net 档的 `INITRAMFS_SOURCE` 指到 `initramfs-mt76` | `mstar-emac: MAC from DT 2c:e0:32:54:eb:a8` |
+| `net11` | `/init` 延迟窗口之后再枚举一次网卡 | `eth0` 存在，但 `carrier`/`speed` 读不到（接口还 down） |
+| `net12` | 先 `SIOCSIFFLAGS=IFF_UP` 再读链路 | `eth0: brought up`，但 **`carrier=0`** |
+| `net13` | `-DCONFIG_ETHERNET_ALBANY=1` | **`carrier=1`** ✅ |
+
+⚠ MAC 地址默认全零 ⟹ 必须从 DT 给（或从 OTP/efuse 读）。
+
+### 2.4 RX 交付：三层分辨（这是最有价值的一段方法论）
+
+`net15` 的计数器把问题分得很干净：
+
+```
+stats[before-ping]: tx_pkt=6   rx_pkt=10  tx_bytes=516   rx_bytes=0
+stats[after-gw]:    tx_pkt=9   rx_pkt=17  tx_bytes=642   rx_bytes=0
+```
+
+`rx_pkt` 涨而 `rx_bytes` 恒 0 ⟹ 驱动在取描述符，但没把数据交给协议栈。继续分层：
+
+| 层 | 状态 | 依据 |
+|---|---|---|
+| PHY 链路 | ✅ 100M 内部 PHY，`carrier=1` | net13/15 |
+| MAC 初始化 | ✅ `MDev_EMAC_init returned 0` | net9 |
+| TX | ✅ 帧真的出去了（`tx_pkt` 6→13、`tx_bytes` 516→838） | net15 |
+| **MAC 硬件收帧** | ✅ `MHal_EMAC_Read_OK()` 在涨 | net16 |
+| 驱动的 RX 交付 | ❌ `MDev_EMAC_rx()` **从未被调用**、`rx_bytes` 恒 0 | net16（一次性打印一条都没出现） |
+
+⚠ **`rx_packets` 在涨是个陷阱**：`mdrv_emac_v3.c:1094` 有
+`LocPtr->stats.rx_packets += MHal_EMAC_Read_OK();` —— 那是 **MAC 硬件的好帧计数**，
+不是驱动交付的包数。只看 `rx_packets` 会以为 RX 在работа。
+
+**描述符直读（`/dev/mem`，PA `0x21100000`，32 条 × 8 字节）**给出了决定性证据：
+
+```
+devmem[before-ping]: mapped 0x21100000 ok        ← /dev/mem 可用（CONFIG_DEVMEM=y、STRICT 关闭）
+desc[3]: addr=01101901 size=8037f04e done=1       ← DONE 已置位
+desc[before-ping]:  8/32 DONE set
+desc[after-ping]:  15/32 DONE set                 ← ping 期间又多了 7 条
+```
+
+`size & 0x7ff` = 78 / 100 / 679 —— 都是合理帧长 ⟹ **MAC 的 RX DMA 在正常写描述符**，
+只是没人取。
+
+### 2.5 中断：又是 MStar legacy INTC
+
+```
+/proc/interrupts: 15:  0 0 0 0  GICv2  41 Level  eth0        ← 计数 0
+emacreg[before-ping]: ISR=00000000 IER=00001fb8 IMR=00000090
+emacreg[after-ping]:  ISR=00000110 IER=00001fb8 IMR=00000000
+```
+
+- 寄存器偏移（EMAC 基址 `0x1F204000`）：`ISR` `0x24`、`IER` `0x28`、`IMR` `0x30`。
+- `IER=0x1fb8` 该开的中断都开了；`ISR & ~IMR = 0x110 ≠ 0` ⟹ **MAC 确实在拉中断线**，
+  而 `eth0` 计数是 0 ⟹ **线号/门控有问题**。
+- 线号本身没错（厂 DTB 的 `usb_int2 = <0 0x24 4>` 与我们的 `GIC_SPI 36`=0x24 同构）。
+
+⟹ **根因与 USB 那颗一样：MStar legacy INTC 的源屏蔽位默认全 1，GIC 的 unmask 到不了它**
+（详见 [03-usb-phy.md](03-usb-phy.md) §3）。macb 侧实测：
+`mstar: INTC SPI 9 unmasked (0xffff -> 0xfdff)`。
+
+### 2.6 验收（2026-11-29 02:1x，目标达成）
+
+配置：基线 + 网络栈 + `MSTAR_EMAC` + 仪器化 initramfs
+（`CONFIG_NET/INET/PACKET/UNIX/MII/MSTAR_EMAC=y`，`INITRAMFS_SOURCE=…/initramfs-mt76`）。
+
+`/init` 自动做：等 `eth0` → `IFF_UP` → 读 carrier/speed → `SIOCSIFADDR 192.168.10.61/24`
+→ 打开 `ping_group_range` → ping `192.168.10.1` 与 `192.168.10.100`（0/4/32 字节负载）
+→ ARP/fib_trie/snmp/描述符/canary 快照全部落介质。
+
+```
+有线 ping 通了 ✅   ARP ✅
+```
+
+**"运行末尾偶发挂死"已定位并修好 —— 不是驱动，是仪器**（§44）。
+**RX 一直是中断驱动的**（轮询是多余的，已删除，§45）。
+
+---
+
+## 3. macb 移植（B′ 路线）：修了什么、还差什么
+
+### 3.1 为什么走 macb
+
+这颗 MAC 的寄存器表与 **Cadence GEM 逐项相同**；上游 `macb` 有 `struct macb_config`
+（`caps`/`dma_burst_length`/`init`/`clk_init`）**20 个实例**，且 `macb_readl/macb_writel` 是
+**每设备的函数指针** ⟹ 我们的 16 位 / 2N 索引寻址可以塞进 `macb_config`。
+
+**但静态比对（2026-11-29 09:4x）结论是：寄存器侧可以靠 glue 解决，描述符/状态位侧不兼容
+⟹ 纯 macb glue 不可能工作**，必须改数据面。§13 估"要改数据面"，
+§18 把 B′ 的补丁行数精确到 **59 行**，§23 给出完整清单（功能 **452 行**，纯代码 **209**）。
+
+### 3.2 ★ DT 节点：原来**只有 `compatible`，没有 `reg`、没有 `clocks`**
+
+这是"macb 永远不 probe"的第一因。四处都要补：
+
+| # | 问题 | 判据 | 修法 |
+|---|---|---|---|
+| 1 | 节点没有 `reg` | sysfs 里设备名是 `ethernet@1f204000`（没有总线 ID），macb 拿不到 `IORESOURCE_MEM` | 加 `reg` |
+| 2 | `reg` 只写 2 个 cell | 设备名变成 `1f20400000001000.ethernet`（父总线 64 位寻址） | `reg = <0x0 0x1f204000 0x0 0x1000>` |
+| 3 | 缺 `clocks` | macb 的 `pclk/hclk` 是必需的 | **根节点**加 `fixed-clock`（**放进 `soc` 里不会被 populate**） |
+| 4 | DMA 地址语义 | `dma-ranges` 的 `0x20000000` 正是厂商的 `MIU0_BUS_BASE`：**总线地址 = PA − 0x20000000** | 把 emac 节点放进带 `dma-ranges` 的 bus 节点（照抄 USB 窗口的做法） |
+
+修完 1–4 之后 **macb 真的开始 probe 了**。
+
+### 3.3 三个把 macb 彻底堵死的脚手架（都已修）
+
+| # | 原因 | 证据 |
+|---|---|---|
+| 1 | DT 的 emac 节点是 `compatible = "mstar-emac"`（厂方驱动串），而该配置里 `CONFIG_MSTAR_EMAC` 关闭 ⟹ **谁都不绑定**，`macb_probe` 从未被调用 | 加了 `pr_err` 后一次都没打印；改回 `mstar,m7642-emac` 后立刻打印 |
+| 2 | 奇偶门：段标记页跨断电保留，旧的 `died at stage 0x13` 让**每次启动都拒绝 probe** | `previous probe died at stage 0x13 ... gated for this boot` |
+| 3 | `m7642_macb=1` 的 cmdline 门：从 `layout-test` 检出的基线 DT 里**没有这个 token** | `probe gated (add m7642_macb=1 to allow)` |
+
+⟹ **教训：脚手架越多，越容易把"驱动没绑定"误判成"驱动挂了"。**
+
+### 3.4 ★ `dma_alloc_coherent` 在这颗 SoC 上会当场把机器打死
+
+**这是整条线上最贵的一个坑（6 轮实验都栽在它上面）。**
+
+| 镜像 | 环分配 | `macb_init_dflt` | 黑匣子 |
+|---|---|---|---|
+| `macb11` 及之前 | `dma_alloc_coherent` | 执行 | ✗ 无 tick（硬挂） |
+| `macb13` | 不分配（跳过） | 跳过 | ✅ tick 持续 |
+| **`macb14b`** | **`__get_free_pages` + `virt_to_phys`** | **执行** | ✅ **tick 持续（16 条，60+ 秒）** |
+
+更早的统计更狠：`net88`~`net94` 用 `dma_alloc_coherent` **9 次全挂**，
+`net92`/`net93` 用 `__get_free_pages` **4/4 启动**（`net93` 还确认 `icmp=yes rx_b=9359 carrier=1`）。
+
+⟹ **不是"handle 不对"那么温和 —— 是分配动作本身就挂。**
+
+**修法（已提交）**：
+
+```c
+static void *m7642_alloc_linear(struct device *dev, size_t size, dma_addr_t *dma)
+{
+	p = (void *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(size));
+	*dma = virt_to_phys(p);
+	return p;
+}
+```
+
+用在**三处**：TX 环、RX 环、RX 缓冲（`m7642_alloc_linear` 共 4 处引用含定义）。
+
+**第二处 `dma_alloc_coherent`（2026-12-04 06:3x 找到）**：`macb_alloc_tieoff()` 也用了它，
+而它就排在 **`register_netdev()` 之前**：
+
+```c
+	err = macb_alloc_tieoff(bp);
+	if (err)
+		goto err_out_unregister_mdio;      /* ← 这里一失败，netdev 就不注册 */
+```
+
+⟹ 已一并替换。**两处都换掉之后硬挂消失（两次独立验证）。**
+
+**为什么 cache 维护必须另做**：线性页是 **cacheable** 的，描述符/缓冲需要**显式**
+clean/invalidate 才能被 MAC 正确读写（`dma_wmb()` 只保证写顺序，**不清 cache**）。
+
+```c
+static void m7642_clean(void *va, size_t len) { dcache_clean_poc(...); }
+static void m7642_inval(void *va, size_t len) { dcache_inval_poc(...); }
+```
+- TX：`macb_start_xmit` 在 `wmb()` 前 clean 整个 TX 环
+- RX：`gem_rx`/`macb_rx` 开头 invalidate RX 环 + RX 缓冲
+
+`macb15`（线性页 + 显式 cache 维护）**tick 持续**（boot 463）⟹ **cache 操作本身不会挂**，
+进一步证明 `dma_alloc_coherent` 的挂点不在 `arch_dma_prep_coherent` 的 flush 上。
+
+### 3.5 2026-11-29 实测到的进度（B′ 验收前两条）
+
+`macb92`（boot 287，一次通过，用 `m7642_nonet=1`）：
+
+```
+eth0 mac=2c:e0:32:54:eb:a8 carrier=- speed=-                  ← 接口存在
+mstar: macb_probe enter, node=ethernet@1f3a4200
+mstar: macb_clk_init ok (pclk=0)
+mstar: configure_caps ok
+mstar: XIU16 mapped (window NOT programmed)
+mstar: IER 0x0 -> 0x0 (delay bits on), delay_status=0x0
+mstar: INTC SPI 9 unmasked (0xffff -> 0xfdff)
+mstar: macb_mii_init ok
+mstar: register_netdev -> 0                                   ← 注册成功
+eth0: Cadence MACB rev 0x00000000 at 0x1f3a4200 irq 13 (2c:e0:32:54:eb:a8)
+eth0: present, left DOWN on purpose (m7642_nonet=1)
+```
+
+⟹ **`macb_probe` 进入、时钟通过、caps 通过、`macb_init_dflt()` 完成、`macb_mii_init` ok、
+`register_netdev` 成功、`eth0` 出现。**
+
+### 3.6 `m7642_nonet=1`：把"挂死"变成"可控启动"
+
+给 `/init` 加一个实验开关：**接口存在时不把它 UP**（于是驱动的 `ndo_open` 不会被调用），
+然后照常 dump 日志并交接。这样镜像**一定会正常启动**，结果可观测。
+
+⟹ 判决：同一次构建**UP 就挂、不 UP 就启动** ⟹ 挂死在 **`macb_open()`**：
+`macb_alloc_rings()`（DMA）→ `macb_init_buffers()`（写 RBQP/TBQP）→ `macb_reset_hw()`
+→ `phylink_start()`（fixed-link）→ `macb_mac_link_up()`（NCR/IER 使能）。
+2026-11-29 时死点在 `macb_alloc()` **之前**（macb93/95/96 全部 NO RETURN）。
+
+**这个开关后来变成所有 macb 实验的基础设施**："先用 `m7642_nonet=1` 保证能起来，再逐段加消融"。
+
+### 3.7 静态上最可疑的两处（macb 语义与这颗 MAC 的偏差）
+
+1. **`0x1c` 被我们写成 0**：macb 把 TX 环基址写 `0x1c`，而本机 `0x1c` 是 `REG_ETH_BUFF`，
+   我们改成写 0 ⟹ MAC 的 TX 环基址**从未被编程**；若硬件在 `NCR.TE` 使能后立刻从 0 取描述符，
+   就会**总线锁死**。
+2. `macb_reset_hw()` 对 `TSR/RSR` 写 `-1`、`PBUFRXCUT` 写 0、`IDR` 写 `-1` —— 需逐条核对。
+
+### 3.8 2026-12-04 的两次"永远没有 eth0"（这是最容易踩的现世坑）
+
+**根因**（静态可查）：
+
+```
+vendor 驱动：drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c:4307
+             {.compatible = "mstar-emac"}                       ← 它只认这个
+spike 的 DT：  ethernet@1f3a4200 { compatible = "mstar,m7642-emac"; }   ← 被改了
+```
+
+⟹ **从 spike 分支编出来的每一张镜像，vendor 驱动都绑不上那个节点 ⟹ 从来就没有 `eth0`**
+⟹ `/init` 每次都在"没有 eth0"的路径上失败 ⟹ 复位到 Android。
+这也解释了"我一直觉得基线可用却复现不出来" —— `wifi243` 用的是**改之前**的 DTS。
+
+**修法（提交 `1c132ae4b`）**：
+
+1. DT 恢复 `compatible = "mstar-emac";`（并加注释说明原因）；
+2. macb 的 `of_match` **同时接受** `"mstar-emac"` 和 `"mstar,m7642-emac"`
+   ⟹ 两个驱动都能匹配同一节点，谁绑由 probe 结果决定。
+
+**macb 改为"按需 probe"**（避免开机就碰设备）：
+
+```c
+static bool m7642_enable;
+module_param_named(m7642_enable, m7642_enable, bool, 0644);
+...
+if (!m7642_enable) return -ENODEV;      /* 开机绝不碰设备 */
+```
+
+内建驱动也有参数目录（`macb-y := macb_main.o` ⟹ `/sys/module/macb/parameters/`）⟹ **不需要模块**，
+`bind`/`unbind` 对 `=y` 完全有效：
+
+```
+echo 1 > /sys/module/macb/parameters/m7642_enable
+echo <dev> > /sys/bus/platform/drivers/mstar-emac/unbind
+echo <dev> > /sys/bus/platform/drivers/macb/bind
+```
+
+### 3.9 现状与下一步
+
+| 项 | 状态 |
+|---|---|
+| `macb_probe` 走完 + `eth0` 注册 | ✅ 达成（两次一致） |
+| 硬挂（`dma_alloc_coherent` 分配环） | ✅ 已解决（线性页，两次独立验证） |
+| `macb_alloc_tieoff` 的同类调用 | ✅ 已替换 |
+| cache 维护 | ✅ 已加，且不挂 |
+| **eth0 有流量 / ping 通** | ❌ **未达成** |
+| 基线内核的模块支持 | ❌ `# CONFIG_MODULES is not set` ⟹ `macb.ko` 无法加载，**macb 只能编进内核** |
+
+**下一步（明确）**：环和缓冲现在都是普通可缓存内存，但 MAC 侧的地址/描述符格式是否真的对得上
+还没验证。需要**在没有网络的情况下**取出 macb 自己的计数器：
+
+1. 让 `/init` 在"`eth0` 存在但 ping 不通"时**也**转储 dmesg + 关键寄存器到 p26
+   （现在只在 `eth0` 缺失时转储）；
+2. 或把 `RBQP`/`TBQP`/`tx_pkt`/`rx_pkt` 写进**黑匣子**（内核侧就能做，不依赖网络）。
+
+---
+
+## 4. B′ 路线与厂方驱动的取舍
+
+| | 厂方驱动（C 路线/现状） | macb（B′） |
+|---|---|---|
+| 现状 | ✅ 完全可用（ping/TCP 通） | ❌ probe + eth0 注册，但无流量 |
+| 代码量 | 8.6k 行移植 | glue + 数据面改动（功能 452 行 / 纯代码 209） |
+| 上游接受度 | ❌ 不会被接受 | ✅ 方向正确，但**不是最小补丁集** |
+| 关键缺口 | — | 描述符/状态位侧与 macb 不兼容 |
+
+**结论**：**先用厂方驱动保证管理通路**，macb 只在"有独立观测手段"时推进。
+在 macb 能用之前，**任何会动到 `MSTAR_EMAC` 或 DT `compatible` 的改动都等于自断管理通道**。

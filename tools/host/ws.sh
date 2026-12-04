@@ -151,6 +151,15 @@ build)
 	# Order matters: modpost cannot resolve symbols against a vmlinux that does not exist yet
 	# on a fresh O= directory (that is exactly how the first macb=m build failed).
 	say "[2/5] dtbs + vmlinux + modules"
+	# The kernel embeds the DTB via .incbin (m7642-dtb.S), and make does not see the .dts
+	# dependency, so a DTS change silently does nothing unless this object is removed first
+	# (build-image.sh always did this; ws.sh did not, which made a bootargs change invisible
+	# on 2026-12-04).
+	# The object lives in the O= tree, not in the source tree: deleting the source-tree
+	# path (as this script first did) removes nothing and the stale .dtb keeps being
+	# .incbin'ed, so a DTS change silently never reaches the Image.  Delete both to be safe.
+	rm -f "$d/build/arch/arm64/kernel/m7642-dtb.o" "$SRC/arch/arm64/kernel/m7642-dtb.o" \
+	      "$d"/build/arch/arm64/boot/dts/mstar/*.dtb "$SRC"/arch/arm64/boot/dts/mstar/*.dtb
 	make -C "$SRC" O="$d/build" ARCH=arm64 CROSS_COMPILE="$CC" -j"$(nproc)" dtbs \
 		> "$d/logs/dtbs.log" 2>&1 || die "dtbs failed"
 	make -C "$SRC" O="$d/build" ARCH=arm64 CROSS_COMPILE="$CC" -j"$(nproc)" vmlinux \
