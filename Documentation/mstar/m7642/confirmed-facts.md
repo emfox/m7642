@@ -17655,3 +17655,33 @@ RTNETLINK answers: Connection timed out
 2. 即使跑起来，`ip link set wlan0 up` 仍然超时 ✗（上面那条）
 
 **⟹ 要让 WiFi 成为真兜底，得先修 `ndo_open` 挂死** ✓（与 macb 的 `ndo_open` 挂死是同一类问题 ✓）。
+
+## 2026-12-04 19:3x：`rw` 挂载**确实会挂** —— 第一次在有效前提下验证
+
+### 为什么之前几次不算数
+
+`rwroot` 那三发（18:57 / 19:05 / 19:11）全部作废 ✗：当时 `ws.sh build` **根本不编译 `init.c`** ✗，
+镜像里跑的一直是归档的**预编译 `init`**（它挂的是 `ro`）✓ ⟹ 那几发**没有一次真的执行过 `rw`** ✗。
+
+### 这次的对照条件
+
+`ws.sh init exact1 rwtest`，**配置与基线逐行相同**（差异 0 处 ✓），只改 `init.c` 里一处：
+
+```c
+mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);   /* rw, 无 noload */
+```
+
+并且 `ws.sh check rwtest` 确认：`init newer than init.c ✓`、`init differs from the archive binary ✓`
+（943032 字节，源码编的）。
+
+### 结果
+
+**上机 `wait-boot: timeout` ✗（挂住，不是复位）** ⟹ **`rw` 挂载会挂死控制器** ✓
+
+**⟹ 结论升级为"已验证"**：`ro` + `noload` 是**必需的**，不是权宜之计 ✓
+**⟹ 11-28 01:5x 那次 `rw` 成功是另一棵源码树上的** ✓，在今天的树上不成立 ✓
+
+### 方法教训（已写进 WORKFLOW.md R8/R9）
+
+"改了源码没生效"这件事**不该靠人记得** ✓ —— 现在 `ws.sh build` 会 `rm` 掉旧 `init` 再编 ✓，
+`need_newer` 断言产物比源码新 ✓，`check` 会指出 `init` 是否与归档二进制逐字节相同 ✓。
