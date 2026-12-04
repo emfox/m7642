@@ -1,0 +1,404 @@
+e88056de9 HEAD@{2026-12-04 11:47:22 +0800}: checkout: moving from 70b92dbf90e5d4065b8ba79deb4c29da004dc73d to e88056de9
+70b92dbf9 HEAD@{2026-12-04 11:45:14 +0800}: checkout: moving from 9fd98fc2ff2f7f311623c7d84a21a04d034efc78 to 70b92dbf9
+9fd98fc2f HEAD@{2026-12-04 11:41:07 +0800}: checkout: moving from m7642 to 9fd98fc2f
+7cffb4def HEAD@{2026-12-04 11:37:35 +0800}: checkout: moving from m7642-macb-clean to m7642
+abf37d5ed HEAD@{2026-12-04 11:34:44 +0800}: commit: mmc: take the mainline (m7642) driver wholesale -- the spike branch had 839 lines of experiments on top
+37a2e1f4f HEAD@{2026-12-04 11:28:20 +0800}: commit: mmc: mstar-mci: stop publishing the write-error diag through absolute addresses
+e88056de9 HEAD@{2026-12-04 11:19:58 +0800}: reset: moving to e88056de9d54efdd61136ec91c3065ea329e0760
+e88056de9 HEAD@{2026-12-04 11:10:47 +0800}: checkout: moving from 1edcee1ac9790738e31c26b9f1fda1162813cacd to m7642-macb-clean
+1edcee1ac HEAD@{2026-12-04 10:41:18 +0800}: checkout: moving from 688dee3c7adac8cc4ae7774e31547ce2128b00ac to 1edcee1ac9790738e31c26b9f1fda1162813cacd
+688dee3c7 HEAD@{2026-12-04 10:41:12 +0800}: checkout: moving from 98fd18a03f6ab3b825334f49c0fc80d54cb03a59 to 688dee3c7
+98fd18a03 HEAD@{2026-12-04 10:41:07 +0800}: checkout: moving from 2889d5ae1b33b4704c3478e8ebbabc55b58b281e to 98fd18a03
+2889d5ae1 HEAD@{2026-12-04 10:41:01 +0800}: checkout: moving from 3123bf4ad8a1c37ee7310f1f582249b1f36d4aec to 2889d5ae1
+3123bf4ad HEAD@{2026-12-04 10:40:56 +0800}: checkout: moving from 5744990906eadaeb9e31421f7b447ec082be32a3 to 3123bf4ad
+574499090 HEAD@{2026-12-04 10:40:51 +0800}: checkout: moving from 2320aa8128843609742a217cff46d8b922f4d1c2 to 574499090
+2320aa812 HEAD@{2026-12-04 10:40:45 +0800}: checkout: moving from cc50278bb0c4b2679fe97ea35275d0798040cd98 to 2320aa812
+cc50278bb HEAD@{2026-12-04 10:40:40 +0800}: checkout: moving from 8a60ed2ae7b4b25bf2e88d978a40dc5fb6b90cd4 to cc50278bb
+8a60ed2ae HEAD@{2026-12-04 10:40:34 +0800}: checkout: moving from 00d92fbcff61103ff5897f4053f3ac42bc2f8835 to 8a60ed2ae
+00d92fbcf HEAD@{2026-12-04 10:40:27 +0800}: checkout: moving from 84a581a5d9f0ba6035e12416bf1235223200d2f1 to 00d92fbcf
+84a581a5d HEAD@{2026-12-04 10:40:21 +0800}: checkout: moving from de1dec298fef435a07907a052b11bd49371aeb95 to 84a581a5d
+de1dec298 HEAD@{2026-12-04 10:40:15 +0800}: checkout: moving from c4f49e2e8af901c6f46a8d54d4cd7b65929f7883 to de1dec298
+c4f49e2e8 HEAD@{2026-12-04 10:40:10 +0800}: checkout: moving from 097b374dc5351aa6c125200da6c8b01a25b93bb1 to c4f49e2e8
+097b374dc HEAD@{2026-12-04 10:40:04 +0800}: checkout: moving from 1edcee1ac9790738e31c26b9f1fda1162813cacd to 097b374dc
+1edcee1ac HEAD@{2026-12-04 10:30:32 +0800}: checkout: moving from 3123bf4ad8a1c37ee7310f1f582249b1f36d4aec to 1edcee1ac
+3123bf4ad HEAD@{2026-12-04 10:30:26 +0800}: checkout: moving from 5744990906eadaeb9e31421f7b447ec082be32a3 to 3123bf4ad
+574499090 HEAD@{2026-12-04 10:30:20 +0800}: checkout: moving from 2320aa8128843609742a217cff46d8b922f4d1c2 to 574499090
+2320aa812 HEAD@{2026-12-04 10:30:14 +0800}: checkout: moving from cc50278bb0c4b2679fe97ea35275d0798040cd98 to 2320aa812
+cc50278bb HEAD@{2026-12-04 10:30:09 +0800}: checkout: moving from 8a60ed2ae7b4b25bf2e88d978a40dc5fb6b90cd4 to cc50278bb
+8a60ed2ae HEAD@{2026-12-04 10:30:02 +0800}: checkout: moving from 00d92fbcff61103ff5897f4053f3ac42bc2f8835 to 8a60ed2ae
+00d92fbcf HEAD@{2026-12-04 10:29:55 +0800}: checkout: moving from 84a581a5d9f0ba6035e12416bf1235223200d2f1 to 00d92fbcf
+84a581a5d HEAD@{2026-12-04 10:29:49 +0800}: checkout: moving from de1dec298fef435a07907a052b11bd49371aeb95 to 84a581a5d
+de1dec298 HEAD@{2026-12-04 10:29:43 +0800}: checkout: moving from c4f49e2e8af901c6f46a8d54d4cd7b65929f7883 to de1dec298
+c4f49e2e8 HEAD@{2026-12-04 10:29:38 +0800}: checkout: moving from 097b374dc5351aa6c125200da6c8b01a25b93bb1 to c4f49e2e8
+097b374dc HEAD@{2026-12-04 10:29:32 +0800}: checkout: moving from 1edcee1ac9790738e31c26b9f1fda1162813cacd to 097b374dc
+1edcee1ac HEAD@{2026-12-04 10:12:32 +0800}: checkout: moving from m7642-macb-spike to 1edcee1ac
+8687604c1 HEAD@{2026-12-04 09:28:48 +0800}: commit: wip(macb): make the driver buildable as a module
+1c132ae4b HEAD@{2026-12-04 07:19:59 +0800}: commit: wip(macb): gate the probe behind /sys/module/macb/parameters/m7642_enable and restore the vendor's DT compatible
+66792e216 HEAD@{2026-12-04 05:44:29 +0800}: commit: wip(macb): allocate the tieoff ring linearly too, and log probe progress to the black box
+2873b5e4d HEAD@{2026-12-04 05:29:12 +0800}: reset: moving to HEAD
+2873b5e4d HEAD@{2026-12-04 05:23:40 +0800}: commit: wip(macb): explicit cache maintenance around the descriptor rings and RX buffers
+93342cf1f HEAD@{2026-12-04 05:14:11 +0800}: commit: wip(macb): allocate the descriptor rings with linear pages, not dma_alloc_coherent
+a44c4a852 HEAD@{2026-12-04 03:47:34 +0800}: commit: wip(macb): drop the breadcrumb scaffolding, restore the timing gate, measure the ring DMA addresses
+d2ed125a4 HEAD@{2026-12-04 02:57:39 +0800}: checkout: moving from m7642-macb-clean to m7642-macb-spike
+e88056de9 HEAD@{2026-12-04 02:20:08 +0800}: commit: wip(macb): restore the ehci debug hooks -- the real fix was the config
+9fd98fc2f HEAD@{2026-12-04 01:59:31 +0800}: commit: wip(macb): drop the ehci debug hooks so the branch links
+70b92dbf9 HEAD@{2026-12-04 01:49:48 +0800}: checkout: moving from m7642 to m7642-macb-clean
+7cffb4def HEAD@{2026-12-04 01:49:43 +0800}: checkout: moving from m7642-macb-clean to m7642
+70b92dbf9 HEAD@{2026-12-04 01:49:43 +0800}: reset: moving to HEAD
+70b92dbf9 HEAD@{2026-12-04 01:35:17 +0800}: checkout: moving from m7642 to m7642-macb-clean
+7cffb4def HEAD@{2026-12-04 01:30:28 +0800}: checkout: moving from m7642-macb-clean to m7642
+70b92dbf9 HEAD@{2026-12-04 01:23:11 +0800}: reset: moving to HEAD~1
+13f02831e HEAD@{2026-12-04 01:23:10 +0800}: checkout: moving from m7642 to m7642-macb-clean
+7cffb4def HEAD@{2026-12-04 01:18:24 +0800}: reset: moving to HEAD
+7cffb4def HEAD@{2026-12-04 01:18:18 +0800}: reset: moving to HEAD
+7cffb4def HEAD@{2026-12-04 01:18:02 +0800}: checkout: moving from m7642-macb-clean to m7642
+13f02831e HEAD@{2026-12-04 01:18:02 +0800}: reset: moving to HEAD
+13f02831e HEAD@{2026-12-04 01:17:50 +0800}: commit: wip(macb): import the spike as the starting point for the cleanup
+70b92dbf9 HEAD@{2026-12-04 01:12:02 +0800}: checkout: moving from m7642-net-cleanup to m7642-macb-clean
+70b92dbf9 HEAD@{2026-12-04 00:51:21 +0800}: commit: mt76: mt7615 -- announce the right PHY type set and legacy rate set for 5 GHz
+d103cac91 HEAD@{2026-12-03 23:53:05 +0800}: commit: mt76: mt7615 -- run the TX DPD/RX DCOC calibration for MT7663 as well
+b3defcfa7 HEAD@{2026-12-03 23:34:43 +0800}: commit: mt76: mt7615 -- 5 GHz: calibrate after the channel switch, manage mgmt rates, dump management TXD
+723d87800 HEAD@{2026-12-03 23:20:33 +0800}: commit: mt76: mt7615 -- 5 GHz fixes: channel_band, band_idx, hold_5g, rf_band, no_calib, mgmt dump
+b961b2c03 HEAD@{2026-12-03 20:10:17 +0800}: commit: mt76: mt7615 -- fill channel_band and band_idx in the channel command; add no_calib for 5G diagnostics; dump management frames
+9305f5349 HEAD@{2026-12-03 19:07:07 +0800}: commit: mt76: mt7615 -- keep WTBL rate writes off (they wedge this firmware even with the poll skipped)
+79fec383d HEAD@{2026-12-03 18:41:44 +0800}: commit: mt76: mt7615 -- program the vendor's DMASHDL queue map and RX aggregation limit
+2d074cb18 HEAD@{2026-12-03 16:37:53 +0800}: commit: mt76: mt7615/mt7663u -- vendor-parity fixes for this firmware
+16dfc504f HEAD@{2026-12-03 00:32:21 +0800}: commit: mt76: mt7615 -- send the WMM parameters at association time, like the vendor
+3b51a0583 HEAD@{2026-12-02 21:32:28 +0800}: commit: mt76: mt7615 -- put the SSID length into the WMM parameters command
+17f20fc94 HEAD@{2026-12-02 21:18:20 +0800}: commit: mt76: mt7615 -- do not request host TX status for group frames
+16f280c47 HEAD@{2026-12-02 14:46:13 +0800}: commit: mt76: mt7615 -- switch to skip only the BSS activate command (0x11)
+971d9c59a HEAD@{2026-12-02 12:41:18 +0800}: commit: mt76: mt7615 -- make the BSS-activate BMC wlan index configurable (0x11)
+7f8f5ef16 HEAD@{2026-12-02 12:37:21 +0800}: commit: mt76: mt7615 -- optional 2.4 GHz-only operation (no_5g)
+53cbfd433 HEAD@{2026-12-02 11:59:49 +0800}: commit: mt76: mt7615 -- debugfs readout of the MAC MIB counters
+b6e296a3d HEAD@{2026-12-02 11:29:23 +0800}: commit: mt76: mt7615 -- make the RCFR0 destination value selectable (2 vs 0)
+7a8af69ff HEAD@{2026-12-02 11:13:47 +0800}: commit: mt76: mt7615 -- default the V3/UNI vendor pairing to off
+d00f12040 HEAD@{2026-12-02 09:17:55 +0800}: commit: mt76: mt7615 -- legacy BSS info: set ucWmmSet and ucDBDCAction like the vendor
+9d7226c2b HEAD@{2026-12-02 07:21:29 +0800}: commit: mt76: mt7615 -- one switch (dbg, off by default) for the per-frame debug prints
+c47d14ea5 HEAD@{2026-12-02 06:53:17 +0800}: commit: mt76: mt7615 -- log RX frames that arrive but are rejected while parsing
+8a46f5b9c HEAD@{2026-12-02 05:59:55 +0800}: commit: mt76: mt7615 -- SET_RX_FILTER, slot-aware WTBL keys, group key in the station entry
+86240d845 HEAD@{2026-12-02 05:28:52 +0800}: commit: mt76: mt7615 -- send CMD_ID_ADD_REMOVE_KEY for every key
+c65f0118f HEAD@{2026-12-02 03:05:01 +0800}: commit: mt76: mt7663 usb -- vendor HIF descriptor layout for data frames (hif4)
+5f3548f05 HEAD@{2026-12-02 02:58:21 +0800}: commit: mt76: tx -- non-AQL counter in txstat, data_on_psd knob
+3329ea343 HEAD@{2026-12-02 02:39:14 +0800}: commit: mt76: tx -- log the driver entry and the pending-queue gate
+d913dfe66 HEAD@{2026-12-02 02:15:10 +0800}: commit: mt76: mt7615 -- tolerate the shared ROM patch semaphore, and add the vendor-patch/stock-N9 pairing
+a59082c45 HEAD@{2026-12-02 01:23:46 +0800}: commit: mt76: mt7615 -- send 0x1d at sta_add too, and put the WMM set into the payload
+8671fe506 HEAD@{2026-12-02 01:16:26 +0800}: commit: mt76: mt7615 -- build CMD_UPDATE_WMM_PARMS from the layout in the vendor binary
+03124113d HEAD@{2026-12-02 01:09:16 +0800}: commit: mt76: usb -- submit log (m7642_txlog) that names the frames which never complete
+a2fd698c2 HEAD@{2026-12-02 00:52:31 +0800}: commit: mt76: usb/mt7615 -- precise TX submit/complete counters (m7642_txstat), qidx_alt, quiet TX-done print
+821df3fbb HEAD@{2026-12-02 00:32:32 +0800}: commit: mt76: mt7615 -- WTBL read-back dump (m7642_wtbl_dump)
+ae0616a39 HEAD@{2026-12-02 00:16:12 +0800}: commit: mt76: mt7615 -- WMM parms (0x1d), runtime wlan-index swap, negative results recorded
+239d8f86d HEAD@{2026-12-01 23:55:17 +0800}: commit: mt76: usb/mt7615 -- unlink stuck TX URBs, runtime endpoint index, single-attempt TX
+18cedfe7c HEAD@{2026-12-01 22:11:09 +0800}: commit: mt76: mt7615 -- switches to skip mt76's own 0xED BSS/STA records (m7642_no_tlv_bss/no_tlv_sta)
+d1187fa35 HEAD@{2026-12-01 22:01:33 +0800}: commit: mt76: mt7615 -- send the vendor's legacy BSS activate/info (0x11/0x12) too
+37fc56ed0 HEAD@{2026-12-01 21:51:11 +0800}: commit: mt76: mt7615 -- always dump the first data frames, and say when tx_prepare is entered
+bbd6758bf HEAD@{2026-12-01 21:38:51 +0800}: commit: mt76: mt7615 -- send the vendor's flat STA record (0x13) and BSS-connected (0x16)
+b2aecce9f HEAD@{2026-12-01 20:14:39 +0800}: commit: mt76: mt7615 -- m7642_wtbl_w0_mask, so the guessed w0 bits can be A/B'd
+3e26c7b03 HEAD@{2026-12-01 18:58:43 +0800}: commit (amend): (Also includes the pre-existing, uncommitted instrumentation in
+f9dc24c6b HEAD@{2026-12-01 18:58:34 +0800}: commit: mt76: mt7615 -- m7642_wtbl32 knob for the vendor's 32-entry WTBL
+6bf939d75 HEAD@{2026-12-01 17:52:10 +0800}: commit: mt76: mt7615 bring-up -- instrument which MCU path we are on, and a bmc-index knob
+8772066a1 HEAD@{2026-12-01 17:03:20 +0800}: commit: mt76: mt7663u bring-up -- vendor-parity TXD knobs, and stop the post-download HIF reset from killing the MCU
+6f1aa7836 HEAD@{2026-12-01 05:52:18 +0800}: commit: mt76: bring-up switches learned while getting wlan0 up
+73f7435eb HEAD@{2026-12-01 05:09:58 +0800}: commit: mt76: bring-up switches for the post-download MCU stall
+2a08127fa HEAD@{2026-12-01 04:31:36 +0800}: commit: mt76: rate-limit the mcu event print and give coredumps one line
+246ea3f46 HEAD@{2026-12-01 03:59:28 +0800}: commit: mt76: make the probe-time HIF endpoint reset opt-in (default off)
+150906025 HEAD@{2026-12-01 03:38:52 +0800}: commit: mmc: mstar-mci: put ADMA back off -- it kills the box on a 32 MiB write
+e097b2b54 HEAD@{2026-12-01 03:33:59 +0800}: commit: mmc: mstar-mci: experiment -- enable ADMA (walks the full sg list)
+d3219e9a1 HEAD@{2026-12-01 03:28:17 +0800}: commit: mmc: mstar-mci: advertise one segment while the non-ADMA path is in use
+016ffc6ba HEAD@{2026-11-30 21:05:15 +0800}: commit: wip(mt76): dump the stack once when a vendor request times out
+c33204114 HEAD@{2026-11-30 14:18:28 +0800}: commit: wip(mt76): trace the ext-register request timeline (bring-up aid)
+9c39b3bdf HEAD@{2026-11-30 03:02:19 +0800}: commit: mt76: revert to the upstream 300 ms control timeout
+0edf98b7f HEAD@{2026-11-30 02:44:00 +0800}: commit: mt76: stop flooding the log with the per-queue rx counter
+51ad07447 HEAD@{2026-11-30 02:37:00 +0800}: commit: mt76: use the vendor's 1000 ms timeout for USB control requests
+bd70ae961 HEAD@{2026-11-30 02:26:54 +0800}: commit: mt76: usb_unlink_urb instead of usb_kill_urb in the ordered sender
+540f73aef HEAD@{2026-11-30 02:22:56 +0800}: commit: mt76: bounded mcu-init wait, legacy scan probe, and a start() entry trace
+119a0bcd8 HEAD@{2026-11-30 01:36:47 +0800}: commit: mt76: do not send an unsupported CHANNEL_SWITCH, and do not fake it with SET_RX_PATH
+2ea1a39c6 HEAD@{2026-11-30 01:12:50 +0800}: commit: wip(mt76): probe whether the firmware accepts the legacy scan command (cid 3)
+a3182c5b3 HEAD@{2026-11-30 01:08:33 +0800}: commit: wip(mt76): ordered asynchronous MCU sends -- halts gone, init fine, only CHANNEL_SWITCH times out
+648ec84ad HEAD@{2026-11-30 00:33:09 +0800}: commit: wip(mt76): HIF-level endpoint reset is worse -- resetting IN endpoints kills pending RX URBs
+862780391 HEAD@{2026-11-29 23:42:01 +0800}: commit: wip(mt76): bulk transfers halt the OUT endpoint; clear the halt and retry
+76fd2cd7e HEAD@{2026-11-29 23:38:06 +0800}: commit: wip(mt76): two real usb fixes plus experiment switches (all default to upstream)
+767be58af HEAD@{2026-11-29 20:30:40 +0800}: commit: wip(mt76): dump the first 16 bytes of every MCU command so the two 0x8ed variants can be compared
+7add44bf2 HEAD@{2026-11-29 19:38:45 +0800}: commit: wip(mt76): listen for MCU replies on the packet-RX endpoint
+f4384685a HEAD@{2026-11-29 18:09:15 +0800}: commit: wip(mt76): trace mt7615_start so the next flash shows where wlan0 up wedges
+e5ec5f1aa HEAD@{2026-11-29 15:21:38 +0800}: checkout: moving from m7642-macb-spike to m7642-net-cleanup
+d2ed125a4 HEAD@{2026-11-29 15:21:38 +0800}: commit: wip(macb): ablation inside macb_open, TE masked for single-frame TX
+1edcee1ac HEAD@{2026-11-29 15:05:38 +0800}: commit: wip(macb): leave the interface down on purpose, and move the breadcrumb page
+097b374dc HEAD@{2026-11-29 14:27:42 +0800}: commit: wip(macb): keep the probe trace, drop the bad ablation, re-enable the tick
+c4f49e2e8 HEAD@{2026-11-29 14:23:43 +0800}: commit: wip(macb): bisect past macb_init_dflt -- the failure is after macb_mii_init
+de1dec298 HEAD@{2026-11-29 14:13:43 +0800}: commit: wip(macb): bind the driver again, remove both gates, add probe tracing
+84a581a5d HEAD@{2026-11-29 13:43:20 +0800}: checkout: moving from m7642-net-cleanup to m7642-macb-spike
+e5ec5f1aa HEAD@{2026-11-29 13:42:39 +0800}: revert: Revert "net: mstar: give the MAC a dma-ranges bus and use coherent memory"
+773479188 HEAD@{2026-11-29 13:35:06 +0800}: commit: net: mstar: give the MAC a dma-ranges bus and use coherent memory
+9d508ed93 HEAD@{2026-11-29 13:23:53 +0800}: commit: net: mstar: reserve the panic channel and stage page, keep the working allocator
+b7e472456 HEAD@{2026-11-29 13:23:53 +0800}: cherry-pick: cleanup(mstar-emac): drop the dead RX polling fallback
+265cdafb3 HEAD@{2026-11-29 13:18:39 +0800}: revert: Revert "wip(mstar-emac): allocate the descriptor region with dma_alloc_coherent"
+444653ab5 HEAD@{2026-11-29 13:18:39 +0800}: revert: Revert "fix(mstar-emac): use the DMA handle as the physical address (identity on this bus)"
+9b817c4bf HEAD@{2026-11-29 13:04:16 +0800}: checkout: moving from m7642-macb-spike to m7642-net-cleanup
+84a581a5d HEAD@{2026-11-29 13:04:16 +0800}: reset: moving to HEAD
+84a581a5d HEAD@{2026-11-29 12:59:21 +0800}: commit: fix(macb): remove an infinite recursion in the breadcrumb helper
+00d92fbcf HEAD@{2026-11-29 12:54:54 +0800}: checkout: moving from layout-test to m7642-macb-spike
+8688226be HEAD@{2026-11-29 12:54:44 +0800}: commit: refactor(mstar-mci): move the absolute-address debug channels out of the driver
+a21497948 HEAD@{2026-11-29 12:49:05 +0800}: checkout: moving from a21497948a8b5931ed173c7e90996008d51529d1 to layout-test
+a21497948 HEAD@{2026-11-29 12:49:05 +0800}: checkout: moving from m7642-macb-spike to m7642-net75-lan-baseline
+00d92fbcf HEAD@{2026-11-29 12:49:05 +0800}: reset: moving to HEAD
+00d92fbcf HEAD@{2026-11-29 12:40:52 +0800}: commit: cleanup(mstar-emac): drop the dead RX polling fallback
+8a60ed2ae HEAD@{2026-11-29 12:39:43 +0800}: commit: wip(macb): whitelist the implemented >=0x100 registers; keep the ablation point
+cc50278bb HEAD@{2026-11-29 12:13:21 +0800}: commit: wip(macb): complete the delay-interrupt RX hook
+2320aa812 HEAD@{2026-11-29 12:12:43 +0800}: commit: wip(macb): service RX from the delay interrupt, as the vendor does
+574499090 HEAD@{2026-11-29 12:08:05 +0800}: commit: wip(macb): map both apertures and program the MAC's DMA address window
+3123bf4ad HEAD@{2026-11-29 12:03:20 +0800}: commit: wip(macb): drop writes to registers whose meaning differs from this MAC
+2889d5ae1 HEAD@{2026-11-29 11:21:39 +0800}: commit: wip(macb): m7642 data-path quirks -- RX without SOF and single-frame TX (59 lines)
+98fd18a03 HEAD@{2026-11-29 11:20:32 +0800}: checkout: moving from m7642-net-cleanup to m7642-macb-spike
+9b817c4bf HEAD@{2026-11-29 11:20:32 +0800}: commit: fix(mstar-emac): use the DMA handle as the physical address (identity on this bus)
+2a69735bd HEAD@{2026-11-29 10:34:26 +0800}: commit: wip(mstar-emac): allocate the descriptor region with dma_alloc_coherent
+a21497948 HEAD@{2026-11-29 10:12:43 +0800}: checkout: moving from a21497948a8b5931ed173c7e90996008d51529d1 to m7642-net-cleanup
+a21497948 HEAD@{2026-11-29 10:12:43 +0800}: checkout: moving from m7642-macb-spike to m7642-net75-lan-baseline
+98fd18a03 HEAD@{2026-11-29 09:57:43 +0800}: commit: wip(macb): use the XIU32 aperture (0x1f3a4200) with 32-bit accesses at 2*offset
+688dee3c7 HEAD@{2026-11-29 09:24:44 +0800}: commit: wip(macb): probe-time logging works; the gate must run macb_init_dflt()
+0cc10a8c8 HEAD@{2026-11-29 09:02:51 +0800}: commit: wip(macb): black box waits for the block device; stage markers also log to the medium
+dc170a835 HEAD@{2026-11-29 08:50:14 +0800}: commit: wip(macb): identity register offsets fix the bus lockup; probe now reaches PHY/MDIO
+832f06170 HEAD@{2026-11-29 08:25:10 +0800}: commit: wip(macb): force the MACB register set; the probe still wedges the bus
+a31a3a4fa HEAD@{2026-11-29 08:06:20 +0800}: commit: wip(macb): reg cells, DMA window, probe breadcrumbs, and the GEM-stats hang
+3cf29f947 HEAD@{2026-11-29 06:40:28 +0800}: commit: wip(macb): m7642 glue, DT and profile for the upstreaming spike
+a21497948 HEAD@{2026-11-29 06:13:53 +0800}: checkout: moving from m7642-usb-upstream to m7642-macb-spike
+a21497948 HEAD@{2026-11-29 02:58:52 +0800}: commit: net: mstar: drop the RX polling timer, RX has always been interrupt driven
+afe895e31 HEAD@{2026-11-29 02:20:45 +0800}: commit: net: mstar: no TX checksum offload, and park the transmitted frame for inspection
+36d9ff6a6 HEAD@{2026-11-29 01:19:32 +0800}: commit: net: mstar: park RX diagnostics for the ICMP investigation
+20b9d76ed HEAD@{2026-11-29 00:58:03 +0800}: commit: net: mstar: back to the vendor RX layout, with diagnostics parked in the canary page
+5892fcc9a HEAD@{2026-11-29 00:40:10 +0800}: commit: net: mstar: use linear-map memory with explicit cache ops, and count RX ethertypes
+77dbcd9c2 HEAD@{2026-11-29 00:31:48 +0800}: commit: net: mstar: actually flush the TX bounce buffer, and report the RX ring state
+e28cd508e HEAD@{2026-11-28 23:14:35 +0800}: commit: net: mstar: unmask the ethernet line in the MStar interrupt gate
+84ca3d04d HEAD@{2026-11-28 22:38:03 +0800}: commit: net: mstar: one-shot print of the first RX descriptors
+6d6f8ef79 HEAD@{2026-11-28 22:13:58 +0800}: commit: net: mstar: take the MAC from DT and use the SoC's internal PHY
+e75c642ac HEAD@{2026-11-28 21:46:13 +0800}: commit: net: mstar: make the emac port actually probe and register eth0
+c9e2889eb HEAD@{2026-11-28 21:08:16 +0800}: commit: mt76: log mt7615_tx entry (first 30 frames)
+8578d94e6 HEAD@{2026-11-28 20:56:19 +0800}: commit: mt76: trace the station-add path
+bc9f87e9d HEAD@{2026-11-28 20:42:44 +0800}: commit: mt76: log the first data-frame submits and completions
+15478d201 HEAD@{2026-11-28 20:32:01 +0800}: commit: mt76: make the per-command MCU tracing opt-in (m7642_mcu_dbg)
+53ee5fc06 HEAD@{2026-11-28 19:58:49 +0800}: commit: mt76: log the channel on every set_channel, and make sku_en skippable
+23ffc3818 HEAD@{2026-11-28 19:48:29 +0800}: commit: mt76: take the eeprom from the vendor dump when the efuse read is invalid
+849a42a9c HEAD@{2026-11-28 19:28:59 +0800}: commit: mt76: print the efuse read result, and freeze the wifi28 bootargs
+50b8d71db HEAD@{2026-11-28 19:17:26 +0800}: commit: mt76: skip PM_STATE_CTRL outright once the switch is on, and keep 0xED as a response
+ee60ce2e9 HEAD@{2026-11-28 19:08:35 +0800}: commit: mt76: skip the eeprom download for now, and dump extended-event payloads
+1718a68ee HEAD@{2026-11-28 18:52:32 +0800}: commit: mt76: treat MCU_EVENT_EXT as an event, and name every event
+4e58eddb0 HEAD@{2026-11-28 18:14:58 +0800}: commit: m7642: drop the A/B switches whose answer was 'no difference' -- match the vendor
+f6d8f5616 HEAD@{2026-11-28 17:09:49 +0800}: commit: mt76: watch the firmware state register and every rx completion
+0c45c5ab0 HEAD@{2026-11-28 16:49:05 +0800}: commit: arm64: dts: m7642: back to the base5 baseline bootargs
+4dfa50eb3 HEAD@{2026-11-28 16:45:04 +0800}: commit: mt76: RX_HDR_TRANS is not what silences the firmware -- make the skip opt-in
+778300178 HEAD@{2026-11-28 16:38:40 +0800}: commit: mt76: m7642 wifi bring-up -- keep the firmware answering, and watch the MCU
+ce4f3fc15 HEAD@{2026-11-28 15:40:28 +0800}: commit: arm64: m7642: stop the hand-over stub from overwriting the initramfs
+1e910ccf5 HEAD@{2026-11-28 14:19:11 +0800}: commit: arm64: dts: m7642: 200 ms beacon by default while the early death is open
+f48aa3e5c HEAD@{2026-11-28 13:55:33 +0800}: commit: arm64: dts: m7642: let the kernel black box tick every 5 s
+7e1a44ca2 HEAD@{2026-11-28 13:55:28 +0800}: commit: arm64: m7642: track the kernel-side black box source
+c2ab6109c HEAD@{2026-11-28 13:55:25 +0800}: commit: arm64: m7642: freeze the bring-up tree state the 11-28 rounds were built from
+89d722b03 HEAD@{2026-11-27 23:56:07 +0800}: commit: arm64: m7642: read-size ladder with progress recorded on the medium
+1c777fb35 HEAD@{2026-11-27 23:10:31 +0800}: commit: arm64: m7642: emmc wtest targets mmcblk0p12 (dtb) with an in-partition offset
+80338a1b6 HEAD@{2026-11-27 23:09:21 +0800}: commit: arm64: m7642: emmc wtest writes into the dtb partition's blank tail
+c0a7d9834 HEAD@{2026-11-27 23:06:46 +0800}: commit: arm64: m7642: eMMC write works -- wait for the card, then prove it on the medium
+0d4699e0b HEAD@{2026-11-27 22:52:36 +0800}: commit: mmc: m7642: print what add_disk_fwnode actually did (bring-up aid)
+f32bb088e HEAD@{2026-11-27 22:40:24 +0800}: commit (amend): arm64: m7642: kernel-side eMMC write self-test (opt-in)
+2fccedc10 HEAD@{2026-11-27 22:39:19 +0800}: commit: arm64: m7642: kernel-side eMMC write self-test (opt-in)
+2a9386522 HEAD@{2026-11-27 22:26:19 +0800}: commit: arm64: m7642: add an MStar (mboot) partition table parser
+fbb68a03a HEAD@{2026-11-27 22:08:39 +0800}: commit (amend): arm64: dts: m7642: keep the m7642_* bring-up switches in git
+d0682211d HEAD@{2026-11-27 21:49:28 +0800}: commit (amend): arm64: dts: m7642: keep the m7642_* bring-up switches in git
+0012bcc85 HEAD@{2026-11-27 21:48:02 +0800}: commit (amend): arm64: dts: m7642: keep the m7642_* bring-up switches in git
+b852122b6 HEAD@{2026-11-27 21:44:25 +0800}: commit (amend): arm64: dts: m7642: keep the m7642_* bring-up switches in git
+103d2b04b HEAD@{2026-11-27 21:42:21 +0800}: commit (amend): arm64: dts: m7642: keep the m7642_* bring-up switches in git
+11f06448d HEAD@{2026-11-27 21:34:30 +0800}: commit (amend): arm64: dts: m7642: keep the m7642_* bring-up switches in git
+79581f36d HEAD@{2026-11-27 21:34:25 +0800}: commit (amend): arm64: dts: m7642: keep the m7642_* bring-up switches in git
+9b097c1b0 HEAD@{2026-11-27 21:33:20 +0800}: checkout: moving from 85b6b4462356c9762a6121354070376a2cfab64a to m7642-usb-upstream
+85b6b4462 HEAD@{2026-11-27 21:26:27 +0800}: checkout: moving from m7642-usb-upstream to 85b6b4462
+9b097c1b0 HEAD@{2026-11-27 21:26:27 +0800}: commit: arm64: dts: m7642: keep the m7642_* bring-up switches in git
+08b4575c1 HEAD@{2026-11-27 14:40:25 +0800}: reset: moving to HEAD
+08b4575c1 HEAD@{2026-11-27 12:25:29 +0800}: commit: arm64: m7642: arm the watchdog from the kernel, not from /init
+b0985eb19 HEAD@{2026-11-27 10:35:03 +0800}: commit: arm64: m7642: beacon keeps a reset-surviving copy; has_tt behind a switch
+a4420d3ab HEAD@{2026-11-27 09:37:32 +0800}: commit: arm64: m7642: XIU bus-timeout detector, and a late retry for the SMP mailbox
+21138ff79 HEAD@{2026-11-27 06:21:56 +0800}: commit: arm64: m7642: try both known secondary-CPU release paths (neither wakes a CPU)
+85b6b4462 HEAD@{2026-11-27 01:07:45 +0800}: rebase (finish): returning to refs/heads/m7642-usb-upstream
+85b6b4462 HEAD@{2026-11-27 01:07:45 +0800}: rebase (pick): arm64: m7642: watchdog: add m7642_wdg_nopanic for tooling validation
+9ef813277 HEAD@{2026-11-27 01:07:45 +0800}: rebase (pick): arm64: m7642: watchdog: parse m7642_wdg= with early_param
+3d33f618a HEAD@{2026-11-27 01:07:45 +0800}: rebase (pick): arm64: m7642: opt-in panic watchdog (bring-up aid, not for upstream)
+267e6adad HEAD@{2026-11-27 01:07:44 +0800}: rebase (pick): arm64: m7642: dmesg beacon (bring-up aid, not for upstream)
+bb4c8487a HEAD@{2026-11-27 01:07:44 +0800}: rebase (fixup): arm64: dts: mstar: describe the USB port the WiFi module sits on
+79d754b53 HEAD@{2026-11-27 01:07:44 +0800}: rebase (pick): arm64: dts: mstar: describe the USB port the WiFi module sits on
+0d13b8ab5 HEAD@{2026-11-27 01:07:44 +0800}: rebase (fixup): usb: host: add the MStar m7642 EHCI glue
+fbf7d9b01 HEAD@{2026-11-27 01:07:44 +0800}: rebase (start): checkout 09b1064fc~1
+a10b479aa HEAD@{2026-11-27 01:07:44 +0800}: commit: fixup! arm64: dts: mstar: describe the USB port the WiFi module sits on
+9c323ba99 HEAD@{2026-11-27 01:07:44 +0800}: commit: fixup! usb: host: add the MStar m7642 EHCI glue
+9a88f248f HEAD@{2026-11-27 01:07:40 +0800}: reset: moving to HEAD~1
+a34e3e689 HEAD@{2026-11-27 01:07:40 +0800}: rebase (abort): returning to refs/heads/m7642-usb-upstream
+fbf7d9b01 HEAD@{2026-11-27 01:07:36 +0800}: rebase (start): checkout 09b1064fc~1
+a34e3e689 HEAD@{2026-11-27 01:07:36 +0800}: commit: fixup! usb: host: add the MStar m7642 EHCI glue
+9a88f248f HEAD@{2026-11-27 01:04:57 +0800}: rebase (finish): returning to refs/heads/m7642-usb-upstream
+9a88f248f HEAD@{2026-11-27 01:04:57 +0800}: rebase (pick): arm64: m7642: watchdog: add m7642_wdg_nopanic for tooling validation
+187feb5de HEAD@{2026-11-27 01:04:57 +0800}: rebase (pick): arm64: m7642: watchdog: parse m7642_wdg= with early_param
+5ec54249c HEAD@{2026-11-27 01:04:57 +0800}: rebase (pick): arm64: m7642: opt-in panic watchdog (bring-up aid, not for upstream)
+328eee093 HEAD@{2026-11-27 01:04:57 +0800}: rebase (pick): arm64: m7642: dmesg beacon (bring-up aid, not for upstream)
+32b0e60af HEAD@{2026-11-27 01:04:57 +0800}: rebase (pick): arm64: dts: mstar: describe the USB port the WiFi module sits on
+fbf7d9b01 HEAD@{2026-11-27 01:04:57 +0800}: rebase (fixup): usb: host: add the MStar m7642 EHCI glue
+dde46cf0a HEAD@{2026-11-27 01:04:56 +0800}: rebase (pick): usb: host: add the MStar m7642 EHCI glue
+09b1064fc HEAD@{2026-11-27 01:04:56 +0800}: rebase (fixup): phy: mstar: add the m7642 USB2 UTMI PHY driver
+7a3fcb3dd HEAD@{2026-11-27 01:04:56 +0800}: rebase (start): checkout 7a3fcb3dd~1
+70c8177dc HEAD@{2026-11-27 01:04:56 +0800}: commit: fixup! phy: mstar: add the m7642 USB2 UTMI PHY driver
+1b7d5a9db HEAD@{2026-11-27 01:04:56 +0800}: commit: fixup! usb: host: add the MStar m7642 EHCI glue
+01ecb21f1 HEAD@{2026-11-27 00:50:19 +0800}: commit: arm64: m7642: watchdog: add m7642_wdg_nopanic for tooling validation
+2af0d20cc HEAD@{2026-11-27 00:01:06 +0800}: commit: arm64: m7642: watchdog: parse m7642_wdg= with early_param
+00e3ec04f HEAD@{2026-11-26 23:52:19 +0800}: commit: arm64: m7642: opt-in panic watchdog (bring-up aid, not for upstream)
+cd3b18a9a HEAD@{2026-11-26 22:55:30 +0800}: rebase (finish): returning to refs/heads/m7642-usb-upstream
+cd3b18a9a HEAD@{2026-11-26 22:55:30 +0800}: rebase (pick): arm64: m7642: dmesg beacon (bring-up aid, not for upstream)
+996e6b28d HEAD@{2026-11-26 22:55:29 +0800}: rebase (pick): arm64: dts: mstar: describe the USB port the WiFi module sits on
+27c56aa21 HEAD@{2026-11-26 22:55:29 +0800}: rebase (fixup): usb: host: add the MStar m7642 EHCI glue
+d1781c58a HEAD@{2026-11-26 22:55:29 +0800}: rebase (start): checkout d1781c58a~1
+2104f6684 HEAD@{2026-11-26 22:55:29 +0800}: commit: arm64: m7642: dmesg beacon (bring-up aid, not for upstream)
+c072bd089 HEAD@{2026-11-26 22:55:22 +0800}: commit: fixup! usb: host: add the MStar m7642 EHCI glue
+bd59f39c9 HEAD@{2026-11-26 22:55:16 +0800}: commit: arm64: dts: mstar: describe the USB port the WiFi module sits on
+d1781c58a HEAD@{2026-11-26 22:55:12 +0800}: commit: usb: host: add the MStar m7642 EHCI glue
+7a3fcb3dd HEAD@{2026-11-26 22:55:03 +0800}: commit: phy: mstar: add the m7642 USB2 UTMI PHY driver
+004a3add8 HEAD@{2026-11-26 22:54:58 +0800}: commit: usb: ehci: use 128-byte descriptor alignment on the MStar UHC
+a926d97ae HEAD@{2026-11-26 22:54:55 +0800}: commit: usb: ehci: support the MStar UHC operational register map
+64634004d HEAD@{2026-11-26 22:19:55 +0800}: checkout: moving from m7642-usb-mstar to m7642-usb-upstream
+254c5bbd8 HEAD@{2026-11-26 21:41:53 +0800}: revert: Revert "arm64: m7642: panic when the boot is still stuck 30 s in"
+7181f10cb HEAD@{2026-11-26 21:04:26 +0800}: commit: arm64: m7642: panic when the boot is still stuck 30 s in
+9f5e35f94 HEAD@{2026-11-26 20:40:56 +0800}: commit: usb: MT7663 enumerates on mainline 7.3.5 (idVendor=0e8d idProduct=7663)
+bf5ee4852 HEAD@{2026-11-26 20:04:53 +0800}: commit: wip: re-test park+PSE and hcmisc bit2 with correct descriptors (both no change)
+d7bae1433 HEAD@{2026-11-26 20:00:55 +0800}: commit: wip: uncached read-back of the descriptors; the QH walk works, qTD execution does not
+416b021af HEAD@{2026-11-26 19:43:06 +0800}: commit: wip: low DMA pool for URB data (correct bus address), async-restart probe
+8f4abdbcb HEAD@{2026-11-26 19:40:14 +0800}: commit: usb: ehci-mstar: descriptors must be cleaned out of the caches before the HC sees them
+6c631c16b HEAD@{2026-11-26 19:23:22 +0800}: commit: wip: faithful store-buffer drain, PHY kept powered, hand-built async head test
+865509ad1 HEAD@{2026-11-26 19:17:43 +0800}: commit: wip: IRQ polling fallback, MIU-pipe flush, and the evidence that the schedules never run
+02b88fa5d HEAD@{2026-11-26 18:26:42 +0800}: commit: wip: port the rest of the vendor HS chirp patch + hcmisc bit2 experiment
+18f100471 HEAD@{2026-11-26 18:24:16 +0800}: commit: usb: ehci-mstar: 128-byte qTD/QH pools, squelch 0x0e, and bring-up counters
+e8258f2db HEAD@{2026-11-26 18:16:32 +0800}: commit: usb: hub: power the MStar PHY up for a port reset (fixes high speed)
+09d18e5cb HEAD@{2026-11-26 17:55:13 +0800}: commit: usb: ehci-mstar: read port speed from bmcs bits 10:9, like the vendor
+1912498eb HEAD@{2026-11-26 17:50:49 +0800}: commit: usb: ehci-mstar: enable UPLL as the m7642 does (UTMI+0x44 bit 0)
+0ce35b245 HEAD@{2026-11-26 17:45:46 +0800}: commit: usb: ehci: use the MStar operational register map (PORTSC at 0x20, not 0x44)
+07849990e HEAD@{2026-11-26 17:30:16 +0800}: commit: usb: ehci-mstar: put port 3 at the address the hardware actually answers
+ece39ab62 HEAD@{2026-11-26 17:21:41 +0800}: commit: wip: make the dmesg channel survive a kernel that stops before /init
+0db897ec2 HEAD@{2026-11-26 17:07:19 +0800}: commit: wip: vendor EHCI driver links into 7.3.5 and boots to the flash stage
+40acebc15 HEAD@{2026-11-26 16:58:00 +0800}: commit: wip: the vendor EHCI code is now really compiled in (it was disabled all along)
+1e4cbfaaa HEAD@{2026-11-26 16:49:30 +0800}: commit: wip: the vendor MStar EHCI driver now compiles and links into 7.3.5
+864c0bd55 HEAD@{2026-11-26 16:42:27 +0800}: commit: wip: apply the vendor's MStar USB patch set on top of 7.3.5
+64634004d HEAD@{2026-11-26 16:41:56 +0800}: checkout: moving from m7642-7.3.5 to m7642-usb-mstar
+64634004d HEAD@{2026-11-26 16:24:03 +0800}: commit: phy: mstar m7642 usb2: dump clkgen and the port-3 windows for a same-page comparison
+65ce3cdeb HEAD@{2026-11-26 16:11:29 +0800}: commit: phy: mstar m7642 usb2: print the DT-parsed resource addresses
+04d3f4132 HEAD@{2026-11-26 15:23:49 +0800}: commit: phy: mstar m7642 usb2: state after the milestone bisection
+2e797700f HEAD@{2026-11-26 15:15:56 +0800}: commit: phy: mstar m7642 usb2: port 3 answers, but not as an EHCI at 0x1f222600
+cd9390773 HEAD@{2026-11-26 15:02:03 +0800}: commit: phy: mstar m7642 usb2: delete the self-inflicted sweep, use the disassembled port-3
+8b998dc08 HEAD@{2026-11-26 14:17:20 +0800}: commit: phy: mstar m7642 usb2: use the real port-3 windows and follow the vendor's order
+cb8a6ded5 HEAD@{2026-11-26 13:45:49 +0800}: commit: phy: mstar m7642 usb2: three controllers up, PHY sequence done, port still silent
+690cafe5b HEAD@{2026-11-26 13:26:41 +0800}: commit: phy: mstar m7642 usb2: map every candidate UHC window and force port power
+ad195eb49 HEAD@{2026-11-26 12:57:17 +0800}: commit: phy: mstar m7642 usb2: the vendor power-on sequence now completes on hardware
+2608445da HEAD@{2026-11-26 12:10:58 +0800}: commit: phy: mstar m7642 usb2: stop claiming the EHCI window, and instrument the sequence
+cc3ecacb2 HEAD@{2026-11-26 09:14:41 +0800}: commit: phy: add MStar m7642 USB2 PHY, and enable EHCI port 3 in the board DTS
+1f5c0aa0c HEAD@{2026-11-26 04:54:46 +0800}: commit: mmc: mstar-mci: restore ClearEvents_Reg0 and add a write-error accumulator. We had replaced the vendor ClearEvents_Reg0 with ClearEvents, which W1C clears the sticky SD_STATUS write-error bits, so a real write error would be erased before anyone looked. Restored the vendor call and added M7642_WDIAG_OR which latches SD_STATUS and 0x3F into a global and publishes it to 0x23081000 so a probe can report did-the-card-report-a-write-error over the 1-bit channel. The probe was built but no clean verdict was obtained yet.
+1c33acd78 HEAD@{2026-11-26 04:50:13 +0800}: commit: mmc: mstar-mci: back to SGDMA, ADMA is worse in the 64-bit port. Switching to the vendor ADMA branch - the one they actually shipped and ran - made it fail earlier: the O_DIRECT readback no longer matched, so the data did not even reach the card buffer, whereas SGDMA at least gets it that far. The ADMA descriptor chain does not work correctly in this port, which is plausible since the vendor ran it in a 32-bit environment. Not established conclusively: the job was aborted before its flash verification output, so ADMA-actually-ran is an inference, not a measurement.
+540cf2424 HEAD@{2026-11-26 03:02:55 +0800}: commit: mmc: mstar-mci: drop card_busy and give the card a 20ms grace period after the last write. SD_STATUS reads 0xff00 here so BIT_SD_CARD_BUSY is always zero and any card_busy based on it reports never-busy; with card_busy present the 7.3 core stops asking for R1, so every real busy signal is lost, FLUSH_CACHE collides with the still-programming card and times out, and the data stays in the card cache. Unset means CMD13 plus R1 CURRENT_STATE, which is what the working vendor 4.9 does.
+08790c8a5 HEAD@{2026-11-26 02:48:00 +0800}: commit: mmc: core: revert the cache_size hack entirely - the card rejects CACHE_CTRL=0, so the cache has to be used properly via FLUSH_CACHE instead of disabled. With cache_size restored, fsync really does issue FLUSH_CACHE now, and it hangs in the R1b busy wait, which is the last broken link.
+45043586a HEAD@{2026-11-26 02:44:22 +0800}: commit: mmc: mstar-mci: wait for DAT0 after the write job as well as before it. DMA_END only means the controller pushed the data out; the card holds DAT0 low while programming NAND, and the write path previously only waited before starting the job.
+6eb033223 HEAD@{2026-11-26 02:32:46 +0800}: commit: mmc: core: really disable the card write cache with CMD6, reverting the harmful cache_size hack
+e4c0e6779 HEAD@{2026-11-26 01:41:12 +0800}: commit: arm64: mstar: give ramoops a DT node at 0x41940000
+d45eef6dd HEAD@{2026-11-26 01:37:15 +0800}: commit: arm64: mstar: point our ramoops console at record zone 1 (0x41940000) and add panic=10
+417f3a4b0 HEAD@{2026-11-26 00:33:17 +0800}: commit: mmc: core: clear the card write cache AFTER mmc_read_ext_csd, not in init_card
+c80db0edc HEAD@{2026-11-26 00:24:59 +0800}: commit: mmc: mstar-mci: three fixes from the read-vs-write static audit
+73293eac8 HEAD@{2026-11-26 00:01:41 +0800}: commit: arm64: mstar: point our ramoops console at Androids console zone (0x41980000, 0x40000) so the kernel itself writes a valid record there; verified the record survives the Android boot and can be read back with probeRW
+3a660a932 HEAD@{2026-11-25 22:28:11 +0800}: commit: arm64: mstar: keep ramoops at 0x42300000 (revert the pstore experiment that did not work) and leave the second bisect findings in the docs
+573484f54 HEAD@{2026-11-25 21:35:24 +0800}: commit: arm64: mstar: point our ramoops at 0x41900000 with Androids 4x256KB layout so its pstore might export our console log; first run produced no entry, next check whether Android mounts pstore at all
+17529f331 HEAD@{2026-11-25 20:59:20 +0800}: commit: mmc: mstar-mci: keep the eMMC write cache disabled (CONFIG_M7642_DISABLE_CACHE)
+f48dcb7c0 HEAD@{2026-11-25 20:54:50 +0800}: commit: arm64: mstar: use mdelay(1) instead of msleep(1) in the restart handler
+bd87a6728 HEAD@{2026-11-25 20:43:04 +0800}: commit: mmc: mstar-mci: add a real Chip_Clean_Cache_Range_VA_PA and try ENABLE_FCIE_ADMA. With ADMA enabled the write still returns without landing, so the descriptors were not the missing piece; reverted to ENABLE_FCIE_ADMA=0 to keep the read path known-good, the cache helper stays.
+eb376aef5 HEAD@{2026-11-25 19:50:57 +0800}: commit: arm64: mstar: map the whole RIU window in the m7642 restart handler
+3acae8914 HEAD@{2026-11-25 19:43:41 +0800}: commit: arm64: mstar: raise the m7642 restart handler priority to 210 - PSCI registers at 200 and earlier, and equal priorities run in registration order, so PSCI always won; its SYSTEM_RESET is unimplemented here so the call failed and PM51 went to standby
+18027b082 HEAD@{2026-11-25 19:02:58 +0800}: commit: net: mstar: instrument the emac probe with M7642 MARK markers and a NEUTER switch
+b55871d0d HEAD@{2026-11-25 18:58:34 +0800}: commit: arm64: mstar: m7642 DTS gains an emac node; driver takes its IRQ from DT
+661d7c8a7 HEAD@{2026-11-25 18:55:30 +0800}: commit: net: mstar: mstar-emac driver is now linked into vmlinux
+7672cc702 HEAD@{2026-11-25 18:49:14 +0800}: commit: net: mstar: mstar-emac HAL builds too; ARM64 mstar_pm_base + RIU ioremap
+0736de23f HEAD@{2026-11-25 18:47:33 +0800}: commit: net: mstar: mstar-emac main driver compiles on 7.3
+eb5a6796a HEAD@{2026-11-25 18:45:04 +0800}: commit: net: mstar: scaffold the mstar-emac port from the vendor 4.9 tree
+6a40c96e1 HEAD@{2026-11-25 17:43:36 +0800}: commit: mmc: mstar-mci: CONFIG_M7642_WRITE_NO_ADMA - the write path sets BIT_ADMA_EN while ADMA descriptors are compiled out (ENABLE_FCIE_ADMA=0); reads do not set it and work. Suspected cause of the write hang.
+0cb84d9d8 HEAD@{2026-11-25 17:27:46 +0800}: commit: arm64: mstar: m7642 restart handler via AEON_SW_RESET
+7921d7b55 HEAD@{2026-11-25 14:53:37 +0800}: commit: mmc/tramp: panic forensics channel works end to end (tramp blr -> m7642_panic_dump -> kmsg_dump -> DRAM 0x230a0000 -> readable from Android); ext4 panic found to be pre-logging
+aec458982 HEAD@{2026-11-25 14:46:06 +0800}: commit: mmc/tramp: 探针内 panic 取证机制（m7642_panic_dump + __va 直写 + restore 槽 blr）
+bc65d585d HEAD@{2026-11-25 14:42:22 +0800}: commit: kernel: panic 取证调查（kmsg_dump 处理器 + panic 体标记）
+d09dd2d81 HEAD@{2026-11-25 14:31:48 +0800}: commit: mmc: mstar-mci: CONFIG_M7642_PANIC_LOG（kmsg_dump → PA 0x230a0000）
+eee092f51 HEAD@{2026-11-25 14:12:44 +0800}: commit: mmc: mstar-mci: CONFIG_M7642_MACRO_VENDOR（厂编码 DDR_MODE=0x1100 + pll68=0x03）
+cd989b14e HEAD@{2026-11-25 14:05:52 +0800}: commit: mmc: mstar-mci: eMMC 跑通真正 HS —— 52 MHz / 8-bit / HS 时序
+0778ab51a HEAD@{2026-11-25 13:36:13 +0800}: commit: mmc: mstar-mci: CONFIG_M7642_NO_PAD_SWITCH —— CMD6 全部跑通，卡进入 high speed
+021331e91 HEAD@{2026-11-25 13:33:56 +0800}: commit: mmc: mstar-mci: CONFIG_M7642_CAP_CLOCK（只钉 f_max 不动 caps，用于隔离时钟问题）
+0bb6d732d HEAD@{2026-11-25 13:26:20 +0800}: commit: mmc: mstar-mci: CONFIG_M7642_BUSY_LEVEL（用 BIT_SD_CARD_BUSY 电平轮询替代坏掉的 BUSY_END_INT）+ CONFIG_M7642_BUSYDBG
+f461f7a79 HEAD@{2026-11-25 13:17:45 +0800}: commit: mmc: mstar-mci: CONFIG_M7642_BUSY_POLL 与 CONFIG_M7642_BUSYDBG（DAT0 忙等待的机制调查）
+452c5c3f4 HEAD@{2026-11-25 12:59:09 +0800}: commit: mmc: core: m7642 bring-up 下 __mmc_switch() 直接返回成功（CMD6 在本机不可用，全部是可选优化）
+8dc731dc7 HEAD@{2026-11-25 12:54:53 +0800}: commit: mmc: mstar-mci: init_card 里把 ext_csd.rev 报成 0，关掉 ERASE_GROUP_DEF(0xAF) 等 rev>=3 的 CMD6
+fc191ebb3 HEAD@{2026-11-25 12:53:22 +0800}: commit: mmc: mstar-mci: init_card 关掉所有 CMD6 使用方（HS/总线宽/功率等级/cache/BKOPS/掉电通知）
+2cd5dc2f4 HEAD@{2026-11-25 12:42:44 +0800}: commit: mmc: mstar-mci: 修好 eMMC 数据通路（DMA mask 32 位）+ 抑制 CMD6 让卡枚举成功
+7288c4cb3 HEAD@{2026-11-25 12:20:06 +0800}: commit: mmc: mstar-mci: 两个最小单点开关（FORCE_FCIE_SYN / FORCE_CKG_FCIE），实测都否掉了对应假设
+645b98376 HEAD@{2026-11-25 11:41:45 +0800}: commit: mmc: core: 临时埋点（__mmc_switch 成功路径 / mmc_set_timing），用于判定 eMMC 卡点
+94f1621f0 HEAD@{2026-11-25 11:29:41 +0800}: commit: mmc: mstar-mci: 加 M7642 埋点与强制低速开关（bring-up）
+2eec96ede HEAD@{2026-11-25 11:15:18 +0800}: commit: arm64: dts: m7642: framebuffer 定稿为 /chosen + memory-region + no-map
+0144bfd15 HEAD@{2026-11-25 10:57:00 +0800}: commit: arm64: dts: m7642: 修好 framebuffer（fb0 + fbcon 上屏）
+89315dc65 HEAD@{2026-11-25 06:48:15 +0800}: commit: arm64/m7642: 内建 DTB 移出 .init；free_initmem 不再毒化 init 段
+8628ebe47 HEAD@{2026-11-23 00:48:56 +0800}: checkout: moving from tmpcheck to m7642-7.3.5
+9938cf2d0 HEAD@{2026-11-23 00:48:56 +0800}: am: arm64: mstar: note that the built-in DTB needs "make dtbs" first
+e860a523d HEAD@{2026-11-23 00:48:56 +0800}: am: arm64: pi/map_range: bring-up comment about the earlier colour checkpoints
+ef3249efd HEAD@{2026-11-23 00:48:56 +0800}: am: arm64: head: bring-up colour beacon call sites (CONFIG_MSTAR_M7642_BEACON, disabled)
+c505db47e HEAD@{2026-11-23 00:48:56 +0800}: am: arm64: dts: mstar: update the m7642 trees to what is actually running
+dece09138 HEAD@{2026-11-23 00:48:55 +0800}: am: mmc: mstar-mci: port the FCIE eMMC host driver for m7642
+139cabeb7 HEAD@{2026-11-23 00:48:55 +0800}: am: arm64: mstar: use a device tree built into the image (regenerated from the tree)
+ad1d18f2e HEAD@{2026-11-23 00:48:55 +0800}: am: arm64: mstar: add m7642 platform and TCL 65S535D device tree
+d38ade25a HEAD@{2026-11-23 00:48:55 +0800}: am: phy: mstar: add USB2 UTMI PHY driver for m7642
+cbb9d838c HEAD@{2026-11-23 00:48:55 +0800}: am: usb: ehci: support controllers with split 32-bit registers
+988117cc1 HEAD@{2026-11-23 00:48:55 +0800}: checkout: moving from m7642-7.3.5 to tmpcheck
+8628ebe47 HEAD@{2026-11-23 00:48:55 +0800}: checkout: moving from m7642-7.3.5 to m7642-7.3.5
+8628ebe47 HEAD@{2026-11-23 00:46:55 +0800}: checkout: moving from vr735 to m7642-7.3.5
+364fa942f HEAD@{2026-11-23 00:46:55 +0800}: am: arm64: mstar: note that the built-in DTB needs "make dtbs" first
+c1267a4ce HEAD@{2026-11-23 00:46:55 +0800}: am: arm64: pi/map_range: bring-up comment about the earlier colour checkpoints
+523cfa83c HEAD@{2026-11-23 00:46:55 +0800}: am: arm64: head: bring-up colour beacon call sites (CONFIG_MSTAR_M7642_BEACON, disabled)
+846b5a24f HEAD@{2026-11-23 00:46:55 +0800}: am: arm64: dts: mstar: update the m7642 trees to what is actually running
+ffd4424dd HEAD@{2026-11-23 00:46:55 +0800}: am: mmc: mstar-mci: port the FCIE eMMC host driver for m7642
+643598fc0 HEAD@{2026-11-23 00:46:55 +0800}: am: arm64: mstar: use a device tree built into the image (regenerated from the tree)
+e11f96e7b HEAD@{2026-11-23 00:46:55 +0800}: am: arm64: mstar: add m7642 platform and TCL 65S535D device tree
+829a31117 HEAD@{2026-11-23 00:46:54 +0800}: am: phy: mstar: add USB2 UTMI PHY driver for m7642
+7ffe4f384 HEAD@{2026-11-23 00:46:54 +0800}: am: usb: ehci: support controllers with split 32-bit registers
+988117cc1 HEAD@{2026-11-23 00:46:54 +0800}: checkout: moving from m7642-7.3.5 to vr735
+8628ebe47 HEAD@{2026-11-23 00:46:54 +0800}: checkout: moving from m7642-7.3.5 to m7642-7.3.5
+8628ebe47 HEAD@{2026-11-23 00:41:40 +0800}: am: arm64: mstar: note that the built-in DTB needs "make dtbs" first
+e7985c266 HEAD@{2026-11-23 00:41:40 +0800}: am: arm64: pi/map_range: bring-up comment about the earlier colour checkpoints
+34013ce82 HEAD@{2026-11-23 00:41:40 +0800}: am: arm64: head: bring-up colour beacon call sites (CONFIG_MSTAR_M7642_BEACON, disabled)
+02e73da9b HEAD@{2026-11-23 00:41:40 +0800}: am: arm64: dts: mstar: update the m7642 trees to what is actually running
+b6d2c777c HEAD@{2026-11-23 00:41:40 +0800}: am: mmc: mstar-mci: port the FCIE eMMC host driver for m7642
+eae12334d HEAD@{2026-11-23 00:41:40 +0800}: am: arm64: mstar: use a device tree built into the image (regenerated from the tree)
+de688f0de HEAD@{2026-11-23 00:41:40 +0800}: am: arm64: mstar: add m7642 platform and TCL 65S535D device tree
+126e64dfe HEAD@{2026-11-23 00:41:40 +0800}: am: phy: mstar: add USB2 UTMI PHY driver for m7642
+038c61c84 HEAD@{2026-11-23 00:41:40 +0800}: am: usb: ehci: support controllers with split 32-bit registers
+988117cc1 HEAD@{2026-11-23 00:41:39 +0800}: checkout: moving from m7642 to m7642-7.3.5
+7cffb4def HEAD@{2026-11-23 00:37:37 +0800}: checkout: moving from vr2 to m7642
+34be08584 HEAD@{2026-11-23 00:37:37 +0800}: am: arm64: mstar: note that the built-in DTB needs "make dtbs" first
+c3c743756 HEAD@{2026-11-23 00:37:37 +0800}: am: arm64: pi/map_range: bring-up comment about the earlier colour checkpoints
+5000909d8 HEAD@{2026-11-23 00:37:37 +0800}: am: arm64: head: bring-up colour beacon call sites (CONFIG_MSTAR_M7642_BEACON, disabled)
+911fae8e8 HEAD@{2026-11-23 00:37:37 +0800}: am: arm64: dts: mstar: update the m7642 trees to what is actually running
+9a0f58bd7 HEAD@{2026-11-23 00:37:37 +0800}: am: mmc: mstar-mci: port the FCIE eMMC host driver for m7642
+380f3a65e HEAD@{2026-11-23 00:37:37 +0800}: am: arm64: mstar: use a device tree built into the image (regenerated from the tree)
+83992b6db HEAD@{2026-11-23 00:37:37 +0800}: am: arm64: mstar: add m7642 platform and TCL 65S535D device tree
+2d994fa83 HEAD@{2026-11-23 00:37:37 +0800}: am: phy: mstar: add USB2 UTMI PHY driver for m7642
+16f2f2dcd HEAD@{2026-11-23 00:37:37 +0800}: am: usb: ehci: support controllers with split 32-bit registers
+c03c1a145 HEAD@{2026-11-23 00:37:37 +0800}: checkout: moving from m7642 to vr2
+7cffb4def HEAD@{2026-11-23 00:37:36 +0800}: commit: arm64: mstar: note that the built-in DTB needs "make dtbs" first
+010ff6520 HEAD@{2026-11-23 00:31:16 +0800}: checkout: moving from verify-replay to m7642
+e446cfde3 HEAD@{2026-11-23 00:31:16 +0800}: am: arm64: pi/map_range: bring-up comment about the earlier colour checkpoints
+1f81c46f0 HEAD@{2026-11-23 00:31:16 +0800}: am: arm64: head: bring-up colour beacon call sites (CONFIG_MSTAR_M7642_BEACON, disabled)
+e26908be9 HEAD@{2026-11-23 00:31:16 +0800}: am: arm64: dts: mstar: update the m7642 trees to what is actually running
+2f99df758 HEAD@{2026-11-23 00:31:16 +0800}: am: mmc: mstar-mci: port the FCIE eMMC host driver for m7642
+81084f21b HEAD@{2026-11-23 00:31:16 +0800}: am: arm64: mstar: use a device tree built into the image (regenerated from the tree)
+dd6791dd5 HEAD@{2026-11-23 00:31:16 +0800}: am: arm64: mstar: add m7642 platform and TCL 65S535D device tree
+19d579735 HEAD@{2026-11-23 00:31:15 +0800}: am: phy: mstar: add USB2 UTMI PHY driver for m7642
+ccb7b1aba HEAD@{2026-11-23 00:31:15 +0800}: am: usb: ehci: support controllers with split 32-bit registers
+c03c1a145 HEAD@{2026-11-23 00:31:15 +0800}: checkout: moving from m7642 to verify-replay
+010ff6520 HEAD@{2026-11-23 00:25:05 +0800}: commit: arm64: pi/map_range: bring-up comment about the earlier colour checkpoints
+3a1699d9c HEAD@{2026-11-23 00:25:05 +0800}: commit: arm64: head: bring-up colour beacon call sites (CONFIG_MSTAR_M7642_BEACON, disabled)
+ad0ee51cd HEAD@{2026-11-23 00:25:05 +0800}: commit: arm64: dts: mstar: update the m7642 trees to what is actually running
+03f8bbefa HEAD@{2026-11-23 00:25:05 +0800}: commit: mmc: mstar-mci: port the FCIE eMMC host driver for m7642
+05b616c02 HEAD@{2026-11-23 00:24:27 +0800}: commit: arm64: mstar: use a device tree built into the image (regenerated from the tree)
+daee8522a HEAD@{2026-11-23 00:24:15 +0800}: am --abort
+daee8522a HEAD@{2026-11-23 00:24:14 +0800}: am: arm64: mstar: add m7642 platform and TCL 65S535D device tree
+e7bd46c38 HEAD@{2026-11-23 00:24:14 +0800}: am: phy: mstar: add USB2 UTMI PHY driver for m7642
+88a816597 HEAD@{2026-11-23 00:24:14 +0800}: am: usb: ehci: support controllers with split 32-bit registers
+c03c1a145 HEAD@{2026-11-23 00:24:08 +0800}: checkout: moving from master to m7642
