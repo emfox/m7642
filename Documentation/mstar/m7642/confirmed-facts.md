@@ -17581,3 +17581,48 @@ if (eMMC_ST_SUCCESS != mstar_mci_WaitD0High(TIME_WAIT_DAT0_HIGH))   /* 10 s */
 `a21497948 net: mstar: drop the RX polling timer, RX has always been interrupt driven`、
 `b7e472456 cleanup(mstar-emac): drop the dead RX polling fallback` —— **都已在树里** ✓。
 eMMC 的中断模式是**文档明确决定关掉**的（`emmc.md:135`），从未启用 ✓。
+
+## 2026-12-04 14:1x：★★ 找到并修回了"我删掉的 839 行" —— 但读的行为没变
+
+按用户提示"把十来个会话搜一遍，找 12-03 之前最后一次 eMMC 修改"：
+
+**结论：最后一次 eMMC 改动是 `2026-12-01 03:38` 的 `150906025`**
+（`mmc: mstar-mci: put ADMA back off -- it kills the box on a 32 MiB write`），
+它的**代码一直在 git 里** ✓（`d3219e9a1` max_segs=1、`e097b2b54`、`150906025` 三个提交）。
+
+**但我 12-04 11:34 的 `abf37d5ed`（"take the mainline driver wholesale"）把它们删了** ✗：
+
+```
+ drivers/mmc/   10 files changed, 8 insertions(+), 839 deletions(-)
+   mstar_mci_v5.c  -394 行
+   drivers/mmc/host/Kconfig  -282 行
+   eMMC_platform.c  -64 行 ...
+```
+
+已用 `git checkout 150906025 -- drivers/mmc/` 恢复 ✓（提交 `f99eb73ef` ✓）。
+验证：`150906025..9fd98fc2f` 之间**没有任何 mmc 提交** ✓ ⟹ 这就是基线（12-04 02:16）当时的 eMMC 代码 ✓。
+
+**恢复后的指纹**：`tramp_at = 0x68cc00` ✓✓ —— **与基线完全一致** ✓（之前是 `0x687c00` ✗）
+⟹ 那 839 行确实是"布局对不上"的原因 ✓✓，**恢复是对的** ✓
+
+### 但读的行为没变 ✗
+
+```
+probe 2: read 1024@1024: rc=4      ← 第一次读成功（rc=4 是我探测脚本的判定 bug，见下）
+（第二次读 offset 0 挂死 ✗）
+```
+
+**探测脚本自己的 bug** ✗：ext4 超级块魔数在 `1024+0x38`，我查的是 `buf[0]` ⟹ `rc=4` 是**假阴性** ✓
+⟹ **第一次 pread 是成功的** ✓，**恢复前后都一样** ✗
+
+### 所以现在的状态
+
+| 项 | 状态 |
+|---|---|
+| eMMC 驱动代码 = 基线那份 | ✅ **已确认**（`tramp_at` 一致 ✓）|
+| 第一次块读 | ✅ 成功 |
+| 第二次块读 | ❌ 挂死 |
+| mount | ❌ 间歇/挂死 |
+
+⟹ 代码已与基线一致 ✓ 而行为不一致 ✗ ⟹ **剩下的差异不在 `drivers/mmc/` 里** ✗
+   （最可疑：`/init` 的操作顺序、或 `drivers/mmc/core/` 的改动、或 initramfs）
