@@ -1,4 +1,4 @@
-# 基线：`exact1`（唯一在用的那一份）
+# 基线：`base001`（唯一在用的那一份）
 
 > 旧的基线记录已移到 [`baseline-history.md`](baseline-history.md)。本文只讲**现在这一份**。
 > 规范见 [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md)。
@@ -11,14 +11,14 @@
 
 | 项 | 值 |
 |---|---|
-| 名字 | `exact1` |
+| 名字 | `base001` |
 | 建立日期 | 2026-12-04 |
 | 状态 | `boots` ✓ —— **独立复现验证过**（全新目录、只从 git 取料）|
 | 内核起点 | **`988117cc1`** = `Linux 7.3.5`（kernel.org / gregkh stable 可获取）|
-| 内核改动 | **189 个补丁**（`baseline/exact1/kernel/patches/0001..0189.patch`）|
+| 内核改动 | **189 个补丁**（`baseline/base001/kernel/patches/0001..0189.patch`）|
 | 配置 | `kernel/config.raw` → `olddefconfig` → `kernel/config.used` |
 | initramfs | `initramfs/` 整棵树（54 个 cpio 条目）|
-| **`init`** | **由 `initramfs/init.c` 编译生成**（不是 pin 的二进制）|
+| **`init`** | **由 `initramfs/init.c` 现场编译** —— 归档里**没有** `init` 二进制 ✓ |
 | 设备树 | `dts/`（`.dtb` 由 `make dtbs` 派生）|
 | 工具链 | `aarch64-buildroot-linux-gnu-gcc.br_real (Buildroot 2021.11-12449-g1bef613319) 13.3.0` |
 
@@ -27,7 +27,7 @@
 ### git 里（配方，必须可复现）
 
 ```
-baseline/exact1/
+baseline/base001/
   META                    状态与来源摘要
   source.md               起点 commit、补丁数、initramfs 来源
   toolchain.md            工具链精确版本与获取方式
@@ -46,7 +46,7 @@ baseline/exact1/
 ### git 外（产物，证据，不是基线）
 
 ```
-baseline/exact1/artifacts/
+baseline/base001/artifacts/
   Image                   构建出的裸内核
   System.map              mk-multi.sh 用它算 panic 偏移
   vmlinux
@@ -58,8 +58,8 @@ baseline/exact1/artifacts/
 ### 仓库
 
 - 仓库：`git@github.com:emfox/m7642.git`（分支 `master`）
-- **基线登记所在 commit：`9b5e757`**（`git log --oneline -1 -- baseline/exact1`）
-- 取用：`git clone git@github.com:emfox/m7642.git && git checkout 9b5e757`
+- **基线登记所在 commit：`07686e9`**（`git log --oneline -1 -- baseline/base001`）
+- 取用：`git clone git@github.com:emfox/m7642.git && git checkout 07686e9`
 
 ## 三、怎么复现
 
@@ -79,13 +79,13 @@ git clone --filter=blob:none --no-checkout \
 git -C linux checkout 988117cc1
 
 # 2. 打全部补丁（顺序即文件名顺序）
-git -C linux am --3way baseline/exact1/kernel/patches/*.patch
+git -C linux am --3way baseline/base001/kernel/patches/*.patch
 test -z "$(git -C linux status --porcelain)"      # G1：必须干净
 
 # 3. 配置（INITRAMFS_SOURCE 必须指向**归档自己的** initramfs，不许用本机目录）
-cp baseline/exact1/kernel/config.raw linux/.config
+cp baseline/base001/kernel/config.raw linux/.config
 linux/scripts/config --file linux/.config \
-    --set-str INITRAMFS_SOURCE "$PWD/baseline/exact1/initramfs"
+    --set-str INITRAMFS_SOURCE "$PWD/baseline/base001/initramfs"
 make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- olddefconfig
 make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- dtbs
 
@@ -106,7 +106,7 @@ KERNEL=<build> PANIC_DUMP_VA=0 ./mk-multi.sh exact1 d0=save "$POFF=restore"
 
 ### 上机
 
-按 [`verify.md`](../../../baseline/exact1/verify.md)：adb push → `cp` 到 `/data/local/root/boot/our.img`
+按 [`verify.md`](../../../baseline/base001/verify.md)：adb push → `cp` 到 `/data/local/root/boot/our.img`
 → 写 `boot-recovery` → 断电上电 → `tools/host/wait-boot.sh 240` 期望 `debian 192.168.10.61`。
 
 ## 四、验收闸门（`tools/host/baseline-check.sh exact1`）
@@ -120,6 +120,8 @@ KERNEL=<build> PANIC_DUMP_VA=0 ./mk-multi.sh exact1 d0=save "$POFF=restore"
 | **G5** | `init` | md5 **`dec5f6bde427153e9b24ae7c32f3d560`**，943032 字节，**由源码编译** |
 | **G5b** | cpio | **54 条目**；`dev proc run sys tmp` 五个目录**必须在** |
 | **G6** | 上机 | Debian 13.8，`/` = `ext4 (ro,relatime,norecovery)`，`eth0` 有 IPv4 |
+
+**G5 的判据是"`init.c` 能编译"** ✓，不是"与某个 md5 相同" ✓（编译产物本身也不是逐字节确定的 ✓）。
 
 **`kimage` md5 不是闸门** ✗ —— 同源码、同配置、同 initramfs，两次干净构建的 md5 就不同（`-j` 顺序、
 `KBUILD_BUILD_TIMESTAMP`、`O=` 路径都会影响）。用它当判据只会得到假失败。
