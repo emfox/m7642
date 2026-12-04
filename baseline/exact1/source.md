@@ -16,6 +16,11 @@
 `m7642/initramfs/init.c` 编出来是 md5 `01df1a35580c`。按 `BASELINE-STANDARD.md` §1.3，
 本基线标记为 `init:non-reproducible`，属于"证据级基线"。
 
+2026-12-04 追查进展：已从字符串差异定位**根因**——基线 /init 先挂 `ro+noload`，
+我们的源码先挂 `rw`（触发 ext4 日志重放，控制器卡死）。源码已按此修改 ✓，
+但改后重建的 `init`（md5 `14b7f933fb51`）上机仍未进 Debian ✗，尚有一处次要差异未找到。
+详见 `initramfs/PROVENANCE.md` 末尾。
+
 ## initramfs 的组成与来源
 
 见 `initramfs/PROVENANCE.md`（逐文件：字节数、md5、A/B/C 类别、来源）。
