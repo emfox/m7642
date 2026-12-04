@@ -1637,3 +1637,45 @@ ping -c 3 192.168.10.1
 5. `ip link set eth0 up` + 配地址
 
 **⟹ 代价**：厂方驱动在启动阶段跑约 20 秒 ✓，之后完全由 macb 接管 ✓
+
+## 2026-12-05 07:5x：★★★★★ 冷启动 + 全自动交接验证通过
+
+### 实测（断电冷启动，`/etc/rc2.d/S99macb-handover` 自动执行）
+
+```
+ping -c 3 192.168.10.61
+  3 packets transmitted, 3 received, 0% packet loss
+  rtt min/avg/max/mdev = 4.299/5.819/6.992/1.126 ms
+```
+
+**⟹ 冷启动后**不需要任何人工干预**，`eth0` 就是 macb 驱动、且能 ping 通** ✓✓
+
+（`sshd` 未起 ⟹ `ssh` 拒绝 ✓，但**网络层完全正常** ✓ —— 这是独立问题 ✓）
+
+### 目标达成确认
+
+| 判据 | 状态 |
+|---|---|
+| macb probe | ✅ 有完整 trace |
+| 第二个 netdev 出现 | ✅ `eth0`，`driver=macb` |
+| up | ✅ `up rc=0`、`Link is Up 100Mbps/Full` |
+| **ping 通** | ✅ **3/3，0% 丢包，0.71~7.0 ms**（含冷启动自动路径）|
+
+### 交付物
+
+1. **`baseline/macb-wip/macb-m7642.patch`**（895 行）+ **`macb-m7642-dts.patch`**（43 行）✓
+   从 `linux-git` 干净 HEAD 导出 ✓，可 `git apply` 复现 ✓
+2. **`tools/tv/debian/macb-handover-init`** ✓（已装进 Debian 的 `/etc/init.d/` + `/etc/rc2.d/S99` ✓）
+3. **`tools/tv/debian/macb-handover`** ✓（手动版 ✓）
+4. **`notes/06-ethernet.md`** ✓ —— 完整对照实验记录 ✓
+5. **`baseline/wifi-24g/`** + tag `wifi24g-2026-12-05` ✓（WiFi 2.4G 的驱动修复与配置归档 ✓）
+
+### 这一轮最重要的教训
+
+**从寄存器表推断功能是不够的** ✗ —— 我根据 `REG_ETH_TAR=0x0C`/`TCR=0x10` 判定这颗 MAC 是
+AT91RM9200 风格 ✓，**寄存器布局确实如此** ✓，**但据此切换驱动路径把本来能工作的配置弄坏了** ✗
+
+**⟹ 这颗 MAC 的 DMA/发送模型实际是 GEM 的** ✓ —— `TBQP` 在 `0x1C` 就是 TX ring 基址 ✓，
+厂方把该偏移命名为 `REG_ETH_BUFF` 只是命名差异，不代表"这里没有 TBQP" ✓
+
+**⟹ 判据必须是实测** ✓：`caps = 0`（GEM）→ ping 3/3 ✓；`caps = MACB_CAPS_MACB_IS_EMAC`（AT91）→ 12 次全败 ✗
