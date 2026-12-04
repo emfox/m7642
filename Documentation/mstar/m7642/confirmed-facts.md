@@ -17685,3 +17685,38 @@ mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);   /* rw, 无 noload */
 
 "改了源码没生效"这件事**不该靠人记得** ✓ —— 现在 `ws.sh build` 会 `rm` 掉旧 `init` 再编 ✓，
 `need_newer` 断言产物比源码新 ✓，`check` 会指出 `init` 是否与归档二进制逐字节相同 ✓。
+
+## 2026-12-04 20:1x：★★★ `rw` 挂载的真因是 **`CONFIG_QUOTA` / `QFMT_V2` / `QUOTA_TREE`**
+
+### 我错了两轮
+
+12-04 我三次得出"`rw` 挂载会挂死、必须 `ro`+`noload`" ✗ —— **全是错的** ✓。
+真正的原因 2026-11-28 就写在 `static/L-ext4-path.md` §12 里：
+
+> `mount rw` → `EINVAL`（无 noload）| **`The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2`**
+> —— 卷带 quota 特性 | `--with-fs` 打开 `QUOTA`/`QFMT_V2`/`QUOTA_TREE`
+
+而 `base001` 的配置里是 `# CONFIG_QUOTA is not set` ✗ —— 少了这三个开关 ✓。
+
+### 实测（工作区 `rwquota`）
+
+只加三行、并把挂载改回 `rw`（无 `noload`）：
+
+```
+CONFIG_QUOTA=y CONFIG_QFMT_V2=y CONFIG_QUOTA_TREE=y
+mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);
+```
+
+上机结果：
+
+```
+/dev/mmcblk0p26 on / type ext4 (rw,relatime,resgid=1065)      ← ★ rw ★
+EXT4-fs (mmcblk0p26): recovery complete
+EXT4-fs (mmcblk0p26): mounted filesystem c34bd1be-... r/w with ordered data mode. Quota mode: journalled.
+echo hello > /wtest && cat /wtest   → hello                            ✓
+```
+
+**⟹ `rw` 完全可用** ✓，且**日志回放没有问题** ✓（我之前把 `EINVAL` 误判成"挂死" ✓）。
+
+**⟹ 这解锁了在线推模块** ✓：不必每次重刷镜像 ✓，`scp` 一个 `.ko` 到 `/lib/modules/` 再 `insmod` 即可 ✓
+（`/lib/modules` 在基线里不存在 ✗，需要 `mkdir -p` ✓）。
