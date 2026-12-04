@@ -1341,3 +1341,54 @@ writeb(0x01, riu + 0x1021*0x200 + (0x3b<<1) - (0x3b&1));
 
 **⟹ 最省事的做法**：在端口 init 里**直接调用厂方的 `MDev_EMAC_HW_Reg_init()` 等函数** ✓ ——
 它们就在同一个内核里（`mstar-emac` 是 `=y`）✓，导出符号后即可复用 ✓，不必逐条抄 ✓
+
+## 2026-12-05 07:2x：第 11 项 —— 直接调用厂方的 `Power_On_Clk()` + `HW_init()`，仍失败
+
+### 做法
+
+在 `mhal_emac_v3.c` 里导出：
+```c
+EXPORT_SYMBOL_GPL(MHal_EMAC_Power_On_Clk);   /* 不依赖任何私有状态 ✓ */
+EXPORT_SYMBOL_GPL(MHal_EMAC_HW_init);        /* Set_Patch_Dummy0/1 ✓ */
+```
+
+在 macb 的端口 init 里直接调用：
+```c
+extern void MHal_EMAC_Power_On_Clk(void);
+extern void MHal_EMAC_HW_init(void);
+MHal_EMAC_Power_On_Clk();
+MHal_EMAC_HW_init();
+```
+
+**⟹ 也就是把厂方 `MHal_EMAC_Power_On_Clk()` 里**上百条 RIU 写**（RX 描述符格式、MII 模式、
+`0x0032/0x0033/0x0034` 模拟块）**一条不漏地执行了** ✓
+
+### 结果：冷启动仍失败 ✗
+
+ping 0/3 + 3 errors、ssh `No route to host`、板子挂住、**黑匣子读不到**（无法确认 `Power_On_Clk replayed`
+是否打印 ✓）
+
+### 十一项尝试汇总
+
+| # | 尝试 |
+|---|---|
+| 1-9 | 见前（分配、地址翻译、时钟、DMA mask、中断位、中断清理、DMA 窗口、描述符地址）|
+| 10 | replay RX 描述符格式 + MII 模式（8 条 RIU 写）|
+| 11 | **直接调用厂方 `Power_On_Clk()` + `HW_init()`（完整 RIU 块）** |
+
+**⟹ 连厂方自己的完整初始化函数都不能修好冷启动** ✗ —— **前提是它真的执行了**（无法确认 ⚠️）
+
+### 一个可能被忽略的方向
+
+**`MDev_EMAC_MemInit()`** —— 厂方的 **ring/缓冲区初始化** ✓ 还没移植 ✓
+它设置 `LocPtr->RAM_PA_BASE`、`RX_DESC_BASE`、`RX_BUFFER_BASE`、`TX_DESC_BASE` 等 ✓，
+并且**把 ring 的物理地址写进 `RBQP`/`TAR`** ✓ —— 而 macb 用的是**自己的** ring 布局 ✓
+
+**⟹ 也许问题不是"初始化"，而是**ring 布局与 MAC 的期望不符** ⚠️
+（厂方 `RX_DESC_TABLE_SIZE`、`TX_DESC_TABLE_SIZE`、描述符格式 mode 1 的具体字段 ✓）
+
+### 现实状况
+
+**十一项尝试，每轮 ~10 分钟 + 一次复位，且黑匣子越来越常读不到** ✗
+**⟹ 继续盲试的收益已经为负** ✓ —— 需要**静态对比厂方 `MDev_EMAC_MemInit` 的 ring 布局**
+与 macb `at91ether` 的 ring 布局 ✓，这是下一个有依据的方向 ✓
