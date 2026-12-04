@@ -1271,3 +1271,73 @@ open ✓ → Link is Up 100Mbps/Full ✓ → ping 3/3 0% loss 0.86 ms ✓ → RX
 **八项驱动修复**全部必要且已入库 ✓
 **核心事实**：这颗 MAC 是 **AT91RM9200 风格的 Cadence MACB** ✓（寄存器表逐项对上 ✓），
 `at91ether_*` 路径**正确** ✓，缺的只是"从零初始化硬件" ✓
+
+## 2026-12-05 07:0x：★ 找到了厂方的完整初始化函数（用户提醒：厂方代码就在本树里）
+
+**用户指出：厂方代码已经移植在本树里（`mstar-emac`），完整流程是**可读的**，不需要手册。** ✓ 正确 ✓
+
+### `MDev_EMAC_init()` 的调用链（144 行，在 `mdrv_emac_v3.c:4684..4828`）
+
+```
+MDev_EMAC_HW_Reg_init()        ← ★ 硬件寄存器初始化 ★
+MDev_EMAC_MemInit()            ← ring/缓冲区初始化
+MDev_EMAC_update_linkspeed()
+MDev_EMAC_ethtool_stats_init()
+```
+
+### `MDev_EMAC_HW_Reg_init()`（`mdrv_emac_v3.c:3554..3713`，159 行）做的关键事
+
+```c
+MHal_EMAC_Power_On_Clk();                       /* 名字叫"时钟"，实际是一大块 RIU 配置 */
+MHal_EMAC_Write_Network_config_register2(CONFIG2_VAL);
+MDev_EMAC_ScanPhyAddr(dev);
+MHal_EMAC_Write_Network_config_register3(config3_Value);
+MDev_EMAC_update_mac_address(dev);
+word_ETH_CFG = 0x00000800UL;                    /* CLK = 0x2 */
+if (speed == 100)  word_ETH_CFG |= 0x1;         /* SPD */
+if (duplex == 2)   word_ETH_CFG |= 0x2;         /* FD  */
+MHal_EMAC_Write_CFG(word_ETH_CFG);
+MHal_EMAC_HW_init();                            /* Set_Patch_Dummy0/1 */
+```
+
+### `MHal_EMAC_Power_On_Clk()`（`mhal_emac_v3.c:1430`）—— **不是时钟使能，是 RIU 配置块**
+
+```c
+/* switch RX descriptor format to mode 1 */
+MHal_EMAC_WritReg8(0x1021, 0x3a, 0x00);
+MHal_EMAC_WritReg8(0x1021, 0x3b, 0x01);
+/* Set MII Mode */
+MHal_EMAC_WritReg8(0x100b, 0xc0..0xc5, ...);
+/* 大量模拟块：0x0032/0x0033/0x0034 bank，gain/SNR/TX power/EEE/10T 波形 */
+```
+
+**RIU 地址算法**（`mhal_emac_v3.c:85`）：
+```c
+address = RIU_REG_BASE + bank*0x100*2 + (reg << 1) - (reg & 1);
+*(volatile u8 *)address = val;
+```
+**`RIU_REG_BASE = mstar_pm_base = 0x1f000000`** ✓（`EMAC0_XIU16_REG_ADDR_BASE = +0x204000` 与我们的
+`MSTAR_XIU16_PHYS = 0x1f204000` 一致 ✓）
+
+### 本轮尝试（第 10 项）：replay 了 RX 描述符格式 + MII 模式
+
+```c
+writeb(0x00, riu + 0x1021*0x200 + (0x3a<<1) - (0x3a&1));
+writeb(0x01, riu + 0x1021*0x200 + (0x3b<<1) - (0x3b&1));
+/* MII mode: 0x100b 0xc0..0xc5 = 00 04 04 00 00 00 */
+```
+
+**⟹ 冷启动仍失败** ✗（ping 0/3、ssh 超时、板子挂住、黑匣子读不到 ⟹ 无法确认 replay 是否执行 ✓）
+
+### 下一步（明确）
+
+**把 `Power_On_Clk` + `HW_Reg_init` 的**完整序列**照搬** ✓ —— 不只是 RX 格式和 MII 模式，
+还要包括：
+1. **`0x0032/0x0033/0x0034` 模拟块**（gain/SNR/TX power/10T 波形）✓
+2. **`Write_Network_config_register2/3`** ✓
+3. **`MHal_EMAC_HW_init()`（`Set_Patch_Dummy0/1`）** ✓
+4. **`MDev_EMAC_MemInit()`** —— 厂方的 ring/缓冲区初始化 ✓
+5. **`0x101e:0xa1` 的 `allpad_in` 清位** ✓
+
+**⟹ 最省事的做法**：在端口 init 里**直接调用厂方的 `MDev_EMAC_HW_Reg_init()` 等函数** ✓ ——
+它们就在同一个内核里（`mstar-emac` 是 `=y`）✓，导出符号后即可复用 ✓，不必逐条抄 ✓
