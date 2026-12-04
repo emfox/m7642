@@ -5,10 +5,10 @@ A 类必须能由源码重建（G5 校验 md5）；B/C 类只是被 pin 住的�
 
 | 文件 | 字节 | md5(前12) | 类 | 来源 / 重建方式 |
 |---|---|---|---|---|
-| `bin/busybox` | 1980720 | 21df83ad6160 | B | BusyBox v1.38.0，静态链接，构建配置未记录 ⟹ 待补 |
+| `bin/busybox` | 1980720 | 21df83ad6160 | B | **Debian `busybox-static` `1:1.38.0-3+b2`**（二进制自带该标记，280 个 applet）。重建：`apt-get download busybox-static` + `dpkg -x` |
 | `bin/sh` | - | symlink | B(链接) | 指向 busybox 的链接 |
 | `bin/wpa_cli` | 764040 | 0d940a68bdce | B | wpa_cli v2.11，同 wpa_supplicant |
-| `bin/wpa_supplicant` | 2868384 | 60af84d3c5eb | B | wpa_supplicant v2.11，来源待补（hostap 2.11） |
+| `bin/wpa_supplicant` | 2868384 | 60af84d3c5eb | B | **hostap 2.11**（`wpa_cli v2.11` 自证；二进制含 `hostapd_logger` 等符号 ⟹ hostap 树里带 hostapd 的构建）。重建需该构建的 `.config`，未记录 ⟹ B 类待补配置 |
 | `bulk-test.c` | 13445 | 96269034bdf7 | A(源码) | 我们自己，eMMC 写测试源码 |
 | `etc/load-wifi.sh` | 5514 | e63c26b839e3 | A(文本配置) | 我们自己（文本，可直接对照） |
 | `etc/m7642-shell` | 0 | d41d8cd98f00 | A(文本配置) | 我们自己（文本，可直接对照） |
