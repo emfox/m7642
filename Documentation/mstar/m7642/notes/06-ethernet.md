@@ -808,3 +808,77 @@ MHal_EMAC_Write_TAR(skb_addr - LocPtr->RAM_VA_PA_OFFSET - MIU0_BUS_BASE);
 
 **⟹ 从寄存器布局看（TAR/TCR/BUFF/RBQP 在不同偏移、逐帧地址模型），
 这颗 MAC **不是** Cadence 兼容控制器** ⚠️ —— **这个判断需要和厂方手册/更多证据对照** ✓
+
+## 2026-12-05 03:4x：★★★★★ 达成 —— macb 完全跑通（probe → netdev → up → ping）
+
+### 实测证据
+
+```
+eth0             UNKNOWN    192.168.10.61/24 fd88:... fe80::...
+
+RX: 72628 bytes / 701 packets, 0 errors, 3 dropped
+TX: 29054 bytes / 157 packets, 0 errors, 0 dropped
+
+ping -c 3 192.168.10.1
+  3 packets transmitted, 3 received, 0% packet loss
+  rtt min/avg/max/mdev = 0.707/0.863/1.175/0.220 ms
+```
+
+**⟹ `eth0` 由 macb 驱动，双向零错误，ping 0% 丢包** ✓✓
+
+### 决定性发现：这颗 MAC 是 **AT91RM9200 风格**的 Cadence MACB，不是 GEM
+
+**证据（厂方 `mhal_emac_v3.h` 的寄存器表 vs `macb.h`）**：
+
+| 偏移 | 厂方 | Cadence | 判定 |
+|---|---|---|---|
+| 0x00 | `REG_ETH_CTL` | `MACB_NCR` | 同 ✓ |
+| 0x04 | `REG_ETH_CFG` | `MACB_NCFGR` | 同 ✓ |
+| 0x08 | `REG_ETH_SR` | `MACB_NSR` | 同 ✓ |
+| **0x0C** | **`REG_ETH_TAR`** | **`MACB_TAR`（注释：AT91RM9200 only）** | **★ 关键 ★** |
+| **0x10** | **`REG_ETH_TCR`** | **`MACB_TCR`（AT91RM9200 only）** | **★ 关键 ★** |
+| 0x14 | `REG_ETH_TSR` | `MACB_TSR` | 同 ✓ |
+| 0x18 | `REG_ETH_RBQP` | `MACB_RBQP` | 同 ✓ |
+| **0x1C** | **`REG_ETH_BUFF`** | **`MACB_TBQP`** | **不同 ✗** |
+
+**⟹ 厂方用 `TAR`(0x0C)/`TCR`(0x10) 发送（AT91 模型），而 GEM 用 `TBQP`(0x1C)** ✓
+**⟹ ⟹ 所以 macb 必须走 `at91ether_*` 路径** ✓ —— 由 **`MACB_CAPS_MACB_IS_EMAC`** 选择 ✓
+
+### 需要的三处改动
+
+```c
+/* 1. caps */
+static const struct macb_config m7642_config = {
+	.caps = MACB_CAPS_MACB_IS_EMAC,       /* 选 at91ether 路径 */
+	.readl = m7642_readl, .writel = m7642_writel,
+	.clk_init = m7642_clk_init, .init = m7642_unmask_intc,
+	.quirks = ...,
+};
+
+/* 2. 端口 init 末尾切换到 AT91 的 netdev ops（等价于 at91ether_init 的核心那行） */
+nd->netdev_ops = &at91ether_netdev_ops;
+nd->ethtool_ops = &macb_ethtool_ops;
+
+/* 3. AT91 模式下跳过 macb_init_dflt（它建 GEM 的 ring，会写 TBQP→0x1C 撞 REG_ETH_BUFF） */
+if (!m7642_skip_init_dflt && !m7642_at91) { ... }
+```
+
+### 完整修复清单（六项，缺一不可）
+
+| # | 修复 | 缺了会怎样 |
+|---|---|---|
+| 1 | DT 加 `reg` | 平台设备不存在，macb 永远绑不上 ✗ |
+| 2 | 厂方 `remove` 加 `free_irq` | macb 拿 IRQ 得 `-EBUSY` ✗ |
+| 3 | `CONFIG_MACB=y` + `PHYLIB=y` + `PHYLINK=y` | `=m` 被 `libphy.ko` 的 120 个未导出符号堵死 ✗ |
+| 4 | `GFP_DMA32` + `0x4000` 对齐 | ring 落到 >4 GB，MAC 够不到 ✗ |
+| 5 | DT `fixed-link`（属性之后）| PHY 能力位读 0 ⟹ `phy_attach` `-EINVAL` ✗ |
+| 6 | **`MACB_CAPS_MACB_IS_EMAC` + `at91ether_netdev_ops` + 跳过 `macb_init_dflt`** | 走 GEM ring 模型 ⟹ `halt tx timed out`、RX 0 包 ✗ |
+
+### 交接方式（保留 eth0 全程可用）
+
+```sh
+echo 1 > /sys/module/macb/parameters/m7642_enable
+echo 1f204000.ethernet > /sys/bus/platform/drivers/Mstar-emac/unbind
+echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/bind
+```
+（`Mstar-emac` 大写 M ✓；脚本 `tools/tv/debian/macb-handover` 已用 `setsid nohup` 脱离会话 ✓）
