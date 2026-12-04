@@ -1,0 +1,36 @@
+From e097b2b544fc0f7cbcbc3950f11195c5dc0d8e60 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 1 Dec 2026 03:33:59 +0800
+Subject: [PATCH 37/40] mmc: mstar-mci: experiment -- enable ADMA (walks the
+ full sg list)
+
+With ENABLE_FCIE_ADMA the host can advertise max_segs = 32 again and every
+segment is programmed through a 512-entry descriptor chain, which is the
+vendor's production configuration.  The shim's Chip_Clean_Cache_Range_VA_PA is
+a real dcache clean, so the descriptors reach memory.  Control for the
+comparison is wifi124 (correct, max_segs = 1, ~2 MB/s).
+---
+ drivers/mmc/host/mstar-mci/eMMC_linux.h | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_linux.h b/drivers/mmc/host/mstar-mci/eMMC_linux.h
+index e5ea10835..c45241a3a 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_linux.h
++++ b/drivers/mmc/host/mstar-mci/eMMC_linux.h
+@@ -419,7 +419,15 @@ extern U32  mstar_SD_CardChange(void);
+ 
+ #define ENABLE_EMMC_ASYNC_IO            0
+ #define ENABLE_EMMC_PRE_DEFINED_BLK     1
+-#define ENABLE_FCIE_ADMA                0
++/*
++ * ADMA walks the whole scatterlist (512 descriptors), which is what lets the
++ * host advertise max_segs > 1 at all.  Measured 2026-12-01: with this at 0 the
++ * driver has to stay at max_segs = 1, which is correct but only reaches
++ * ~2 MB/s on a 32 MiB write (the factory driver does the same write in <1 s).
++ * Experiment: turn it on and re-measure; wifi124 is the "correct but slow"
++ * control so the comparison is one variable.
++ */
++#define ENABLE_FCIE_ADMA                1
+ 
+ #define ENABLE_UMA						1
+ 

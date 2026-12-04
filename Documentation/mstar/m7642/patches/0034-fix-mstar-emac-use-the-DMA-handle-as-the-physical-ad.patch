@@ -1,0 +1,40 @@
+From 9b817c4bfed38c427703c9463070b64d2d9c4f25 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 11:20:32 +0800
+Subject: [PATCH 34/40] fix(mstar-emac): use the DMA handle as the physical
+ address (identity on this bus)
+
+Measured on net85: dma_alloc_coherent() returns handle 0x21100000 for memory at
+physical 0x21100000 -- this device's parent bus has no dma-ranges, so the DMA API
+does not translate.  Adding MIU0_BUS_BASE myself programmed 0x41100000 into the ring
+and RX died (rx_pkt 0, "RBNA read:0").  The vendor arithmetic already subtracts
+MIU0_BUS_BASE where the MAC needs a bus address, so the handle must be used as-is.
+
+Code is statically consistent: every conversion is "X + RAM_VA_PA_OFFSET" or
+"skb_addr - RAM_VA_PA_OFFSET - MIU0_BUS_BASE", which holds for any (VA, PA) pair of
+the same region.  Hardware verification is pending: the board's eMMC init is flaky
+(about half of freshly built images hang at 8.5 ms regardless of the NIC changes,
+while the archived net75 image boots repeatedly).
+---
+ drivers/mmc/host/mstar-mci/eMMC_platform.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_platform.c b/drivers/mmc/host/mstar-mci/eMMC_platform.c
+index bc98bea0a..281117a79 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_platform.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_platform.c
+@@ -1739,6 +1739,14 @@ U32 eMMC_PlatformInit(void)
+      * (one run hung exactly that way).  EMMC_PLL+0x45 is left alone too.
+      */
+     pr_info("M7642 before: emmc_test=%#x\n", REG_FCIE_U16(reg_emmc_test));
++    /*
++     * Tried the vendor's exact 0x0035 here on 2026-11-29 and it broke the eMMC:
++     * the next boot produced a 2307-line eMMC_FCIE_DumpDebugBus() trace and the
++     * medium could not be written at all (net86).  The board evidently needs the
++     * 1.8V bit set in place rather than the vendor's whole value, so keep the
++     * bit-twiddle that has been booting reliably.
++     */
++    pr_info("M7642 before: emmc_test=%#x\n", REG_FCIE_U16(reg_emmc_test));
+     REG_FCIE_SETBIT(reg_emmc_test, BIT0);   /* 1.8V IO enable */
+     REG_FCIE_CLRBIT(reg_emmc_test, BIT6|BIT7);
+     pr_info("M7642 vendor static: emmc_test=%#x (was %#x)\n",

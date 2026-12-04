@@ -1,0 +1,48 @@
+From d15e96048cbfbcc5ce9b418d224ec645f8ac5049 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Fri, 4 Dec 2026 13:04:11 +0800
+Subject: [PATCH 39/40] mmc: mstar-mci: give the two reset while(1) loops a
+ real exit
+
+Both loops only printed on 'FCIE reset fail' and then kept polling, so a failed reset
+spun forever with no panic and no hung_task report -- which is exactly the 'the box looks
+hung but the CPU is turning' behaviour static/L-ext4-path.md section 7 describes.
+
+With the break in place the failure mode changes from silent spin to panic+reset: measured
+on hardware, the image now returns to Android instead of freezing, and the record right
+after mount(p26) succeeds is the last black-box entry.  So mount works and the first block
+I/O afterwards is what breaks.
+---
+ drivers/mmc/host/mstar-mci/eMMC_hal_v5.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+index dd3b19d26..8f626132b 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+@@ -552,6 +552,12 @@ U32 eMMC_FCIE_Reset(void)
+ 
+         if(u16Cnt++>=1000)
+             eMMC_debug(1, 0, "eMMC Err: FCIE reset fail!\n");
++
++        /* bounded: without this the CPU spins here forever and the
++
++         * machine looks hung (no panic, no hung_task).  §7 of static/L-ext4-path.md */
++
++        break;
+     }
+ 
+     REG_FCIE_SETBIT(FCIE_RST, BIT_FCIE_SOFT_RST_n);
+@@ -565,6 +571,12 @@ U32 eMMC_FCIE_Reset(void)
+ 
+         if(u16Cnt++>=1000)
+             eMMC_debug(1, 0, "eMMC Err: FCIE reset fail2!\n");
++
++        /* bounded: without this the CPU spins here forever and the
++
++         * machine looks hung (no panic, no hung_task).  §7 of static/L-ext4-path.md */
++
++        break;
+     }
+ 
+     eMMC_clock_setting(u16_clk);

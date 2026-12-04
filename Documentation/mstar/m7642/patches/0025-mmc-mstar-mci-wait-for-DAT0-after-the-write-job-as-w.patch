@@ -1,0 +1,38 @@
+From 45043586a336dacc98d4aa2ddf1f79a1e1222420 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 02:44:22 +0800
+Subject: [PATCH 25/40] mmc: mstar-mci: wait for DAT0 after the write job as
+ well as before it. DMA_END only means the controller pushed the data out; the
+ card holds DAT0 low while programming NAND, and the write path previously
+ only waited before starting the job.
+
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 867a74b57..1b19548e8 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -1195,6 +1195,21 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+ 
+         // -----------------------------------
+ 
++        /*
++         * M7642: DMA_END only means the controller has pushed the data out.
++         * The card then pulls DAT0 low while it programs NAND, and while it
++         * does, further commands are ignored.  The read path already waits for
++         * DAT0 before touching the host; the write path only waited *before*
++         * starting the job, so a multi-segment write could start the next
++         * segment while the card was still busy and silently lose it.
++         * Empirical signature: the write reads back correctly within the boot
++         * (it is in the card's buffer) but the medium still holds the old
++         * content after a power cycle.
++         */
++        if (eMMC_ST_SUCCESS != mstar_mci_WaitD0High(TIME_WAIT_DAT0_HIGH))
++            eMMC_debug(eMMC_DEBUG_LEVEL_ERROR, 1,
++                       "eMMC Err: wait D0 H after write TO\n");
++
+         pData_st->bytes_xfered += pSG_st->length;
+         pSG_st = sg_next(pSG_st);
+ 

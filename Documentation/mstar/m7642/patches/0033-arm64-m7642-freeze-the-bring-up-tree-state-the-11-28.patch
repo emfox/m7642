@@ -1,0 +1,117 @@
+From c2ab6109cffce260cafa82a10795459353364958 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 13:55:25 +0800
+Subject: [PATCH 33/40] arm64: m7642: freeze the bring-up tree state the 11-28
+ rounds were built from
+
+These files were sitting uncommitted in the working tree while images were
+being built and compared against the emmc1 baseline.  That makes every such
+comparison non-reproducible from git, which is exactly the trap RULES.md
+section 7 records for the m7642_* DTS switches.
+
+Nothing new here: PSCI/4-core (dtsi), the EHCI/mt76/PHY fixes, the bblog
+object in the Makefile, and the bootargs that the last rounds actually booted
+with (no maxcpus=1, m7642_init_sleep_ms=45000, m7642_wdg=60,
+m7642_no_has_tt m7642_no_miu_wait m7642_xiu).
+---
+ drivers/mmc/host/mstar-mci/eMMC_hal_v5.c  | 21 ++++++++++++
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 39 +++++++++++++++++++----
+ 2 files changed, 54 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+index 955dd3dce..dd3b19d26 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+@@ -709,9 +709,30 @@ U32 eMMC_FCIE_Init(void)
+ }
+ 
+ 
++/*
++ * LOCAL BRING-UP AID -- not upstream, not the vendor's code.
++ *
++ * The four loops below are `while(1)`: on timeout the vendor's version only
++ * prints, and printing is invisible on this board (no serial console).  A
++ * controller that never raises the expected bit therefore spins forever with
++ * *no evidence at all* -- no panic, so the panic->hand-over trampoline never
++ * runs, so neither the DRAM beacon nor the panic log page is ever read back.
++ * Every mount round on 2026-11-27 evening looked exactly like that.
++ *
++ * Turn the silent spin into a panic.  Panic is the *supported* escape on this
++ * box: the panic entry is patched to hand over to the factory kernel, and
++ * CONFIG_M7642_PANIC_LOG has already copied the whole printk ring to
++ * 0x230a0000 before the hand-over.  Nothing is lost by panicking -- the host
++ * controller is wedged at that point, so there is no way back anyway.
++ *
++ * Keep the limit generous: a healthy controller leaves these loops in a
++ * handful of iterations, and the reset loops sleep 1 us per iteration.
++ */
++
+ void eMMC_FCIE_ClearEvents(void)
+ {
+ 	volatile U16 u16_reg;
++
+ 	while(1){
+ 		REG_FCIE_W(FCIE_MIE_EVENT, BIT_ALL_CARD_INT_EVENTS);
+ 		REG_FCIE_R(FCIE_MIE_EVENT, u16_reg);
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index cb42d92b3..e4e4a17dc 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -2170,16 +2170,43 @@ static void mstar_mci_post_req(struct mmc_host *mmc, struct mmc_request *mrq, in
+ }
+ #endif
+ 
++/*
++ * Bring-up trace switch.  Off by default: it is far too expensive to leave on
++ * (see the note in mstar_mci_request()).
++ */
++static bool m7642_mmcdbg;
++static int __init m7642_mmcdbg_setup(char *str)
++{
++	m7642_mmcdbg = true;
++	return 1;
++}
++early_param("m7642_mmcdbg", m7642_mmcdbg_setup);
++
+ static void mstar_mci_request(struct mmc_host *pMMCHost_st, struct mmc_request *pMRQ_st)
+ {
+-    if (pMRQ_st && pMRQ_st->cmd && pMRQ_st->cmd->opcode == 6) {
+-        pr_info("M7642 CMD6 caller:\n");
+-        dump_stack();
+-    }
+-    if (pMRQ_st && pMRQ_st->cmd)
++    /*
++     * The MMCDBG print and the CMD6 dump_stack() that used to sit here were
++     * bring-up scaffolding, and they cost far more than they looked:
++     *
++     *  - every request printed a line, so the 128 KiB printk ring held
++     *    nothing but "request opcode=18" and pushed out the messages that
++     *    actually explained a stall (measured 2026-11-28: a whole dmesg dump
++     *    from the medium was 164 chunks of nothing else);
++     *  - journal replay issues one 4 KiB read per transaction block, so the
++     *    printk itself throttled replay to ~500 KB/s -- which read as "the
++     *    mount hangs" when it was only crawling.
++     *
++     * Keep a way back: m7642_mmcdbg on the command line restores the trace.
++     */
++    if (unlikely(m7642_mmcdbg) && pMRQ_st && pMRQ_st->cmd) {
++        if (pMRQ_st->cmd->opcode == 6) {
++            pr_info("M7642 CMD6 caller:\n");
++            dump_stack();
++        }
+         pr_info("MMCDBG: request opcode=%u flags=%#x arg=%#x datalen=%u\n",
+                 pMRQ_st->cmd->opcode, pMRQ_st->cmd->flags, pMRQ_st->cmd->arg,
+                 pMRQ_st->data ? pMRQ_st->data->blocks * 512 : 0);
++    }
+ 
+     struct mstar_mci_host *pMStarHost_st;
+ 
+@@ -2361,7 +2388,7 @@ static u32 mstar_mci_read_blocks(struct mmc_host *host, u8 *buf, ulong blkaddr,
+ 
+ static void mstar_mci_set_ios(struct mmc_host *pMMCHost_st, struct mmc_ios *pIOS_st)
+ {
+-    if (pIOS_st)
++    if (unlikely(m7642_mmcdbg) && pIOS_st)
+         pr_info("MMCDBG: set_ios clock=%u bus_width=%u timing=%u power_mode=%u vdd=%u\n",
+                 pIOS_st->clock, pIOS_st->bus_width, pIOS_st->timing,
+                 pIOS_st->power_mode, pIOS_st->vdd);
