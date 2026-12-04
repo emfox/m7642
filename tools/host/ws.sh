@@ -64,11 +64,32 @@ set)
 	ws=${1:?usage: ws.sh set <ws> KEY=VALUE ...}; shift
 	need_ws "$ws"; d=$(wsdir "$ws")
 	[ $# -gt 0 ] || die "nothing to set"
-	cur=$(sed -n 's/^CHANGES=//p' "$d/ws.conf")
-	add="$*"
-	if [ -n "$cur" ]; then new="$cur $add"; else new="$add"; fi
-	sed -i "s|^CHANGES=.*|CHANGES=$new|" "$d/ws.conf"
-	say "changes now: $new"
+	# REPLACE keys that are already declared; only append the ones that are new.  Appending
+	# blindly used to stack duplicates (CONFIG_TMPFS=y CONFIG_TMPFS=y) and made ws.conf a poor
+	# record of what the workspace actually declares.
+	python3 - "$d/ws.conf" "$@" <<'PYCFG'
+import sys
+conf, add = sys.argv[1], sys.argv[2:]
+cur = ""
+for line in open(conf):
+	if line.startswith("CHANGES="):
+		cur = line.strip()[len("CHANGES="):]
+kv = {}
+for item in cur.split():
+	if "=" in item:
+		k, v = item.split("=", 1); kv[k] = v
+	elif item:
+		kv[item] = ""
+for item in add:
+	if "=" in item:
+		k, v = item.split("=", 1); kv[k] = v
+	elif item:
+		kv[item] = ""
+line = "CHANGES=" + " ".join("%s=%s" % (k, v) if v else k for k, v in sorted(kv.items()))
+body = [l for l in open(conf) if not l.startswith("CHANGES=")]
+open(conf, "w").writelines(body + [line + "\n"])
+print("changes now: " + line[len("CHANGES="):])
+PYCFG
 	;;
 
 list)
