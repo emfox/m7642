@@ -347,3 +347,70 @@ echo <dev> > /sys/bus/platform/drivers/macb/bind
 
 **结论**：**先用厂方驱动保证管理通路**，macb 只在"有独立观测手段"时推进。
 在 macb 能用之前，**任何会动到 `MSTAR_EMAC` 或 DT `compatible` 的改动都等于自断管理通道**。
+
+## 2026-12-05 02:3x：★★★ macb probe 的真实返回值拿到了 —— `macb_init_dflt -> -16`（IRQ 被占）
+
+### 里程碑：macb 第一次真正 probe
+
+黑匣子（`boot 567`）第一次记到了 macb 的 probe 返回值：
+
+```
+macb probe: macb_init_dflt -> -16
+```
+
+**`-16` = `-EBUSY`**，来自 `macb_init_dflt()` 里的：
+
+```c
+queue->irq = platform_get_irq(pdev, q);
+err = devm_request_irq(&pdev->dev, queue->irq, macb_interrupt,
+		       IRQF_SHARED, netdev->name, queue);
+if (err) return err;          /* -EBUSY */
+```
+
+### 根因：厂方驱动占着 IRQ，而且不共享、不解绑时释放
+
+`drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c:4760`：
+
+```c
+int irq_ret = request_irq(emac_dev->irq, MDev_EMAC_interrupt, SA_INTERRUPT, ...);
+```
+
+- **`request_irq` 而不是 `devm_request_irq`** ⟹ **unbind 时不会释放 IRQ** ✗
+- **`SA_INTERRUPT` 没有 `SA_SHIRQ`** ⟹ **不允许共享** ✗
+- ⟹ macb 用 `IRQF_SHARED` 申请同一个 IRQ 必然 `-EBUSY` ✓
+
+**⟹ 这解释了为什么之前所有"unbind Mstar-emac 再 bind macb"都失败** ✓ —— IRQ 从未被释放 ✓
+
+### 另一件重要的事：`reg` 是平台设备的前提
+
+**`ethernet@1f204000` 原本没有 `reg`** ⟹ `of_platform_populate()` **跳过它** ⟹
+`/sys/bus/platform/devices/1f204000.ethernet` **根本不存在** ⟹ 平台驱动（macb）**永远绑不上** ✗。
+而厂方驱动自己 `alloc_netdev` + 直接注册，所以它不需要平台设备，`eth0` 一直是好的 ✓。
+
+加上 `reg = <0x0 0x1f204000 0x0 0x1000>;` 之后：
+```
+/sys/bus/platform/devices/1f204000.ethernet   ✓ 出现
+driver = Mstar-emac                            ✓ 厂方绑定
+eth0   UP                                      ✓ 不受影响（厂方驱动忽略 reg）
+```
+
+### 而且 macb 的 of_match 里已经有 `mstar-emac`
+
+`macb_main.c:6245`：
+```c
+{ .compatible = "mstar-emac", .data = &m7642_config },
+```
+⟹ **DT 的 `compatible` 不需要改** ✓，`eth0` 不会因为改 compatible 而消失 ✓
+
+### 驱动名是 `Mstar-emac`（大写 M）
+
+```sh
+/sys/bus/platform/drivers/Mstar-emac/unbind    ← 正确
+/sys/bus/platform/drivers/mstar-emac/unbind    ← 错，不存在
+```
+
+### 下一步（明确）
+
+**给厂方驱动加 `remove` 回调，里面 `free_irq()`** ✓ —— 这样 unbind 之后 IRQ 才真的释放 ✓，
+macb 的 `devm_request_irq(IRQF_SHARED)` 才能成功 ✓。
+（备选：给厂方的 `request_irq` 加 `IRQF_SHARED`，但两个驱动抢同一个 IRQ 更脏 ✓）
