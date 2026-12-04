@@ -130,12 +130,24 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 
 ## 2026-12-04 起的文档结构
 
-| 先读这个 | 说明 |
+**顶层只有六个文件，其余全在 `notes/`。**
+
+| 文件 | 作用 |
 |---|---|
 | [`RULES.md`](RULES.md) | 动手前必读（唯一规则文件） |
-| [`WORKFLOW.md`](WORKFLOW.md) | **工作区与工作流规范**：四个区域、`ws.sh`、硬约束 |
+| [`WORKFLOW.md`](WORKFLOW.md) | 工作区与工作流规范、`ws.sh` 命令与硬约束 |
 | [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方、G0–G6 闸门、16 条禁止事项 |
-| [`baseline.md`](baseline.md) | 当前唯一基线 `exact1` |
+| [`baseline.md`](baseline.md) | 当前唯一基线 **`base001`** |
 | [`TODO.md`](TODO.md) | 当前任务与下一步 |
+| [`index.md`](index.md) | 本文件 |
 
-被取代的历史：`TODO-history.md`、`baseline-history.md`。
+## 历史记录：`notes/`
+
+47 个过程中产生的文档 + `notes/static/`，**大部分已过时** ✓。
+入口是 [`notes/README.md`](notes/README.md) —— 里面有"已知过时结论"清单 ✓，例如：
+
+- "2.4G 已打通" 只在一次成功过（AP 拒绝电视 MAC，需 `mac_addr=1`）
+- "`rw` 挂载会挂死" **错**（真因是缺 `CONFIG_QUOTA`）
+- "`MACB=m` 起不来" **错**（真因是 initramfs 被污染）
+
+**与顶层冲突时，以顶层为准。**

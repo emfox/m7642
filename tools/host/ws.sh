@@ -7,7 +7,7 @@
 set -u
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-WORK=${MSTAR_WORK:-$HOME/coding/m7642-work}
+WORK=${MSTAR_WORK:-$HOME/coding/m7642-build/work}
 SRC=${MSTAR_SRC:-$HOME/coding/m7642-build/kernel/linux-git}
 CC=${MSTAR_CC:-aarch64-buildroot-linux-gnu-}
 TOOLCHAIN=${MSTAR_TOOLCHAIN:-$HOME/coding/m7642-build/toolchain/gcc13/bin}
@@ -350,7 +350,7 @@ ws.sh -- m7642 workspace manager (see Documentation/mstar/m7642/WORKFLOW.md)
   ws.sh verify <ws>                      install, boot, record the board output under runs/
   ws.sh rm     <ws>                      delete a workspace (baseline untouched)
 
-Environment: MSTAR_WORK (default ~/coding/m7642-work), MSTAR_SRC, MSTAR_CC, MSTAR_TOOLCHAIN
+Environment: MSTAR_WORK (default ~/coding/m7642-build/work), MSTAR_SRC, MSTAR_CC, MSTAR_TOOLCHAIN
 EOF
 	exit 1
 	;;

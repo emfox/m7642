@@ -1,4 +1,4 @@
-# exact1 initramfs 里每个文件的类别与来源
+# base001 initramfs 里每个文件的类别与来源
 
 规则见 `BASELINE-STANDARD.md` §1.3：**入库 ≠ 可复现**。
 A 类必须能由源码重建（G5 校验 md5）；B/C 类只是被 pin 住的输入，校验和一致即认为同一个输入。
@@ -14,8 +14,7 @@ A 类必须能由源码重建（G5 校验 md5）；B/C 类只是被 pin 住的�
 | `etc/m7642-shell` | 0 | d41d8cd98f00 | A(文本配置) | 我们自己（文本，可直接对照） |
 | `etc/wifi-test.sh` | 1918 | af76a0db768a | A(文本配置) | 我们自己（文本，可直接对照） |
 | `etc/wpa_supplicant.conf` | 132 | 8eec0415dee3 | A(文本配置) | 我们自己（文本，可直接对照） |
-| `init` | 943032 | eae713ad638b | A(产物) | **由 init.c 重建（当前失败）**；二进制来自 wifi250.kernel.Image @0x88e514 |
-| `init.c` | 113622 | de4ccac0ce1c | A(源码) | 我们自己，见 m7642/initramfs/init.c（**注意：当前编出来与 init 不一致，见 source.md**） |
+| `init.c` | 113622 | de4ccac0ce1c | A(源码) | 我们自己；**能编译**（2026-12-04 修掉多余 `}` 与一处 rw 挂载后），`reproduce.sh` 现场编译它 |
 | `lib/firmware/mediatek/mt7663_n9_rebb.bin` | 445800 | 4fdb777b3b9c | C(固件) | MTK MT7663 固件，来自 MTK 驱动包（本地 m7642 参考树），无源码 |
 | `lib/firmware/mediatek/mt7663_n9_v3.bin` | 448440 | d93b4d7b4ca9 | C(固件) | MTK MT7663 固件，来自 MTK 驱动包（本地 m7642 参考树），无源码 |
 | `lib/firmware/mediatek/mt7663pr2h.bin` | 278558 | de0c93f345dc | C(固件) | MTK MT7663 固件，来自 MTK 驱动包（本地 m7642 参考树），无源码 |
@@ -42,3 +41,9 @@ A 类必须能由源码重建（G5 校验 md5）；B/C 类只是被 pin 住的�
 | `lib/modules/7.3.5+/mt76-usb.ko` | 47696 | 2582f380bd0a | ? | 待补 |
 | `lib/modules/7.3.5+/sha256.ko` | 14616 | 51dc6e12ce0d | ? | 待补 |
 | `PROVENANCE.md` | 3886 | 9d7adef797de | ? | 待补 |
+
+## `init` 不在这个归档里 ✓
+
+`init` 是 A 类产物：源码 `init.c` 在上面 ✓，**二进制不入库** ✗。
+`reproduce.sh` 与 `ws.sh build` 都会先 `rm` 掉任何预编译副本再编译 ✓，并在编译失败时中止 ✓。
+这是 2026-12-04 20:0x 相对 `exact1` 的改进 —— `exact1` 里那个 `943032` 字节的 `init` 是 **pin 住的二进制** ✗。
