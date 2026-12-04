@@ -936,3 +936,31 @@ echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/bind
 3. `ctl | RE` 使能接收 ✓
 
 **下一步**：给 `RBQP`/`TAR` 的写入加 `- 0x20000000` 翻译 ✓（厂方 `MHal_EMAC_Write_TAR(skb_addr - MIU0_BUS_BASE)` 就是这么做的 ✓）
+
+## 2026-12-05 03:5x：冷启动挂死仍未解决 —— 三项修复都不够
+
+已尝试并排除（都无效 ✗）：
+
+| 尝试 | 结果 |
+|---|---|
+| `dma_alloc_coherent` → `m7642_alloc_linear`（`GFP_DMA32` + 16 KiB 对齐）| 仍挂 ✗ |
+| `m7642_free_linear` 的 order 对齐 | 仍挂 ✗ |
+| `RBQP`/`TAR` 加 `- 0x20000000` 地址翻译（按厂方 `MHal_EMAC_Write_TAR(skb_addr - MIU0_BUS_BASE)`）| 仍挂 ✗ |
+
+### 现在的确定状态
+
+| 路径 | 结果 |
+|---|---|
+| **warm 交接**（厂方已载过流量后 unbind/bind macb）| ✅ **`up rc=0`、`Link is Up 100Mbps/Full`、ping 3/3 0% loss 0.86 ms、RX/TX 零错误** ✓ |
+| **冷启动交接**（厂方刚绑上就 unbind）| ❌ **板子挂死**（ping/ssh 都不通、adb 不在 Android）✗ |
+
+### 剩余嫌疑（都在冷启动独有路径上）
+
+1. **`macb_set_hwaddr(bp)`** —— 写 `SA1B`/`SA1T`（0x98/0x9c）✓
+2. **`at91ether_start()` 里的 `ctl | RE`** —— 使能接收的瞬间 ✗
+3. **`IER` 的写入**（`RCOMP|RXUBR|TUND|RLE|TCOMP|ROVR|HRESP`）✓
+4. **`NCR` 的 `CLRSTAT`** ✓
+
+**⟹ 下一步建议**：用**二分**——在 `at91ether_start()` 里逐条加 `m7642_bb_log` 记录，
+每写一个寄存器就落一次黑匣子 ✓，这样能精确到**哪一次写**导致挂死 ✓
+（黑匣子是唯一可行的取证通道，因为冷启动挂死后网络全断 ✓）
