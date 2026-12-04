@@ -1,0 +1,215 @@
+From 2a938652238058c258836fb0a593ab71f92583ec Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Fri, 27 Nov 2026 22:26:19 +0800
+Subject: [PATCH 081/189] arm64: m7642: add an MStar (mboot) partition table
+ parser
+
+This box has neither an MBR nor a GPT.  Measured 2026-11-27 under the vendor
+kernel on /dev/block/mmcblk0:
+
+  LBA0 tail = d4 28         -> no 0x55aa, so no MBR
+  LBA1      = 40 58 00 00   -> not "EFI PART", so no GPT
+
+What is there instead is a table of 512-byte entries starting at LBA 1:
+
+  +0x00 magic 40 58 00 00    +0x08 u32 first sector
+  +0x0c u32 sector count     +0x10 name (NUL padded)
+
+which matches /proc/partitions and is what mboot's mmc read.p uses for its
+name lookups.  Upstream only parses MSDOS and GPT, so mmcblk0 got no
+partitions at all here -- no 'mmcblk0: p1 p2 ...' line, /dev/mmcblk0p7 never
+existed, and every eMMC write experiment on this port was measuring a device
+it could not open.
+
+With the parser: 'mstar: 26 partitions from the mboot table' and
+'mmcblk0: p1 ... p26' both appear, and the box still reaches /init.
+Read-only: the table is never written back.
+
+Also archive the build config that was regenerated from the documented
+probes/configs/m7642-735-up1.config (the live .config had been damaged by an
+interactive make taking defaults, which silently dropped ARCH_MSTAR).
+---
+ block/partitions/Kconfig  |  16 ++++++
+ block/partitions/Makefile |   1 +
+ block/partitions/check.h  |   1 +
+ block/partitions/core.c   |   3 ++
+ block/partitions/mstar.c  | 105 ++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 126 insertions(+)
+ create mode 100644 block/partitions/mstar.c
+
+diff --git a/block/partitions/Kconfig b/block/partitions/Kconfig
+index ce17e4145..f34abd03e 100644
+--- a/block/partitions/Kconfig
++++ b/block/partitions/Kconfig
+@@ -118,6 +118,22 @@ config MAC_PARTITION
+ 	  Say Y here if you would like to use hard disks under Linux which
+ 	  were partitioned on a Macintosh.
+ 
++config MSTAR_M7642_PARTITION
++	bool "MStar (mboot) partition table support"
++	depends on BLOCK
++	help
++	  Say Y here to support the partition table used by MStar/mboot
++	  set-top boxes and TVs.  Such a disk carries neither an MBR (no
++	  0x55aa signature in LBA 0) nor a GPT (no "EFI PART" in LBA 1);
++	  instead there is a table of 512-byte entries starting at LBA 1,
++	  each with magic 40 58 00 00, a 32-bit first sector, a 32-bit
++	  sector count and a name.  mboot's "mmc read.p <addr> <name>"
++	  resolves names against it.
++
++	  Without this, such a disk gets no partitions at all in Linux.
++
++	  It is read-only: the table is never written back.
++
+ config MSDOS_PARTITION
+ 	bool "PC BIOS (MSDOS partition tables) support" if PARTITION_ADVANCED
+ 	default y
+diff --git a/block/partitions/Makefile b/block/partitions/Makefile
+index 25d424922..e57ce46bb 100644
+--- a/block/partitions/Makefile
++++ b/block/partitions/Makefile
+@@ -11,6 +11,7 @@ obj-$(CONFIG_AIX_PARTITION) += aix.o
+ obj-$(CONFIG_CMDLINE_PARTITION) += cmdline.o
+ obj-$(CONFIG_MAC_PARTITION) += mac.o
+ obj-$(CONFIG_LDM_PARTITION) += ldm.o
++obj-$(CONFIG_MSTAR_M7642_PARTITION) += mstar.o
+ obj-$(CONFIG_MSDOS_PARTITION) += msdos.o
+ obj-$(CONFIG_OF_PARTITION) += of.o
+ obj-$(CONFIG_OSF_PARTITION) += osf.o
+diff --git a/block/partitions/check.h b/block/partitions/check.h
+index b0997467b..b24a9698c 100644
+--- a/block/partitions/check.h
++++ b/block/partitions/check.h
+@@ -59,6 +59,7 @@ int ibm_partition(struct parsed_partitions *);
+ int karma_partition(struct parsed_partitions *state);
+ int ldm_partition(struct parsed_partitions *state);
+ int mac_partition(struct parsed_partitions *state);
++int mstar_partition(struct parsed_partitions *state);
+ int msdos_partition(struct parsed_partitions *state);
+ int of_partition(struct parsed_partitions *state);
+ int osf_partition(struct parsed_partitions *state);
+diff --git a/block/partitions/core.c b/block/partitions/core.c
+index b5c59b79c..cec26e3cd 100644
+--- a/block/partitions/core.c
++++ b/block/partitions/core.c
+@@ -49,6 +49,9 @@ static int (*const check_part[])(struct parsed_partitions *) = {
+ 	of_partition,		/* cmdline have priority to OF */
+ #endif
+ #ifdef CONFIG_EFI_PARTITION
++#ifdef CONFIG_MSTAR_M7642_PARTITION
++	mstar_partition,	/* MStar/mboot table: no MBR, no GPT on this box */
++#endif
+ 	efi_partition,		/* this must come before msdos */
+ #endif
+ #ifdef CONFIG_SGI_PARTITION
+diff --git a/block/partitions/mstar.c b/block/partitions/mstar.c
+new file mode 100644
+index 000000000..5ec0a6783
+--- /dev/null
++++ b/block/partitions/mstar.c
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar (mboot) partition table parser.
++ *
++ * This box has NO MBR and NO GPT.  Measured on 2026-11-27 under the vendor
++ * kernel (/dev/block/mmcblk0, LBA 0..7):
++ *
++ *   LBA0 tail  = d4 28          -> no 0x55aa MBR signature
++ *   LBA1       = 40 58 00 00    -> not "EFI PART", so no GPT either
++ *
++ * Instead, starting at LBA 1, there is a table of 512-byte entries:
++ *
++ *   +0x00  u8[4]  magic  40 58 00 00   (LE 0x00005840)
++ *   +0x08  u32   first sector of the partition
++ *   +0x0c  u32   length in 512-byte sectors
++ *   +0x10  char[] name, NUL padded (16 bytes used)
++ *
++ * The entries agree exactly with what the vendor kernel reports through
++ * /proc/partitions (MBOOT 4096/10240, MPOOL 14336/6144, recovery 120832/65536,
++ * boot 186368/65536, ...), and they are what mboot's `mmc read.p <addr> <name>`
++ * uses for its name -> offset/size lookups.
++ *
++ * Why mainline needs this: upstream only parses MSDOS and GPT, so on this
++ * machine mmcblk0 ended up with no partitions at all -- no "mmcblk0: p1 p2 ..."
++ * line, /dev/mmcblk0p7 did not exist, and every eMMC write experiment was
++ * measuring an unopened device.  This parser is read-only: it never writes the
++ * table back, so it cannot damage the layout mboot depends on.
++ */
++#include <linux/blkdev.h>
++#include <linux/kernel.h>
++#include <linux/string.h>
++#include <linux/slab.h>
++
++#include "check.h"
++
++#define MSTAR_MAGIC0	0x40
++#define MSTAR_MAGIC1	0x58
++#define MSTAR_TABLE_LBA	1ULL	/* first entry lives in LBA 1 */
++#define MSTAR_MAX_PARTS	64
++
++static inline u32 mstar_le32(const u8 *p)
++{
++	return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
++}
++
++int mstar_partition(struct parsed_partitions *state)
++{
++	Sector sect;
++	u64 lba = MSTAR_TABLE_LBA;
++	int slot = 1, i, n = 0;
++	struct block_device *bdev = state->disk->part0;
++	u64 limit = bdev_nr_sectors(bdev);
++
++	while (slot <= MSTAR_MAX_PARTS && lba < limit) {
++		u8 *data = read_part_sector(state, lba, &sect);
++		const u8 *d;
++		u32 start, size;
++		char name[17];
++		int len;
++
++		if (!data)
++			break;
++
++		for (i = 0; i < 512 && data[i] == 0; i++)
++			;
++		if (i == 512) {
++			put_dev_sector(sect);
++			break;	/* all zero: end of the table */
++		}
++
++		if (data[0] != MSTAR_MAGIC0 || data[1] != MSTAR_MAGIC1) {
++			put_dev_sector(sect);
++			break;	/* not a table entry: stop, do not guess */
++		}
++
++		d = data;
++		start = mstar_le32(d + 0x08);
++		size = mstar_le32(d + 0x0c);
++		memcpy(name, d + 0x10, 16);
++		name[16] = 0;
++		len = strnlen(name, 16);
++		name[len] = 0;
++		put_dev_sector(sect);
++
++		if (!size) {
++			lba++;
++			continue;
++		}
++		if ((u64)start + size <= limit) {
++			put_partition(state, slot, (sector_t)start, (sector_t)size);
++			if (len) {
++				state->parts[slot].has_info = true;
++				strscpy(state->parts[slot].info.volname, name,
++					sizeof(state->parts[slot].info.volname));
++			}
++			n++;
++		}
++		slot++;
++		lba++;
++	}
++
++	if (n)
++		pr_info("mstar: %d partitions from the mboot table\n", n);
++	return 1;
++}

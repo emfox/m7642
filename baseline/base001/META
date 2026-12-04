@@ -1,0 +1,10 @@
+tag: base001
+date: 2026-12-04
+purpose: 第一份**完全可复现**的基线（init 由 init.c 现场编译，不 pin 任何二进制）
+boot: boots
+kernel_base: 988117cc1 (Linux 7.3.5)
+kernel_branch: 5g-attempts
+commits: 189
+init: 由 initramfs/init.c 编译（reproduce.sh 强制，不许用预编译副本）
+repro_verified: 2026-12-04 19:5x  全新目录 + 189 patches + 源码编 init → Debian 13.8, eth0 up
+supersedes: exact1

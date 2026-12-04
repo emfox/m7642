@@ -1,0 +1,99 @@
+From ce4f3fc15724d10a3bd6f027d9ae5b56c83ab0ea Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 15:40:28 +0800
+Subject: [PATCH 092/189] arm64: m7642: stop the hand-over stub from
+ overwriting the initramfs
+
+The stub in probes/handoff saves CPU state at the first checkpoint and reads it
+back at the panic entry.  Its storage was two hard-coded kernel-image virtual
+addresses (0xffffffc08061a000 and 0xffffffc080601000), picked when they happened
+to land in .bss.
+
+As the kernel grew they stopped landing in .bss: in the eMMC+ext4 build both fall
+inside .init.data, i.e. inside the built-in initramfs.  The 24-byte save record
+('M764' 'SAEV' + state) therefore overwrote the gzip archive on every boot at
+PA 0x208b9f96 (VA 0xffffffc08061a610).  The archive then decompressed to a
+corrupt cpio, unpack_to_rootfs() returned 'junk within compressed archive', and
+panic_show_mem() panicked from an async work item long before the hand-over could
+work: the box died silently in the first millisecond, with no /init, no media
+record, no panic text and no boot-counter change.  Because the collision depends
+only on image size, every 'baseline + one more subsystem' build died and the
+baseline did not -- which is what made it look like a config problem.
+
+Give the stub real .bss symbols instead (m7642-handover.c) and resolve them from
+System.map, so they move with the image.
+
+Verified: the same ext4 configuration that died now reports 'SMP: Total of 4
+processors activated', mounts userdata rw, writes 4096 B, fsyncs, reads back
+identical (diff=0), unlinks, umounts and remounts, and advances both black-box
+boot counters.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ arch/arm64/kernel/Makefile                    |  1 +
+ arch/arm64/kernel/m7642-handover.c            | 32 +++++++++++++++++++
+ 3 files changed, 34 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm64/kernel/m7642-handover.c
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 043903d16..e84d107cf 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=45000 m7642_no_has_tt m7642_no_miu_wait m7642_wdg=60 m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 m7642_bblog=5000 m7642_beacon_ms=200 m7642_fs_probe=9 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index 277b30e8f..7bf1c2c46 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -95,6 +95,7 @@ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-wdt.o
+ obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
+ obj-$(CONFIG_ARCH_MSTAR)	+= m7642-emmc-wtest.o
+ obj-$(CONFIG_ARCH_MSTAR)	+= m7642-bblog.o
++obj-$(CONFIG_ARCH_MSTAR)	+= m7642-handover.o
+ 
+ # m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
+ # the kernel is linked -- build with "make dtbs Image".  A kbuild dependency was
+diff --git a/arch/arm64/kernel/m7642-handover.c b/arch/arm64/kernel/m7642-handover.c
+new file mode 100644
+index 000000000..eec20caa1
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-handover.c
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- storage for the hand-over stub.
++ *
++ * The stub in probes/handoff runs with the MMU off and needs two 4 KiB blocks
++ * of physical memory that nothing else will touch: one to save the CPU state at
++ * the first checkpoint, one for the checkpoint table.  It used to be given
++ * hard-coded kernel-image virtual addresses (0xffffffc08061a000 and
++ * 0xffffffc080601000) chosen when they happened to fall inside .bss.
++ *
++ * That assumption silently expired as the kernel grew: in the ext4 build both
++ * addresses land inside .init.data -- in the middle of the built-in initramfs --
++ * so the save record (24 bytes: "M764" "SAEV" + state) overwrote 24 bytes of the
++ * gzip archive on every boot.  The archive then decompressed to a corrupt cpio,
++ * unpack_to_rootfs() returned "junk within compressed archive", and
++ * panic_show_mem() panicked from an async work item before the hand-over could
++ * work: the box died silently in the first millisecond, with no /init, no media
++ * record and no panic text (measured 2026-11-28, PA 0x208b9f96, VA 0xffffffc08061a610).
++ *
++ * So give the stub real symbols instead of addresses.  These live in .bss, are
++ * 4 KiB aligned, are never touched by the kernel, and move with the image: the
++ * build script resolves them from System.map and refuses to run without them.
++ */
++
++#include <linux/compiler.h>
++#include <linux/types.h>
++
++/* Checkpoint state the stub restores at the panic entry. */
++u8 m7642_handover_save[4096] __aligned(4096) __used;
++
++/* Checkpoint table (one entry per CHECKPOINT spec). */
++u8 m7642_handover_table[4096] __aligned(4096) __used;

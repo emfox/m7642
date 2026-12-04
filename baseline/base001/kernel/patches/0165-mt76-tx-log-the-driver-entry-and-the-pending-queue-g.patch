@@ -1,0 +1,58 @@
+From 3329ea3434547b48de43ad8ee2e8e64642a8db8d Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 02:39:14 +0800
+Subject: [PATCH 165/189] mt76: tx -- log the driver entry and the
+ pending-queue gate
+
+mt76_tx() prints the first frames it is given (length, whether a station is attached, frame
+control) and mt76_txq_schedule_pending_wcid() prints which of stopped/blocked/queued/reset
+trips when it refuses a pending frame.
+
+Measured: association produces probe requests (sta 0), a ping produces two frames on one
+attempt and none on another, and the gate print never fires -- so the frames are dropped
+inside mac80211, before the driver queues them.
+---
+ drivers/net/wireless/mediatek/mt76/tx.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/tx.c b/drivers/net/wireless/mediatek/mt76/tx.c
+index 156d28324..f2094e6c3 100644
+--- a/drivers/net/wireless/mediatek/mt76/tx.c
++++ b/drivers/net/wireless/mediatek/mt76/tx.c
+@@ -367,6 +367,20 @@ mt76_tx(struct mt76_phy *phy, struct ieee80211_sta *sta,
+ 		return;
+ 	}
+ 
++	/* m7642: does mac80211 hand data frames to the driver at all?  Management
++	 * frames reach the USB layer while our data frames never do, so the question
++	 * has to be answered at the driver's entry point. */
++	{
++		static unsigned int n;
++
++		if (n < 12) {
++			n++;
++			pr_info("m7642: tx enter len %u sta %d vif %d fc0=%02x\n",
++				skb->len, !!sta, info->control.vif ? 1 : 0,
++				hdr->frame_control & 0xff);
++		}
++	}
++
+ 	if (WARN_ON(skb_get_queue_mapping(skb) >= MT_TXQ_PSD))
+ 		skb_set_queue_mapping(skb, MT_TXQ_BE);
+ 
+@@ -689,6 +703,15 @@ mt76_txq_schedule_pending_wcid(struct mt76_phy *phy, struct mt76_wcid *wcid,
+ 
+ 		q = phy->q_tx[qid];
+ 		if (mt76_txq_stopped(q) || test_bit(MT76_RESET, &phy->state)) {
++			/* m7642: say which of the three conditions trips, once per
++			 * combination, instead of guessing. */
++			static unsigned int nb;
++
++			if (nb++ < 10)
++				pr_info("m7642: pending blocked qid=%d stopped=%d blocked=%d queued=%u ndesc=%u reset=%d fc=%02x\n",
++					qid, q->stopped, q->blocked, q->queued,
++					q->ndesc, test_bit(MT76_RESET, &phy->state),
++					hdr->frame_control & 0xff);
+ 			ret = -1;
+ 			break;
+ 		}

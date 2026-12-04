@@ -1,0 +1,128 @@
+From c0a7d9834f4a75d5981c524ff504f3abcb11b167 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Fri, 27 Nov 2026 23:06:46 +0800
+Subject: [PATCH 084/189] arm64: m7642: eMMC write works -- wait for the card,
+ then prove it on the medium
+
+The write test now waits (up to 15 s) for mmcblk0p7 to appear.  late_initcall
+runs at 0.88 s but the card is not probed until 2.02 s, so the first version
+opened the device far too early and reported -ENXIO -- which is what made "the
+eMMC write path does not land" look true.
+
+Result, with CONFIG_MSTAR_M7642_PARTITION giving the 26 mboot partitions:
+
+  m7642: wtest: opened 179:7, writing block 63488
+  m7642: wtest: kernel_write -> 4096
+  m7642: wtest: fsync -> 0
+  m7642: wtest: kernel_read -> 4096
+  m7642: wtest: RESULT nw=4096 nr=4096 diff=1        (1 = identical)
+
+and, read back through the *vendor* kernel (so not a page-cache artefact):
+
+  # dd if=/dev/block/by-name/recovery bs=512 skip=63488 count=1
+  40 41 42 43 ... 7f          <- the exact 0x40+(i&0x3f) pattern we wrote
+
+Also drops the temporary WDTEST kref prints and puts the add_disk readout behind
+the m7642_emmc_wtest switch.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ arch/arm64/kernel/m7642-emmc-wtest.c          | 31 ++++++++++++++++---
+ drivers/mmc/core/block.c                      |  2 +-
+ 3 files changed, 29 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index ac2b90d36..d8b651f20 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 m7642_emmc_wtest panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/arch/arm64/kernel/m7642-emmc-wtest.c b/arch/arm64/kernel/m7642-emmc-wtest.c
+index b0cdc7799..e672a51d0 100644
+--- a/arch/arm64/kernel/m7642-emmc-wtest.c
++++ b/arch/arm64/kernel/m7642-emmc-wtest.c
+@@ -27,6 +27,7 @@
+  * and re-flash anyway, so a bad write cannot destroy anything we need.
+  */
+ #include <linux/blkdev.h>
++#include <linux/delay.h>
+ #include <linux/errno.h>
+ #include <linux/fcntl.h>
+ #include <linux/fs.h>
+@@ -36,7 +37,7 @@
+ #include <linux/string.h>
+ #include <linux/uaccess.h>
+ 
+-#define WTEST_PA	0x2308f000UL
++#define WTEST_PA	0x23090000UL
+ #define WTEST_SIZE	0x1000UL
+ #define WTEST_BLOCK	((31UL * 1024 * 1024) / 512)	/* 31 MiB into the slot */
+ #define WTEST_DEV	MKDEV(179, 7)			/* mmcblk0p7 = recovery */
+@@ -47,7 +48,7 @@ static int __init m7642_emmc_wtest(void)
+ 	loff_t pos;
+ 	u8 *buf;
+ 	ssize_t nw = -1, nr = -1, nfy = -1;
+-	int diff = -1, i, err = 0;
++	int diff = -1, i, err = 0, tries_done = 0;
+ 	u64 block = WTEST_BLOCK;
+ 	void __iomem *res;
+ 	const char *p;
+@@ -74,8 +75,28 @@ static int __init m7642_emmc_wtest(void)
+ 		writel(0, res + 0x20);
+ 	}
+ 
+-	f = bdev_file_open_by_dev(WTEST_DEV, BLK_OPEN_READ | BLK_OPEN_WRITE,
+-				  NULL, NULL);
++	/*
++	 * The card is probed asynchronously: at late_initcall time (0.88 s here)
++	 * mmcblk0p7 does not exist yet -- it appears around 2.0 s.  My first
++	 * version opened immediately and "proved" the device was unopenable with
++	 * -ENXIO.  Wait for it instead, up to 15 s.
++	 */
++	{
++		int tries = 0;
++
++		for (;;) {
++			f = bdev_file_open_by_dev(WTEST_DEV,
++						  BLK_OPEN_READ | BLK_OPEN_WRITE,
++						  NULL, NULL);
++			if (!IS_ERR(f))
++				break;
++			if (++tries > 75)	/* 75 * 200 ms = 15 s */
++				break;
++			msleep(200);
++		}
++		pr_info("m7642: wtest: open after %d retries\n", tries);
++		tries_done = tries;
++	}
+ 	if (IS_ERR(f)) {
+ 		err = PTR_ERR(f);
+ 		pr_err("m7642: wtest: open %u:%u failed: %d\n",
+@@ -103,6 +124,8 @@ static int __init m7642_emmc_wtest(void)
+ 				}
+ 		}
+ 	}
++	pr_info("m7642: wtest: RESULT nw=%zd nr=%zd diff=%d (1 = identical, >1 = first bad byte)\n",
++		nw, nr, diff < 0 ? -1 : diff + 1);
+ 	fput(f);
+ 
+ out_record:
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index 312886ead..92fe7ab36 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2582,7 +2582,7 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
+ 	disk_fwnode = mmc_blk_get_partitions_node(parent, subname);
+ 	ret = add_disk_fwnode(md->parent, md->disk, mmc_disk_attr_groups,
+ 			      disk_fwnode);
+-	{
++	if (strstr(saved_command_line, "m7642_emmc_wtest")) {
+ 		struct device *ddev = disk_to_dev(md->disk);
+ 
+ 		pr_info("mmc_blk: %s ret=%d major=%d first_minor=%d minors=%d cap=%llu devt=%u:%u reg=%d class=%px\n",

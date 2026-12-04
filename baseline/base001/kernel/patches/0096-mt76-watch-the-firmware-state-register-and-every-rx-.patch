@@ -1,0 +1,79 @@
+From f6d8f561630a58b79a4ebe5af6a3252ee76f9ecc Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 17:09:49 +0800
+Subject: [PATCH 096/189] mt76: watch the firmware state register and every rx
+ completion
+
+The register read (USB control transfer, so it does not depend on the MCU queue)
+shows MT_CONN_ON_MISC=0x6 at every command that times out: n9_rdy=1 (the same bit
+the firmware download waits for) and fw_state=3.  So the firmware is alive and the
+EP0 path works; what stops is bulk traffic -- 'send ret -110' on the next MCU
+command is a bulk OUT timeout, and RX completions stop at the same moment.
+
+Also logs every rx completion (first 400) with its status: 17 of them, all status
+0, then silence.  Both probes stay in the tree because they cost four lines per
+boot and answer the question that took an afternoon to get wrong.
+---
+ drivers/net/wireless/mediatek/mt76/mcu.c        |  4 ++--
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c | 11 +++++++++++
+ drivers/net/wireless/mediatek/mt76/usb.c        | 10 +++++++---
+ 3 files changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mcu.c b/drivers/net/wireless/mediatek/mt76/mcu.c
+index e70e51ae9..739541b31 100644
+--- a/drivers/net/wireless/mediatek/mt76/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mcu.c
+@@ -91,8 +91,8 @@ int mt76_mcu_skb_send_and_get_msg(struct mt76_dev *dev, struct sk_buff *skb,
+ 	mutex_lock(&dev->mcu.mutex);
+ 
+ 	pr_info("m7642: mcu cmd %#x len %d\n", cmd, skb->len);
+-	if (cmd == 0x32ed) {
+-		pr_info("m7642: ^^ that one never gets an answer; caller chain:\n");
++	if (cmd == 0x32ed || cmd == 0x3eed || cmd == 0x47ed) {
++		pr_info("m7642: cmd %#x caller chain:\n", cmd);
+ 		dump_stack();
+ 	}
+ 	if ((mt76_is_mmio(dev) && atomic_read(&dev->bus_hung)) ||
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 270013c47..1ac8ccdaf 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -75,6 +75,17 @@ void mt7615_mcu_fill_msg(struct mt7615_dev *dev, struct sk_buff *skb,
+ 	seq = ++dev->mt76.mcu.msg_seq & 0xf;
+ 	if (!seq)
+ 		seq = ++dev->mt76.mcu.msg_seq & 0xf;
++	/* Register read (USB control transfer, not an MCU message) right before
++	 * the commands that stop being answered: is the firmware itself gone, or
++	 * is only the MCU queue broken?  N9_RDY is the bit the download waits on. */
++	if (cmd == 0x3eed || cmd == 0x47ed || cmd == 0x46ed || cmd == 0x7ed) {
++		u32 misc = mt76_rr(dev, MT_CONN_ON_MISC);
++
++		pr_info("m7642: cmd %#x pre: MISC=%#x n9_rdy=%u fw_state=%u\n",
++			cmd, misc, !!(misc & MT_TOP_MISC2_FW_N9_RDY),
++			FIELD_GET(MT7663_TOP_MISC2_FW_STATE, misc));
++	}
++
+ 	if (wait_seq)
+ 		*wait_seq = seq;
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index 49ddafe94..695153998 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -580,9 +580,13 @@ static void mt76u_complete_rx(struct urb *urb)
+ 	/* LOCAL BRING-UP AID (m7642): MCU answers stop arriving at ~3.95 s and
+ 	 * nothing is logged.  The four statuses below return silently, so a dead
+ 	 * RX path and a dead firmware look identical.  Say what actually happens. */
+-	if (urb->status != 0)
+-		pr_info("m7642: rx urb status %d len %u\n", urb->status,
+-			urb->actual_length);
++	{
++		static unsigned int n;
++		if (urb->status != 0 || n < 400) {
++			pr_info("m7642: rx urb #%u status %d len %u\n", n++,
++				urb->status, urb->actual_length);
++		}
++	}
+ 	switch (urb->status) {
+ 	case -ECONNRESET:
+ 	case -ESHUTDOWN:

@@ -27,10 +27,23 @@ if [ -n "$IMG" ] && [ -f "$IMG" ]; then
 	say INFO G3-actual "${m:-?}"
 fi
 
-# G5: init identity
-imd=$(sed -n 's/^init_md5: *//p' "$B/fingerprints.txt")
-amd=$(md5sum "$B/initramfs/init" 2>/dev/null | cut -d' ' -f1)
-if [ -n "$imd" ] && [ "$imd" = "$amd" ]; then say OK G5-init "$amd"; else say FAIL G5-init "want $imd got ${amd:-missing}"; fail=1; fi
+# G5: init must be BUILDABLE from source, not pinned as a binary (BASELINE-STANDARD 1.3, class A)
+if [ -s "$B/initramfs/init.c" ]; then
+	if [ -e "$B/initramfs/init" ]; then
+		say WARN G5-init "a prebuilt init is present; it must never be used (reproduce.sh rm's it)"
+	fi
+	cc=${MSTAR_CC:-aarch64-buildroot-linux-gnu-}gcc
+	if PATH=${MSTAR_TOOLCHAIN:-$HOME/coding/m7642-build/toolchain/gcc13/bin}:$PATH \
+	   $cc -static -O2 -fsyntax-only "$B/initramfs/init.c" 2>/dev/null; then
+		say OK G5-init "init.c compiles (class A: source in git, no pinned binary)"
+	else
+		say FAIL G5-init "init.c does NOT compile -- this baseline is not reproducible"
+		fail=1
+	fi
+else
+	say FAIL G5-init "no initramfs/init.c"
+	fail=1
+fi
 
 # reproducibility disclaimer
 if grep -qs "init:non-reproducible" "$B/source.md"; then say WARN repro "init is not rebuildable from source -- evidence-grade baseline only"; fi

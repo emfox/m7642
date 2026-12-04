@@ -1,0 +1,157 @@
+From a2fd698c262ad2fa66544637353ff4f3041c7995 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 00:52:31 +0800
+Subject: [PATCH 160/189] mt76: usb/mt7615 -- precise TX submit/complete
+ counters (m7642_txstat), qidx_alt, quiet TX-done print
+
+m7642_txstat reports the total submits and completions plus every TX queue's
+ep/hw/head/tail/queued, so progress can be measured instead of inferred from
+print-capped messages -- the old 40-print cap was exhausted by association traffic and
+made later completions look like they never happened.
+
+qidx_alt puts MT_LMAC_ALTX0 into the TXWI Q_IDX of data frames (the value management
+uses); measured negative, like force_wcid, force_ep_idx, q0, wtbl_w0_mask=0 and
+sw_crypto.  TX-done now only prints on errors; the counters carry the information.
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 23 +++++++++++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   | 10 +++++++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |  6 +++++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  1 +
+ drivers/net/wireless/mediatek/mt76/usb.c      | 18 +++++++++++----
+ 5 files changed, 52 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 64514bd6d..935f8712b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -332,6 +332,27 @@ static int m7642_wtbl_dump_show(struct seq_file *m, void *v)
+ }
+ DEFINE_SHOW_ATTRIBUTE(m7642_wtbl_dump);
+ 
++extern unsigned long m7642_tx_submit_cnt, m7642_tx_done_cnt;
++
++static int m7642_txstat_show(struct seq_file *m, void *v)
++{
++	struct mt7615_dev *dev = m->private;
++	int i;
++
++	seq_printf(m, "submit %lu done %lu\n", m7642_tx_submit_cnt,
++		   m7642_tx_done_cnt);
++	for (i = 0; i <= MT_TXQ_PSD; i++) {
++		struct mt76_queue *q = dev->mt76.phy.q_tx[i];
++
++		if (!q)
++			continue;
++		seq_printf(m, "q%d ep=%u hw=%u head=%u tail=%u queued=%u\n",
++			   i, q->ep, q->hw_idx, q->head, q->tail, q->queued);
++	}
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(m7642_txstat);
++
+ static int m7642_wtbl_poke_show(struct seq_file *m, void *v)
+ {
+ 	seq_printf(m, "%u %u %#x\n", m7642_poke_log[0], m7642_poke_log[1],
+@@ -707,6 +728,8 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 			    &m7642_wtbl_poke_fops);
+ 	debugfs_create_file("m7642_wtbl_dump", 0400, dir, dev,
+ 			    &m7642_wtbl_dump_fops);
++	debugfs_create_file("m7642_txstat", 0400, dir, dev,
++			    &m7642_txstat_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,
+ 			    &m7642_fw_dump_fops);
+ 	debugfs_create_file("runtime-pm", 0600, dir, dev, &fops_pm);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index 7fb5865ac..1e5d461fd 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -767,7 +767,15 @@ int mt7615_mac_write_txwi(struct mt7615_dev *dev, __le32 *txwi,
+ 		p_fmt = is_mmio ? MT_TX_TYPE_CT : MT_TX_TYPE_SF;
+ 		q_idx = wmm_idx * MT7615_MAX_WMM_SETS +
+ 			mt7615_lmac_mapping(dev, skb_get_queue_mapping(skb));
+-		if (m7642_q0) {
++		if (m7642_qidx_alt) {
++			static bool once;
++
++			q_idx = MT_LMAC_ALTX0;
++			if (!once) {
++				once = true;
++				pr_info("mstar: qidx_alt: data Q_IDX = %#x\n", q_idx);
++			}
++		} else if (m7642_q0) {
+ 			static bool once;
+ 
+ 			q_idx = mt7615_lmac_mapping(dev, skb_get_queue_mapping(skb));
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index a4d1cf37b..6d17ad64f 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -140,6 +140,12 @@ bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+  * the PSD queue) do. */
+ bool m7642_q0;
+ 
++/* put the LMAC queue index of data frames at the ALT queue (16), the one
++ * management frames use and which the firmware services reliably */
++bool m7642_qidx_alt;
++module_param_named(qidx_alt, m7642_qidx_alt, bool, 0644);
++MODULE_PARM_DESC(qidx_alt, "m7642: TXWI Q_IDX = MT_LMAC_ALTX0 for data frames");
++
+ /* use this wlan index for data frames instead of the station's (-1 = off) */
+ int m7642_force_wcid = -1;
+ module_param_named(force_wcid, m7642_force_wcid, int, 0644);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index ae0dc52c7..51421466c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -367,6 +367,7 @@ extern bool m7642_wmm_parms;
+ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+ extern bool m7642_q0;
++extern bool m7642_qidx_alt;
+ extern int m7642_force_wcid;
+ extern bool m7642_retry1;
+ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index cf547dd1b..1e380ee8b 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -1180,6 +1180,11 @@ static void mt76u_tx_status_data(struct work_struct *work)
+  * are different problems.  Capped so this cannot flood the ring. */
+ static int m7642_data_tx_sub, m7642_data_tx_done;
+ 
++/* precise submit/completion counters (exported for the debugfs readout) */
++unsigned long m7642_tx_submit_cnt, m7642_tx_done_cnt;
++EXPORT_SYMBOL_GPL(m7642_tx_submit_cnt);
++EXPORT_SYMBOL_GPL(m7642_tx_done_cnt);
++
+ static void mt76u_complete_tx(struct urb *urb)
+ {
+ 	struct mt76_dev *dev = dev_get_drvdata(&urb->dev->dev);
+@@ -1187,12 +1192,14 @@ static void mt76u_complete_tx(struct urb *urb)
+ 
+ 	if (mt76u_urb_error(urb))
+ 		dev_err(dev->dev, "tx urb failed: %d\n", urb->status);
+-	if (m7642_data_tx_done < 40) {
+-		m7642_data_tx_done++;
+-		pr_info("m7642: tx done status %d len %u\n",
+-			urb->status, urb->actual_length);
+-	}
++	/* Count, do not print every one: the counter is what matters (the old cap of
++	 * 40 prints was consumed by association traffic, which made later completions
++	 * look like they never happened). */
++	if (urb->status)
++		pr_err_ratelimited("m7642: tx done status %d len %u\n",
++				   urb->status, urb->actual_length);
+ 	e->done = true;
++	m7642_tx_done_cnt++;
+ 
+ 	mt76_worker_schedule(&dev->usb.status_worker);
+ }
+@@ -1332,6 +1339,7 @@ static void mt76u_tx_kick(struct mt76_dev *dev, struct mt76_queue *q)
+ 					err);
+ 			break;
+ 		}
++		m7642_tx_submit_cnt++;
+ 		q->first = (q->first + 1) % q->ndesc;
+ 		if (m7642_tx_one)
+ 			break;		/* one in flight; the completion re-kicks */

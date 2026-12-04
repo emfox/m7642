@@ -1,0 +1,10 @@
+# 闸门取值（2026-12-04 19:5x 全流程复现后核实）
+tramp_at: 0x68cc00
+image_size: 0xfb0000
+kimage_md5: NOT-A-GATE  # 同源码两次构建 md5 不同（时间戳/并行顺序/O= 路径）
+init_md5: dec5f6bde427153e9b24ae7c32f3d560
+init_size: 943032
+init_source: initramfs/init.c —— reproduce.sh 现场编译，不许用预编译二进制
+cpio_entries: 42
+cpio_required_dirs: dev proc run sys tmp
+repro_verified: 2026-12-04 19:5x  全新目录 + 189 补丁 + 源码编 init → Debian 13.8, eth0 up

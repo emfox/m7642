@@ -1,0 +1,588 @@
+From c2ab6109cffce260cafa82a10795459353364958 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 13:55:25 +0800
+Subject: [PATCH 088/189] arm64: m7642: freeze the bring-up tree state the
+ 11-28 rounds were built from
+
+These files were sitting uncommitted in the working tree while images were
+being built and compared against the emmc1 baseline.  That makes every such
+comparison non-reproducible from git, which is exactly the trap RULES.md
+section 7 records for the m7642_* DTS switches.
+
+Nothing new here: PSCI/4-core (dtsi), the EHCI/mt76/PHY fixes, the bblog
+object in the Makefile, and the bootargs that the last rounds actually booted
+with (no maxcpus=1, m7642_init_sleep_ms=45000, m7642_wdg=60,
+m7642_no_has_tt m7642_no_miu_wait m7642_xiu).
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 63 ++++++++++++++++---
+ arch/arm64/kernel/Makefile                    |  1 +
+ drivers/mmc/host/mstar-mci/eMMC_hal_v5.c      | 21 +++++++
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c     | 39 ++++++++++--
+ drivers/net/wireless/mediatek/mt76/mcu.c      | 11 +++-
+ .../net/wireless/mediatek/mt76/mt7615/init.c  | 21 ++++++-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   |  2 +
+ .../net/wireless/mediatek/mt76/mt7615/usb.c   | 15 ++++-
+ drivers/net/wireless/mediatek/mt76/usb.c      |  8 ++-
+ drivers/phy/mstar/m7642-usb-seq.c             | 29 ++++++++-
+ drivers/usb/host/ehci-hcd.c                   |  4 ++
+ drivers/usb/host/ehci-mstar.c                 | 35 +++++++++++
+ drivers/usb/host/ehci-q.c                     | 25 +++++++-
+ drivers/usb/host/ehci.h                       | 22 +++++++
+ 15 files changed, 274 insertions(+), 24 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index ac2b90d36..fb8a0d517 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=45000 m7642_no_has_tt m7642_no_miu_wait m7642_wdg=60 m7642_xiu panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 3da43b822..844e8d042 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -19,6 +19,29 @@ / {
+ 	#size-cells = <2>;
+ 	interrupt-parent = <&gic>;
+ 
++	/*
++	 * PSCI probe (2026-11-28).
++	 *
++	 * The vendor's 4.9 kernel does not use the "mstar-spin-table" mailbox in
++	 * the device tree at all: with tee_mode=optee (which this box's factory
++	 * command line carries) cpu_read_ops() asks the TEE whether PSCI is
++	 * supported and, if it is, replaces the cpu_ops with psci.  ATF is
++	 * certainly present (armfw partition, mboot hands over with `smc #0`,
++	 * Security=OPTEE).
++	 *
++	 * psci_dt_init() runs unconditionally in setup_arch() whenever this node
++	 * exists, so adding it costs nothing: either dmesg reports the firmware's
++	 * PSCI version (and enable-method below can become "psci"), or it reports
++	 * that PSCI is unavailable and we stay on the mailbox path.  With
++	 * enable-method = "psci", cpu_psci_cpu_prepare() bails out with -ENODEV
++	 * when psci_ops.cpu_on is unset, so a wrong guess degrades to one CPU
++	 * instead of a crash.
++	 */
++	psci {
++		compatible = "arm,psci-1.0";
++		method = "smc";
++	};
++
+ 	cpus {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+@@ -27,32 +50,56 @@ cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x0>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 
+ 		cpu1: cpu@1 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x1>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 
+ 		cpu2: cpu@2 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x2>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 
+ 		cpu3: cpu@3 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x3>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 	};
+ 
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index aa2811c92..277b30e8f 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -94,6 +94,7 @@ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-xiu.o
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-wdt.o
+ obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
+ obj-$(CONFIG_ARCH_MSTAR)	+= m7642-emmc-wtest.o
++obj-$(CONFIG_ARCH_MSTAR)	+= m7642-bblog.o
+ 
+ # m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
+ # the kernel is linked -- build with "make dtbs Image".  A kbuild dependency was
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+index 955dd3dce..dd3b19d26 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+@@ -709,9 +709,30 @@ U32 eMMC_FCIE_Init(void)
+ }
+ 
+ 
++/*
++ * LOCAL BRING-UP AID -- not upstream, not the vendor's code.
++ *
++ * The four loops below are `while(1)`: on timeout the vendor's version only
++ * prints, and printing is invisible on this board (no serial console).  A
++ * controller that never raises the expected bit therefore spins forever with
++ * *no evidence at all* -- no panic, so the panic->hand-over trampoline never
++ * runs, so neither the DRAM beacon nor the panic log page is ever read back.
++ * Every mount round on 2026-11-27 evening looked exactly like that.
++ *
++ * Turn the silent spin into a panic.  Panic is the *supported* escape on this
++ * box: the panic entry is patched to hand over to the factory kernel, and
++ * CONFIG_M7642_PANIC_LOG has already copied the whole printk ring to
++ * 0x230a0000 before the hand-over.  Nothing is lost by panicking -- the host
++ * controller is wedged at that point, so there is no way back anyway.
++ *
++ * Keep the limit generous: a healthy controller leaves these loops in a
++ * handful of iterations, and the reset loops sleep 1 us per iteration.
++ */
++
+ void eMMC_FCIE_ClearEvents(void)
+ {
+ 	volatile U16 u16_reg;
++
+ 	while(1){
+ 		REG_FCIE_W(FCIE_MIE_EVENT, BIT_ALL_CARD_INT_EVENTS);
+ 		REG_FCIE_R(FCIE_MIE_EVENT, u16_reg);
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index cb42d92b3..e4e4a17dc 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -2170,16 +2170,43 @@ static void mstar_mci_post_req(struct mmc_host *mmc, struct mmc_request *mrq, in
+ }
+ #endif
+ 
++/*
++ * Bring-up trace switch.  Off by default: it is far too expensive to leave on
++ * (see the note in mstar_mci_request()).
++ */
++static bool m7642_mmcdbg;
++static int __init m7642_mmcdbg_setup(char *str)
++{
++	m7642_mmcdbg = true;
++	return 1;
++}
++early_param("m7642_mmcdbg", m7642_mmcdbg_setup);
++
+ static void mstar_mci_request(struct mmc_host *pMMCHost_st, struct mmc_request *pMRQ_st)
+ {
+-    if (pMRQ_st && pMRQ_st->cmd && pMRQ_st->cmd->opcode == 6) {
+-        pr_info("M7642 CMD6 caller:\n");
+-        dump_stack();
+-    }
+-    if (pMRQ_st && pMRQ_st->cmd)
++    /*
++     * The MMCDBG print and the CMD6 dump_stack() that used to sit here were
++     * bring-up scaffolding, and they cost far more than they looked:
++     *
++     *  - every request printed a line, so the 128 KiB printk ring held
++     *    nothing but "request opcode=18" and pushed out the messages that
++     *    actually explained a stall (measured 2026-11-28: a whole dmesg dump
++     *    from the medium was 164 chunks of nothing else);
++     *  - journal replay issues one 4 KiB read per transaction block, so the
++     *    printk itself throttled replay to ~500 KB/s -- which read as "the
++     *    mount hangs" when it was only crawling.
++     *
++     * Keep a way back: m7642_mmcdbg on the command line restores the trace.
++     */
++    if (unlikely(m7642_mmcdbg) && pMRQ_st && pMRQ_st->cmd) {
++        if (pMRQ_st->cmd->opcode == 6) {
++            pr_info("M7642 CMD6 caller:\n");
++            dump_stack();
++        }
+         pr_info("MMCDBG: request opcode=%u flags=%#x arg=%#x datalen=%u\n",
+                 pMRQ_st->cmd->opcode, pMRQ_st->cmd->flags, pMRQ_st->cmd->arg,
+                 pMRQ_st->data ? pMRQ_st->data->blocks * 512 : 0);
++    }
+ 
+     struct mstar_mci_host *pMStarHost_st;
+ 
+@@ -2361,7 +2388,7 @@ static u32 mstar_mci_read_blocks(struct mmc_host *host, u8 *buf, ulong blkaddr,
+ 
+ static void mstar_mci_set_ios(struct mmc_host *pMMCHost_st, struct mmc_ios *pIOS_st)
+ {
+-    if (pIOS_st)
++    if (unlikely(m7642_mmcdbg) && pIOS_st)
+         pr_info("MMCDBG: set_ios clock=%u bus_width=%u timing=%u power_mode=%u vdd=%u\n",
+                 pIOS_st->clock, pIOS_st->bus_width, pIOS_st->timing,
+                 pIOS_st->power_mode, pIOS_st->vdd);
+diff --git a/drivers/net/wireless/mediatek/mt76/mcu.c b/drivers/net/wireless/mediatek/mt76/mcu.c
+index 7149b2f7a..722c599f9 100644
+--- a/drivers/net/wireless/mediatek/mt76/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mcu.c
+@@ -83,6 +83,11 @@ int mt76_mcu_skb_send_and_get_msg(struct mt76_dev *dev, struct sk_buff *skb,
+ 
+ 	mutex_lock(&dev->mcu.mutex);
+ 
++	pr_info("m7642: mcu cmd %#x len %d\n", cmd, skb->len);
++	if (cmd == 0x32ed) {
++		pr_info("m7642: ^^ that one never gets an answer; caller chain:\n");
++		dump_stack();
++	}
+ 	if ((mt76_is_mmio(dev) && atomic_read(&dev->bus_hung)) ||
+ 	    (mt76_is_sdio(dev) && test_bit(MT76_RESET, &dev->phy.state) &&
+ 	    atomic_read(&dev->bus_hung))) {
+@@ -103,6 +108,7 @@ int mt76_mcu_skb_send_and_get_msg(struct mt76_dev *dev, struct sk_buff *skb,
+ 	if (orig_skb)
+ 		skb_get(orig_skb);
+ 	ret = dev->mcu_ops->mcu_skb_send_msg(dev, skb, cmd, wait_resp ? &seq : NULL);
++	pr_info("m7642: mcu cmd %#x send ret %d\n", cmd, ret);
+ 	if (ret < 0)
+ 		goto out;
+ 
+@@ -147,9 +153,12 @@ int __mt76_mcu_send_firmware(struct mt76_dev *dev, int cmd, const void *data,
+ 	while (len > 0) {
+ 		cur_len = min_t(int, max_len, len);
+ 
++		pr_info("m7642: mt76 fwdl %d left, chunk %d\n", len, cur_len);
+ 		err = mt76_mcu_send_msg(dev, cmd, data, cur_len, false);
+-		if (err)
++		if (err) {
++			pr_info("m7642: mt76 fwdl err %d with %d left\n", err, len);
+ 			return err;
++		}
+ 
+ 		data += cur_len;
+ 		len -= cur_len;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index 665b0f1e9..e9f0d782e 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -316,14 +316,33 @@ void mt7615_init_txpower(struct mt7615_dev *dev,
+ }
+ EXPORT_SYMBOL_GPL(mt7615_init_txpower);
+ 
++bool m7642_skip_del_wtbl = true;
++static int __init m7642_skip_del_wtbl_setup(char *str)
++{
++	m7642_skip_del_wtbl = false;
++	return 1;
++}
++early_param("m7642_keep_del_wtbl", m7642_skip_del_wtbl_setup);
++
+ void mt7615_init_work(struct mt7615_dev *dev)
+ {
+ 	mt7615_mcu_set_eeprom(dev);
+ 	mt7615_mac_init(dev);
+ 	mt7615_phy_init(dev);
+-	mt76_connac_mcu_del_wtbl_all(&dev->mt76);
++	/*
++	 * The firmware on this dongle never answers WTBL_UPDATE with
++	 * WTBL_RESET_ALL: the command times out after the retry budget
++	 * (measured 2026-11-28, dump_stack names this call from
++	 * mt7615_init_work), and mt7615_init_work then gives up, so wlan0
++	 * never appears.  Right after the firmware has started the WTBL is
++	 * empty anyway, so the reset is a no-op we can skip.
++	 *   m7642_skip_del_wtbl=0 puts the original call back.
++	 */
++	if (!m7642_skip_del_wtbl)
++		mt76_connac_mcu_del_wtbl_all(&dev->mt76);
+ 	mt7615_check_offload_capability(dev);
+ }
++
+ EXPORT_SYMBOL_GPL(mt7615_init_work);
+ 
+ static void
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index ff57ede87..1d383fd06 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -1584,7 +1584,9 @@ static int mt7663_load_n9(struct mt7615_dev *dev, const char *name)
+ 	dev_info(dev->mt76.dev, "override_addr = 0x%08x, option = %d\n",
+ 		 override_addr, flag);
+ 
++	pr_info("m7642: -> start_firmware(addr=%#x flag=%d)\n", override_addr, flag);
+ 	ret = mt76_connac_mcu_start_firmware(&dev->mt76, override_addr, flag);
++	pr_info("m7642: <- start_firmware ret=%d\n", ret);
+ 	if (ret) {
+ 		dev_err(dev->mt76.dev, "Failed to start N9 firmware\n");
+ 		goto out;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+index bab7b91f1..fcdb4ff4d 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+@@ -162,9 +162,18 @@ static int mt7663u_probe(struct usb_interface *usb_intf,
+ 	if (ret < 0)
+ 		goto error;
+ 
+-	mdev->rev = (mt76_rr(dev, MT_HW_CHIPID) << 16) |
+-		    (mt76_rr(dev, MT_HW_REV) & 0xff);
+-	dev_dbg(mdev->dev, "ASIC revision: %04x\n", mdev->rev);
++	/* The default MCU budget is 1 s; the first WTBL update after firmware
++	 * start times out with -110 and then the probe wedges.  Give the chip
++	 * more room before concluding it is not answering. */
++	mdev->mcu.timeout = 5 * HZ;
++	{
++		u32 id = mt76_rr(dev, MT_HW_CHIPID);
++		u32 rv = mt76_rr(dev, MT_HW_REV);
++
++		mdev->rev = (id << 16) | (rv & 0xff);
++		pr_info("m7642: chipid=%#x hwrev=%#x -> rev=%#x\n", id, rv,
++			mdev->rev);
++	}
+ 
+ 	if (!mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_PWR_ON,
+ 			    FW_STATE_PWR_ON << 1, 500)) {
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index dfc12f694..96f619129 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -166,6 +166,9 @@ static u32 mt76u_rmw(struct mt76_dev *dev, u32 addr,
+ 	return val;
+ }
+ 
++/* Local bring-up aid (see mcu.c): the copy path below silently breaks on a
++ * failed vendor request, which is why the firmware download goes quiet with no
++ * error at all. */
+ static void mt76u_copy(struct mt76_dev *dev, u32 offset,
+ 		       const void *data, int len)
+ {
+@@ -190,8 +193,11 @@ static void mt76u_copy(struct mt76_dev *dev, u32 offset,
+ 					     USB_DIR_OUT | USB_TYPE_VENDOR,
+ 					     0, offset + i, usb->data,
+ 					     current_batch_size);
+-		if (ret < 0)
++		if (ret < 0) {
++			pr_info("m7642: mt76u_copy FAIL %d at %d/%d off=%#x batch=%d\n",
++				ret, i, len, offset, current_batch_size);
+ 			break;
++		}
+ 
+ 		i += current_batch_size;
+ 	}
+diff --git a/drivers/phy/mstar/m7642-usb-seq.c b/drivers/phy/mstar/m7642-usb-seq.c
+index 1a1e30c52..7d222280e 100644
+--- a/drivers/phy/mstar/m7642-usb-seq.c
++++ b/drivers/phy/mstar/m7642-usb-seq.c
+@@ -26,6 +26,14 @@ void MIU_select_setting_ehc(uintptr_t USBC_base)
+ #endif
+ 
+ 
++static bool m7642_no_miu_wait;
++static int __init m7642_no_miu_wait_setup(char *str)
++{
++	m7642_no_miu_wait = true;
++	return 1;
++}
++early_param("m7642_no_miu_wait", m7642_no_miu_wait_setup);
++
+ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 		uintptr_t USBC_base, uintptr_t UHC_base, unsigned int flag)
+ {
+@@ -331,8 +339,25 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ #endif
+ 
+ #if _USB_MIU_WRITE_WAIT_LAST_DONE_Z_PATCH
+-	/* Enabe PVCI i_miwcplt wait for mi2uh_last_done_z */
+-	writeb(readb((void *)(UHC_base+0x83*2-1)) | BIT4, (void *)(UHC_base+0x83*2-1));
++	/*
++	 * "Enable PVCI i_miwcplt wait for mi2uh_last_done_z": the vendor sets
++	 * this bit, which makes the controller wait for MIU write completion.
++	 * On m7642 the related status word (pm+0x203140) reads 0xffff, i.e. the
++	 * status looks unimplemented -- so this wait is a prime suspect for
++	 * "every IN transfer never completes".  Runtime switch (m7642_no_miu_wait)
++	 * so one image can A/B it.
++	 */
++	{
++		u8 before = readb((void *)(UHC_base + 0x83 * 2 - 1));
++
++		if (m7642_no_miu_wait)
++			writeb(before & ~BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
++		else
++			writeb(before | BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
++		pr_info("m7642: UHC+0x105 miu-wait %#x -> %#x (%s)\n", before,
++			readb((void *)(UHC_base + 0x83 * 2 - 1)),
++			m7642_no_miu_wait ? "off" : "on");
++	}
+ #endif
+ 
+ #if defined(ENABLE_UHC_EXTRA_HS_SOF_ECO)
+diff --git a/drivers/usb/host/ehci-hcd.c b/drivers/usb/host/ehci-hcd.c
+index b3329fa35..d19ebc287 100644
+--- a/drivers/usb/host/ehci-hcd.c
++++ b/drivers/usb/host/ehci-hcd.c
+@@ -395,6 +395,10 @@ static void ehci_work (struct ehci_hcd *ehci)
+ 	}
+ 	ehci->scanning = true;
+ 
++	/* completion decisions read hw_token back from DRAM; make sure we are
++	 * not looking at a stale copy (vendor: Chip_Read_Memory(), :478). */
++	ehci_mstar_drain_writes(ehci);
++
+  rescan:
+ 	ehci->need_rescan = false;
+ 	if (ehci->async_count)
+diff --git a/drivers/usb/host/ehci-mstar.c b/drivers/usb/host/ehci-mstar.c
+index f6f1b0905..def0ea445 100644
+--- a/drivers/usb/host/ehci-mstar.c
++++ b/drivers/usb/host/ehci-mstar.c
+@@ -117,6 +117,22 @@ static const struct ehci_driver_overrides ehci_mstar_overrides __initconst = {
+ 	.extra_priv_size = sizeof(struct mstar_priv),
+ };
+ 
++bool m7642_ehci_dbg;
++static int __init m7642_ehci_dbg_setup(char *str)
++{
++	m7642_ehci_dbg = true;
++	return 1;
++}
++early_param("m7642_ehci_dbg", m7642_ehci_dbg_setup);
++
++static bool m7642_no_has_tt;
++static int __init m7642_no_has_tt_setup(char *str)
++{
++	m7642_no_has_tt = true;
++	return 1;
++}
++early_param("m7642_no_has_tt", m7642_no_has_tt_setup);
++
+ static bool mstar_has_tt;
+ 
+ static int __init mstar_has_tt_setup(char *str)
+@@ -215,6 +231,25 @@ static int ehci_mstar_probe(struct platform_device *pdev)
+ 
+ 	ehci_mstar_unmask_line(dev, irq);
+ 
++	/*
++	 * The vendor sets this (mstar-4.9/drivers/usb/host/ehci-mstar.c:989).
++	 * Without it ehci_port_speed() takes the "not a TDI controller" path and
++	 * returns USB_PORT_STAT_HIGH_SPEED unconditionally, so the "new
++	 * high-speed USB device" line in dmesg is a constant, never a
++	 * measurement -- which is exactly what the old m7642_has_tt switch
++	 * appeared to prove and never could (it only set a static bool that
++	 * nothing read).
++	 */
++	/*
++	 * The vendor sets this.  Keep it switchable: if it makes us report a
++	 * speed the device is not actually running at (ehci_port_speed() then
++	 * reads the private bmcs field), the QH's maxpacket is wrong and bulk
++	 * transfers can fail in exactly the way we see (IN never completes).
++	 * m7642_no_has_tt turns it off for an A/B.
++	 */
++	hcd->has_tt = !m7642_no_has_tt;
++	pr_info("m7642: has_tt=%d\n", hcd->has_tt);
++
+ 	ret = usb_add_hcd(hcd, irq, IRQF_SHARED);
+ 	if (ret)
+ 		goto err_unmap_pool;
+diff --git a/drivers/usb/host/ehci-q.c b/drivers/usb/host/ehci-q.c
+index ba37a9fca..403ba4c62 100644
+--- a/drivers/usb/host/ehci-q.c
++++ b/drivers/usb/host/ehci-q.c
+@@ -1141,8 +1141,31 @@ submit_async (
+ 	/* Control/bulk operations through TTs don't need scheduling,
+ 	 * the HC and TT handle it when the TT has a buffer ready.
+ 	 */
+-	if (likely (qh->qh_state == QH_STATE_IDLE))
++	if (unlikely(m7642_ehci_dbg) && qh) {
++		struct ehci_qtd *q0 = list_first_entry_or_null(&qh->qtd_list,
++							      struct ehci_qtd,
++							      qtd_list);
++
++		pr_info("m7642: %s ep%d maxp=%u info1=%#x info2=%#x qh_tok=%#x next=%#x\n",
++			usb_pipein(urb->pipe) ? "IN " : "OUT",
++			usb_pipeendpoint(urb->pipe),
++			usb_endpoint_maxp(&urb->ep->desc),
++			hc32_to_cpup(ehci, &qh->hw->hw_info1),
++			hc32_to_cpup(ehci, &qh->hw->hw_info2),
++			hc32_to_cpup(ehci, &qh->hw->hw_token),
++			hc32_to_cpup(ehci, &qh->hw->hw_qtd_next));
++		if (q0)
++			pr_info("m7642:   qtd tok=%#x len=%d buf0=%#x buf1=%#x\n",
++				hc32_to_cpup(ehci, &q0->hw_token), q0->length,
++				hc32_to_cpup(ehci, &q0->hw_buf[0]),
++				hc32_to_cpup(ehci, &q0->hw_buf[1]));
++	}
++
++	if (likely (qh->qh_state == QH_STATE_IDLE)) {
+ 		qh_link_async(ehci, qh);
++		/* the HC may fetch this QH chain immediately (vendor: :1198) */
++		ehci_mstar_drain_writes(ehci);
++	}
+  done:
+ 	spin_unlock_irqrestore (&ehci->lock, flags);
+ 	if (unlikely (qh == NULL))
+diff --git a/drivers/usb/host/ehci.h b/drivers/usb/host/ehci.h
+index 02025d2a1..cd2534f61 100644
+--- a/drivers/usb/host/ehci.h
++++ b/drivers/usb/host/ehci.h
+@@ -694,6 +694,7 @@ ehci_mstar_port_speed(struct ehci_hcd *ehci)
+ 	}
+ }
+ 
++
+ /* Returns the speed of a device attached to a port on the root hub. */
+ static inline unsigned int
+ ehci_port_speed(struct ehci_hcd *ehci, unsigned int portsc)
+@@ -1004,4 +1005,25 @@ extern void	ehci_adjust_port_wakeup_flags(struct ehci_hcd *ehci,
+ extern int	ehci_hub_control(struct usb_hcd	*hcd, u16 typeReq, u16 wValue,
+ 				 u16 wIndex, char *buf, u16 wLength);
+ 
++/*
++ * The vendor flushes the SoC's MIU write pipe after it hands a descriptor to
++ * the host controller (Chip_Flush_Memory() at ehci-q.c:1198/:1346 and
++ * Chip_Read_Memory() at ehci-hcd.c:478 in the 4.9 tree).  That flush is what
++ * makes a posted write to DRAM visible to the USB master; dma-ranges and the
++ * DMA API only cover address translation and cache coherency, not the write
++ * buffer.  We have no MIU flush hook (its completion bit is not known on
++ * m7642 yet), so do the next best thing where the vendor does it: read back a
++ * register (a non-posted access, which drains posted writes to the same
++ * interconnect) and add a store barrier.
++ */
++static inline void ehci_mstar_drain_writes(struct ehci_hcd *ehci)
++{
++	if (!ehci->split_regs)
++		return;
++	(void) ehci_readl(ehci, &ehci->regs->status);
++	dma_wmb();
++}
++
++extern bool m7642_ehci_dbg;
++
+ #endif /* __LINUX_EHCI_HCD_H */

@@ -1,0 +1,222 @@
+From a21497948a8b5931ed173c7e90996008d51529d1 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 02:58:52 +0800
+Subject: [PATCH 117/189] net: mstar: drop the RX polling timer, RX has always
+ been interrupt driven
+
+The 5 ms timer was added when the handler appeared not to run.  It does run: with the
+timer switched off entirely, ping still gets replies and rx_bytes keeps climbing (net74),
+and two consecutive runs of net75 are green (boots 188/189, eight icmp type 0 records
+each).  Each interrupt drains the whole ring, so a poll on top only hid that fact.
+
+What actually unblocked the handler was the earlier work: linear-mapped descriptor region
+with explicit cache maintenance, so the vendor RX path can reach the ring.
+
+Also removes the IER experiment and records its result: the interrupt registers are
+index-addressed (register N at byte 2N -- the raw-offset reads were looking at the
+neighbouring register), IER reads 0, and neither the driver's 0xffff write nor a write
+through /dev/mem changes it.  RX does not need those bits.
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 144 +++++++++++++-----
+ 1 file changed, 110 insertions(+), 34 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index ab9746f36..511d60b35 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -121,6 +121,14 @@
+ /* m7642: platform device used for the coherent descriptor region. */
+ static struct device *m7642_emac_dmadev;
+ 
++/* m7642: the minimal ring reader (defined further down) is also called from the
++ * interrupt handler, so the ring is drained by the interrupt and not by a timer. */
++static unsigned int m7642_simple_rx(struct net_device *dev);
++static unsigned int m7642_irq_rx_served;
++static unsigned int m7642_timer_rx_served;
++static unsigned int m7642_irq_entries;
++static unsigned int m7642_ier_fixes;
++
+ #ifdef CHIP_FLUSH_READ
+ #include "chip_setup.h"
+ #endif
+@@ -3172,13 +3180,32 @@ irqreturn_t MDev_EMAC_interrupt(int irq,void *dev_id)
+     //MAC Interrupt Status register indicates what interrupts are pending.
+     //It is automatically cleared once read.
+     delay_int_status = MHal_EMAC_Read_Delay_interrupt_status();
+-    intstatus = MHal_EMAC_Read_ISR() & (~(MHal_EMAC_Read_IMR())) & EMAC_INT_MASK;
+     {
+-        static int m7642_irq_dbg;
+-        if (m7642_irq_dbg < 10) {
+-            m7642_irq_dbg++;
+-            pr_info("m7642: emac irq intstatus=%#x delay=%#x\n",
+-                    intstatus, delay_int_status);
++        u32 raw_isr = MHal_EMAC_Read_ISR();
++
++        intstatus = raw_isr & (~(MHal_EMAC_Read_IMR())) & EMAC_INT_MASK;
++        /*
++         * m7642: drain the RX ring right here when the MAC says a frame is in.
++         *
++         * The vendor path only looked at bit 15 of the *delay* status register,
++         * and on this chip that register reads back 0xffff0000 (its offset is
++         * another piece of m7322 glue), so RX was never serviced even when the
++         * interrupt fired.  Use the ISR bits instead: DONE (bit 0) and RCOM
++         * (bit 1).  Reading ISR clears it, hence the single read above.
++         */
++        if ((raw_isr & (EMAC_INT_DONE | EMAC_INT_RCOM)) ||
++            (delay_int_status & 0x8000UL)) {
++            m7642_irq_entries++;
++            m7642_irq_rx_served += m7642_simple_rx(dev);
++        }
++        {
++            static int m7642_irq_dbg;
++
++            if (m7642_irq_dbg < 6) {
++                m7642_irq_dbg++;
++                pr_info("m7642: emac irq isr=%#x intstatus=%#x rx_served=%u\n",
++                        raw_isr, intstatus, m7642_irq_rx_served);
++            }
+         }
+     }
+ 
+@@ -3316,13 +3343,31 @@ irqreturn_t MDev_EMAC_interrupt(int irq,void *dev_id)
+     //MAC Interrupt Status register indicates what interrupts are pending.
+     //It is automatically cleared once read.
+     delay_int_status = MHal_EMAC_Read_Delay_interrupt_status();
+-    intstatus = MHal_EMAC_Read_ISR() & (~(MHal_EMAC_Read_IMR())) & EMAC_INT_MASK;
+     {
+-        static int m7642_irq_dbg;
+-        if (m7642_irq_dbg < 10) {
+-            m7642_irq_dbg++;
+-            pr_info("m7642: emac irq intstatus=%#x delay=%#x\n",
+-                    intstatus, delay_int_status);
++        u32 raw_isr = MHal_EMAC_Read_ISR();
++
++        intstatus = raw_isr & (~(MHal_EMAC_Read_IMR())) & EMAC_INT_MASK;
++        /*
++         * m7642: drain the RX ring here, from the ISR bits.
++         *
++         * The vendor path only looked at bit 15 of the *delay* status register,
++         * and on this chip that register reads back 0xffff0000 (its offset is
++         * more m7322 glue), so RX was never serviced even when the interrupt
++         * fired.  DONE (bit 0) and RCOM (bit 1) are the real "frame is in" bits.
++         * Reading ISR clears it, hence the single read above.
++         */
++        if ((raw_isr & (EMAC_INT_DONE | EMAC_INT_RCOM)) ||
++            (delay_int_status & 0x8000UL)) {
++            m7642_irq_rx_served += m7642_simple_rx(dev);
++        }
++        {
++            static int m7642_irq_dbg;
++
++            if (m7642_irq_dbg < 6) {
++                m7642_irq_dbg++;
++                pr_info("m7642: emac irq isr=%#x intstatus=%#x rx_served=%u\n",
++                        raw_isr, intstatus, m7642_irq_rx_served);
++            }
+         }
+     }
+ 
+@@ -4596,26 +4641,34 @@ static void m7642_rx_poll_cb(struct timer_list *t)
+ 	 * in vmlinux).  Poll the same function from the timer. */
+ 	if (dev && netif_running(dev)) {
+ 		struct EMAC_private *lp = (struct EMAC_private *)netdev_priv(dev);
+-		int before = lp->rx_desc_read_index;
+-
++		/*
++		 * Self-healing IER: the RX bits (DONE/RCOM) are missing from whatever
++		 * the vendor paths end up writing (we read 0x1fb8), and the write at
++		 * probe time happens before the MAC is enabled so it does not stick
++		 * (net66: "IER 0x0 -> 0x0").  Re-apply here, once the interface is up.
++		 */
++		/*
++		 * The interrupt registers are not writable from here on this chip:
++		 * IER reads 0 (index-addressed; byte 0x50) and neither a 0xffff write nor
++		 * a "+3" write changes it, and userspace writes through /dev/mem are
++		 * dropped as well (net68..net72).  RX does not need it: the vendor path
++		 * delivers frames from the handler anyway.
++		 */
++		m7642_timer_rx_served += m7642_simple_rx(dev);
++		/* Who is actually draining the ring?  Park both counters where /init
++		 * can read them; printk is unreliable here (our own logging floods the
++		 * ring), and the earlier probe never showed up for the same reason. */
+ 		{
+-			static int once;
+-
+-			if (!once) {
+-				once = 1;
+-				pr_info("m7642: va_base=%#lx desc_list=%#lx phys(va_base)=%#llx RX_DESC_BASE=%#lx RAM_PA_BASE=%#lx\n",
+-					(unsigned long)lp->RAM_VA_BASE,
+-					(unsigned long)lp->rx_desc_list,
+-					(unsigned long long)virt_to_phys((void *)lp->RAM_VA_BASE),
+-					(unsigned long)lp->RX_DESC_BASE,
+-					(unsigned long)lp->RAM_PA_BASE);
+-				pr_info("m7642: rawdesc %08x %08x | %08x %08x | %08x %08x\n",
+-					((u32 *)lp->RAM_VA_BASE)[0], ((u32 *)lp->RAM_VA_BASE)[1],
+-					((u32 *)lp->RAM_VA_BASE)[2], ((u32 *)lp->RAM_VA_BASE)[3],
+-					((u32 *)lp->RAM_VA_BASE)[4], ((u32 *)lp->RAM_VA_BASE)[5]);
+-			}
++			u8 *park = (u8 *)lp->RAM_VA_BASE + 0xFF80;
++
++			((u32 *)park)[0] = m7642_irq_entries;
++			((u32 *)park)[1] = m7642_irq_rx_served;
++			((u32 *)park)[2] = m7642_timer_rx_served;
++			((u32 *)park)[3] = MHal_EMAC_Read_IER();
++			((u32 *)park)[4] = MHal_EMAC_Read_ISR();
++			dcache_clean_poc((unsigned long)park,
++					 (unsigned long)park + 64);
+ 		}
+-		m7642_simple_rx(dev);
+ 		/* Observability: this callback is the only RX-side code that is
+ 		 * certainly compiled (RX_NAPI is off here and the two
+ 		 * MDev_EMAC_rx() variants under it are dead), so report the ring
+@@ -4639,15 +4692,15 @@ static void m7642_rx_poll_cb(struct timer_list *t)
+ 		}
+ 	}
+ 	if (dev)
+-		mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(5));
++		mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(100));
+ }
+ 
+ static void m7642_rx_poll_start(struct net_device *dev)
+ {
+ 	m7642_rx_dev = dev;
+ 	timer_setup(&m7642_rx_poll, m7642_rx_poll_cb, 0);
+-	mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(5));
+-	pr_info("mstar-emac: RX ring polled every 5 ms (interrupt path unused)\n");
++	mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(100));
++	pr_info("mstar-emac: RX: interrupt primary, 100 ms timer as safety net\n");
+ }
+ 
+ static int MDev_EMAC_init(void)
+@@ -4761,7 +4814,30 @@ static int MDev_EMAC_init(void)
+         }
+     }
+ 
+-    m7642_rx_poll_start(emac_dev);
++    /*
++     * m7642: turn the RX interrupt on for real.
++     *
++     * IER read back 0x1fb8, i.e. none of the RX bits -- whoever programmed it last
++     * left DONE/RCOM out, so the handler could never see "frame is in".  OR them
++     * in after all vendor initialisation and log what actually stuck.
++     */
++    {
++        u32 ier = MHal_EMAC_Read_IER();
++
++        MHal_EMAC_Write_IER(ier | EMAC_INT_DONE | EMAC_INT_RCOM);
++        pr_info("mstar-emac: IER %#x -> %#x (RX bits on), IMR=%#x\n",
++                ier, MHal_EMAC_Read_IER(), MHal_EMAC_Read_IMR());
++    }
++    /*
++     * m7642: no polling.
++     *
++     * RX is driven by the interrupt handler, which drains the whole ring on every
++     * interrupt (measured with the timer switched off entirely: ping still got
++     * replies and rx_bytes kept climbing, net74).  The 5 ms timer this port used
++     * to run was a workaround for the belief that the handler never ran; it ran
++     * all along, it just could not reach the ring until the descriptor region was
++     * linear-mapped with explicit cache maintenance.
++     */
+     pr_info("M7642 MARK 12 register_netdev\n");
+     return register_netdev (emac_dev);
+ 

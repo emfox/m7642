@@ -1,0 +1,53 @@
+From 64634004d7c7d51bf7c7183616adcb5bfba7033e Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 16:24:03 +0800
+Subject: [PATCH 066/189] phy: mstar m7642 usb2: dump clkgen and the port-3
+ windows for a same-page comparison
+
+With the sequence running, our kernel now reads (through the RIU mapping) clkgen 0x1f201000
+identically to the vendor kernel - so clocks are not the difference - while the port-3 window
+returns 13 0 0 2800 where the vendor reads 10 100 1 0.  CAPLENGTH is read-only, so two different
+values at the same physical address mean we are not reading the same register file: either our
+own writes moved the window's decode, or there is an alias.
+---
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c | 20 +++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+index 326802789..abf26ac4a 100644
+--- a/drivers/phy/mstar/phy-mstar-m7642-usb2.c
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -87,7 +87,7 @@ struct m7642_usb2_phy {
+ /* Set to 1 to boot with the PHY sequence disabled; lets us tell a hang in the
+  * vendor power-on sequence apart from a hang in the EHCI controller probe.
+  * Settable as a module parameter so it can be flipped without a rebuild. */
+-static bool m7642_skip_seq = true;	/* control: do not touch the sequence at all */
++static bool m7642_skip_seq = false;
+ /* Run the sequence from probe(), for tests where no consumer (EHCI) is
+  * enabled - a PHY's .init() is only called by its consumer. */
+ static bool m7642_run_at_probe = false;
+@@ -222,6 +222,24 @@ static int m7642_usb2_phy_init(struct phy *phy)
+ 		 m7642_ehci_rd(p->utmi, 0x00), m7642_ehci_rd(p->usbc, 0x00),
+ 		 p->bc ? m7642_ehci_rd(p->bc, 0x00) : 0);
+ 	dev_info(&phy->dev, "m7642 usb2 phy init: sequence done + BC off\n");
++	if (m7642_riu) {
++		/* Same pages the vendor kernel was measured on, so the two can be diffed:
++		 * clkgen 0x1f201000 (16 dwords) and the port-3 windows raw. */
++		int i;
++
++		for (i = 0; i < 16; i += 4)
++			dev_info(&phy->dev, "clkgen +%02x: %08x %08x %08x %08x\n", i * 4,
++				 readl(m7642_riu + 0x201000 + i * 4),
++				 readl(m7642_riu + 0x201000 + i * 4 + 4),
++				 readl(m7642_riu + 0x201000 + i * 4 + 8),
++				 readl(m7642_riu + 0x201000 + i * 4 + 12));
++		dev_info(&phy->dev, "port3 raw: uhc=%08x %08x %08x %08x\n",
++			 readl(m7642_riu + 0x222600), readl(m7642_riu + 0x222604),
++			 readl(m7642_riu + 0x222608), readl(m7642_riu + 0x22260c));
++		dev_info(&phy->dev, "port3 raw: usbc=%08x utmi=%08x bc=%08x\n",
++			 readl(m7642_riu + 0x222400), readl(m7642_riu + 0x222900),
++			 readl(m7642_riu + 0x222000));
++	}
+ 	return 0;
+ }
+ 

@@ -1,0 +1,42 @@
+From 0d4699e0b54ff3fc229b2a517d03af0c8b4707cf Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Fri, 27 Nov 2026 22:52:36 +0800
+Subject: [PATCH 083/189] mmc: m7642: print what add_disk_fwnode actually did
+ (bring-up aid)
+
+One line per disk so the registration state is never guessed again:
+
+  mmc_blk: mmcblk0 ret=0 major=179 first_minor=0 minors=8 cap=61071360 devt=179:0 reg=1 class=...
+
+Measured: registration is complete and correct (device_is_registered=1, right
+dev_t, right capacity, valid block class).  Yet open() of 179:7 still returns
+-ENXIO from both userspace and bdev_file_open_by_dev() in the kernel, and
+/proc/partitions reads zero bytes because disk_seqf_start() finds no device.
+So the remaining fault is in the open path (mmc_blk_open's kref/md lookup) or in
+bdev_map registration -- not in disk creation.  See
+Documentation/mstar/m7642/static/I-emmc-4.9-vs-7.3.md.
+---
+ drivers/mmc/core/block.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index e760d13ee..312886ead 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2582,6 +2582,16 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
+ 	disk_fwnode = mmc_blk_get_partitions_node(parent, subname);
+ 	ret = add_disk_fwnode(md->parent, md->disk, mmc_disk_attr_groups,
+ 			      disk_fwnode);
++	{
++		struct device *ddev = disk_to_dev(md->disk);
++
++		pr_info("mmc_blk: %s ret=%d major=%d first_minor=%d minors=%d cap=%llu devt=%u:%u reg=%d class=%px\n",
++			md->disk->disk_name, ret, md->disk->major,
++			md->disk->first_minor, md->disk->minors,
++			(unsigned long long)get_capacity(md->disk),
++			MAJOR(ddev->devt), MINOR(ddev->devt),
++			device_is_registered(ddev), (void *)ddev->class);
++	}
+ 	if (ret)
+ 		goto err_put_disk;
+ 	return md;
