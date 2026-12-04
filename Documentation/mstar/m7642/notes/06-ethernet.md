@@ -729,3 +729,39 @@ ping: 3 transmitted, 0 received
 2. **DT `fixed-link`** ✓ —— 绕过读不出能力位的 PHY ✓（MDIO 读 PHY 寄存器返回 0 ✗）
    ⟹ `phy_attach_direct` 不再 -EINVAL ✓ ⟹ `up` 成功 ✓
    **注意**：`fixed-link` 必须放在节点**属性之后**（DTC 要求"Properties must precede subnodes"✓）
+
+## 2026-12-05 03:3x：寄存器全部走 XIU16 后 —— RX 有反应了，但 `halt tx timed out`
+
+### 改动
+
+按厂方 `REG_ADDR_BASE = REG_ADDR_BASE_XIU16` 的事实，把 `m7642_readl`/`m7642_writel`
+改成**所有偏移都走 XIU16**（之前只有 ≥0x100 走 ✓，低偏移走 `bp->regs` ✗）。
+
+### 结果
+
+```
+RX: 0 bytes / 0 packets, **19 errors**     ← 之前恒为 0 errors ✓ 现在有反应了 ✓
+TX: 586 bytes / 7 packets, 0 errors, 6 dropped
+eth0: configuring for fixed/rgmii-id link mode
+eth0: Link is Up - 100Mbps/Full - flow control off
+eth0: BUG: halt tx timed out               ← 新增 ✗
+```
+
+**⟹ 寄存器访问现在真的生效了** ✓（RX error 计数从 0 变成 19 ✓，说明读到的不是常量 0 ✓）
+**⟹ ⟹ 但 `halt tx timed out`** ✗ —— MAC 的 TX halt 位（`NCR.THALT`）清不掉 ✓
+
+### 目标达成度
+
+| 目标判据 | 状态 |
+|---|---|
+| macb probe | ✅ |
+| netdev 出现 | ✅ |
+| **up** | ✅ `up rc=0`、`Link is Up - 100Mbps/Full` ✓ |
+| **ping 通** | ❌ RX 收不到 ✓ |
+
+### 下一步
+
+`halt tx timed out` + RX errors 都指向**MAC 的 TX/RX 数据通路还没真正配置好** ✓：
+- `NCR.THALT` 清不掉 ⟹ 可能 `NCR` 的写没落到硬件（或需要 `MPE`/`TE` 顺序）✓
+- RX errors 19 ⟹ RX 环有活动但描述符/长度不对 ✓
+- 厂方 `MDev_EMAC_open()` 里的 TX/RX 使能序列（`REG_ETH_BUFF`、`DMASHDL`、`TBQP/RBQP` 顺序）需要逐条对照 ✓
