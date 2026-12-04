@@ -52,6 +52,8 @@
 | R5 产物只出现在 `m7642-work/<ws>/out/` | `build.sh` / `image.sh` |
 | R6 每次构建都把用到的 config、initramfs 清单、`.ko` 清单写进 `.meta` | `build.sh` |
 | R7 一次只改一个变量；变更必须写进 `ws.conf`，不许"顺手改" | 人 + `build.sh` 记录 |
+| **R8 每一步都必须证明自己的结果** | `build.sh` 的 `need_file` / `need_newer` / `need_grep` 断言 |
+| **R9 工作区里的 `init` 必须由本工作区的 `init.c` 编译** | `build.sh` 先 `rm init` 再编，`check` 复查 `init -nt init.c` |
 
 ---
 
@@ -139,3 +141,21 @@ tools/host/ws.sh rm wifi-macb          # 删工作区（基线不动）
 - 结论（人工填 `verdict.txt`）
 
 **没有 `runs/` 记录的结论，不算结论。**
+
+---
+
+## 5. 为什么要有 R8/R9（2026-12-04 事故）
+
+`ws.sh build` 一开始**根本不编译 `init.c`** ✗ —— 它直接用归档里的预编译 `init` ✓。
+于是我改了好几次 `init.c`（挂载标志、tmpfs）✓，**镜像里跑的一直是旧二进制** ✗，
+而且**没有任何一步报错** ✗。整个下午的几轮"改了没效果"，根因就是这一条 ✓。
+
+同时归档里的 `init.c` 自己也有两处错 ✗（多余的 `}` 让 `main()` 提前结束 ✓、
+第二处挂载写成 `rw` 而其上方注释写着 ro ✓），**从来没被编译过，所以从来没人发现** ✓。
+
+现在 `ws.sh` 的做法：
+
+- 每个产物都用 `need_file`（存在且非空 ✓）、`need_newer`（比源码新 ✓）、`need_grep` 断言 ✓
+- `init` 编译前先 `rm` ✓，编完必须比 `init.c` 新 ✓，编不过直接 `die` 并打印前 20 行错误 ✓
+- `.meta` 里记一行 `init: init.c (md5 -> md5)` 或 `PREBUILT (...)` ✓
+- `ws.sh check <ws>` 可以随时复查 ✓，发现 `init` 是预编译的会打 **WARN** ✓

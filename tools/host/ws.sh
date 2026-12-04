@@ -13,8 +13,25 @@ CC=${MSTAR_CC:-aarch64-buildroot-linux-gnu-}
 TOOLCHAIN=${MSTAR_TOOLCHAIN:-$HOME/coding/m7642-build/toolchain/gcc13/bin}
 export PATH=$TOOLCHAIN:$PATH
 
-die() { echo "ws: $*" >&2; exit 1; }
+die() { echo "ws: FAIL: $*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
+ok()  { printf '   ok: %s\n' "$*"; }
+
+# Every step must prove its own outcome.  A step that "ran" but produced nothing used to pass
+# silently -- which is exactly how the workspace's init was never compiled from init.c and every
+# edit to that source went unnoticed (measured 2026-12-04).
+need_file() {   # need_file <path> <what>
+	[ -s "$1" ] || die "$2 missing or empty: $1"
+	ok "$2: $(stat -c%s "$1") bytes"
+}
+need_newer() {  # need_newer <artifact> <source> <what>
+	[ "$1" -nt "$2" ] || die "$3 is older than its source ($1 vs $2) -- it was not rebuilt"
+	ok "$3 rebuilt from $(basename "$2")"
+}
+need_grep() {   # need_grep <file> <pattern> <what>
+	grep -q "$2" "$1" || die "$3: $1 does not contain '$2'"
+	ok "$3"
+}
 
 wsdir() { echo "$WORK/$1"; }
 need_ws() { [ -d "$(wsdir "$1")" ] || die "no such workspace: $1 (see: ws.sh list)"; }
@@ -137,10 +154,16 @@ build)
 	# changed in init.c and the image still carried the archive's prebuilt init).
 	say "[3/5] initramfs"
 	if [ -f "$d/initramfs/init.c" ]; then
+		rm -f "$d/initramfs/init"
 		${MSTAR_CC:-aarch64-buildroot-linux-gnu-}gcc -static -O2 -o "$d/initramfs/init" \
 			"$d/initramfs/init.c" > "$d/logs/init.log" 2>&1 \
-			|| die "compiling initramfs/init.c failed (see logs/init.log)"
-		say "      init rebuilt from init.c ($(stat -c%s "$d/initramfs/init") bytes)"
+			|| { tail -20 "$d/logs/init.log"; die "compiling initramfs/init.c failed (see logs/init.log)"; }
+		need_file "$d/initramfs/init" "init (from init.c)"
+		need_newer "$d/initramfs/init" "$d/initramfs/init.c" "init"
+		INIT_SOURCE="init.c ($(md5sum "$d/initramfs/init.c" | cut -c1-12) -> init $(md5sum "$d/initramfs/init" | cut -c1-12))"
+	else
+		INIT_SOURCE="PREBUILT (no init.c in the workspace -- this is not reproducible)"
+		need_file "$d/initramfs/init" "init (prebuilt)"
 	fi
 	rm -f "$d"/build/usr/initramfs_data.o "$d"/build/usr/initramfs_data.cpio \
 	      "$d"/build/usr/.initramfs_data.cpio.cmd
@@ -150,6 +173,27 @@ build)
 	say "[4/5] Image (relinked so the new initramfs is embedded)"
 	make -C "$SRC" O="$d/build" ARCH=arm64 CROSS_COMPILE="$CC" -j"$(nproc)" Image \
 		> "$d/logs/image.log" 2>&1 || die "Image build failed (see logs/image.log)"
+
+	say "[5/5] assertions"
+	need_file "$d/build/arch/arm64/boot/Image" "Image"
+	need_file "$d/build/System.map" "System.map"
+	python3 - "$d/build/arch/arm64/boot/Image" <<'PYIMG' || die "Image is not a bare arm64 Image"
+import sys
+d = open(sys.argv[1], 'rb').read(64)
+assert len(d) == 64 and d[56:60] == b'ARM\x64', "no ARM\\x64 magic at offset 56"
+PYIMG
+	ok "Image has the arm64 magic"
+	[ -d "$d/initramfs/dev" ] && [ -d "$d/initramfs/proc" ] && [ -d "$d/initramfs/sys" ] \
+		&& [ -d "$d/initramfs/run" ] && [ -d "$d/initramfs/tmp" ] \
+		|| die "initramfs is missing one of dev/proc/sys/run/tmp (the box will not boot)"
+	ok "initramfs has the five required directories"
+	nmod=$(find "$d/initramfs" -name '*.ko' | wc -l)
+	if grep -qx 'CONFIG_MODULES=y' "$d/build/.config"; then
+		[ "$nmod" -gt 0 ] || ok "CONFIG_MODULES=y but no .ko in the initramfs (fine only if nothing is =m)"
+	else
+		[ "$nmod" -eq 0 ] || die "$nmod .ko present but CONFIG_MODULES is off"
+	fi
+	ok "modules in initramfs: $nmod"
 
 	say "[5/5] meta"
 	{
@@ -162,9 +206,59 @@ build)
 		echo "modules   : $(find "$d/initramfs" -name '*.ko' | xargs -r -n1 basename | sort | tr '\n' ' ')"
 		echo "image_size: $(python3 -c "import struct;print(hex(struct.unpack_from('<Q',open('$d/build/arch/arm64/boot/Image','rb').read(),16)[0]))")"
 		echo "kimage    : md5 $(md5sum "$d/build/arch/arm64/boot/Image" | cut -d' ' -f1)"
+		echo "init      : $INIT_SOURCE"
 		echo "built     : $(date -Is)"
 	} > "$d/out/$ws.meta"
 	cat "$d/out/$ws.meta"
+	;;
+
+check)
+	ws=${1:?usage: ws.sh check <ws>}; need_ws "$ws"; d=$(wsdir "$ws"); tag=$(base_of "$ws")
+	bad=0
+	pass() { printf '   ok   %s\n' "$1"; }
+	fail() { printf '   FAIL %s\n' "$1"; bad=1; }
+	warn() { printf '   WARN %s\n' "$1"; }
+
+	[ -s "$d/config.used" ] && pass "config.used" || fail "config.used missing"
+	[ -s "$d/build/.config" ] && pass "build/.config" || fail "build/.config missing"
+	img="$d/build/arch/arm64/boot/Image"
+	if [ -s "$img" ]; then
+		pass "Image ($(stat -c%s "$img") bytes)"
+		if [ "$(dd if="$img" bs=1 skip=56 count=4 2>/dev/null)" = "ARMd" ]; then
+			pass "arm64 magic"
+		else
+			fail "arm64 magic missing"
+		fi
+	else
+		fail "Image missing"
+	fi
+	[ -s "$d/build/System.map" ] && pass "System.map" || fail "System.map missing"
+	miss=""
+	for x in dev proc sys run tmp; do [ -d "$d/initramfs/$x" ] || miss="$miss $x"; done
+	if [ -z "$miss" ]; then pass "five initramfs directories"; else fail "initramfs missing:$miss"; fi
+
+	if [ -f "$d/initramfs/init.c" ]; then
+		if [ "$d/initramfs/init" -nt "$d/initramfs/init.c" ]; then
+			pass "init newer than init.c (rebuilt from source)"
+		else
+			fail "init OLDER than init.c -- the source was never compiled in"
+		fi
+		ref="$REPO/baseline/$tag/initramfs/init"
+		if [ -f "$ref" ]; then
+			a=$(md5sum < "$d/initramfs/init" | cut -d' ' -f1)
+			b=$(md5sum < "$ref" | cut -d' ' -f1)
+			if [ "$a" = "$b" ]; then
+				warn "init is byte-identical to the archive's pinned binary"
+			else
+				pass "init differs from the archive binary (this workspace's source was used)"
+			fi
+		fi
+	else
+		warn "no init.c: init is pinned, workspace not reproducible"
+	fi
+	[ -s "$d/out/$ws.meta" ] && pass "meta" || fail "meta missing"
+	[ "$bad" = 0 ] || die "workspace $ws failed its own checks"
+	ok "workspace $ws is consistent"
 	;;
 
 image)
