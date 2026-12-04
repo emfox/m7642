@@ -1,0 +1,179 @@
+From 73f7435ebd5761108a2a7a5d1c9edf0366130a8e Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 1 Dec 2026 05:09:58 +0800
+Subject: [PATCH 147/189] mt76: bring-up switches for the post-download MCU
+ stall
+
+Measured sequence on this box, in order: the firmware dumps "Wifi ASSERT:
+../wifi/custom/feature/...:528 EMI Wakup Fail (i=10..." one second after the
+n9 download, and from then on only download-level commands are answered.
+
+  * PROTECT_CTRL (0x3eed) is sent by mt7615/init.c during start and stalls the
+    sequence for the full 20 s MCU timeout; skipping it (skip_protection) only
+    moves the stall to the next command (0x7ed, PM_STATE_CTRL).
+  * So the MCU is not really up: the commands that do answer are the patch
+    semaphore / init-download ones, i.e. ROM/patch level.
+
+Also: log every MCU send with its caller through a noinline wrapper.  Inside
+the inlined mt76_mcu_send_msg(), __builtin_return_address(0) names the caller's
+caller, which is why "who sends 0x3eed" survived three attempts -- three
+senders exist and only one fires during init.
+
+Next suspect: the vendor powers the WiFi function on with a vendor control
+request (HAL_WIFI_FUNC_POWER_ON, wvalue 0 / windex 1) that we never send; a
+chip whose function is not powered up would explain a firmware that cannot
+wake its own external memory.
+---
+ drivers/net/wireless/mediatek/mt76/mt76.h     | 15 +++++++-
+ .../net/wireless/mediatek/mt76/mt7615/init.c  |  6 +++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |  8 +++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 36 ++++++++++++++++---
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  1 +
+ 5 files changed, 60 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76.h b/drivers/net/wireless/mediatek/mt76/mt76.h
+index 0f7186977..2718f9598 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76.h
++++ b/drivers/net/wireless/mediatek/mt76/mt76.h
+@@ -1946,11 +1946,24 @@ mt76_mcu_send_firmware(struct mt76_dev *dev, int cmd, const void *data,
+ 	return __mt76_mcu_send_firmware(dev, cmd, data, len, max_len);
+ }
+ 
++/* m7642 bring-up: noinline wrapper so __builtin_return_address(0) names the
++ * real sender.  Inside an inlined helper it returns the *caller's* caller, which
++ * is why "who sends 0x3eed" was unanswerable (three senders exist, one of them
++ * fires during firmware init and stalls it for the full 20 s MCU timeout). */
++static noinline int __m7642_mcu_send_msg(struct mt76_dev *dev, int cmd,
++					 const void *data, int len,
++					 bool wait_resp)
++{
++	pr_info("m7642: mcu send cmd=%#x from %pS\n", cmd,
++		__builtin_return_address(0));
++	return mt76_mcu_send_and_get_msg(dev, cmd, data, len, wait_resp, NULL);
++}
++
+ static inline int
+ mt76_mcu_send_msg(struct mt76_dev *dev, int cmd, const void *data, int len,
+ 		  bool wait_resp)
+ {
+-	return mt76_mcu_send_and_get_msg(dev, cmd, data, len, wait_resp, NULL);
++	return __m7642_mcu_send_msg(dev, cmd, data, len, wait_resp);
+ }
+ 
+ static inline int
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index a4277a106..41b270f15 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -150,7 +150,11 @@ mt7615_mac_init(struct mt7615_dev *dev)
+ 		 MT_TMAC_CTCR0_INS_DDLMT_VHT_SMPDU_EN |
+ 		 MT_TMAC_CTCR0_INS_DDLMT_EN);
+ 
+-	mt76_connac_mcu_set_rts_thresh(&dev->mt76, 0x92b, 0);
++	/* This is the sender that matters: the MCU stops answering right after it
++	 * (cmd 0x3eed, ext_id 0x3e = PROTECT_CTRL, and the 20 s timeout then stalls
++	 * the rest of the start sequence).  Same bring-up switch as the others. */
++	if (!m7642_skip_protection)
++		mt76_connac_mcu_set_rts_thresh(&dev->mt76, 0x92b, 0);
+ 	mt7615_mac_set_scs(&dev->phy, true);
+ 
+ 	mt76_rmw(dev, MT_AGG_SCR, MT_AGG_SCR_NLNAV_MID_PTEC_DIS,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 744b5c7ac..819a8d6e7 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -931,6 +931,14 @@ static int mt7615_set_rts_threshold(struct ieee80211_hw *hw, int radio_idx,
+ 	struct mt7615_phy *phy = mt7615_hw_phy(hw);
+ 	int err, band = phy != &dev->phy;
+ 
++	/* Same MCU command as mt7615_mcu_set_protection() (EXT 0xed / 0x3e), and
++	 * mac80211 calls this during interface start -- which is where the MCU went
++	 * silent (seq 8, 2026-12-01).  Same switch. */
++	if (m7642_skip_protection) {
++		pr_info("m7642: skip_protection: rts_threshold suppressed\n");
++		return 0;
++	}
++
+ 	mt7615_mutex_acquire(dev);
+ 	err = mt76_connac_mcu_set_rts_thresh(&dev->mt76, val, band);
+ 	mt7615_mutex_release(dev);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 87d87723b..431d25b88 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -86,6 +86,9 @@ void mt7615_mcu_fill_msg(struct mt7615_dev *dev, struct sk_buff *skb,
+ 	/* Register read (USB control transfer, not an MCU message) right before
+ 	 * the commands that stop being answered: is the firmware itself gone, or
+ 	 * is only the MCU queue broken?  N9_RDY is the bit the download waits on. */
++	/* Every command, not just the suspicious ones: eight lines per start, and
++	 * without them "who sent 0x3eed" is guesswork (three senders exist). */
++	pr_info("m7642: mcu send cmd=%#x seq=%u\n", cmd, seq);
+ 	if (cmd == 0x3eed || cmd == 0x47ed || cmd == 0x46ed || cmd == 0x7ed) {
+ 		u32 misc = mt76_rr(dev, MT_CONN_ON_MISC);
+ 
+@@ -610,10 +613,22 @@ void mt7615_mcu_rx_event(struct mt7615_dev *dev, struct sk_buff *skb)
+ 		u8 e = rxd->eid;
+ 
+ 		if (e == MCU_EVENT_COREDUMP) {
+-			pr_err("m7642: FW COREDUMP #%u here: ext_eid=%u seq=%u len=%u skb_len=%u head=%*phN\n",
+-			       ++cores, rxd->ext_eid, rxd->seq,
+-			       le16_to_cpu(rxd->len), skb->len,
+-			       min_t(unsigned int, skb->len, 32), skb->data);
++			/* Thousands of 155-byte fragments per dump, and the ring holds
++			 * only a second or two of them, so print the START of every
++			 * burst (that is where a firmware crash header lives) plus one
++			 * line every 200 fragments; nothing else. */
++			static unsigned long last;
++			static unsigned int n;
++			bool start = !last || time_after(jiffies, last + HZ / 5);
++
++			cores++;
++			n = start ? 1 : n + 1;
++			if (start || n <= 40 || n % 400 == 0)
++				pr_err("m7642: FWDUMP %s n=%u total=%u len=%u ext_eid=%u head=%*phN\n",
++				       start ? "START" : "cont", n, cores,
++				       skb->len, rxd->ext_eid,
++				       min_t(unsigned int, skb->len, 48), skb->data);
++			last = jiffies;
+ 		} else if (seen[e] < 8) {
+ 			pr_info("m7642: mcu evt eid=%u ext_eid=%u seq=%u len=%u skb_len=%u\n",
+ 				rxd->eid, rxd->ext_eid, rxd->seq,
+@@ -2757,6 +2772,14 @@ int mt7615_mcu_set_roc(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+ 				 &req, sizeof(req), false);
+ }
+ 
++/* m7642 bring-up switch: the firmware starts dumping core exactly when this
++ * command goes out (cmd 0x3eed = EXT 0xed / ext_id 0x3e, measured 2026-12-01:
++ * "pre: MISC=0x6 n9_rdy=1 fw_state=3" and then no answer, ever).  Skipping it
++ * tells us whether the command is the trigger or just the first casualty. */
++bool m7642_skip_protection;
++module_param_named(skip_protection, m7642_skip_protection, bool, 0644);
++MODULE_PARM_DESC(skip_protection, "m7642: do not send MCU_EXT_CMD(PROTECT_CTRL)");
++
+ int mt7615_mcu_set_protection(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+ 			      u8 ht_mode, bool use_cts_prot)
+ {
+@@ -2779,6 +2802,11 @@ int mt7615_mcu_set_protection(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+ 		.band = phy != &dev->phy,
+ 	};
+ 
++	if (m7642_skip_protection) {
++		pr_info("m7642: skip_protection: set_protection suppressed\n");
++		return 0;
++	}
++
+ 	switch (ht_mode & IEEE80211_HT_OP_MODE_PROTECTION) {
+ 	case IEEE80211_HT_OP_MODE_PROTECTION_NONMEMBER:
+ 	case IEEE80211_HT_OP_MODE_PROTECTION_NONHT_MIXED:
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 391928405..70ede6cc9 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -351,6 +351,7 @@ mt7615_ext_phy(struct mt7615_dev *dev)
+ 
+ extern struct ieee80211_rate mt7615_rates[12];
+ extern const struct ieee80211_ops mt7615_ops;
++extern bool m7642_skip_protection;
+ extern const u32 mt7615e_reg_map[__MT_BASE_MAX];
+ extern const u32 mt7663e_reg_map[__MT_BASE_MAX];
+ extern const u32 mt7663_usb_sdio_reg_map[__MT_BASE_MAX];

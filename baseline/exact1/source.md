@@ -1,0 +1,17 @@
+# exact1 的源码来源
+
+| 项 | 值 |
+|---|---|
+| 内核起点 | `988117cc1` —— `Linux 7.3.5`（gregkh stable，kernel.org 可获取） |
+| 分支 | `5g-attempts` |
+| 提交数 | 189（`kernel/patches/0001..0189`，`git am` 顺序即文件名顺序） |
+| 配置 | `kernel/config.raw`（人写）→ `olddefconfig` → `kernel/config.used`（实际构建） |
+| initramfs | `initramfs/` 整棵树（48 条目，含 `init`/`busybox`/`wpa_supplicant`/固件） |
+| DTS | `dts/`（`.dtb` 由 `make dtbs` 派生，不入库） |
+| 交接脚本 | 仓库 `probes/handoff/`（`mk-multi.sh` 现场从 `System.map` 算偏移） |
+
+## 已知例外
+
+`initramfs/init`（943032 字节，md5 `eae713ad638b`）**暂时无法由 `init.c` 重建**：
+`m7642/initramfs/init.c` 编出来是 md5 `01df1a35580c`。按 `BASELINE-STANDARD.md` §1.3，
+本基线标记为 `init:non-reproducible`，属于"证据级基线"。

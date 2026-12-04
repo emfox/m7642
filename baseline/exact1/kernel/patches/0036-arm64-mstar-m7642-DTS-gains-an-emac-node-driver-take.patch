@@ -1,0 +1,66 @@
+From b55871d0d5a03a30cccaa4d17ee9129a2dcf0d9b Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 18:58:34 +0800
+Subject: [PATCH 036/189] arm64: mstar: m7642 DTS gains an emac node; driver
+ takes its IRQ from DT
+
+- arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts: emac node with
+  compatible = mstar-emac and interrupts = <GIC_SPI 9 ...> (SPI 9 from the
+  factory DTB; the register window is hardcoded in the vendor driver just as
+  in the factory DTB, which also has no reg property)
+- mdrv_emac_v3.c: platform_get_irq() in probe, because the vendor uses the
+  hardcoded MAC_IRQ = E_IRQ_EMAC which is meaningless on a DT platform
+
+First hardware run: the kernel dies before init finishes its 8 s sleep, i.e.
+earlier than the known 15-20 s death -- the emac probe most likely hangs on
+register access (EMAC clocks probably not enabled).
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 12 ++++++++++++
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c  | 13 +++++++++++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index a8da139ee..fc215bbc7 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -117,4 +117,16 @@ framebuffer: framebuffer@2d100000 {
+ 			no-map;
+ 		};
+ 	};
++
++	/* MStar/MTK EMAC ethernet.  The register window is hardcoded in the
++	 * vendor driver (RIU 0x1F204000 / XIU32 0x1F3A4200 relative to the
++	 * mstar_pm_base mapping), so only the IRQ needs to be described here.
++	 * SPI 9 = emac, SPI 105 = emac management (from the factory DTB).
++	 */
++	emac: ethernet@1f204000 {
++		compatible = "mstar-emac";
++		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
++		status = "okay";
++	};
++
+ };
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 443bc5784..f2ade2097 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -4600,6 +4600,19 @@ static int mstar_emac_drv_probe(struct platform_device *pdev)
+     if(!retval)
+     {
+         pdev->dev.platform_data=emac_dev;
++        /* m7642: on a DT platform the IRQ number is allocated dynamically, so
++         * the vendor-hardcoded MAC_IRQ is useless -- take it from the node. */
++        {
++            int irq = platform_get_irq(pdev, 0);
++
++            if (irq > 0) {
++                emac_dev->irq = irq;
++                pr_info("mstar-emac: using irq %d from DT\n", irq);
++            } else {
++                pr_warn("mstar-emac: no irq in DT, keeping vendor value %d\n",
++                        (int)MAC_IRQ);
++            }
++        }
+     }
+     return retval;
+ }

@@ -1,0 +1,8 @@
+tag: exact1
+date: 2026-12-04
+purpose: 第一份从源码重建并能进 Debian 的基线（含真实 initramfs）
+boot: boots
+kernel_base: 988117cc1 (Linux 7.3.5)
+kernel_branch: 5g-attempts
+kernel_head: f99eb73ef
+commits: 189

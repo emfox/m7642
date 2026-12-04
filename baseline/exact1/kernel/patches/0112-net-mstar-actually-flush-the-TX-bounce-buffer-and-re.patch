@@ -1,0 +1,389 @@
+From 77dbcd9c2926e197d807073233bca19f30afc976 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 00:31:48 +0800
+Subject: [PATCH 112/189] net: mstar: actually flush the TX bounce buffer, and
+ report the RX ring state
+
+* mstar_emac_shim.h: Chip_Flush_Memory_Range() was an empty stub.  The vendor driver
+  memcpy()s every frame into a bounce buffer and hands the MAC its bus address, so
+  without the cache write-back the MAC reads stale DRAM: TX counters climbed, nothing
+  reached the wire, and the LAN never learned our MAC.  Implement it with
+  dcache_clean_poc() and pass the real range from the three arm64 call sites.
+* the RX poll report now counts EMAC_DESC_DONE descriptors and prints the first
+  length, which is what exposed the mapping mismatch (driver sees 0/32 while /dev/mem
+  sees 21..32 on the same physical page).
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 242 +++++++++++++++++-
+ .../net/ethernet/mstar/emac/mstar_emac_shim.h |  18 +-
+ 2 files changed, 246 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index ae1d85c11..140ba6d09 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -117,6 +117,9 @@
+ #include "mdrv_emac_v3.h"
+ #include "mdrv_system_st.h"
+ 
++/* m7642: platform device used for the coherent descriptor region. */
++static struct device *m7642_emac_dmadev;
++
+ #ifdef CHIP_FLUSH_READ
+ #include "chip_setup.h"
+ #endif
+@@ -1205,7 +1208,9 @@ static int MDev_EMAC_BGsend(struct net_device* dev, phys_addr_t addr, int len )
+         Chip_Flush_Memory_Range(0, 0xFFFFFFFFUL);
+     }
+     #elif defined(CONFIG_ARM) || defined(CONFIG_ARM64)
+-        Chip_Flush_Memory_Range(0, 0xFFFFFFFFUL);
++        /* clean the bounce buffer we just filled, by VA (the vendor flushed the
++         * whole cache here; the range form is what actually matters) */
++        Chip_Flush_Memory_Range((unsigned long)skb_addr, (unsigned long)len);
+     #else
+         //#ERROR
+     #endif
+@@ -1888,7 +1893,9 @@ static int MDev_EMAC_tx (struct sk_buff *skb, struct net_device *dev)
+         Chip_Flush_Memory_Range(0, 0xFFFFFFFFUL);
+     }
+     #elif defined(CONFIG_ARM) || defined(CONFIG_ARM64)
+-        Chip_Flush_Memory_Range(0, 0xFFFFFFFFUL);
++        /* clean the bounce buffer we just filled, by VA (the vendor flushed the
++         * whole cache here; the range form is what actually matters) */
++        Chip_Flush_Memory_Range((unsigned long)skb_addr, (unsigned long)skb->len);
+     #else
+         #ERROR
+     #endif
+@@ -2185,7 +2192,9 @@ static int MDev_EMAC_tx (struct sk_buff *skb, struct net_device *dev)
+         Chip_Flush_Memory_Range(0, 0xFFFFFFFFUL);
+     }
+     #elif defined(CONFIG_ARM) || defined(CONFIG_ARM64)
+-        Chip_Flush_Memory_Range(0, 0xFFFFFFFFUL);
++        /* clean the bounce buffer we just filled, by VA (the vendor flushed the
++         * whole cache here; the range form is what actually matters) */
++        Chip_Flush_Memory_Range((unsigned long)skb_addr, (unsigned long)skb->len);
+     #else
+         #ERROR
+     #endif
+@@ -3040,6 +3049,14 @@ static int MDev_EMAC_RX_napi_poll(struct napi_struct *napi, int budget)
+     struct EMAC_private  *LocPtr = container_of(napi, struct EMAC_private, napi_rx);
+     struct net_device *dev = LocPtr->dev;
+     int work_done = 0;
++    {
++        static int m7642_poll_dbg;
++        if (m7642_poll_dbg < 10) {
++            m7642_poll_dbg++;
++            pr_info("m7642: napi poll enter budget=%d read_idx=%d\n",
++                    budget, LocPtr->rx_desc_read_index);
++        }
++    }
+     unsigned long flags;
+ 
+     spin_lock(&LocPtr->rx_lock);
+@@ -3139,6 +3156,14 @@ irqreturn_t MDev_EMAC_interrupt(int irq,void *dev_id)
+     //It is automatically cleared once read.
+     delay_int_status = MHal_EMAC_Read_Delay_interrupt_status();
+     intstatus = MHal_EMAC_Read_ISR() & (~(MHal_EMAC_Read_IMR())) & EMAC_INT_MASK;
++    {
++        static int m7642_irq_dbg;
++        if (m7642_irq_dbg < 10) {
++            m7642_irq_dbg++;
++            pr_info("m7642: emac irq intstatus=%#x delay=%#x\n",
++                    intstatus, delay_int_status);
++        }
++    }
+ 
+ #ifndef RX_ZERO_COPY
+     wp = MHal_EMAC_Read_Network_config_register2() & 0x00100000UL;
+@@ -3275,6 +3300,14 @@ irqreturn_t MDev_EMAC_interrupt(int irq,void *dev_id)
+     //It is automatically cleared once read.
+     delay_int_status = MHal_EMAC_Read_Delay_interrupt_status();
+     intstatus = MHal_EMAC_Read_ISR() & (~(MHal_EMAC_Read_IMR())) & EMAC_INT_MASK;
++    {
++        static int m7642_irq_dbg;
++        if (m7642_irq_dbg < 10) {
++            m7642_irq_dbg++;
++            pr_info("m7642: emac irq intstatus=%#x delay=%#x\n",
++                    intstatus, delay_int_status);
++        }
++    }
+ 
+ #ifndef RX_ZERO_COPY
+     wp = MHal_EMAC_Read_Network_config_register2() & 0x00100000UL;
+@@ -3609,17 +3642,41 @@ static phys_addr_t MDev_EMAC_MemInit(struct net_device *dev)
+      * API).  This SoC has no IOMMU in the path, so a contiguous page allocation
+      * with virt_to_phys() gives the same thing the vendor's carve-out did.
+      */
++    /*
++     * This region must be *coherent*: the MAC DMAs descriptor updates (DONE bit,
++     * length) and frame data into it, and the driver reads them back.  The vendor
++     * mapped their carve-out with ioremap_wc(), i.e. uncached.  Our first attempt
++     * used cached pages and RX broke exactly as that predicts: /dev/mem (uncached)
++     * showed sensible descriptors (addr 0x01100901) while the driver read stale
++     * cache lines (0x6e2a3eb5) and reported RBNA forever (net28).
++     */
+     {
+-	    unsigned long va = __get_free_pages(GFP_KERNEL | GFP_DMA32,
+-						get_order(M7642_EMAC_ALLORAM_SIZE));
+-
+-	    if (!va) {
+-		    pr_err("mstar-emac: no memory for the descriptor region\n");
+-		    return -ENOMEM;
++	    struct device *dma_dev = m7642_emac_dmadev ? m7642_emac_dmadev : &dev->dev;
++	    dma_addr_t dma_pa = 0;
++	    void *va;
++
++	    dma_set_mask_and_coherent(dma_dev, DMA_BIT_MASK(32));
++	    va = dma_alloc_coherent(dma_dev, M7642_EMAC_ALLORAM_SIZE, &dma_pa,
++				    GFP_KERNEL);
++	    if (va) {
++		    alloRAM_VA_BASE = (phys_addr_t *)va;
++		    alloRAM_PA_BASE = (phys_addr_t)dma_pa;
++		    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
++		    pr_info("mstar-emac: coherent descriptor region %pa (%u KiB)\n",
++			    &dma_pa, (unsigned)(M7642_EMAC_ALLORAM_SIZE / 1024));
++	    } else {
++		    unsigned long va2 = __get_free_pages(GFP_KERNEL | GFP_DMA32,
++							 get_order(M7642_EMAC_ALLORAM_SIZE));
++
++		    if (!va2) {
++			    pr_err("mstar-emac: no memory for the descriptor region\n");
++			    return -ENOMEM;
++		    }
++		    pr_warn("mstar-emac: coherent alloc failed, using cached pages (RX will read stale descriptors)\n");
++		    alloRAM_VA_BASE = (phys_addr_t *)va2;
++		    alloRAM_PA_BASE = virt_to_phys((void *)va2);
++		    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
+ 	    }
+-	    alloRAM_VA_BASE = (phys_addr_t *)va;
+-	    alloRAM_PA_BASE = virt_to_phys((void *)va);
+-	    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
+     }
+ 
+     EMAC_DBG("alloRAM_VA_BASE = 0x%zx alloRAM_PA_BASE= 0x%zx  alloRAM_SIZE= 0x%zx\n", (size_t)alloRAM_VA_BASE, (size_t)alloRAM_PA_BASE, (size_t)alloRAM_SIZE);
+@@ -3676,7 +3733,10 @@ static phys_addr_t MDev_EMAC_MemInit(struct net_device *dev)
+ #endif
+ 
+ #ifdef RX_DESC_MODE
+-    LocPtr->rx_desc_list = (struct rx_descriptor *)(LocPtr->RX_DESC_BASE + LocPtr->RAM_VA_PA_OFFSET);
++    /* m7642: use the coherent mapping, not RX_DESC_BASE + RAM_VA_PA_OFFSET (that
++     * is the cached linear-map alias of the same page and it never sees the MAC's
++     * descriptor writes on this non-coherent SoC). */
++    LocPtr->rx_desc_list = (struct rx_descriptor *)LocPtr->RAM_VA_BASE;
+ #endif
+ 
+ #ifdef TX_DESC_MODE
+@@ -4335,6 +4395,160 @@ __setup("macaddr=", macaddr_auto_config_setup);
+ static int m7642_emac_dt_irq;
+ static struct device_node *m7642_emac_np;
+ 
++
++/*
++ * m7642: drain the RX ring from a timer instead of the MAC interrupt.
++ *
++ * The MAC is provably filling descriptors (net17/18: DONE bits set, plausible
++ * lengths) but the interrupt path never reaches the CPU on this board: with ISR
++ * 0x110, IER 0x1fb8, IMR 0 and the MStar INTC's SPI 9 unmasked, the handler still
++ * never runs (net24).  The ring would fill and stay full.  Polling the ring every
++ * few milliseconds through the driver's own NAPI costs nothing at TV traffic levels
++ * and makes the port usable while the interrupt routing is still being worked out.
++ */
++static struct timer_list m7642_rx_poll;
++static struct net_device *m7642_rx_dev;
++static unsigned int m7642_poll_tick;
++
++
++/*
++ * m7642: minimal RX ring reader.
++ *
++ * The vendor path keeps its own read/free indices and a list of zero-copy skbs;
++ * on this board the MAC fills descriptors but the read index never advances
++ * (net28: read_idx 1->1 with a garbage descriptor, net29 with a coherent region:
++ * read_idx 0->0 while 18..32 of 32 descriptors carry DONE).  Rather than chase
++ * that bookkeeping, scan the whole ring: every descriptor with EMAC_DESC_DONE
++ * holds a complete frame at a buffer we know the address of, so copy it, hand it
++ * to the stack, and give the descriptor straight back to the MAC.
++ *
++ * Descriptors: PA 0x21100000, 32 * 8 bytes.  Buffers: 0x21100100 + i * 0x800.
++ * EMAC_DESC_DONE = bit 0 of .addr, EMAC_DESC_WRAP = bit 1 (last descriptor).
++ */
++static unsigned int m7642_simple_rx(struct net_device *dev)
++{
++	struct EMAC_private *lp = (struct EMAC_private *)netdev_priv(dev);
++	/* Use the *coherent* mapping.  The driver's own rx_desc_list is computed as
++	 * RX_DESC_BASE + RAM_VA_PA_OFFSET, i.e. the cached linear-map view of the same
++	 * physical page, and on this SoC (non-coherent DMA) that view stays stale --
++	 * which is why /dev/mem saw DONE descriptors while the driver read
++	 * "addr=0x1100100 size=0" (net30).  RAM_VA_BASE is the address
++	 * dma_alloc_coherent() returned, so descriptors and buffers both go through
++	 * the uncached mapping. */
++	/* Measured with /dev/mem (net34): the MAC writes its descriptors at
++	 * RAM_PA_BASE + 0x100, not at RAM_PA_BASE where RBQP points, and the area at
++	 * RAM_PA_BASE holds only "addr=1, size=<status>" leftovers.  Read the ring
++	 * where the MAC actually writes it, and give it buffers far away from that
++	 * (offset 0x10000) so descriptor updates and frame data cannot overlap. */
++	/* Ring at the base (that is what RBQP was programmed with), buffers moved a
++	 * long way off so descriptor writes and frame data cannot collide. */
++	struct rx_descriptor *d = (struct rx_descriptor *)lp->RAM_VA_BASE;
++	u8 *buf = (u8 *)lp->RAM_VA_BASE + 0x10000;
++	unsigned int got = 0;
++	int i;
++
++	if (!d || !buf)
++		return 0;
++
++	for (i = 0; i < RX_DESC_NUMBER; i++) {
++		u32 a, sz, len;
++		struct sk_buff *skb;
++
++		a = d[i].addr;
++		sz = d[i].size;
++		if (!(a & EMAC_DESC_DONE))
++			continue;
++		len = sz & 0x7ffUL;		/* includes FCS */
++		if (len < 20 || len > 1600) {
++			/* not a real frame: give it back and move on */
++		} else {
++			len -= 4;		/* strip FCS */
++			skb = netdev_alloc_skb_ip_align(dev, len);
++			if (skb) {
++				memcpy(skb_put(skb, len),
++				       buf + RX_BUFF_ENTRY_SIZE * i, len);
++				skb->protocol = eth_type_trans(skb, dev);
++				netif_rx(skb);
++				lp->stats.rx_packets++;
++				lp->stats.rx_bytes += len;
++				got++;
++			}
++		}
++		/* hand the descriptor back exactly as the vendor init writes it */
++		a = lp->RX_BUFFER_BASE - MIU0_BUS_BASE + 0x10000 +
++		    RX_BUFF_ENTRY_SIZE * i;
++		if (i == RX_DESC_NUMBER - 1)
++			a |= EMAC_DESC_WRAP;
++		d[i].addr = a;
++		d[i].size = 0;
++	}
++
++	return got;
++}
++
++static void m7642_rx_poll_cb(struct timer_list *t)
++{
++	struct net_device *dev = m7642_rx_dev;
++
++	/* No NAPI here: RX_NAPI only exists when CONFIG_EMAC_RX_NAPI is defined and
++	 * this build does not define it, so the interrupt handler calls
++	 * MDev_EMAC_rx(dev) directly (that is also why the napi poll never showed up
++	 * in vmlinux).  Poll the same function from the timer. */
++	if (dev && netif_running(dev)) {
++		struct EMAC_private *lp = (struct EMAC_private *)netdev_priv(dev);
++		int before = lp->rx_desc_read_index;
++
++		{
++			static int once;
++
++			if (!once) {
++				once = 1;
++				pr_info("m7642: va_base=%#lx desc_list=%#lx phys(va_base)=%#llx RX_DESC_BASE=%#lx RAM_PA_BASE=%#lx\n",
++					(unsigned long)lp->RAM_VA_BASE,
++					(unsigned long)lp->rx_desc_list,
++					(unsigned long long)virt_to_phys((void *)lp->RAM_VA_BASE),
++					(unsigned long)lp->RX_DESC_BASE,
++					(unsigned long)lp->RAM_PA_BASE);
++				pr_info("m7642: rawdesc %08x %08x | %08x %08x | %08x %08x\n",
++					((u32 *)lp->RAM_VA_BASE)[0], ((u32 *)lp->RAM_VA_BASE)[1],
++					((u32 *)lp->RAM_VA_BASE)[2], ((u32 *)lp->RAM_VA_BASE)[3],
++					((u32 *)lp->RAM_VA_BASE)[4], ((u32 *)lp->RAM_VA_BASE)[5]);
++			}
++		}
++		m7642_simple_rx(dev);
++		/* Observability: this callback is the only RX-side code that is
++		 * certainly compiled (RX_NAPI is off here and the two
++		 * MDev_EMAC_rx() variants under it are dead), so report the ring
++		 * from here: did the read index move, and what does the head
++		 * descriptor look like. */
++		if ((m7642_poll_tick++ % 200) == 0) {
++			struct rx_descriptor *rd = (struct rx_descriptor *)lp->RAM_VA_BASE;
++			unsigned int n = 0, len0 = 0;
++			int k;
++
++			for (k = 0; k < 32; k++)
++				if (rd && (rd[k].addr & EMAC_DESC_DONE)) {
++					n++;
++					if (!len0)
++						len0 = rd[k].size & 0x7ffUL;
++				}
++			pr_info("m7642: poll done=%u/32 len0=%u rx_b=%lu desc0=%#x/%#x\n",
++				n, len0, (unsigned long)lp->stats.rx_bytes,
++				rd ? rd[0].addr : 0, rd ? rd[0].size : 0);
++		}
++	}
++	if (dev)
++		mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(5));
++}
++
++static void m7642_rx_poll_start(struct net_device *dev)
++{
++	m7642_rx_dev = dev;
++	timer_setup(&m7642_rx_poll, m7642_rx_poll_cb, 0);
++	mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(5));
++	pr_info("mstar-emac: RX ring polled every 5 ms (interrupt path unused)\n");
++}
++
+ static int MDev_EMAC_init(void)
+ {
+     struct EMAC_private *LocPtr;
+@@ -4446,6 +4660,7 @@ static int MDev_EMAC_init(void)
+         }
+     }
+ 
++    m7642_rx_poll_start(emac_dev);
+     pr_info("M7642 MARK 12 register_netdev\n");
+     return register_netdev (emac_dev);
+ 
+@@ -4703,6 +4918,7 @@ static int mstar_emac_drv_probe(struct platform_device *pdev)
+ 		int dt_irq = platform_get_irq(pdev, 0);
+ 
+ 		m7642_emac_np = pdev->dev.of_node;
++		m7642_emac_dmadev = &pdev->dev;
+ 		m7642_emac_unmask_intc(pdev->dev.of_node);
+ 		if (dt_irq > 0) {
+ 			m7642_emac_dt_irq = dt_irq;
+diff --git a/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h b/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
+index 3d6684ad4..d85c682c4 100644
+--- a/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
++++ b/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
+@@ -11,6 +11,8 @@
+ #ifndef __MSTAR_EMAC_SHIM_H
+ #define __MSTAR_EMAC_SHIM_H
+ 
++#include <asm/cacheflush.h>
++
+ /* Vendor configuration items the driver expects from its Kconfig. */
+ #define CONFIG_EMAC_RX_DESC_NUMBER	32	/* mhal_emac_v3.h:163, vendor default */
+ #define CONFIG_EMAC_TX_DESC_NUMBER	32
+@@ -22,9 +24,23 @@
+  * Vendor cache helpers.  The 4.9 tree provides these in arch/arm64; mainline
+  * does not.  Signature must match the declaration in chip_setup.h.
+  */
++/*
++ * m7642: this is NOT a no-op.  The vendor driver memcpy()s each frame into a
++ * bounce buffer and then hands the MAC its bus address, relying on this call to
++ * write the CPU cache back so the MAC's DMA reads real data.  On the vendor tree
++ * the arm64 branch flushes the whole cache.  With the stub in place TX queued and
++ * counted frames but nothing arrived on the wire: the host's neighbour table never
++ * learned our address and pings from the LAN timed out (measured 2026-11-29,
++ * net33).  Clean exactly the range instead.
++ */
+ static inline void Chip_Flush_Memory_Range(unsigned long start, unsigned long size)
+ {
+-	(void)start; (void)size;
++	unsigned long end;
++
++	if (!start || !size || size == 0xFFFFFFFFUL)
++		return;
++	end = start + size;
++	dcache_clean_poc(start, end);
+ }
+ static inline void Chip_Inv_Cache_Range_VA_PA(unsigned long pa, unsigned long va,
+ 					      unsigned long size)

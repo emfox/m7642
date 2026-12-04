@@ -1,0 +1,94 @@
+From 17529f33116d0b07d5afe3dbcc41b048d3410c95 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 20:59:20 +0800
+Subject: [PATCH 042/189] mmc: mstar-mci: keep the eMMC write cache disabled
+ (CONFIG_M7642_DISABLE_CACHE)
+
+Root cause of the silent write loss, found by an independent static review:
+mmc_init_card() sets EXT_CSD_CACHE_CTRL = 1 when the card reports a cache, so
+after that a plain CMD24/CMD25 only reaches the card volatile memory.  The only
+path to the flash is FLUSH_CACHE (CMD6), which is issued for REQ_OP_FLUSH
+(fsync) only -- and this host driver cannot complete it, which is exactly why
+fsync hangs while a plain pwrite returns success and loses the data on power
+loss.  That is why 8-bit vs 1-bit, ADMA on vs off, main area vs boot0 all looked
+identical: the data path was fine all along.
+
+Clearing cache_size in ->init_card() (which runs before mmc_init_card()) makes
+the core skip the enable step, so every write has to persist by itself.
+
+Also: the non-ADMA write branch no longer sets BIT_ADMA_EN.  With
+ENABLE_FCIE_ADMA=0 no descriptors are prepared, and the vendor only ever ran
+that branch with ADMA compiled in.
+---
+ drivers/mmc/host/Kconfig                  | 19 +++++++++++++++++++
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 23 ++++++++++++++++++++++-
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/Kconfig b/drivers/mmc/host/Kconfig
+index ab8e0fbcb..34eaa6c39 100644
+--- a/drivers/mmc/host/Kconfig
++++ b/drivers/mmc/host/Kconfig
+@@ -1449,3 +1449,22 @@ config M7642_WRITE_NO_ADMA
+ 	  already programmed.
+ 
+ 	  Say Y for the m7642 bring-up.
++
++config M7642_DISABLE_CACHE
++	bool "m7642: keep the eMMC write cache disabled"
++	depends on MMC_MSTAR_MCI
++	help
++	  mmc_init_card() enables the eMMC write cache (EXT_CSD_CACHE_CTRL = 1)
++	  when the card reports one.  From then on a plain write only reaches the
++	  card volatile cache, and the only path to the flash is a separate
++	  FLUSH_CACHE (CMD6) issued for REQ_OP_FLUSH (fsync) only.
++
++	  Here the flush path cannot be completed by this host driver, so fsync
++	  hangs while a plain write returns success and silently loses the data.
++	  That is exactly what is observed on the m7642.
++
++	  Clearing cache_size in ->init_card() (called before mmc_init_card()
++	  enables the cache) makes the core skip that step, so the card has no
++	  write cache and every CMD25 must reach the flash by itself.
++
++	  Say Y for the m7642 bring-up.
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 44dad40e1..4e8602845 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -1045,7 +1045,12 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+     pr_info("M7642 write: drop BIT_ADMA_EN (direct MIU DMA), ctrl=%#x\n",
+             REG_FCIE_U16(FCIE_SD_CTRL));
+ #else
+-    REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ADMA_EN|BIT_ERR_DET_ON);
++	/*
++	 * m7642: ENABLE_FCIE_ADMA is 0, so no ADMA descriptors are prepared --
++	 * never enable ADMA on the non-ADMA write branch.  The vendor only ran this
++	 * branch with ADMA compiled in, so it is vendor-untested code.
++	 */
++	REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ERR_DET_ON);
+ #endif
+     REG_FCIE_SETBIT(FCIE_SD_CTRL, BIT_JOB_START);
+ 
+@@ -2970,6 +2975,22 @@ static void mstar_mci_init_card(struct mmc_host *host, struct mmc_card *card)
+ 	 * extras) which is exactly what we want while CMD6 cannot be used.
+ 	 */
+ 	card->ext_csd.rev = 0;
++
++#if IS_ENABLED(CONFIG_M7642_DISABLE_CACHE)
++	/*
++	 * Independent of the CMD6 workarounds above: keep the card write cache off.
++	 * mmc_init_card() runs after this hook and enables EXT_CSD_CACHE_CTRL when
++	 * cache_size != 0; with the cache on, a plain write only lands in volatile
++	 * card memory and needs FLUSH_CACHE to persist -- a path this host driver
++	 * cannot complete (fsync hangs).  Clearing cache_size here makes the core
++	 * skip the enable step so every CMD25 persists on its own.
++	 */
++	card->ext_csd.cache_size = 0;
++	card->ext_csd.power_off_notification = 0;
++	card->ext_csd.bkops = false;
++	card->ext_csd.man_bkops_en = false;
++	card->ext_csd.auto_bkops_en = false;
++#endif
+ }
+ #endif
+ 

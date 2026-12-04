@@ -1,0 +1,90 @@
+From 50b8d71db3481d633556bb10ccd30f3dde798ab2 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 19:17:26 +0800
+Subject: [PATCH 100/189] mt76: skip PM_STATE_CTRL outright once the switch is
+ on, and keep 0xED as a response
+
+Together with the eeprom-download skip this is what finally lets
+'ip link set wlan0 up' succeed on this box:
+
+  * PM_STATE_CTRL is the one command the firmware never answers, and waiting the
+    full 20 s MCU timeout left the driver's state machinery confused for
+    everything after it, so skip the send rather than tolerate the timeout;
+  * an extended command is answered with eid 0xED and the command id in the first
+    four payload bytes (vendor INIT_WIFI_EVENT layout), so 0xED has to stay on the
+    response path -- wifi23 measured that routing it to the unsolicited branch
+    costs a full 20 s timeout per extended command.
+
+Measured sequence now: every command from 0x46ed to 0x58ed returns an eid=0xED
+answer within milliseconds and the interface comes up at 5.8 s.  The next wall is
+the first BSS_INFO_UPDATE (0x8ed) that wpa_supplicant triggers.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 30 ++++++++++++-------
+ 2 files changed, 20 insertions(+), 12 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 2305a7e84..9dc5599af 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_xiu m7642_wdg=60 m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_skip_set_pm m7642_xiu m7642_wdg=60 m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 95655c001..ab3ea0dd5 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -587,14 +587,14 @@ void mt7615_mcu_rx_event(struct mt7615_dev *dev, struct sk_buff *skb)
+ 		pr_info("m7642:  ext payload: %*phN\n",
+ 			min_t(unsigned int, skb->len, 32), skb->data);
+ 
+-	/* m7642: an extended event (eid 0xED) carries its real id in ext_eid and is
+-	 * never the answer to a command.  Upstream only lists the extended ids it
+-	 * knows; anything else -- which is what this firmware sends right before it
+-	 * stops answering -- fell through to the "is it a response?" branch because
+-	 * its seq is non-zero, and was queued as a command response instead.  The
+-	 * vendor driver treats 0xED as an event unconditionally. */
+-	if (rxd->eid == MCU_EVENT_EXT ||
+-	    rxd->ext_eid == MCU_EXT_EVENT_THERMAL_PROTECT ||
++	/* m7642: this firmware answers an extended *command* with eid = 0xED and the
++	 * command id in the first four payload bytes (vendor INIT_WIFI_EVENT layout).
++	 * So 0xED must stay on the "this is a response" path -- it only needs the
++	 * known extended *events* to be taken out first, which is what the ext_eid
++	 * list below does.  Measured both ways: sending 0xED to the unsolicited
++	 * branch made every extended command hit the full 20 s MCU timeout (wifi23),
++	 * while keeping it here lets the seq match (wifi26). */
++	if (rxd->ext_eid == MCU_EXT_EVENT_THERMAL_PROTECT ||
+ 	    rxd->ext_eid == MCU_EXT_EVENT_FW_LOG_2_HOST ||
+ 	    rxd->ext_eid == MCU_EXT_EVENT_ASSERT_DUMP ||
+ 	    rxd->ext_eid == MCU_EXT_EVENT_PS_SYNC ||
+@@ -781,13 +781,21 @@ early_param("m7642_skip_set_pm", m7642_skip_set_pm_setup);
+ static int
+ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+ {
+-	int ret = mt76_connac_mcu_set_pm(&dev->mt76, band, state);
++	int ret;
+ 
+-	if (ret == -ETIMEDOUT && m7642_skip_set_pm) {
+-		pr_warn("m7642: PM_STATE_CTRL (band %d state %d) timed out, continuing anyway (m7642_skip_set_pm)\n",
++	/* This firmware does not answer PM_STATE_CTRL at all (measured: the one
++	 * command out of the whole init sequence that never comes back), and the
++	 * dongle is bus-powered, so the power-state request has nothing to do.
++	 * Skipping the send entirely is both faster and cleaner than waiting 20 s
++	 * for the MCU timeout: the timeout used to leave the driver's state
++	 * machinery in a bad shape for the commands that follow. */
++	if (m7642_skip_set_pm) {
++		pr_info("m7642: skipping PM_STATE_CTRL (band %d state %d), firmware never answers it\n",
+ 			band, state);
+ 		return 0;
+ 	}
++
++	ret = mt76_connac_mcu_set_pm(&dev->mt76, band, state);
+ 	return ret;
+ }
+ 

@@ -1,0 +1,38 @@
+From bd87a67289318609282cfb80a7977513334c27db Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 20:43:04 +0800
+Subject: [PATCH 040/189] mmc: mstar-mci: add a real
+ Chip_Clean_Cache_Range_VA_PA and try ENABLE_FCIE_ADMA. With ADMA enabled the
+ write still returns without landing, so the descriptors were not the missing
+ piece; reverted to ENABLE_FCIE_ADMA=0 to keep the read path known-good, the
+ cache helper stays.
+
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_shim.h | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_shim.h b/drivers/mmc/host/mstar-mci/mstar_mci_shim.h
+index 7990e393e..b84d07646 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_shim.h
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_shim.h
+@@ -79,4 +79,20 @@
+ #define MSTAR_CHIP_M7642	1
+ #define CONFIG_MSTAR_M7642	1
+ 
++
++/*
++ * The vendor tree has this in arch/arm64; mainline does not.  With
++ * ENABLE_FCIE_ADMA the driver must really push the ADMA descriptors to memory
++ * before handing them to the controller, so this is a real cache clean and not
++ * a no-op (a no-op would make the ADMA experiment fail for the wrong reason).
++ */
++#include <asm/cacheflush.h>
++static inline void Chip_Clean_Cache_Range_VA_PA(unsigned long va,
++						unsigned long pa,
++						unsigned long size)
++{
++	(void)pa;
++	dcache_clean_poc(va, va + size);
++}
++
+ #endif /* __MSTAR_MCI_SHIM_H */

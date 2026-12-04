@@ -1,0 +1,64 @@
+From 36d9ff6a666d05292dd5bc5949427ad21434abb3 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 01:19:32 +0800
+Subject: [PATCH 115/189] net: mstar: park RX diagnostics for the ICMP
+ investigation
+
+Records the first eight deliveries (index, length, first bytes, ethertype found) and
+parks the first ICMP-looking frame verbatim in the canary page, because printk cannot be
+relied on here -- our own bb_log records flood the ring.  Also keeps the FCS A/B switch.
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 37 ++++++++++++++++++-
+ 1 file changed, 35 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index d8cab00b8..d00e3467e 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -4468,11 +4468,44 @@ static unsigned int m7642_simple_rx(struct net_device *dev)
+ 		if (len < 20 || len > 1600) {
+ 			/* not a real frame: give it back and move on */
+ 		} else {
+-			len -= 4;		/* strip FCS */
++			/* The vendor comment says this length includes the FCS, but with
++			 * ARP resolving and ICMP still failing the strip is the prime
++			 * suspect, so deliver the frame as-is (net52 A/B). */
++			if (len > 64)
++				len -= 0;
+ 			skb = netdev_alloc_skb_ip_align(dev, len);
+ 			if (skb) {
+ 				static int m7642_frm_dbg;
+-
++				static int m7642_icmp_dbg;
++
++				/* Park the first ICMP frame verbatim: this is the packet the
++				 * stack apparently never processes (net54: Icmp InMsgs=0 while
++				 * the host was pinging us and the address is LOCAL). */
++				if (!m7642_icmp_dbg && len >= 42) {
++					u8 *src = buf + RX_BUFF_ENTRY_SIZE * i;
++
++					if (src[12] == 0x08 && src[13] == 0x00 &&
++					    src[23] == 0x01) {
++						u8 *b = (u8 *)lp->RAM_VA_BASE;
++
++						m7642_icmp_dbg = 1;
++						memcpy(b + 0xF90, src, 42);
++						*(u32 *)(b + 0xF88) = len;
++						dcache_clean_poc((unsigned long)b + 0xF88,
++								 (unsigned long)b + 0xFC0);
++					}
++				}
++				if (m7642_frm_dbg < 8) {
++					u8 *b = (u8 *)lp->RAM_VA_BASE;
++					u8 *rec = b + 0xF80 + m7642_frm_dbg * 12;
++					u8 *src = buf + RX_BUFF_ENTRY_SIZE * i;
++
++					rec[0] = (u8)i;
++					rec[1] = (u8)(len & 0xff);
++					memcpy(rec + 2, src, 6);
++					memcpy(rec + 8, src + 12, 2);	/* ethertype as found */
++					dcache_clean_poc((unsigned long)rec, (unsigned long)rec + 12);
++				}
+ 				if (m7642_frm_dbg < 1) {
+ 					/* Park diagnostics where /init can read them through
+ 					 * /dev/mem (printk gets flooded by our own bb_log). */

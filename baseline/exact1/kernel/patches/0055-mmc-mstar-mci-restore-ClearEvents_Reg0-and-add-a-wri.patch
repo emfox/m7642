@@ -1,0 +1,107 @@
+From 1f5c0aa0c0392f0facdba22b66bb8af448a28ca9 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 04:54:46 +0800
+Subject: [PATCH 055/189] mmc: mstar-mci: restore ClearEvents_Reg0 and add a
+ write-error accumulator. We had replaced the vendor ClearEvents_Reg0 with
+ ClearEvents, which W1C clears the sticky SD_STATUS write-error bits, so a
+ real write error would be erased before anyone looked. Restored the vendor
+ call and added M7642_WDIAG_OR which latches SD_STATUS and 0x3F into a global
+ and publishes it to 0x23081000 so a probe can report
+ did-the-card-report-a-write-error over the 1-bit channel. The probe was built
+ but no clean verdict was obtained yet.
+
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 28 +++++++++++++++++++----
+ 1 file changed, 23 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index f3743c623..fdecc225a 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -126,6 +126,20 @@ U16 u16_OldPLLDLLClkParam=0xFFFF;
+ U16 u16_OldClkSYNCParam=0xFFFF;
+ 
+ #define FCIE_ADMA_DESC_COUNT    512
++/* M7642_WDIAG: capture the sticky write-error bits of SD_STATUS before we
++ * clear them, and publish them to a fixed System RAM word so the probe can
++ * report "did the card ever report a write error" over the 1-bit channel. */
++static u32 g_m7642_wr_errseen;
++
++#define M7642_WDIAG_OR()                                                  \
++	do {                                                              \
++		g_m7642_wr_errseen |= (u32)(REG_FCIE_U16(FCIE_SD_STATUS) & 0x3F); \
++		*(volatile u32 *)__va(0x23081000UL) = 0x4d574447;          \
++		*(volatile u32 *)__va(0x23081004UL) = g_m7642_wr_errseen;  \
++		*(volatile u32 *)__va(0x23081008UL) =                         \
++			(u32)REG_FCIE_U16(FCIE_SD_STATUS);                 \
++	} while (0)
++
+ struct _AdmaDescriptor eMMC_ALIGN0 gAdmaDesc_st[FCIE_ADMA_DESC_COUNT] eMMC_ALIGN1;
+ 
+ /*****************************************************************************
+@@ -492,7 +506,7 @@ static void mstar_mci_pre_adma_read(struct mstar_mci_host *pMStarHost_st)
+                                  (uintptr_t)virt_to_phys(gAdmaDesc_st),
+                                  sizeof(struct _AdmaDescriptor)*pData_st->sg_len);
+ 
+-    eMMC_FCIE_ClearEvents();
++    eMMC_FCIE_ClearEvents_Reg0();
+ 
+     REG_FCIE_W(FCIE_JOB_BL_CNT, 1);
+ 
+@@ -723,7 +737,7 @@ static U32 mstar_mci_post_dma_read(struct mstar_mci_host *pMStarHost_st)
+         /* sbc: ClearEvents() also W1C's the sticky SD_STATUS write-error
+          * bits; ClearEvents_Reg0() does not, so one past failure would make
+          * every later write fail forever. */
+-        eMMC_FCIE_ClearEvents();
++        eMMC_FCIE_ClearEvents_Reg0();
+         pSG_st = sg_next(pSG_st);
+ 
+         dmaaddr = sg_dma_address(pSG_st);
+@@ -1014,7 +1028,7 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+                                  (uintptr_t)virt_to_phys(gAdmaDesc_st),
+                                  sizeof(struct _AdmaDescriptor)*pData_st->sg_len);
+ 
+-    //eMMC_FCIE_ClearEvents();
++    //eMMC_FCIE_ClearEvents_Reg0();
+ 
+     REG_FCIE_W(FCIE_JOB_BL_CNT, 1);
+     REG_FCIE_W(FCIE_BLK_SIZE, eMMC_SECTOR_512BYTE);
+@@ -1131,7 +1145,7 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+         /* sbc: ClearEvents() also W1C's the sticky SD_STATUS write-error bits
+          * (W_FAIL/W_CRC_ERR); ClearEvents_Reg0() does not, so one past
+          * failure would make every later write fail forever. */
+-        eMMC_FCIE_ClearEvents();
++        eMMC_FCIE_ClearEvents_Reg0();
+ 
+         /* sbc: dmalen<512 makes dmalen>>9 == 0, and JOB_BL_CNT=0 lets the
+          * controller "complete" with zero blocks and no error at all.  The
+@@ -1167,9 +1181,11 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+         REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DAT_EN|BIT_SD_DAT_DIR_W|BIT_ERR_DET_ON);
+         REG_FCIE_SETBIT(FCIE_SD_CTRL, BIT_JOB_START);
+ 
++        M7642_WDIAG_OR();
+         if((eMMC_FCIE_WaitEvents(FCIE_MIE_EVENT, (BIT_DMA_END|BIT_ERR_STS), eMMC_GENERIC_WAIT_TIME) != eMMC_ST_SUCCESS)||
+            (REG_FCIE(FCIE_SD_STATUS)&(BIT_SD_W_FAIL|BIT_SD_W_CRC_ERR)))
+         {
++            M7642_WDIAG_OR();
+             if((REG_FCIE(FCIE_SD_STATUS)&BIT_SD_W_FAIL))
+                 eMMC_debug(eMMC_DEBUG_LEVEL_ERROR,1,"eMMC Err: CRC STS 0x%X \n", REG_FCIE(FCIE_SD_STATUS));
+             else
+@@ -1638,7 +1654,7 @@ static void mstar_mci_send_command(struct mstar_mci_host *pMStarHost_st, struct
+     pMStarHost_st->cmd = pCmd_st;
+     pData_st = pCmd_st->data;
+ 
+-    eMMC_FCIE_ClearEvents();
++    eMMC_FCIE_ClearEvents_Reg0();
+ 
+     if(12!=pCmd_st->opcode)
+     {
+@@ -3140,6 +3156,8 @@ static int m7642_paniclog_init(void)
+  * exactly what the working vendor 4.9 tree does.
+  */
+ 
++
++
+ static const struct mmc_host_ops sg_mstar_mci_ops =
+ {
+ #if IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH)

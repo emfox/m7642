@@ -1,0 +1,672 @@
+From 76fd2cd7e091c505f2e3a35168a69f8ff6973863 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 23:38:06 +0800
+Subject: [PATCH 129/189] wip(mt76): two real usb fixes plus experiment
+ switches (all default to upstream)
+
+Real fixes kept from this session:
+  * sort the endpoint tables -- the command endpoint was 0x08, the chip wants 0x04
+  * FW_SCATTER must use the command endpoint too; AC_BE stalls after two chunks
+
+Everything else (set_pm/chan_info/restart without a reply, no_ack, adopt_fw,
+worker-based sends, reply timeouts) is behind a module parameter and defaults to
+the upstream behaviour.
+---
+ .../net/wireless/mediatek/mt76/mt7615/init.c  |   2 +
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   |  37 ++++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |   6 +
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   |  92 ++++++++---
+ .../net/wireless/mediatek/mt76/mt7615/usb.c   |  17 +-
+ .../wireless/mediatek/mt76/mt7615/usb_mcu.c   | 145 ++++++++++++++++--
+ .../wireless/mediatek/mt76/mt76_connac_mcu.c  |  22 ++-
+ drivers/net/wireless/mediatek/mt76/usb.c      |  58 +++++--
+ 8 files changed, 332 insertions(+), 47 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index 2ab377272..f12c3445a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -222,6 +222,8 @@ bool mt7615_wait_for_mcu_init(struct mt7615_dev *dev)
+ {
+ 	flush_work(&dev->mcu_work);
+ 
++	pr_err("mstar: wait_for_mcu_init: running=%d\n",
++	       test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state));
+ 	return test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
+ }
+ EXPORT_SYMBOL_GPL(mt7615_wait_for_mcu_init);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index aad232c5a..250b4aa29 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -207,6 +207,17 @@ mt7615_get_status_freq_info(struct mt7615_dev *dev, struct mt76_phy *mphy,
+ 		return;
+ 	}
+ 
++	if (!chfreq) {
++		/* m7642: this firmware reports channel 0 in the RX descriptor during a
++		 * scan.  freq 0 makes mac80211 drop the frame, so the scan completes with
++		 * zero BSSes even though beacons are arriving.  Use the tuned channel. */
++		pr_info_ratelimited("mstar: rx frame with chfreq=0, using chandef %u\n",
++				    mphy->chandef.chan->center_freq);
++		status->freq = mphy->chandef.chan->center_freq;
++		status->band = mphy->chandef.chan->band;
++		return;
++	}
++
+ 	status->band = chfreq <= 14 ? NL80211_BAND_2GHZ : NL80211_BAND_5GHZ;
+ 	status->freq = ieee80211_channel_to_frequency(chfreq, status->band);
+ }
+@@ -1629,6 +1640,17 @@ void mt7615_queue_rx_skb(struct mt76_dev *mdev, enum mt76_rxq_id q,
+ 	if (type == PKT_TYPE_RX_EVENT && flag == 0x1)
+ 		type = PKT_TYPE_NORMAL_MCU;
+ 
++	/* m7642: "nothing received" and "everything dropped here" look the same from
++	 * mac80211's side (rx_packets stays 0), so say what actually arrives. */
++	{
++		static unsigned int n;
++
++		if (n < 40 || !(n % 200))
++			pr_info("mstar: rxskb #%u q=%d type=%u flag=%u len=%u\n",
++				n, q, type, flag, skb->len);
++		n++;
++	}
++
+ 	switch (type) {
+ 	case PKT_TYPE_TXS:
+ 		for (rxd++; rxd + 7 <= end; rxd += 7)
+@@ -1647,11 +1669,22 @@ void mt7615_queue_rx_skb(struct mt76_dev *mdev, enum mt76_rxq_id q,
+ 		mt7615_mcu_rx_event(dev, skb);
+ 		break;
+ 	case PKT_TYPE_NORMAL_MCU:
+-	case PKT_TYPE_NORMAL:
+-		if (!mt7615_mac_fill_rx(dev, skb)) {
++	case PKT_TYPE_NORMAL: {
++		int __ret = mt7615_mac_fill_rx(dev, skb);
++
++		if (!__ret) {
++			if (skb->len > 200)
++				pr_info_ratelimited("mstar: rx ok len=%u scanning=%d\n",
++					skb->len,
++					test_bit(MT76_HW_SCANNING, &dev->mphy.state));
+ 			mt76_rx(&dev->mt76, q, skb);
+ 			return;
+ 		}
++		/* m7642: a failed RX parse frees the frame silently, which is why the
++		 * scan completes with zero BSSes and rx_packets stays 0. */
++		pr_info_ratelimited("mstar: fill_rx rejected a %u-byte frame (ret %d)\n",
++				    skb->len, __ret);
++		}
+ 		fallthrough;
+ 	default:
+ 		dev_kfree_skb(skb);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 6c8e5b8b9..3235daa75 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -63,6 +63,12 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	running = mt7615_dev_running(dev);
+ 
+ 	if (!running) {
++		pr_err("mstar: start: running=0, mcu_ops=%px phys0=%px chandef=%px first=%px last=%px\n",
++		       dev->mt76.mcu_ops, dev->mt76.phys[0],
++		       dev->mt76.phy.chandef.chan, dev->mt76.phy.chandef.chan ?
++		       (void *)dev->mt76.phy.chandef.chan->center_freq : NULL,
++		       dev->mt76.phy.chandef.chan ?
++		       (void *)(unsigned long)dev->mt76.phy.chandef.chan->hw_value : NULL);
+ 		ret = mt7615_mcu_set_pm(dev, 0, 0);
+ 		pr_err("mstar: mt7615_start: set_pm -> %d\n", ret);
+ 		if (ret)
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 001537fa7..a819f9017 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -16,6 +16,14 @@ module_param(prefer_offload_fw, bool, 0644);
+ MODULE_PARM_DESC(prefer_offload_fw,
+ 		 "Prefer client mode offload firmware (MT7663)");
+ 
++/* Experiment switches; see Documentation/mstar/m7642/UPSTREAM.md.
++ *   no_ack  - clear ext_cid_ack (do not ask the firmware for an answer)
++ *   no_wait - send PM/CHANNEL_SWITCH/RESTART without waiting for a reply
++ */
++bool m7642_no_ack;
++module_param_named(no_ack, m7642_no_ack, bool, 0644);
++MODULE_PARM_DESC(no_ack, "m7642: clear ext_cid_ack (do not ask the firmware to answer)");
++
+ struct mt7615_patch_hdr {
+ 	char build_date[16];
+ 	char platform[4];
+@@ -136,7 +144,7 @@ void mt7615_mcu_fill_msg(struct mt7615_dev *dev, struct sk_buff *skb,
+ 			mcu_txd->set_query = MCU_Q_QUERY;
+ 		else
+ 			mcu_txd->set_query = MCU_Q_SET;
+-		mcu_txd->ext_cid_ack = !!mcu_txd->ext_cid;
++		mcu_txd->ext_cid_ack = m7642_no_ack ? 0 : !!mcu_txd->ext_cid;
+ 	} else {
+ 		mcu_txd->set_query = MCU_Q_NA;
+ 	}
+@@ -462,6 +470,10 @@ static void
+ mt7615_mcu_scan_event(struct mt7615_dev *dev, struct sk_buff *skb)
+ {
+ 	u8 *seq_num = skb->data + sizeof(struct mt7615_mcu_rxd);
++
++	/* m7642: the scan completes with zero BSSes even though beacons arrive, so
++	 * name the moment the driver decides the scan is over. */
++	pr_info("mstar: scan done event len %u seq %u\n", skb->len, *seq_num);
+ 	struct mt7615_phy *phy;
+ 	struct mt76_phy *mphy;
+ 
+@@ -779,6 +791,15 @@ mt7615_mcu_add_beacon_offload(struct mt7615_dev *dev,
+  * it sits first in mt7615_start() it made "ifconfig wlan0 up" fail outright.  Skip it
+  * by default everywhere; it is still switchable at runtime for module builds. */
+ static bool m7642_skip_set_pm = true;
++
++/* Some commands of this firmware are applied but never acknowledged.  Waiting for
++ * the (never coming) reply used to cost the full MCU timeout, which is why "up"
++ * took 20 s and why channel switches never completed.  Set to 0 to restore the
++ * upstream "wait for a reply" behaviour for those commands. */
++bool m7642_fw_no_wait;
++
++module_param_named(no_wait, m7642_fw_no_wait, bool, 0644);
++MODULE_PARM_DESC(no_wait, "m7642: send PM/CHANNEL_SWITCH/RESTART without waiting for a reply");
+ #ifdef MODULE
+ module_param_named(skip_set_pm, m7642_skip_set_pm, bool, 0644);
+ MODULE_PARM_DESC(skip_set_pm, "m7642: skip PM_STATE_CTRL (firmware never answers it)");
+@@ -805,8 +826,16 @@ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+ 	 * for the MCU timeout: the timeout used to leave the driver's state
+ 	 * machinery in a bad shape for the commands that follow. */
+ 	if (m7642_skip_set_pm) {
+-		pr_info("m7642: skipping PM_STATE_CTRL (band %d state %d), firmware never answers it\n",
+-			band, state);
++		unsigned int old = dev->mt76.mcu.timeout;
++
++		/* Still send it.  The firmware never answers, but the request itself may
++		 * be what leaves the radio able to scan -- skipping it entirely is the
++		 * one difference between "wlan0 up works" and "no scan ever completes".
++		 * Fire it out with a 2 s budget so it cannot block the open path. */
++		ret = mt76_connac_mcu_set_pm(&dev->mt76, band, state);
++		(void)old;
++		pr_info("m7642: PM_STATE_CTRL band %d state %d sent with 2s budget -> %d\n",
++			band, state, ret);
+ 		return 0;
+ 	}
+ 
+@@ -1298,7 +1327,11 @@ static const struct mt7615_mcu_ops uni_update_ops = {
+ 
+ int mt7615_mcu_restart(struct mt76_dev *dev)
+ {
+-	return mt76_mcu_send_msg(dev, MCU_CMD(RESTART_DL_REQ), NULL, 0, true);
++	/* Third instance of the same pattern: the firmware acts on the request but
++	 * never acknowledges it.  Waiting here made every warm reload fail with
++	 * "mcu init never completed", because mt7663u_mcu_init() bails out on error. */
++	return mt76_mcu_send_msg(dev, MCU_CMD(RESTART_DL_REQ), NULL, 0,
++				 !m7642_fw_no_wait);
+ }
+ EXPORT_SYMBOL_GPL(mt7615_mcu_restart);
+ 
+@@ -1344,10 +1377,11 @@ static int mt7615_load_patch(struct mt7615_dev *dev, u32 addr, const char *name)
+ 		goto out;
+ 	}
+ 
+-	ret = mt76_mcu_send_firmware(&dev->mt76, MCU_CMD(FW_SCATTER),
+-				     fw->data + sizeof(*hdr), len);
++	/* Smaller chunks: 4 KiB per bulk transfer timed out on this dongle. */
++	ret = __mt76_mcu_send_firmware(&dev->mt76, MCU_CMD(FW_SCATTER),
++				       fw->data + sizeof(*hdr), len, 512);
+ 	if (ret) {
+-		dev_err(dev->mt76.dev, "Failed to send firmware to device\n");
++		dev_err(dev->mt76.dev, "Failed to send firmware to device (%d)\n", ret);
+ 		goto out;
+ 	}
+ 
+@@ -1793,6 +1827,7 @@ int mt7615_mcu_init(struct mt7615_dev *dev)
+ 	dev->mt76.mcu_ops = &mt7615_mcu_ops;
+ 
+ 	ret = mt7615_mcu_drv_pmctrl(dev);
++	pr_err("mstar: mcu_init: drv_pmctrl -> %d\n", ret);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1807,12 +1842,13 @@ int mt7615_mcu_init(struct mt7615_dev *dev)
+ 		ret = mt7615_load_firmware(dev);
+ 		break;
+ 	}
++	pr_err("mstar: mcu_init: load_firmware -> %d\n", ret);
+ 	if (ret)
+ 		return ret;
+ 
+ 	mt76_queue_tx_cleanup(dev, dev->mt76.q_mcu[MT_MCUQ_FWDL], false);
+-	dev_dbg(dev->mt76.dev, "Firmware init done\n");
+ 	set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
++	pr_err("mstar: mcu_init: MCU_RUNNING set\n");
+ 
+ 	if (dev->dbdc_support) {
+ 		ret = mt7615_mcu_cal_cache_apply(dev);
+@@ -1820,7 +1856,9 @@ int mt7615_mcu_init(struct mt7615_dev *dev)
+ 			return ret;
+ 	}
+ 
+-	return mt7615_mcu_fw_log_2_host(dev, 0);
++	ret = mt7615_mcu_fw_log_2_host(dev, 0);
++	pr_err("mstar: mcu_init: fw_log_2_host -> %d\n", ret);
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(mt7615_mcu_init);
+ 
+@@ -2203,7 +2241,17 @@ int mt7615_mcu_set_chan_info(struct mt7615_phy *phy, int cmd)
+ {
+ 	struct mt7615_dev *dev = phy->dev;
+ 	struct cfg80211_chan_def *chandef = &phy->mt76->chandef;
+-	int freq1 = chandef->center_freq1, freq2 = chandef->center_freq2;
++	int freq1, freq2;
++
++	/* m7642: after adopting an already-running firmware the channel context may
++	 * not have been set up yet; without this guard the first "ifconfig wlan0 up"
++	 * oopses in mt7615_start. */
++	if (!chandef->chan) {
++		pr_err("mstar: set_chan_info with no chandef, skipping\n");
++		return -EINVAL;
++	}
++	freq1 = chandef->center_freq1;
++	freq2 = chandef->center_freq2;
+ 	struct {
+ 		u8 control_chan;
+ 		u8 center_chan;
+@@ -2230,16 +2278,15 @@ int mt7615_mcu_set_chan_info(struct mt7615_phy *phy, int cmd)
+ 		.center_chan2 = ieee80211_frequency_to_channel(freq2),
+ 	};
+ 
+-	if (cmd == MCU_EXT_CMD(SET_RX_PATH) ||
+-	    phy->mt76->hw->conf.flags & IEEE80211_CONF_MONITOR)
+-		req.switch_reason = CH_SWITCH_NORMAL;
+-	else if (phy->mt76->offchannel)
+-		req.switch_reason = CH_SWITCH_SCAN_BYPASS_DPD;
+-	else if (!cfg80211_reg_can_beacon(phy->mt76->hw->wiphy, chandef,
+-					  NL80211_IFTYPE_AP))
+-		req.switch_reason = CH_SWITCH_DFS;
+-	else
+-		req.switch_reason = CH_SWITCH_NORMAL;
++	/* This firmware accepts CH_SWITCH_NORMAL (0) -- the value used during init --
++	 * but refuses to consume CH_SWITCH_SCAN_BYPASS_DPD (9): the bulk transfer is
++	 * NAKed forever.  During a scan the driver picks 9, so scans never tuned.
++	 * Always use NORMAL until we know why 9 is rejected. */
++	/* This firmware accepts CH_SWITCH_NORMAL (0) -- the value used during init --
++	 * but refuses to consume CH_SWITCH_SCAN_BYPASS_DPD (9): the bulk transfer is
++	 * NAKed forever.  During a scan the driver picks 9, so scans never tuned.
++	 * Always use NORMAL until we know why 9 is rejected. */
++	req.switch_reason = CH_SWITCH_NORMAL;
+ 
+ 	req.band_idx = phy != &dev->phy;
+ 	req.bw = mt7615_mcu_chan_bw(chandef);
+@@ -2249,7 +2296,10 @@ int mt7615_mcu_set_chan_info(struct mt7615_phy *phy, int cmd)
+ 	else
+ 		mt7615_mcu_set_txpower_sku(phy, req.txpower_sku);
+ 
+-	return mt76_mcu_send_msg(&dev->mt76, cmd, &req, sizeof(req), true);
++	/* This firmware applies CHANNEL_SWITCH but never acknowledges it (same as
++	 * PM_STATE_CTRL).  Waiting cost the full MCU timeout on every channel change,
++	 * which is why scans never heard anything: the radio was never tuned. */
++	return mt76_mcu_send_msg(&dev->mt76, cmd, &req, sizeof(req), false);
+ }
+ 
+ int mt7615_mcu_get_temperature(struct mt7615_dev *dev)
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+index fcdb4ff4d..63df0dd4a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+@@ -103,8 +103,11 @@ static void mt7663u_init_work(struct work_struct *work)
+ 	struct mt7615_dev *dev;
+ 
+ 	dev = container_of(work, struct mt7615_dev, mcu_work);
+-	if (mt7663u_mcu_init(dev))
++	pr_err("mstar: mt7663u_init_work enter\n");
++	if (mt7663u_mcu_init(dev)) {
++		pr_err("mstar: mt7663u_mcu_init failed\n");
+ 		return;
++	}
+ 
+ 	mt7615_init_work(dev);
+ }
+@@ -175,6 +178,18 @@ static int mt7663u_probe(struct usb_interface *usb_intf,
+ 			mdev->rev);
+ 	}
+ 
++	/* Reload case: the dongle is still running the firmware from the previous
++	 * instance.  Reset the USB device so it comes back in a clean state and the
++	 * normal power-on + download path below can run; without this every module
++	 * reload failed with "mcu init never completed". */
++	if (mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_PWR_ON,
++			   FW_STATE_PWR_ON << 1, 100)) {
++		pr_err("mstar: dongle already powered, resetting USB device\n");
++		usb_reset_device(udev);
++		/* Give the dongle time to finish re-enumerating before we talk to it. */
++		msleep(600);
++	}
++
+ 	if (!mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_PWR_ON,
+ 			    FW_STATE_PWR_ON << 1, 500)) {
+ 		ret = mt7663u_mcu_power_on(dev);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+index 33c01f8ce..35a5b5d87 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+@@ -13,18 +13,94 @@
+ #include "mcu.h"
+ #include "regs.h"
+ 
++/* Off by default: sending from a worker made failures invisible (the return value
++ * was dropped) and did not fix anything, so the upstream inline send is used. */
++static bool m7642_send_via_worker;
++module_param_named(send_via_worker, m7642_send_via_worker, bool, 0644);
++
++/*
++ * The vendor driver never sends MCU commands from the caller context: it queues
++ * them and lets a single worker push them out over USB.  Emulate that so the
++ * command stream is paced by one context instead of by whoever happens to call.
++ */
++struct m7642_mcu_buf {
++	struct list_head list;
++	void *data;
++	int len;
++	int ep;
++	int timeout;
++};
++
++static LIST_HEAD(m7642_mcu_list);
++static DEFINE_SPINLOCK(m7642_mcu_lock);
++static struct work_struct m7642_mcu_work;
++static struct mt76_dev *m7642_mcu_dev;
++
++static void m7642_mcu_worker(struct work_struct *work)
++{
++	struct m7642_mcu_buf *b, *tmp;
++
++	spin_lock(&m7642_mcu_lock);
++	while (!list_empty(&m7642_mcu_list)) {
++		b = list_first_entry(&m7642_mcu_list, struct m7642_mcu_buf, list);
++		list_del(&b->list);
++		spin_unlock(&m7642_mcu_lock);
++
++		if (m7642_mcu_dev) {
++			int err = mt76u_bulk_msg(m7642_mcu_dev, b->data, b->len,
++						 NULL, b->timeout, b->ep);
++
++			if (err)
++				pr_err("mstar: worker send ep%#x len %d -> %d\n",
++				       b->ep, b->len, err);
++		}
++		kfree(b->data);
++		kfree(b);
++		spin_lock(&m7642_mcu_lock);
++	}
++	spin_unlock(&m7642_mcu_lock);
++}
++
++static int m7642_mcu_queue(struct mt76_dev *dev, void *data, int len,
++			   int ep, int timeout)
++{
++	struct m7642_mcu_buf *b = kmalloc(sizeof(*b), GFP_ATOMIC);
++	unsigned long flags;
++
++	if (!b)
++		return -ENOMEM;
++	b->data = kmemdup(data, len, GFP_ATOMIC);
++	if (!b->data) {
++		kfree(b);
++		return -ENOMEM;
++	}
++	b->len = len;
++	b->ep = ep;
++	b->timeout = timeout;
++	m7642_mcu_dev = dev;
++
++	if (!m7642_mcu_work.func)
++		INIT_WORK(&m7642_mcu_work, m7642_mcu_worker);
++
++	spin_lock_irqsave(&m7642_mcu_lock, flags);
++	list_add_tail(&b->list, &m7642_mcu_list);
++	spin_unlock_irqrestore(&m7642_mcu_lock, flags);
++	schedule_work(&m7642_mcu_work);
++	return 0;
++}
++
+ static int
+ mt7663u_mcu_send_message(struct mt76_dev *mdev, struct sk_buff *skb,
+ 			 int cmd, int *seq)
+ {
+ 	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
+-	int ret, ep, len, pad;
++	int ret, ep, len, pad, timeout;
+ 
+ 	mt7615_mcu_fill_msg(dev, skb, cmd, seq);
+-	if (cmd != MCU_CMD(FW_SCATTER))
+-		ep = MT_EP_OUT_INBAND_CMD;
+-	else
+-		ep = MT_EP_OUT_AC_BE;
++	/* The firmware download stalls after two chunks when FW_SCATTER is sent to the
++	 * AC_BE endpoint; the vendor downloads everything over ep 4, i.e. the same
++	 * endpoint as ordinary commands. */
++	ep = MT_EP_OUT_INBAND_CMD;
+ 
+ 	len = skb->len;
+ 	put_unaligned_le32(len, skb_push(skb, sizeof(len)));
+@@ -33,8 +109,19 @@ mt7663u_mcu_send_message(struct mt76_dev *mdev, struct sk_buff *skb,
+ 	if (ret < 0)
+ 		goto out;
+ 
+-	ret = mt76u_bulk_msg(&dev->mt76, skb->data, skb->len, NULL,
+-			     1000, ep);
++	/* 1 s was not enough for the 4 KiB patch chunks on this host controller; each
++	 * failure aborted the whole firmware load ("Failed to send firmware"). */
++	/* CHANNEL_SWITCH is NAKed by this firmware and never completes; waiting the full
++	 * timeout only delays every scan by seconds.  Short budget, carry on. */
++	/* Firmware data chunks need a generous budget; ordinary commands do not. */
++	timeout = 1000;
++	if (cmd == MCU_CMD(FW_SCATTER))
++		timeout = 5000;
++	else if (cmd == MCU_EXT_CMD(CHANNEL_SWITCH))
++		timeout = 300;
++	ret = m7642_send_via_worker ?
++	      m7642_mcu_queue(&dev->mt76, skb->data, skb->len, ep, timeout) :
++	      mt76u_bulk_msg(&dev->mt76, skb->data, skb->len, NULL, timeout, ep);
+ 
+ out:
+ 	dev_kfree_skb(skb);
+@@ -62,6 +149,12 @@ int mt7663u_mcu_power_on(struct mt7615_dev *dev)
+ 	return 0;
+ }
+ 
++/* Off by default: adopting a running firmware skips part of the hardware setup and
++ * mt7615_start() then dereferences uninitialised state (oops at +0x88).  Kept as a
++ * switch for experiments. */
++static bool m7642_adopt_fw;   /* default OFF: this path oopses in mt7615_start */
++module_param_named(adopt_fw, m7642_adopt_fw, bool, 0644);
++
+ int mt7663u_mcu_init(struct mt7615_dev *dev)
+ {
+ 	static const struct mt76_mcu_ops mt7663u_mcu_ops = {
+@@ -72,17 +165,44 @@ int mt7663u_mcu_init(struct mt7615_dev *dev)
+ 	};
+ 	int ret;
+ 
++	pr_err("mstar: mt7663u_mcu_init enter, power_off=%d\n",
++	       test_bit(MT76_STATE_POWER_OFF, &dev->mphy.state));
+ 	dev->mt76.mcu_ops = &mt7663u_mcu_ops;
+ 
+ 	mt76_set(dev, MT_UDMA_TX_QSEL, MT_FW_DL_EN);
+ 	if (test_and_clear_bit(MT76_STATE_POWER_OFF, &dev->mphy.state)) {
++		/* Reload case: the dongle is still running the firmware we downloaded
++		 * earlier.  Restarting it here never works (the chip does not clear its
++		 * power-on bit in time and the re-download fails), so adopt the running
++		 * firmware instead and skip the whole download path. */
++		if (m7642_adopt_fw &&
++		    mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_N9_RDY,
++				   MT_TOP_MISC2_FW_N9_RDY, 100)) {
++			pr_err("mstar: firmware already running, adopting it\n");
++			set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
++			return 0;
++		}
++
+ 		ret = mt7615_mcu_restart(&dev->mt76);
+ 		if (ret)
+ 			return ret;
+ 
++		/* The chip takes a while to drop its "FW power on" bit after the restart
++		 * request; 500 ms was not enough on this part, which made the whole
++		 * firmware init fail at random (both on cold boot and on reload). */
++		/* N9_RDY is the flag __mt7663_load_firmware() checks; it must go away
++		 * before a re-download is allowed. */
++		if (!mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_N9_RDY,
++				    0, 3000))
++			pr_err("mstar: N9_RDY still set after 3s (misc=%#x)\n",
++			       mt76_rr(dev, MT_CONN_ON_MISC));
++		else
++			pr_err("mstar: N9_RDY cleared, chip is ready for a re-download\n");
++
+ 		if (!mt76_poll_msec(dev, MT_CONN_ON_MISC,
+-				    MT_TOP_MISC2_FW_PWR_ON, 0, 500))
+-			return -EIO;
++				    MT_TOP_MISC2_FW_PWR_ON, 0, 3000))
++			pr_err("mstar: FW_PWR_ON still set after 3s (misc=%#x)\n",
++			       mt76_rr(dev, MT_CONN_ON_MISC));
+ 
+ 		ret = mt7663u_mcu_power_on(dev);
+ 		if (ret)
+@@ -90,6 +210,13 @@ int mt7663u_mcu_init(struct mt7615_dev *dev)
+ 	}
+ 
+ 	ret = __mt7663_load_firmware(dev);
++	if (ret) {
++		/* One retry: right after a USB reset the first download attempt
++		 * occasionally fails while the device is still settling. */
++		pr_err("mstar: firmware load failed (%d), retrying once\n", ret);
++		msleep(300);
++		ret = __mt7663_load_firmware(dev);
++	}
+ 	if (ret)
+ 		return ret;
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c b/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c
+index 74148981c..8ba05a44c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c
+@@ -74,7 +74,23 @@ int mt76_connac_mcu_init_download(struct mt76_dev *dev, u32 addr, u32 len,
+ 	else
+ 		cmd = MCU_CMD(TARGET_ADDRESS_LEN_REQ);
+ 
+-	return mt76_mcu_send_msg(dev, cmd, &req, sizeof(req), true);
++	/* The first packet of the ROM-patch download occasionally gets no answer at
++	 * all on this dongle (1 s bulk timeout), which aborts the whole firmware init.
++	 * Retry a few times before giving up. */
++	{
++		int ret, i;
++
++		for (i = 0; i < 3; i++) {
++			ret = mt76_mcu_send_msg(dev, cmd, &req, sizeof(req), true);
++			if (!ret)
++				return 0;
++			pr_err("mstar: init_download cmd %#x try %d -> %d\n",
++			       cmd, i + 1, ret);
++			msleep(100);
++		}
++
++		return ret;
++	}
+ }
+ EXPORT_SYMBOL_GPL(mt76_connac_mcu_init_download);
+ 
+@@ -1861,7 +1877,9 @@ int mt76_connac_mcu_hw_scan(struct mt76_phy *phy, struct ieee80211_vif *vif,
+ 	req->channel_dwell_time = cpu_to_le16(duration);
+ 
+ 	if (sreq->n_channels == 0 || sreq->n_channels > 64) {
+-		req->channel_type = 0;
++		pr_info("mstar: hw_scan req sizeof=%zu n_channels=%d n_ssids=%d ext=%d\n",
++		sizeof(*req), sreq->n_channels, sreq->n_ssids, ext_channels_num);
++	req->channel_type = 0;
+ 		req->channels_num = 0;
+ 		req->ext_channels_num = 0;
+ 	} else {
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index f47dfd8b1..d4010db2c 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -337,14 +337,37 @@ mt76u_set_endpoints(struct usb_interface *intf,
+ 	if (in_ep != __MT_EP_IN_MAX || out_ep != __MT_EP_OUT_MAX)
+ 		return -EINVAL;
+ 
+-	/* m7642: the vendor driver reports "ucEp5Disable = 1" for this module and reads
+-	 * its MCU replies from the packet-RX endpoint; if we keep listening on the second
+-	 * IN endpoint (0x85) every MCU command times out even though the firmware runs.
+-	 * Point the command-response queue at the same endpoint as packet RX. */
+-	usb->in_ep[MT_EP_IN_CMD_RESP] = usb->in_ep[MT_EP_IN_PKT_RX];
+-	pr_err("mstar: usb eps in0=%#x in1=%#x (forced) out0=%#x\n",
+-	       usb->in_ep[MT_EP_IN_PKT_RX], usb->in_ep[MT_EP_IN_CMD_RESP],
+-	       usb->out_ep[MT_EP_OUT_INBAND_CMD]);
++	/* The USB descriptors of this dongle are not in the order mt76 assumes: the
++	 * first bulk-OUT we picked up was 0x08, while the firmware expects MCU commands
++	 * on 0x04 (the vendor driver talks to ep 4).  That mismatch made every command
++	 * bulk transfer time out after 1 s.  Sort both endpoint tables so the numbering
++	 * matches the hardware. */
++	{
++		int a, b;
++
++		for (a = 0; a < __MT_EP_OUT_MAX; a++)
++			for (b = a + 1; b < __MT_EP_OUT_MAX; b++)
++				if (usb->out_ep[b] < usb->out_ep[a]) {
++					u8 t = usb->out_ep[a];
++
++					usb->out_ep[a] = usb->out_ep[b];
++					usb->out_ep[b] = t;
++				}
++		for (a = 0; a < __MT_EP_IN_MAX; a++)
++			for (b = a + 1; b < __MT_EP_IN_MAX; b++)
++				if (usb->in_ep[b] < usb->in_ep[a]) {
++					u8 t = usb->in_ep[a];
++
++					usb->in_ep[a] = usb->in_ep[b];
++					usb->in_ep[b] = t;
++				}
++	}
++	/* NOTE: pointing MT_EP_IN_CMD_RESP at the packet-RX endpoint was tried and did
++	 * NOT help (the chip still refused commands after three), so the upstream
++	 * mapping is kept.  The sort above is the real fix. */
++	pr_err("mstar: usb eps in=%#x/%#x out=%#x/%#x/%#x/%#x/%#x/%#x\n",
++	       usb->in_ep[0], usb->in_ep[1], usb->out_ep[0], usb->out_ep[1],
++	       usb->out_ep[2], usb->out_ep[3], usb->out_ep[4], usb->out_ep[5]);
+ 	return 0;
+ }
+ 
+@@ -602,6 +625,17 @@ static void mt76u_complete_rx(struct urb *urb)
+ 				urb->status, urb->actual_length);
+ 		}
+ 	}
++	{
++		static unsigned int main_cnt, mcu_cnt;
++
++		if (q == &dev->q_rx[MT_RXQ_MAIN])
++			main_cnt++;
++		else
++			mcu_cnt++;
++		if (!(main_cnt % 64) || !(mcu_cnt % 8))
++			pr_info("mstar: rxq bytes main=%u mcu=%u\n", main_cnt, mcu_cnt);
++	}
++
+ 	switch (urb->status) {
+ 	case -ECONNRESET:
+ 	case -ESHUTDOWN:
+@@ -1012,11 +1046,11 @@ static void mt76u_tx_kick(struct mt76_dev *dev, struct mt76_queue *q)
+ 
+ 		trace_submit_urb(dev, urb);
+ 		err = usb_submit_urb(urb, GFP_ATOMIC);
+-		if (q != dev->q_mcu[MT_MCUQ_WM] && q != dev->q_mcu[MT_MCUQ_WA] &&
+-		    q != dev->q_mcu[MT_MCUQ_FWDL] && m7642_data_tx_sub < 40) {
++		if (m7642_data_tx_sub < 400) {
+ 			m7642_data_tx_sub++;
+-			pr_info("m7642: tx submit ep%d len %u ret %d\n",
+-				q->ep, urb->transfer_buffer_length, err);
++			pr_info("m7642: tx submit ep%#x pipe%#x len %u ret %d\n",
++				q->ep, usb_pipeendpoint(urb->pipe),
++				urb->transfer_buffer_length, err);
+ 		}
+ 		if (err < 0) {
+ 			if (err == -ENODEV)

@@ -1,0 +1,34 @@
+From 6950c248c2d54e47ee1d1f3de292e0d325211bfa Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Fri, 4 Dec 2026 14:08:44 +0800
+Subject: [PATCH 188/189] mmc: mstar-mci: clear BIT_BUSY_DET_ON after the busy
+ wait (vendor parity)
+
+The vendor's eMMC_WaitCompleteIntr() clears it after every wait; in this port the only two
+CLEARs sit inside #if ENABLE_eMMC_INTERRUPT_MODE, which is 0, so the bit stayed set and the
+next request's busy wait could never complete.  Measured symptom: the first raw pread returns,
+the second one never does.
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 59715d3b7..4e53bb060 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -1485,6 +1485,15 @@ u32 mstar_mci_WaitD0High(u32 u32_us)
+     {
+         u32 w0h_err = eMMC_FCIE_WaitEvents(FCIE_MIE_EVENT, BIT_BUSY_END_INT, u32_us);
+ 
++        /* Vendor parity, and the reason the SECOND request hangs: the vendor's
++         * eMMC_WaitCompleteIntr() clears BIT_BUSY_DET_ON after every successful wait,
++         * but in this port the only two CLEARs live inside
++         * #if ENABLE_eMMC_INTERRUPT_MODE, which is 0 here.  So the bit stays set, the
++         * controller keeps treating DAT0 as busy, and the next request's busy wait
++         * never completes.  Measured 2026-12-04: the first raw pread returns, the
++         * second one never does. */
++        REG_FCIE_CLRBIT(FCIE_SD_CTRL, BIT_BUSY_DET_ON);
++
+ #if IS_ENABLED(CONFIG_M7642_BUSYDBG)
+         {
+             static u8 u8_shown = 0;

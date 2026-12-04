@@ -1,0 +1,154 @@
+From bb4c8487a784ad95bc79d9974ce5be8566b2b637 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 22:55:16 +0800
+Subject: [PATCH 071/189] arm64: dts: mstar: describe the USB port the WiFi
+ module sits on
+
+Port 3 is the one the MT7663 is wired to (vendor: Mstar-ehci-3, GIC SPI
+36).  Describe the controller, its PHY windows and the DMA window.
+
+The register windows are the vendor "ehc/utmi/usbc/bc" bases inside the
+USB block: 0x1f022600, 0x1f022900, 0x1f022400 and 0x1f022000.  The
+0x1f222xxx addresses this tree carried before are a different block: read
+through the same accessor they do not decode as EHCI (no 0x01000010 at
+offset 0).
+
+dma-ranges has to be on the bus node, not on the device node: the DMA
+code starts at the device's DMA parent when looking for it, so a
+dma-ranges on the device itself is silently ignored -- the descriptors
+then reach the controller untranslated and it fetches an empty-looking
+queue head from a page that holds something else entirely (measured: the
+queue head landed at physical 0x00c00000 while the controller read bus
+0x00c00000, i.e. physical 0x20c00000).
+
+The reserved 4 MiB DMA pool is for URB data, see the EHCI glue.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      | 38 +++++++++++++----
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 41 +++++++++++++------
+ 2 files changed, 59 insertions(+), 20 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 210a947d7..cd7d87d6d 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -100,6 +100,20 @@ reserved-memory {
+ 		#size-cells = <2>;
+ 		ranges;
+ 
++		/*
++		 * Debug channel: PA 0x23081000 report page + 0x23082000 dmesg
++		 * page.  /init writes them right before it panics (the trampoline
++		 * then hands over to the factory kernel), and
++		 * arch/arm64/kernel/m7642-logdump.c rewrites them from a timer so
++		 * that a kernel which stops before /init still leaves its last
++		 * lines behind.  Reserved but mapped: the writers use the linear
++		 * map, and staying out of the page allocator means a periodic dump
++		 * cannot corrupt memory the kernel is using.
++		 */
++		m7642-channel@23081000 {
++			reg = <0x0 0x23081000 0x0 0x11000>;
++		};
++
+ 		/*
+ 		 * No "no-map": the bring-up beacons (arch/arm64/kernel/
+ 		 * m7642-dtb.S) poke this buffer through the linear map before
+@@ -142,6 +156,19 @@ framebuffer: framebuffer@2d100000 {
+ 			reg = <0x0 0x2d100000 0x0 0x7e9000>;
+ 			no-map;
+ 		};
++
++		/*
++		 * URB data pool: 4 MiB at physical 0x23400000, which the USB MAC
++		 * sees as bus 0x03400000.  Buffers high in the 4 GiB it can reach
++		 * are bounced by SWIOTLB, and the bounce area does not follow the
++		 * dma-ranges translation, so the device reads back zeros
++		 * ("device descriptor read, error -71").  no-map because
++		 * usb_hcd_setup_local_mem() maps it itself.
++		 */
++		usb_dma_pool: m7642-usb-dma@23400000 {
++			reg = <0x0 0x23400000 0x0 0x400000>;
++			no-map;
++		};
+ 	};
+ 
+ 	/* MStar/MTK EMAC ethernet.  The register window is hardcoded in the
+@@ -158,14 +185,9 @@ emac: ethernet@1f204000 {
+ };
+ 
+ /*
+- * USB port 3 -- the one the MT7663 WiFi module is wired to.
+- * The SoC dtsi already describes both halves: usb_phy3 (utmi/usbc/uhc) and
+- * ehci3 (generic-ehci + split-registers).  They were left disabled until the
+- * PHY power-on sequence existed; phy-mstar-m7642-usb2 provides it now.
++ * USB port 3, the one the MT7663 WiFi module sits on.  The node describes the
++ * controller and its DMA window (see m7642.dtsi), the PHY node carries the
++ * UTMI/USBC/BC windows and the power-on sequence.
+  */
+-/* Port 3 is the one the MT7663 WiFi module sits on (vendor: Mstar-ehci-3, IRQ 68
+- * = GIC SPI 36).  Its real register windows were read out of the vendor kernel's
+- * ehci_mstar_probe: UHC 0x1f222600, UTMI 0x1f222900, USBC 0x1f222400 - the tree
+- * had the right low half but based it on 0x1f200000 instead of 0x1f220000. */
+ &usb_phy3 { status = "okay"; };
+ &ehci3 { status = "okay"; };
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 56c849a00..6bcf91196 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -155,13 +155,30 @@ ehci2: usb@1f201a00 {
+ 		status = "disabled";
+ 	};
+ 
+-	ehci3: usb@1f222600 {
+-		compatible = "mstar,m7642-ehci", "generic-ehci";
+-		reg = <0x0 0x1f222600 0x0 0x200>;
+-		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+-		phys = <&usb_phy3>;
+-		split-registers;
+-		status = "disabled";
++	/*
++	 * This MAC has no view of the CPU physical address space: a DMA (bus)
++	 * address B is found at physical address B + 0x20000000.  Measured on
++	 * the factory kernel: the frame list programmed into PERIODICLISTBASE as
++	 * bus 0x21049000 is the page at physical 0x41049000, full of queue-head
++	 * pointers.  The window is described on a bus node so that the generic
++	 * DMA API does the translation; "ranges" keeps MMIO 1:1.
++	 */
++	usb_dma_window: usb-dma-window {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++
++		ehci3: usb@1f022600 {
++			compatible = "mstar,m7642-ehci";
++			reg = <0x0 0x1f022600 0x0 0x100>;
++			interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
++			phys = <&usb_phy3>;
++			/* URB data must come from low DRAM, see the driver. */
++			memory-region = <&usb_dma_pool>;
++			status = "disabled";
++		};
+ 	};
+ 
+ 	/*
+@@ -191,12 +208,12 @@ usb_phy2: phy@1f207400 {
+ 		status = "disabled";
+ 	};
+ 
+-	usb_phy3: phy@1f222900 {
++	usb_phy3: phy@1f022900 {
+ 		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f222900 0x0 0x100>,
+-		      <0x0 0x1f222400 0x0 0x100>,
+-		      <0x0 0x1f222600 0x0 0x200>,
+-		      <0x0 0x1f222000 0x0 0x100>;
++		reg = <0x0 0x1f022900 0x0 0x100>,
++		      <0x0 0x1f022400 0x0 0x100>,
++		      <0x0 0x1f022600 0x0 0x100>,
++		      <0x0 0x1f022000 0x0 0x100>;
+ 		reg-names = "utmi", "usbc", "uhc", "bc";
+ 		#phy-cells = <0>;
+ 		status = "disabled";

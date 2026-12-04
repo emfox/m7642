@@ -1,0 +1,7 @@
+tramp_at: 0x68cc00
+image_size: 0xfb0000
+kimage_md5: 3ba3554c3b6012a35ee160a5bbf9ec06
+init_md5: eae713ad638b88d31dec4540a3b02f2e
+init_size: 943032
+initramfs_entries: 73
+img_md5: 84e48c98485116387ebdfc6ed272941e

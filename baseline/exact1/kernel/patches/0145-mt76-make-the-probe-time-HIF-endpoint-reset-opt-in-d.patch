@@ -1,0 +1,70 @@
+From 246ea3f46a9d445d1cca4e0668c1675a28b1eeab Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 1 Dec 2026 03:59:28 +0800
+Subject: [PATCH 145/189] mt76: make the probe-time HIF endpoint reset opt-in
+ (default off)
+
+A dump_stack through the runtime module swap named the caller of the control
+transfers that had been failing with -110 for days: it is this loop.
+usb_reset_endpoint() goes through ehci_endpoint_reset(), which issues
+ClearFeature(ENDPOINT_HALT) over ep0; the device does not answer, and every
+register access afterwards inherits the timeout -- which is why the symptom
+looked like "reading 0x9830 always times out".
+
+The reset was added when endpoints really did halt; the async ordered submit
+fixed that (N-wifi-miu 117), so the loop has nothing left to do and is now
+behind mstar_hif_reset_in_probe (default 0) for A/B.
+---
+ .../net/wireless/mediatek/mt76/mt7615/usb.c   | 26 ++++++++++++++++---
+ 1 file changed, 22 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+index b18755089..f6a2debaa 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+@@ -16,6 +16,13 @@
+ #include "mcu.h"
+ #include "regs.h"
+ 
++/* See the probe path below: this used to be unconditional and it is what made
++ * every register access after probe fail with -110. */
++static bool m7642_probe_hif_reset;
++module_param_named(mstar_hif_reset_in_probe, m7642_probe_hif_reset, bool, 0644);
++MODULE_PARM_DESC(mstar_hif_reset_in_probe,
++		 "reset every HIF endpoint in probe (old behaviour; default 0)");
++
+ static const struct usb_device_id mt7615_device_table[] = {
+ 	{ USB_DEVICE_AND_INTERFACE_INFO(0x0e8d, 0x7663, 0xff, 0xff, 0xff) },
+ 	{ USB_DEVICE_AND_INTERFACE_INFO(0x043e, 0x310c, 0xff, 0xff, 0xff) },
+@@ -236,16 +243,27 @@ static int mt7663u_probe(struct usb_interface *usb_intf,
+ 		goto error;
+ 
+ 	/* The vendor's "start TxRx" is nothing but a one-off HIF reset: reset every
+-	 * endpoint of the interface before any traffic flows.  Do it here so that
+-	 * every probe path goes through it. */
+-	pr_err("mstar: one-off HIF reset in probe\n");
+-	{
++	 * endpoint of the interface before any traffic flows.
++	 *
++	 * OFF by default (2026-12-01).  A stack dump taken through the runtime module
++	 * swap showed that this loop is what produced the "vendor request req:63
++	 * off:9830 failed:-110" storm we had been chasing: usb_reset_endpoint() issues
++	 * ClearFeature(ENDPOINT_HALT) over ep0, the device does not answer it, and
++	 * every later register access inherits the -110.  It was added when endpoints
++	 * really were halting; the async ordered submit fixed that (see N-wifi-miu
++	 * 117), so there is nothing left to reset here.
++	 *
++	 * Keep it switchable: mstar_hif_reset_in_probe=1 on the module line. */
++	if (m7642_probe_hif_reset) {
+ 		int e;
+ 
++		pr_err("mstar: one-off HIF reset in probe (mstar_hif_reset_in_probe=1)\n");
+ 		for (e = 4; e < 10; e++)
+ 			usb_reset_endpoint(interface_to_usbdev(usb_intf), e);
+ 		usb_reset_endpoint(interface_to_usbdev(usb_intf), 0x84);
+ 		usb_reset_endpoint(interface_to_usbdev(usb_intf), 0x85);
++	} else {
++		pr_err("mstar: probe-time HIF endpoint reset skipped (default off)\n");
+ 	}
+ 
+ 	return 0;

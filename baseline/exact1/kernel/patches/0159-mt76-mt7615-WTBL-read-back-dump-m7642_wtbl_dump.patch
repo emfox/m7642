@@ -1,0 +1,67 @@
+From 821df3fbb80d63b1b9bbee11ae71a776022f4e44 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 00:32:32 +0800
+Subject: [PATCH 159/189] mt76: mt7615 -- WTBL read-back dump (m7642_wtbl_dump)
+
+Reading the WTBL back makes the unicast-versus-multicast difference inspectable
+without guessing: entry 1 shows w0=0x16000000, w2=0x00000040 (CCMP).  The key area
+(addr + 30*4) reads as noise for every index, so that part of the dump is not
+trustworthy and is documented as such.
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 36 +++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 4dd4fb5ff..64514bd6d 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -298,6 +298,40 @@ static ssize_t m7642_wtbl_poke_write(struct file *f, const char __user *ubuf,
+ 	return len;
+ }
+ 
++/* m7642: read back the WTBL, in particular the key area at word 30..37, so the
++ * unicast key can be compared with the group key.  A MAC that cannot build an
++ * MPDU (missing key material) drops the frame and never completes the URB, which
++ * is exactly what unicast data frames do here while multicast ones go out. */
++static int m7642_wtbl_dump_show(struct seq_file *m, void *v)
++{
++	struct mt7615_dev *dev = m->private;
++	int idx;
++
++	mt7615_mutex_acquire(dev);
++	for (idx = 0; idx < mt7615_wtbl_size(dev); idx++) {
++		u32 addr = mt7615_mac_wtbl_addr(dev, idx);
++		bool zero = true;
++		int w;
++
++		for (w = 0; w < 38; w++)
++			if (mt76_rr(dev, addr + w * 4)) {
++				zero = false;
++				break;
++			}
++		if (zero)
++			continue;
++
++		seq_printf(m, "[%03d] w0=%08x w2=%08x key:", idx,
++			   mt76_rr(dev, addr), mt76_rr(dev, addr + 8));
++		for (w = 30; w < 38; w++)
++			seq_printf(m, " %08x", mt76_rr(dev, addr + w * 4));
++		seq_puts(m, "\n");
++	}
++	mt7615_mutex_release(dev);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(m7642_wtbl_dump);
++
+ static int m7642_wtbl_poke_show(struct seq_file *m, void *v)
+ {
+ 	seq_printf(m, "%u %u %#x\n", m7642_poke_log[0], m7642_poke_log[1],
+@@ -671,6 +705,8 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 	debugfs_create_file("fw_debug", 0600, dir, dev, &fops_fw_debug);
+ 	debugfs_create_file("m7642_wtbl_poke", 0600, dir, dev,
+ 			    &m7642_wtbl_poke_fops);
++	debugfs_create_file("m7642_wtbl_dump", 0400, dir, dev,
++			    &m7642_wtbl_dump_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,
+ 			    &m7642_fw_dump_fops);
+ 	debugfs_create_file("runtime-pm", 0600, dir, dev, &fops_pm);

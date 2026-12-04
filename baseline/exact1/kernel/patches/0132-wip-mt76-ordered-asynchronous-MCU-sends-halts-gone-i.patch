@@ -1,0 +1,316 @@
+From a3182c5b3f03dcecc630fc18ac346c7727258928 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Mon, 30 Nov 2026 01:08:33 +0800
+Subject: [PATCH 132/189] wip(mt76): ordered asynchronous MCU sends -- halts
+ gone, init fine, only CHANNEL_SWITCH times out
+
+---
+ .../net/wireless/mediatek/mt76/mt7615/usb.c   |  38 ++++
+ .../wireless/mediatek/mt76/mt7615/usb_mcu.c   | 200 +++++++++++++++++-
+ 2 files changed, 234 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+index 63df0dd4a..94cd93ce0 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+@@ -10,6 +10,7 @@
+ #include <linux/module.h>
+ #include <linux/usb.h>
+ 
++#include <linux/fs.h>
+ #include "mt7615.h"
+ #include "mac.h"
+ #include "mcu.h"
+@@ -112,6 +113,27 @@ static void mt7663u_init_work(struct work_struct *work)
+ 	mt7615_init_work(dev);
+ }
+ 
++/* dmesg only holds ~8 s and the module-load burst evicts our probe prints, so the
++ * trace goes to a file that survives. */
++static void m7642_trace(const char *fmt, ...)
++{
++	char buf[128];
++	struct file *f;
++	va_list ap;
++	int n;
++
++	va_start(ap, fmt);
++	n = vsnprintf(buf, sizeof(buf), fmt, ap);
++	va_end(ap);
++	if (n <= 0)
++		return;
++	f = filp_open("/tmp/probe-trace", O_WRONLY | O_CREAT | O_APPEND, 0644);
++	if (IS_ERR(f))
++		return;
++	kernel_write(f, buf, n, &f->f_pos);
++	filp_close(f, NULL);
++}
++
+ static int mt7663u_probe(struct usb_interface *usb_intf,
+ 			 const struct usb_device_id *id)
+ {
+@@ -207,13 +229,29 @@ static int mt7663u_probe(struct usb_interface *usb_intf,
+ 	if (ret)
+ 		goto error;
+ 
++	m7642_trace("enter\n");
+ 	ret = mt7663_usb_sdio_register_device(dev);
++	m7642_trace("register_device -> %d\n", ret);
+ 	if (ret)
+ 		goto error;
+ 
++	/* The vendor's "start TxRx" is nothing but a one-off HIF reset: reset every
++	 * endpoint of the interface before any traffic flows.  Do it here so that
++	 * every probe path goes through it. */
++	pr_err("mstar: one-off HIF reset in probe\n");
++	{
++		int e;
++
++		for (e = 4; e < 10; e++)
++			usb_reset_endpoint(interface_to_usbdev(usb_intf), e);
++		usb_reset_endpoint(interface_to_usbdev(usb_intf), 0x84);
++		usb_reset_endpoint(interface_to_usbdev(usb_intf), 0x85);
++	}
++
+ 	return 0;
+ 
+ error:
++	m7642_trace("error path -> %d\n", ret);
+ 	mt76u_queues_deinit(&dev->mt76);
+ 	usb_set_intfdata(usb_intf, NULL);
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+index b7ca4ee3e..857c4b687 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+@@ -17,6 +17,164 @@
+  * Do the same: hold this around the bulk transfer and the halt recovery. */
+ static DEFINE_MUTEX(m7642_usb_tx_lock);
+ 
++/* "Async but ordered": the vendor submits URBs asynchronously but from a single
++ * queue, so ordering is preserved while the caller never blocks.  Do the same. */
++struct m7642_ord {
++	struct list_head list;
++	void *buf;
++	int len;
++	int ep;
++	int cmd;
++	int status;
++	struct completion done;
++};
++
++static LIST_HEAD(m7642_ord_list);
++static DEFINE_SPINLOCK(m7642_ord_lock);
++static DEFINE_MUTEX(m7642_ord_submit);   /* only one submitter at a time */
++static struct work_struct m7642_ord_work;
++static struct usb_device *m7642_ord_udev;
++
++static void m7642_ord_complete(struct urb *urb)
++{
++	struct m7642_ord *r = urb->context;
++
++	r->status = urb->status;
++	complete(&r->done);
++}
++
++static void m7642_ord_worker(struct work_struct *work)
++{
++	struct m7642_ord *r;
++
++	mutex_lock(&m7642_ord_submit);
++	while (1) {
++		unsigned long flags;
++		struct urb *urb;
++		int ret;
++
++		spin_lock_irqsave(&m7642_ord_lock, flags);
++		if (list_empty(&m7642_ord_list)) {
++			spin_unlock_irqrestore(&m7642_ord_lock, flags);
++			break;
++		}
++		r = list_first_entry(&m7642_ord_list, struct m7642_ord, list);
++		list_del(&r->list);
++		spin_unlock_irqrestore(&m7642_ord_lock, flags);
++
++		urb = usb_alloc_urb(0, GFP_KERNEL);
++		if (!urb || !m7642_ord_udev) {
++			if (urb)
++				usb_free_urb(urb);
++			kfree(r->buf);
++			kfree(r);
++			continue;
++		}
++		init_completion(&r->done);
++		usb_fill_bulk_urb(urb, m7642_ord_udev, usb_sndbulkpipe(m7642_ord_udev, r->ep),
++				  r->buf, r->len, m7642_ord_complete, r);
++		ret = usb_submit_urb(urb, GFP_KERNEL);
++		if (ret) {
++			usb_free_urb(urb);
++		} else if (!wait_for_completion_timeout(&r->done, 1 * HZ)) {
++			usb_kill_urb(urb);
++			pr_err("mstar: ordered send timeout ep%#x len %d cmd=%#x\n",
++			       r->ep, r->len, r->cmd);
++			usb_free_urb(urb);
++		} else {
++			usb_free_urb(urb);
++		}
++		kfree(r->buf);
++		kfree(r);
++	}
++	mutex_unlock(&m7642_ord_submit);
++}
++
++static int m7642_enqueue_ordered(struct mt7615_dev *dev, const void *data, int len, int ep, int cmd)
++{
++	struct m7642_ord *r = kmalloc(sizeof(*r), GFP_ATOMIC);
++	unsigned long flags;
++
++	if (!r)
++		return -ENOMEM;
++	r->buf = kmemdup(data, len, GFP_ATOMIC);
++	if (!r->buf) {
++		kfree(r);
++		return -ENOMEM;
++	}
++	r->len = len;
++	r->ep = ep;
++	r->cmd = cmd;
++	m7642_ord_udev = interface_to_usbdev(to_usb_interface(dev->mt76.dev));
++	if (!m7642_ord_work.func)
++		INIT_WORK(&m7642_ord_work, m7642_ord_worker);
++	spin_lock_irqsave(&m7642_ord_lock, flags);
++	list_add_tail(&r->list, &m7642_ord_list);
++	spin_unlock_irqrestore(&m7642_ord_lock, flags);
++	schedule_work(&m7642_ord_work);
++	return 0;
++}
++
++bool m7642_ordered_async = true;
++module_param_named(ordered_async, m7642_ordered_async, bool, 0644);
++bool m7642_async_send;
++
++module_param_named(async_send, m7642_async_send, bool, 0644);
++
++/* The vendor submits command URBs asynchronously (glUsbSubmitUrb) and lets the
++ * response path do the waiting; we used to block in usb_bulk_msg() for every
++ * command.  Do it the vendor way: submit, return, and let the MCU response
++ * handling decide when the command is done. */
++struct m7642_async_send {
++	struct urb *urb;
++	void *buf;
++};
++
++static void m7642_async_complete(struct urb *urb)
++{
++	struct m7642_async_send *a = urb->context;
++
++	if (urb->status)
++		pr_err("mstar: async send status %d\n", urb->status);
++	usb_free_urb(urb);
++	kfree(a->buf);
++	kfree(a);
++}
++
++static int m7642_submit_async(struct usb_device *udev, int ep, const void *data,
++			      int len)
++{
++	struct m7642_async_send *a;
++	struct urb *urb;
++	int ret;
++
++	a = kmalloc(sizeof(*a), GFP_ATOMIC);
++	if (!a)
++		return -ENOMEM;
++	a->buf = kmemdup(data, len, GFP_ATOMIC);
++	if (!a->buf) {
++		kfree(a);
++		return -ENOMEM;
++	}
++	urb = usb_alloc_urb(0, GFP_ATOMIC);
++	if (!urb) {
++		kfree(a->buf);
++		kfree(a);
++		return -ENOMEM;
++	}
++	a->urb = urb;
++	usb_fill_bulk_urb(urb, udev, usb_sndbulkpipe(udev, ep), a->buf, len,
++			  m7642_async_complete, a);
++	urb->transfer_flags |= URB_NO_TRANSFER_DMA_MAP;
++	ret = usb_submit_urb(urb, GFP_ATOMIC);
++	if (ret) {
++		usb_free_urb(urb);
++		kfree(a->buf);
++		kfree(a);
++	}
++	return ret;
++}
++
+ /* Reset the whole host interface like the vendor's halSerHifReset() does. */
+ bool m7642_hif_reset;   /* default OFF: resetting the IN endpoints kills pending RX URBs */
+ module_param_named(hif_reset, m7642_hif_reset, bool, 0644);
+@@ -119,6 +277,14 @@ mt7663u_mcu_send_message(struct mt76_dev *mdev, struct sk_buff *skb,
+ 	put_unaligned_le32(len, skb_push(skb, sizeof(len)));
+ 	pad = round_up(skb->len, 4) + 4 - skb->len;
+ 	ret = mt76_skb_adjust_pad(skb, pad);
++	if (!ret && !(skb->len % 512)) {
++		/* Never hand the device a transfer whose length is an exact multiple of the
++		 * bulk packet size: without a zero-length packet it will wait for more data
++		 * forever (this is what stalled the 512-byte firmware download chunks). */
++		ret = mt76_skb_adjust_pad(skb, 4);
++		if (!ret)
++			pr_info_once("mstar: padded a 512-aligned MCU frame\n");
++	}
+ 	if (ret < 0)
+ 		goto out;
+ 
+@@ -133,13 +299,22 @@ mt7663u_mcu_send_message(struct mt76_dev *mdev, struct sk_buff *skb,
+ 	else if (cmd == MCU_EXT_CMD(CHANNEL_SWITCH))
+ 		timeout = 300;
+ 	mutex_lock(&m7642_usb_tx_lock);
+-	ret = m7642_send_via_worker ?
+-	      m7642_mcu_queue(&dev->mt76, skb->data, skb->len, ep, timeout) :
+-	      mt76u_bulk_msg(&dev->mt76, skb->data, skb->len, NULL, timeout, ep);
++	if (m7642_ordered_async)
++		ret = m7642_enqueue_ordered(dev, skb->data, skb->len,
++					    dev->mt76.usb.out_ep[ep], cmd);
++	else if (m7642_async_send)
++		ret = m7642_submit_async(
++			interface_to_usbdev(to_usb_interface(dev->mt76.dev)),
++			dev->mt76.usb.out_ep[ep], skb->data, skb->len);
++	else
++		ret = m7642_send_via_worker ?
++		      m7642_mcu_queue(&dev->mt76, skb->data, skb->len, ep, timeout) :
++		      mt76u_bulk_msg(&dev->mt76, skb->data, skb->len, NULL,
++				     timeout, ep);
+ 
+ 	/* "A few transfers work, then everything is NAKed" looks exactly like a halted
+ 	 * endpoint.  Clear the halt and retry once when that happens. */
+-	if (ret == -EPIPE || ret == -ETIMEDOUT) {
++	if (!m7642_async_send && (ret == -EPIPE || ret == -ETIMEDOUT)) {
+ 		struct usb_interface *intf = to_usb_interface(dev->mt76.dev);
+ 		struct usb_device *udev = interface_to_usbdev(intf);
+ 
+@@ -265,6 +440,23 @@ int mt7663u_mcu_init(struct mt7615_dev *dev)
+ 		return ret;
+ 
+ 	mt76_clear(dev, MT_UDMA_TX_QSEL, MT_FW_DL_EN);
++
++	/* The vendor's "start TxRx" (nicSerStartTxRx) is literally just a HIF reset:
++	 * reset every endpoint of the interface once, after the firmware download and
++	 * before any traffic.  We never did that, so the endpoints started out in
++	 * whatever state the download left them in. */
++	{
++		struct usb_interface *intf = to_usb_interface(dev->mt76.dev);
++		struct usb_device *udev = interface_to_usbdev(intf);
++		int e;
++
++		pr_err("mstar: HIF reset after firmware load\n");
++		for (e = 4; e < 10; e++)
++			usb_reset_endpoint(udev, e);
++		usb_reset_endpoint(udev, 0x84);
++		usb_reset_endpoint(udev, 0x85);
++	}
++
+ 	set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
+ 
+ 	return 0;
