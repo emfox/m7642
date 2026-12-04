@@ -1148,3 +1148,44 @@ if (dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32)))
 `open` ✓、`Link is Up 100Mbps/Full` ✓、**`ping 3/3` 0% 丢包 0.86 ms** ✓、RX/TX 零错误 ✓
 
 **⟹ 也就是说：macb 驱动本身是**正确的** ✓，缺的是"从零初始化硬件"那一段** ✓
+
+## 2026-12-05 04:3x：第 7 项尝试（IER delay 位 0xE000）也无效
+
+```c
+/* at91ether_start 的 IER 写入，加上厂方 EMAC_INT_ENABLE 里的 0x0000E000（bit 13/14/15）*/
+macb_writel(bp, IER, 0x0000E000 | MACB_BIT(RCOMP) | ...);
+```
+
+**⟹ 冷启动仍失败** ✗（ping 0/3、ssh 超时 ✓）
+
+### 七项尝试全部无效
+
+| # | 尝试 | 结果 |
+|---|---|---|
+| 1 | `m7642_alloc_linear` 替代 `dma_alloc_coherent` | ✗ |
+| 2 | `RBQP`/`TAR` 地址翻译 | ✗ |
+| 3 | `NCFGR = CLK_DIV32 \| BIG` | ✗ |
+| 4 | 黑匣子 9 条探针 | **定位成功** ✓ |
+| 5 | DMA 窗口（厂方参数）| ✗ |
+| 6 | 显式 32 位 DMA mask | ✗ |
+| 7 | IER delay 位 `0xE000` | ✗ |
+
+### 诚实结论
+
+**这七项都不是冷启动失败的原因** ✗ ⟹ **⟹ 剩下的可能性需要**厂方手册**或**逐寄存器对照厂方完整初始化流程** ✓
+**⟹ 盲试的边际收益已经很低**（每轮 ~10 分钟 + 一次复位 + 黑匣子时常读不到）✓
+
+### 已确立并可用的成果（全部有实测对照 ✓）
+
+**warm 交接路径完全可用** ✓：
+```
+open ✓ → Link is Up 100Mbps/Full ✓ → ping 3/3 0% loss 0.86 ms ✓ → RX/TX 零错误 ✓
+```
+
+**八项驱动修复**（都是必要条件 ✓）：
+DT `reg` · 厂方 `free_irq` · `MACB=y`+PHYLIB/PHYLINK · `GFP_DMA32` · `fixed-link` ·
+`MACB_CAPS_MACB_IS_EMAC` · `at91ether_netdev_ops` · 跳过 `macb_init_dflt`
+
+**核心判断**：**这颗 MAC 是 AT91RM9200 风格的 Cadence MACB** ✓（寄存器表逐项对上 ✓），
+**macb 的 `at91ether_*` 路径在这颗芯片上是**正确**的 ✓**（warm 证明 ✓），
+**缺的只是"从零初始化硬件"那一段** ✓
