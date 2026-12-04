@@ -17524,3 +17524,60 @@ init[15.46s]: p26 mount returned     ← mount 成功（15.46 秒）
 
 基线 initramfs 也抠不出来：`w250.Image` 里唯一的 `070701` 是 busybox 的字符串 ✗，
 gzip/xz 魔数块都解不开 ✗，`image_size` 之后 4.5 MB 全是 0（padding）✗。
+
+## 2026-12-04 13:1x：★ 三个子代理的静态分析 —— 结论反转：**驱动和配置与基线完全一致**
+
+派了三个只读子代理（厂方源码对比 / 基线二进制取证 / 文档审计）。合并结论：
+
+### ① 基线二进制的字符串取证（`baseline-bin-forensics`）
+
+`eMMC_DEBUG_MSG` 默认 1、`eMMC_DEBUG_LEVEL` 是**编译期常量 2** ⟹ `eMMC_debug(1,…)`/`eMMC_die(…)`
+**不可能被优化掉** ⟹ 缺失的字面量就是**证据**。（已在两个镜像里都找到 `eMMC Die: %s() Ln.%u, %s` 作为阳性对照 ✓）
+
+| 开关 | 基线 | 我们 | 判据 |
+|---|---|---|---|
+| `ENABLE_FCIE_ADMA` | **0** | 0 | `sglist has more than` / `pre_adma_read` / `gAdmaDesc` **两边都不存在** |
+| `ENABLE_eMMC_INTERRUPT_MODE` | **0** | 0 | `request_irq fail` / `SAR5 eMMC WARN` / `eMMC_FCIE_IRQ` **都不存在**；`eMMC_FCIE_PollingEvents` **两边都在** |
+| `ENABLE_EMMC_ASYNC_IO` | **0** | 0 | `eMMC Err: w, cmd.` / `r, cmd.` / `ST: %Xh or TO` **都不存在** |
+
+**mci 驱动代码区定位**：`KIMAGE_VADDR = 0xFFFFFFC080000000`，
+最佳平移 **+0x280**（640 B），**93.7 % 字节相同 / 91.1 % 指令形状相同**（前 8 KiB 窗口）。
+
+**差异清单是穷举的**：
+- 基线有、我们没有的驱动字符串：**0 个**
+- 我们有、基线没有的：**3 个**，全是我这两天加的 `m7642: FCIE …` 调试打印
+- 整个内核里真正的基线独有文本只有 **2 条**，都是 wifi：`forcing OFDM 6M for a 5G mgmt frame`、`holding 5G channel, ignoring the 2.4G fall-back`
+
+### ② 厂方源码对比（`mci-vendor-diff`）里唯一可能咬住写路径的差异
+
+**R2**：我们的写路径 `mstar_mci_dma_write()` 里有
+
+```c
+if (eMMC_ST_SUCCESS != mstar_mci_WaitD0High(TIME_WAIT_DAT0_HIGH))   /* 10 s */
+        eMMC_FCIE_ErrHandler_Stop();      /* → eMMC_die() → panic() */
+```
+
+而厂方**编译进去的那条**（ADMA）写路径里**没有这个等待** —— 它只存在于厂方**死掉的** `#else` 分支。
+⟹ 现象完全吻合："mount 成功 → 第一次写 → 等 10 秒 → panic → 复位"。
+
+**但**：基线编的是**同一份代码** ✓ ⟹ 它有同样的等待却成功 ✓ ⟹ 差别是**它等到了、我们等到超时** ✗。
+
+### ③ 结论（推翻我 12-04 前后几轮的方向）
+
+| 维度 | 基线 | 我们 |
+|---|---|---|
+| 三个开关 | 0/0/0 | 0/0/0 ✅ |
+| mci 驱动代码 | — | 93.7 % 相同 ✅ |
+| 配置 md5 | `d6cf0c0b` | 同 ✅ |
+| 工具链 | GCC 13.3.0 / Buildroot 2021.11-12449 | 同 ✅ |
+| **initramfs / `/init`** | **943032 B 完整版** | **我写的 ~788 KB 简版** ❌ |
+
+**⟹ eMMC 驱动代码本身与基线一致 ✓ ⟹ 问题不在驱动 ✗**
+**⟹ 唯一的实质差异是 `/init`：谁在什么时候、用什么顺序操作 eMMC** ❌
+
+### ④ 顺带查清一个用户记忆
+
+"把轮询改成中断"确实发生过 ✓，但对象是 **emac（eth0）** 不是 eMMC：
+`a21497948 net: mstar: drop the RX polling timer, RX has always been interrupt driven`、
+`b7e472456 cleanup(mstar-emac): drop the dead RX polling fallback` —— **都已在树里** ✓。
+eMMC 的中断模式是**文档明确决定关掉**的（`emmc.md:135`），从未启用 ✓。
