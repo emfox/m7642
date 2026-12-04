@@ -31,6 +31,10 @@ if grep -qx 'CONFIG_MODULES=y' "$HERE"/kernel/config.used; then
     mkdir -p "$MDIR"
     find $OUT/build -name '*.ko' -exec cp -f {} "$MDIR"/ \;
 fi
+# make does NOT notice when the initramfs content changes: initramfs_data.o stays stale and
+# the old archive is embedded (measured 2026-12-04: md5 unchanged after adding 19 .ko files).
+rm -f $OUT/build/usr/initramfs_data.o $OUT/build/usr/initramfs_data.cpio \
+      $OUT/build/usr/.initramfs_data.cpio.cmd
 make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC -j"$(nproc)" Image
 
 echo "== Image 指纹 =="

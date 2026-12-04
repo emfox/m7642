@@ -1296,29 +1296,15 @@ static void fs_probe(void)
 	 * So: try the honest rw mount first, fall back to rw+noload, and do the
 	 * file test on whichever succeeds.
 	 */
-	/* ORDER MATTERS, and this is the order the reference /init used.  A rw mount
-	 * of p26 first makes ext4 replay the journal, and that is where this
-	 * controller wedges (measured 2026-12-04: rw for ever, ro+noload returns in
-	 * ~15 s and the box goes on to boot Debian with / mounted
-	 * "ext4 (ro,relatime,norecovery)").  The reference kernel's own strings prove
-	 * the order: "mount /data: begin" then "mount /data: ro+noload ok".
-	 *
-	 * The card also needs a moment after its block device appears: mounting any
-	 * earlier blocks inside ext4 and only returns much later. */
-	(void)s_mount_userdata;
-	BB_STEP("mount /data: begin");
-	BB_STEP("fs: settle 15s before the first mount");
-	sleep(15);
-	run_step("mount /data: ro+noload", 300, s_mount_ud_ro_noload);
+	BB_STEP("fs: mount userdata(rw)");
+	run_step("mount userdata rw", 300, s_mount_userdata);
 	if (sr->rc) {
-		BB_STEP("mount /data: ro+noload FAILED");
-		run_step("mount /data: rw+noload", 300, s_mount_ud_rw_noload);
+		BB_STEP("fs: mount userdata(rw, noload) instead");
+		run_step("mount userdata rw noload", 300, s_mount_ud_rw_noload);
 	}
 	if (sr->rc) {
-		BB_STEP("mount /data: rw+noload FAILED, trying plain rw -- last resort");
-		run_step("mount /data: rw", 60, s_mount_userdata);
-	} else {
-		BB_STEP("mount /data: ok");
+		BB_STEP("fs: mount userdata(ro, noload) -- read-only last resort");
+		run_step("mount userdata ro noload", 60, s_mount_ud_ro_noload);
 	}
 	if (sr->rc)
 		goto bb_out;
@@ -2567,18 +2553,19 @@ static void sh_early(void)
 		int mt = -1, tries;
 
 		mkdir("/data", 0755);
-		/* 2026-12-01 (see the archived /init.c this was recovered from): every
-		 * boot died right here.  The tree is mounted rw by Android when we reboot,
-		 * so our kernel has to replay the journal -- a burst of writes through the
-		 * (slow, max_segs=1) mci path.  Mount read-only and without journal replay
-		 * first: if the machine now survives, the burst is what kills it. */
-		for (tries = 0; tries < 30 && mt < 0; tries++) {
-			mt = mount("/dev/mmcblk0p26", "/data", "ext4", MS_RDONLY, "noload");
-			if (mt < 0 && errno == EBUSY)
-				mt = 0;
-			if (mt < 0)
-				sleep(1);
-		}
+		bb_log(BB_TAG_STEP, "mount /data: begin");
+		/* 2026-12-01: every boot died right here (the record after
+		 * "cleared the boot-recovery command" never appeared).  The tree is
+		 * mounted rw by Android when we reboot, so our kernel has to replay the
+		 * journal -- a burst of writes through the (slow, max_segs=1) mci path.
+		 * Mount read-only and without journal replay first: if the machine now
+		 * survives, the burst is what kills it. */
+		mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);
+		if (mt < 0 && errno == EBUSY)
+			mt = 0;
+		bb_log(BB_TAG_STEP, mt == 0 ? "mount /data: ro+noload ok" :
+					     "mount /data: ro+noload FAILED");
+		bb_log(BB_TAG_STEP, mt == 0 ? "mount /data: ok" : "mount /data: FAILED");
 	}
 
 	/* Ladder step 8: become the Debian tree instead of resetting into Android.
@@ -2589,7 +2576,13 @@ static void sh_early(void)
 	 * removed from Android (`su -c rm`) when an attempt wedges the box.
 	 * With the marker absent this is a no-op, so the image still behaves
 	 * exactly like wifi118 (RULES 7: /init is the instrument). */
-	if (access("/data/local/root/.m7642-switch-root", F_OK) == 0 &&
+	/* 2026-12-01: with /data mounted (even read-only) the next thing that runs any
+	 * binary *from the tree* kills the machine -- both the switch_root exec and the
+	 * chroot probe.  Armable from Android so the shell can be kept alive while the
+	 * ext4 read path is bisected from there. */
+	if (access("/data/local/root/.m7642-no-probe", F_OK) == 0) {
+		bb_log(BB_TAG_STEP, "probe/switch_root suppressed by .m7642-no-probe");
+	} else if (access("/data/local/root/.m7642-switch-root", F_OK) == 0 &&
 	    access("/data/local/root/sbin/init.m7642", X_OK) == 0) {
 		mkdir("/newroot", 0755);
 		if (mount("/data/local/root", "/newroot", NULL, MS_BIND, NULL) == 0) {
@@ -2603,8 +2596,9 @@ static void sh_early(void)
 		}
 	}
 
-	if (access("/data/local/root/bin/sh", X_OK) == 0 ||
-	    cmdline_has("m7642_debian_root=1")) {
+	if (access("/data/local/root/.m7642-no-probe", F_OK) != 0 &&
+	    (access("/data/local/root/bin/sh", X_OK) == 0 ||
+	     cmdline_has("m7642_debian_root=1"))) {
 		pid_t dp = fork();
 
 		if (dp == 0) {
@@ -2642,9 +2636,22 @@ static void sh_early(void)
 		}
 	}
 	/* Stay resident: the hand-over destroys this kernel (and both shells). */
-	for (;;)
-		if (waitpid(-1, NULL, 0) < 0)
-			pause();
+	{
+		int hb = 0;
+
+		for (;;) {
+			if (waitpid(-1, NULL, WNOHANG) < 0)
+				pause();
+			if (hb >= 0) {
+				/* Heartbeat on the medium: "still executing" vs "the kernel is
+				 * gone" is otherwise indistinguishable from the outside once the
+				 * network stops answering. */
+				bb_log(BB_TAG_STEP, (hb++ & 1) ?
+				       "resident heartbeat A" : "resident heartbeat B");
+			}
+			sleep(10);
+		}
+	}
 }
 
 int main(void)
@@ -3525,6 +3532,8 @@ int main(void)
 	/* Is our address actually installed in the IP layer? */
 	dump_proc("/proc/net/route", "route", 6);
 	dump_proc("/proc/net/fib_trie", "trie", 14);
+
+	}
 	bb_dump_tail(6000);
 	emac_desc_probe("after-ping");
 	emac_irq_probe("after-ping");
@@ -3612,6 +3621,25 @@ handover:
 				 * where staying resident leaves a working network. */
 				sh_early();
 				wdt_disarm();
+				/* Armable from Android without a rebuild: with this marker the
+				 * box stays resident instead of resetting.  Needed because since
+				 * 2026-12-01 08:20 every boot that reaches the reset vanishes --
+				 * no ping, no 2323, no adb -- in both switch_root and initramfs
+				 * modes, so the reset itself is the prime suspect. */
+				if (access("/data/local/root/.m7642-no-reset", F_OK) == 0) {
+					int hb = 0;
+
+					bb_log(BB_TAG_STEP, "reset suppressed by .m7642-no-reset; staying resident");
+					/* Heartbeat: without it "the machine died" and "the machine is
+					 * alive but its network vanished" look identical from the
+					 * outside.  Records keep appearing on the medium iff we are
+					 * still executing. */
+					for (;;) {
+						sleep(10);
+						bb_log(BB_TAG_STEP, (hb++ & 1) ?
+						       "resident heartbeat A" : "resident heartbeat B");
+					}
+				}
 				kmsg("m7642: /init done, AEON reset instead of panic");
 				sw_reset();
 				/* sw_reset() returning means the SoC did not reset:

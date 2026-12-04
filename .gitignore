@@ -44,3 +44,6 @@ probes/handoff/*.bak
 
 # baseline inputs must never be dropped by the global ignore rules
 !baseline/**/initramfs/**
+
+# the initramfs .ko files are B-class inputs: without CONFIG_MODULES they cannot be rebuilt
+!baseline/**/initramfs/lib/modules/**

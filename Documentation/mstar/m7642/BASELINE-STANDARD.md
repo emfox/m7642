@@ -238,6 +238,7 @@ tools/host/baseline-check.sh <tag> $OUT/m7642-<tag>.img
 
 | # | 闸门 | 判据 |
 |---|---|---|
+| **G0** | **独立复现测试** | 在**全新目录**里只从 git 取基线（`git clone` 仓库 + `git checkout` 起点 + `git am` 补丁），跑完 `reproduce.sh`，产物与登记指纹一致。**这条不过，其余全部无效** |
 | **G1** | 工作区干净 | `git -C <kernel> status --porcelain` 为空 |
 | **G2** | 补丁全应用 | `git am` 无冲突，`git rev-list --count BASE..HEAD` == 登记值 |
 | **G3** | 布局正确 | `tramp_at` 与 `fingerprints.txt` **相同** |
@@ -263,6 +264,17 @@ tools/host/baseline-check.sh <tag> $OUT/m7642-<tag>.img
 8. **不要在断电后才读 DRAM。** panic log 在 `0x230a0000`，panic 会自动交接给厂内核，
    **不能断电**再读；断电就清空。
 9. **不要用 `ping` 判断启动成功。**
+10. **`CONFIG_INITRAMFS_SOURCE` 不许写绝对路径。** 它指向一个**本机目录**，换台机器就编出别的镜像。
+    由 `reproduce.sh` 强制指向基线自带的 `initramfs/`。2026-12-04 的独立复现测试就是这样差出 2.6 MB 的。
+11. **`.gitignore` 不许吃掉基线输入。** 仓库根 `.gitignore` 有一条 `*.bin`，把四个 MT7663 固件
+    （共 1.4 MB，没有它们内核就编不出同一个镜像）**静默排除**了，`git ls-files` 里根本看不到。
+    验收时必须用 `git ls-files <archive> | grep -c` 核对**条数**，不能只看目录"看起来有"。
+12. **派生物要现场生成，不能指望它在归档里。** `lib/modules/<release>/*.ko` 是**编译产物**：
+    `build-image.sh` 里那一步的顺序是"先编模块、拷进 initramfs、再链接 Image"——因为 initramfs 是在
+    **链接时**嵌进去的。`reproduce.sh` 必须照抄这个顺序；而 `lib/modules/` 这个**空目录 git 不跟踪**，
+    必须现场 `mkdir -p`。
+13. **复现测试必须真的在干净目录里跑一次。** 2026-12-04 第一次跑就抓出上面三条；
+    之前所有"指纹一致"的结论都是**在同一个工作区里**得到的，不算数。
 
 ---
 
