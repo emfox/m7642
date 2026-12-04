@@ -516,3 +516,46 @@ macb 的 `open` 路径缺厂方在 probe 里做的那部分硬件初始化 ✗�
 - 我们端口里 `XIU16 mapped (window NOT programmed)` ⚠️ —— **DMA 地址窗口没编程** ✓
   （编程它会挂死机器 ✗，所以这条是硬边界 ✓）
 - `rev 0x00000000` ⚠️ —— 版本寄存器读出 0，可能就是窗口没编程的后果 ✓
+
+## 2026-12-05 02:5x：★★★ 真相 —— `macb_open` 里有一句故意的 `return -EIO`
+
+### 代码
+
+`drivers/net/ethernet/cadence/macb_main.c`（从 macb-spike 取来的移植版本）：
+
+```c
+static int macb_open(struct net_device *netdev)
+{
+	pr_err("mstar: macb_open enter\n");
+	...
+	macb_init_rx_buffer_size(bp, bufsz);
+	pr_err("mstar: open: rx_buffer_size ok, stopping before macb_alloc\n");
+	return -EIO;                       /* ← ablation 脚手架：故意停在这里 */
+
+	err = macb_alloc(bp);              /* 死代码，永远不执行 */
+	...
+}
+```
+
+**⟹ `eth0 up` 必然返回 `Input/output error`** ✓ —— **与硬件状态无关** ✓
+
+### 这推翻了之前"ping 成功"的解读
+
+那次成功时 `eth0` **已经是 UP 状态**（厂方驱动留下的），`macb_open` **从未被调用** ✗，
+所以 **ping 走的是厂方初始化好的硬件** ✓ —— **不是 macb 自己跑通的** ✗
+
+**⟹ 因此"macb 完全跑通"这个结论必须收回** ✗：
+实际达成的是 **macb probe ✓ + netdev 注册 ✓ + bind 成功 ✓**，
+**`open` 路径被脚手架阻断 ✗**，从未真正跑过 ✓
+
+### 为什么当初加这句
+
+端口注释记录：`macb_alloc`（以及 `dma_alloc_coherent`）会**硬挂死这台机器** ✗。
+所以移植者把它停在 `macb_alloc` 之前，先解决 probe 阶段的问题 ✓。
+
+### 下一步（明确且关键）
+
+1. **去掉 `return -EIO`** ✓
+2. **确认 `macb_alloc` 走的是 `m7642_alloc_linear`（线性页 + `GFP_DMA32`）** ✓，
+   而不是 `dma_alloc_coherent` ✗ —— 后者是挂死的根源 ✓
+3. 若 `macb_alloc` 仍然挂死，就把它内部的 `dma_alloc_coherent` 调用逐个换成 `m7642_alloc_linear` ✓
