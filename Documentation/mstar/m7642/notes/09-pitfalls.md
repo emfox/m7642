@@ -639,3 +639,35 @@
 4. 判任何"没有这个硬件"之前：先确认**线/卡/设备真的插着**（第 89 条）。
 5. 判任何"寄存器读不到"之前：先复核**地址算术**（第 59/60 条）。
 6. 任何结论：**两跑**；单跑只算线索。
+
+## 119. ★★★ 能用的 WiFi 只存在于一个二进制镜像里，配置已丢失
+
+**现象**：用户记得"2.4G 早就稳定跑通了"，但现在任何源码构建都 `ip link set wlan0 up` →
+`RTNETLINK answers: Connection timed out`，内核栈停在 `mt76_mcu_get_response`。
+
+**实测对照（2026-12-05 01:0x）**：
+
+| | `out/m7642-wifi243.img`（md5 `488ce9c4`） | 当前任何源码构建 |
+|---|---|---|
+| `ip link set wlan0 up` | ✅ 退出码 0，`wlan0 UP` | ❌ 超时 |
+| MCU 路径 | `mt7615_mcu_add_dev` → **`0x2aed`**（非 UNI）| `mt7615_mcu_uni_add_dev` → **`0x20001`**（UNI）|
+| 固件反应 | 有应答 ✓ | 永不回 ✗ |
+
+**根因**：**源码相同、配置不同**。`wifi243` 由 `b961b2c03` 编出，而
+`git diff b961b2c03 HEAD -- drivers/net/wireless/mediatek/mt76/` = **0 个文件** ✓；
+差别只在 `.config`：`wifi243` 是 `f16d59176ed4`，当前是 `d352291ada77`（`regenerated-0257` 系）。
+
+**而 `f16d59176ed4` 已不可恢复** ✗：14 个构建树的 `.config` 全查过都不是它；
+`linux-735-net` 这个 O= 构建目录在 12-04 17:06 被重建（`vmlinux` 17:10 ≠ `wifi243` 的 00:52）；
+镜像里 `CONFIG_IKCONFIG` 未开，抽不出来。
+
+**所以退回 git 提交**（试过退 3 个 mt76 提交 ✓）**不会有用** ✗ —— 代码没变 ✓。
+
+**判据**：`md5sum out/m7642-wifi243.img` = `488ce9c4125ab1e5c3df241c3676ff7d`，
+`cat out/m7642-wifi243.meta` 里 `config: f16d59176ed443c114072dae2fca4c27`。
+
+**修法（未做）**：config 二分 —— 从 `probes/configs/m7642-735-emmc.config` + `mk-config.sh --with-wifi`
+的最小集合出发，按组加回，直到 `0x20001` 超时消失。**在找到之前，WiFi 只能靠刷 `wifi243.img` 得到**。
+
+**教训**：**配置必须和镜像一起归档** ✓。`base001` 的 `kernel/config.raw`+`config.used` 正是为此 ✓，
+而 `wifi243` 时代没有这个纪律，代价是一个"能用的 WiFi"永久变成了不可重建的二进制 ✗。
