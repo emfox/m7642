@@ -559,3 +559,39 @@ static int macb_open(struct net_device *netdev)
 2. **确认 `macb_alloc` 走的是 `m7642_alloc_linear`（线性页 + `GFP_DMA32`）** ✓，
    而不是 `dma_alloc_coherent` ✗ —— 后者是挂死的根源 ✓
 3. 若 `macb_alloc` 仍然挂死，就把它内部的 `dma_alloc_coherent` 调用逐个换成 `m7642_alloc_linear` ✓
+
+## 2026-12-05 03:0x：去掉脚手架后的进展 —— EIO 变成 EINVAL，卡在 MAC 地址读全 0
+
+### 去掉 `return -EIO` 之后
+
+`eth0 up` 的错误从 **`Input/output error`(EIO)** 变成 **`Invalid argument`(EINVAL)** ✓
+⟹ **`macb_open` 已经越过 `macb_alloc`** ✓（tx/rx ring 都走 `m7642_alloc_linear` ✓）
+
+### 新的确切失败点
+
+```
+eth0: Current addr:  2c e0 32 54 eb a8 00 00 00 ...     ← DT 里写的 MAC
+eth0: Expected addr: 00 00 00 00 00 00 00 00 00 ...     ← 从 MAC 硬件读出来的
+netdevice: eth0: Incorrect netdev->dev_addr
+```
+
+**⟹ `dev_addr_check()` 失败** ✓ ⟹ **`macb_get_hwaddr()` 读 MAC 的 SA1L/SA1H 得到全 0** ✗
+**⟹ ⟹ 根因是端口自己记的那句：`mstar: XIU16 mapped (window NOT programmed)`** ⚠️
+**⟹ ⟹ ⟹ MAC 的寄存器窗口没建立 ⟹ 读任何 MAC 寄存器都返回 0** ✓
+
+### 关于那个窗口（重要）
+
+- 我们的 `m7642_set_dma_window()` 写 XIU16 的 `0x11c/0x120/0x124` ✓
+- **厂方的等价函数 `MHal_EMAC_Write_Protect()` 写的是完全相同的三个偏移、相同的位运算** ✓
+- **但厂方只在 `#ifdef YMY_MAC_MEMORY_PROTECT` 下才调用它，而这个宏在本树里没有定义** ✗
+  ⟹ **厂方实际上并不编程这个窗口** ✓
+- 厂方的描述符区用 `__get_free_pages(GFP_KERNEL | **GFP_DMA32**, get_order(1 MB))` 分配 ✓
+  并要求**低 14 位为 0** ✓（`mdrv_emac_v3.c:3767` / `:3787`）
+
+**⟹ 也就是说：窗口有**可用的默认值** ✓，我们不需要写它 ✓；**
+**⟹ ⟹ 但我们的 MAC 寄存器读出来是 0 ⟹ 说明**连默认窗口都没生效** ✗ ⟹ 问题在更早的寄存器访问路径 ✓**
+
+### 下一步（收敛到两点）
+
+1. **确认 XIU16 映射本身的基址/属性对不对** ✓ —— 端口说 `XIU16 mapped` ✓，但读回 0 ✗
+2. **对照厂方 `MHal_EMAC_ReadReg32` 的实现** ✓ —— 它可能不是走 XIU16，而是直接 ioremap MAC 寄存器 ✓
