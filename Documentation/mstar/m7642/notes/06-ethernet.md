@@ -678,3 +678,54 @@ macb 1f204000.ethernet eth0: Could not attach PHY (-22)
 2. **若 MDIO 读不到** ⟹ 用 **DT `fixed-link`** 绕过 PHY ✓（厂方是 RGMII + 内部 PHY，但 `fixed-link`
    可以让 macb 不依赖 PHY 就起来 ✓）
 3. 厂方的 PHY 地址与 `phy-mode` 需要和 DT 对齐 ✓
+
+## 2026-12-05 03:1x：★★★ `eth0 up` 成功 + Link Up 100Mbps/Full —— 只差 RX
+
+### 实测（`/root/uptest3.log`）
+
+```
+up rc=0
+eth0  UP  <BROADCAST,MULTICAST,UP,LOWER_UP>
+
+macb: mstar: macb_open enter
+macb: mstar: open: rx_buffer_size ok, calling macb_alloc
+mstar: linear alloc 4096 B -> pa 0x21738000          ← 低于 4 GB ✓
+mstar: linear alloc 4096 B -> pa 0x21740000
+mstar: rings tx_dma=0x21738000 rx_dma=0x21740000
+mstar: linear alloc 65536 B -> pa 0x21780000
+macb: mstar: open: macb_alloc ok
+macb: mstar: open: reset_hw done
+eth0: configuring for fixed/rgmii-id link mode
+eth0: Link is Up - 100Mbps/Full - flow control off
+
+TX: 586 bytes / 7 packets, 0 errors, 6 dropped
+RX: 0 bytes / 0 packets
+ping: 3 transmitted, 0 received
+```
+
+### 达成
+
+- **`macb_open` 全程成功** ✓（`macb_alloc` → `reset_hw` → PHY/link ✓）
+- **`eth0 up` rc=0** ✓
+- **Link Up 100Mbps/Full** ✓
+- **TX 在发** ✓（7 个包）
+- **`GFP_DMA32` 生效** ✓ —— ring 落在 `0x21738000`（**低于 4 GB** ✓），不再是 `0x180ae6000` ✗
+
+### 还差 RX
+
+**RX 0 包** ✗ ⟹ ping 不通 ✓。**端口自己的注释已经指出方向**：
+
+> RX completion on this MAC is reported through the **delay** interrupt, not just RCOMP:
+> the vendor enables bits 13..15 of IER (0xE000) and services RX from
+> `REG_RW32_RX_DELAY_MODE_STATUS` (offset 0x108 in the XIU16 aperture, bit 15 = "frame available").
+> **Enable those bits here; the handler hook that reads 0x108 is the remaining piece of the quirk.**
+
+⟹ **下一步：实现 `0x108` 的 delay-mode RX 处理** ✓ —— 这是 RX 路径的最后一块 ✓
+
+### 关键的两处修复（本轮）
+
+1. **`GFP_DMA32` + 0x4000 对齐** ✓ —— 与厂方 `__get_free_pages(GFP_KERNEL | GFP_DMA32, ...)` 一致 ✓
+   ⟹ ring 才落到 MAC 可达的地址 ✓
+2. **DT `fixed-link`** ✓ —— 绕过读不出能力位的 PHY ✓（MDIO 读 PHY 寄存器返回 0 ✗）
+   ⟹ `phy_attach_direct` 不再 -EINVAL ✓ ⟹ `up` 成功 ✓
+   **注意**：`fixed-link` 必须放在节点**属性之后**（DTC 要求"Properties must precede subnodes"✓）
