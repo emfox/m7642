@@ -765,3 +765,46 @@ eth0: BUG: halt tx timed out               ← 新增 ✗
 - `NCR.THALT` 清不掉 ⟹ 可能 `NCR` 的写没落到硬件（或需要 `MPE`/`TE` 顺序）✓
 - RX errors 19 ⟹ RX 环有活动但描述符/长度不对 ✓
 - 厂方 `MDev_EMAC_open()` 里的 TX/RX 使能序列（`REG_ETH_BUFF`、`DMASHDL`、`TBQP/RBQP` 顺序）需要逐条对照 ✓
+
+## 2026-12-05 03:4x：★★★ 架构性发现 —— 这颗 MAC 的 DMA 模型**不是** Cadence 的描述符环
+
+### 厂方的真实模型
+
+```c
+#define REG_ETH_TAR   0x0C   /* Transmit Address Register   */
+#define REG_ETH_TCR   0x10   /* Transmit Control Register   */
+#define REG_ETH_BUFF  0x1C   /* Receive Buffer Configuration */
+
+MHal_EMAC_Write_TAR(skb_addr - LocPtr->RAM_VA_PA_OFFSET - MIU0_BUS_BASE);
+```
+
+**⟹ 厂方**每发一帧**就写一次 `TAR`，值是**该帧的物理地址减去 `MIU0_BUS_BASE`（`0x20000000`）** ✓
+**⟹ ⟹ 这是**逐帧地址 + 控制寄存器**模型** ✗ ✓ —— **⟹ ⟹ ⟹ 而**不是** Cadence 的 TBQP/RBQP 描述符环** ✓✓
+
+### 这解释了当前的全部症状
+
+| 症状 | 原因 |
+|---|---|
+| `halt tx timed out` ✗ | macb 写 `TBQP`(0x1c) 当 ring 基址 ✓，但这颗 MAC 的 `0x1c` 是 `REG_ETH_BUFF` ✗，ring 基址**从没被编程** ✓ |
+| RX 0 包 / 19 errors ✗ | 同理，RX 也没有按厂方模型建立 ✓ |
+| `0x15e-0x170` 被声明为 TX ring ⚠️ | 端口自己发现了这个区域 ✓，但**从未往里写过** ✗ |
+
+### 地址翻译（关键）
+
+**MAC 看到的地址 = 物理地址 − `MIU0_BUS_BASE`（`0x20000000`）** ✓
+我们的 ring 在 `0x21738000` ⟹ MAC 侧应写 `0x1738000` ✓ —— **这个偏移端口目前完全没做** ✗
+
+### 结论与选择
+
+**mainline macb 的 ring 模型与这颗 MAC 的逐帧 TAR/TCR 模型不兼容** ✗ ⟹ 两条路：
+
+**A. 在 macb 里实现 TAR/TCR 发送路径** ✓
+   把 `macb_start_xmit` 改成：写 `TAR = skb_pa - 0x20000000`，再写 `TCR` 触发 ✓
+   工作量大，但可行 ✓
+
+**B. 换一个真正兼容的驱动** ✗
+   这颗 MAC 更像 **MStar 私有设计**（不是 Cadence GEM/MACB 的寄存器布局）✓
+   ⟹ 也许根本不该用 macb ✓
+
+**⟹ 从寄存器布局看（TAR/TCR/BUFF/RBQP 在不同偏移、逐帧地址模型），
+这颗 MAC **不是** Cadence 兼容控制器** ⚠️ —— **这个判断需要和厂方手册/更多证据对照** ✓
