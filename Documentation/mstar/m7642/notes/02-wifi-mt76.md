@@ -526,3 +526,36 @@ rx urb census: ok=400 eproto=0 timeout=0 other=0
 3. 判据：`ip neigh` 若 REACHABLE 而 ping 不通 ⟹ **单播 TX 问题** ✓；ARP 都 INCOMPLETE ⟹ **RX/TX 都断** ✓
 4. `m7642_txstat` 的 `submit`/`done` 能区分"提交不出去"和"完成不回来" ✓ ——
    能工作的状态是 `submit 69 done 69` 零滞留 ✓
+
+## 2026-12-05 02:1x：EAPOL / 四次握手超时 —— **上游已知的固件级 bug**
+
+### 会话里早已引用过
+
+`session-5271096a` 里引用了上游 issue：
+[TX Queue Tail Pointer Freeze Causing WPA2 4-Way Handshake Timeout · openwrt/mt76 #1015](https://github.com/openwrt/mt76/issues/1015)
+
+> MT7663U USB WiFi adapter experiences a **firmware-level bug where the TX queue tail pointer freezes**,
+> **preventing EAPOL frames from being transmitted** and causing **persistent 4-way handshake timeouts**
+
+**与我们的 `Reason: 15=4WAY_HANDSHAKE_TIMEOUT` 是同一个故障** ✓ —— 而且是**固件级**的 ✗
+
+### 判据（会话 `session-a41bc755` 的推理，已验证）
+
+- EAPOL 是**数据帧**（ethertype `0x888e`），走正常 TX 路径 ✓
+- `wpa_state=COMPLETED` ⟹ 我们的 EAPOL 确实到了 AP ✓
+- 关联成功但握手超时 ⟹ **单播 TX 有一侧没通** ✓
+- `ip neigh` REACHABLE 而 ping 不通 ⟹ 单播 TX ✓；ARP 都 INCOMPLETE ⟹ RX/TX 都断 ✓
+
+### 另一条相关上游缺陷（同属"USB 上 TX 路径没走对"）
+
+**wifi: mt76: mt7615: drop TXRX_NOTIFY on non-mmio buses**：
+`PKT_TYPE_TXRX_NOTIFY` 是 mmio-only 事件，但在 mt7663 **USB/SDIO** 上也会被派发到
+`mt7615_mac_tx_free()` → `mt76_queue_tx_cleanup()` → **`queue_ops->tx_cleanup()` 在 USB 上是 NULL**
+⟹ RX worker 里空指针 ✓。**不是我们的超时，但同源** ✓
+
+### 现状判断
+
+**已知固件级问题、无已发布解法** ✗。我们树上的 9 个参数
+（`dmas_vendor` / `force_ep_idx` / `no_wtbl_*` / `skip_wtbl_poll` / `flat_sta_rec` / `wmm_parms` /
+`feature_to_fw` / `vendor_bss`）正是为压制它 ✓。
+**今天实测：能 `COMPLETED` 一次、不能稳定** ✓ —— 与上游描述的"时好时坏"一致 ✓
