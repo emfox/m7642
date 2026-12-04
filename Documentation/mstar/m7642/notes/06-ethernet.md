@@ -1050,3 +1050,35 @@ MHal_EMAC_Write_IDR(EMAC_INT_ALL);   /* 先全清 */
 1. **在端口 init 里置 `NCR |= EMAC_CSR`** ✓ —— 一行，先试 ✓
 2. **在 `at91ether_open` 里调 `MDev_EMAC_update_linkspeed` 等价的 `NCFGR` 设置** ✓
 3. 若仍不行，**照厂方加一个 10 ms 的 RX 轮询定时器**（`at91ether_rx` 直接调）✓
+
+## 2026-12-05 04:1x：冷启动仍不通 —— 四项修复都无效
+
+| 尝试 | 结果 |
+|---|---|
+| `dma_alloc_coherent` → `m7642_alloc_linear` | 仍挂 ✗ |
+| `RBQP`/`TAR` 加 `- 0x20000000` 翻译 | 仍挂 ✗ |
+| `NCFGR = CLK_DIV32 \| BIG`（照 `at91ether_init`）| 仍挂 ✗ |
+| 黑匣子 9 条探针 | 证明 `open` 完整成功 ✓，挂在**有流量之后** ✗ |
+
+### 现在的确定结论
+
+| 路径 | 结果 |
+|---|---|
+| **warm 交接** | ✅ `open` ✓ → `ping 3/3 0% loss 0.86 ms` ✓ → RX/TX 零错误 ✓ |
+| **冷启动交接** | ⚠️ `open` **完整成功** ✓ → **第一个包就挂死** ✗ |
+
+**⟹ 四项针对性修复都没解决冷启动** ⟹ **⟹ 说明缺的是更底层的硬件初始化** ✓
+
+### 剩余嫌疑（需要厂方手册或更深的寄存器对照）
+
+1. **`MDev_EMAC_update_linkspeed()`** 里除 `NCFGR` 之外的写（`MISC`、`IER` 序列）✓
+2. **`MDev_EMAC_enable_phyirq()`** —— PHY 中断使能 ✓
+3. **`MHal_EMAC_Write_IDR(EMAC_INT_ALL)`** —— 先全清再使能 ✓
+4. **`EMAC_XIU16_SW_PROTECT`** —— 厂方有个"写保护"机制（`MHal_EMAC_Write_Protect`），
+   虽然宏未定义，但**可能硬件默认处于写保护状态** ⚠️ —— 这值得优先验证 ✓
+
+### 建议
+
+**下一步优先验证第 4 条** ✓：在端口 init 里调一次 `m7642_set_dma_window(0, 0x1000000)` 之类的
+"解除写保护"操作，看冷启动是否恢复 ✓ —— 这可能是"写进去了但硬件不接受"的根源 ✓
+（注意：直接写 `0x11c/0x120/0x124` 曾挂死过机器 ✗，需要谨慎并逐值验证 ✓）
