@@ -5,4 +5,4 @@ boot: boots
 kernel_base: 988117cc1 (Linux 7.3.5)
 kernel_branch: 5g-attempts
 commits: 189
-repro_verified: 2026-12-04 15:44  全新目录 git clone + 189 patches + 归档 initramfs → Debian 13.8
+repro_verified: 2026-12-04 19:5x  全新目录 + 189 patches + init 由 init.c 编译（非预编译二进制）→ Debian 13.8, eth0 up

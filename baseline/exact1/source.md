@@ -10,18 +10,22 @@
 | DTS | `dts/`（`.dtb` 由 `make dtbs` 派生，不入库） |
 | 交接脚本 | 仓库 `probes/handoff/`（`mk-multi.sh` 现场从 `System.map` 算偏移） |
 
-## 例外：无 ✓
+## 例外：无 ✓（2026-12-04 19:5x 起）
 
-`initramfs/init` 现在**由 `initramfs/init.c` 编译而来**（`reproduce.sh` 里那条 `gcc -static -O2`），
-不再是 pin 住的二进制。verification：源码重建的 `init` 上机进 Debian 13.8 ✓（2026-12-04，`repro2`）。
+`initramfs/init` **由 `initramfs/init.c` 现场编译**（`reproduce.sh` 会先 `rm` 掉预编译的那份）。
+验证：全新目录 → `git clone` → 189 补丁 → 配置 → 编译 `init.c` → 构建 → 打包 → **上机进 Debian 13.8** ✓
 
-追查过程（留档）：真源码原本就在 initramfs 里（`init.c` 113622 字节，12-01 10:26），
-而我手上 `m7642/initramfs/init.c` 是一份**没有 12-01 那个修复的旧版** ✗。差异只有两处，
-都指向同一件事：**挂载顺序与挂载标志**——
+### 这一步为什么拖了这么久
 
-1. 第一段挂载：旧版先 `rw`（无 `noload`），新版先 `ro+noload`
-2. ladder step 8 那段：旧版是 30 次 `rw` 重试，新版是 `ro+noload`
+归档的 `init.c` **一直编不过** ✗，有两个缺陷：
 
-根因：Android 重启前把 p26 挂成 rw，内核起来要**重放日志** ⟹ 一串写经过 `max_segs=1` 的
-mci 路径 ⟹ 控制器卡死。**只读 + 不重放**就绕过去了（`/` 最终就是 `ext4 (ro,...,norecovery)`）。
-12-01 的归档源码注释里原话写着这件事，我今天从头又踩了一遍才读到它。
+1. `dump_proc("/proc/net/fib_trie", ...)` 之后有一个**多余的 `}`**，提前关闭了 `main()` ⟹
+   `handover:` 这个 label 跑到函数外面 ⟹ gcc 报 `label used but not defined` ⟹ 后面每一行都变成语法错
+2. 第二处 userdata 挂载写成 `mount(..., 0, NULL)`（**rw，无 noload**）✗，
+   而它正上方的注释写着 "Mount read-only and without journal replay first" ⟹ **代码和注释自相矛盾**
+
+因为编不过，`reproduce.sh` 一直**静默使用归档里的预编译 `init`** ✗ ⟹ 所谓"可复现"只是
+"把一个二进制 pin 住" ✓，不是从源码重建 ✓。而 `ws.sh build` 一开始**也**不编译 `init.c` ✗，
+导致 2026-12-04 下午改 `/init` 的几轮实验**全部无效** ✓（见 WORKFLOW.md §5）。
+
+修好这两处之后，源码编译出的 `init` 与固定二进制同尺寸（943032 字节）✓，且**上机验证能启动** ✓。

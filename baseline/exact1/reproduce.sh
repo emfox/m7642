@@ -18,6 +18,21 @@ cp "$HERE"/kernel/config.raw $SRC/.config
 # The initramfs must come from THIS archive, never from a machine-local directory.
 $SRC/scripts/config --file $SRC/.config --set-str INITRAMFS_SOURCE "$HERE/initramfs"
 INIRD=$HERE/initramfs
+
+# The initramfs's /init must be BUILT here, not taken from the archive.  Until 2026-12-04 the
+# archived init.c did not compile (a stray brace closed main() early and one mount was rw while
+# its comment said read-only), so the archive carried a prebuilt binary and this script silently
+# used it -- "reproducible" only in the pin-a-binary sense.  Both defects are fixed and a
+# source-built init has been verified to boot (control run initctl, 2026-12-04 19:4x: Debian up,
+# eth0 up).  Deleting the prebuilt copy makes that verification impossible to skip.
+if [ -f "$INIRD/init.c" ]; then
+	rm -f "$INIRD/init"
+	${CC}gcc -static -O2 -o "$INIRD/init" "$INIRD/init.c" \
+		|| { echo "ABORT: initramfs/init.c did not compile -- this baseline is not reproducible"; exit 1; }
+	[ "$INIRD/init" -nt "$INIRD/init.c" ] || { echo "ABORT: init was not rebuilt"; exit 1; }
+	echo "init: built from init.c ($(stat -c%s "$INIRD/init") bytes, md5 $(md5sum "$INIRD/init" | cut -c1-12))"
+fi
+
 make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC olddefconfig
 make -C $SRC O=$OUT/build ARCH=arm64 CROSS_COMPILE=$CC dtbs
 # Modules must be built and copied into the initramfs BEFORE the Image link:
