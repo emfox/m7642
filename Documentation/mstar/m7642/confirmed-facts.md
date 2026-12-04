@@ -17359,3 +17359,54 @@ init[0.41s]: start, mounts ok
 `emmc.md` 里那句"**文件系统层为什么挂**"就是现在挡路的东西 ✗ ——
 和 macb 完全无关 ✓，和配置/提交/initramfs 也都无关 ✓。下一步应该按 `emmc.md` 里已有的线索查，
 而不是继续烧 macb 的镜像 ✗。
+
+## 2026-12-04 12:1x：mount(p26) 能成功，第一次 ext4 读挂死
+
+### 用能跑的最小 /init 逐步取证（黑匣子落盘）
+
+```
+init[0.42s]: start, mounts ok
+init[15.57s]: p26 mount returned      ← 挂载成功 ✓✓
+（之后再无记录 ✗）
+```
+
+**两个结论**：
+
+1. **`mount("/dev/mmcblk0p26", "ext4")` 能成功** ✓ —— 但**必须先等约 15 秒**：
+   有 `sleep(15)` 的版本 15.6 秒返回 ✓；没有的版本会在 `mount()` 里卡几分钟 ✗
+   （`init.c` 里 `run_step(..., 300, ...)` 的 300 秒超时就是被这个吃掉的 ✗，
+    所以"等 140 秒看有没有起来"永远是 timeout ✗）
+2. **挂载成功之后的第一次 ext4 读挂死** ✗ —— `p26 mount returned` 之后紧接着就是
+   `access("/data/local/root/sbin/init.m7642")` ✓，这条记录再没出现 ✗
+   ⟹ 与 `emmc.md` 的"**文件系统层为什么挂**"一致 ✓
+
+### 基线内核没有模块支持（已确认，不是推测）
+
+```
+$ grep CONFIG_MODULES baseline-artifacts/wifi250.config
+# CONFIG_MODULES is not set
+```
+
+⟹ `macb.ko` 无法加载 ✗ ⟹ **macb 只能编进内核** ✓
+
+### 最新代码 + 配置 + 找回的 init 编出来的镜像起不来 ✗
+
+```
+HEAD 70b92dbf9（最新 WiFi 主线）
+CONFIG_MSTAR_EMAC=y ✓ eth0     CONFIG_MT7663U=y ✓ WiFi     CONFIG_MACB 未设置 ✗ 无 macb 网卡
+init = m7642/initramfs/init.c 编出的 943032 字节
+```
+
+启动后黑匣子**一条 `/init` 记录都没有** ✗ ⟹ 那份源码**跑不起来** ✗
+⟹ `m7642/initramfs/init.c`（12-01 10:26）比丢失的二进制（12-01 10:20）**晚 6 分钟** ✗
+⟹ **它不是那个二进制的源码** ✗（尺寸同为 943032 是巧合 ✗，骗了我一次 ✓）
+
+### 现在的可靠资产
+
+| 资产 | 位置 | 状态 |
+|---|---|---|
+| 基线内核二进制 | `baseline-artifacts/wifi250.kernel.Image` | ✅ 能启动能挂载（无模块支持 ✗）|
+| 基线配置 | `baseline-artifacts/wifi250.config` | ✅ |
+| reflog / 悬空对象 | `baseline-artifacts/` | ✅ 提交号 `9fd98fc2f` 已定 ✓ |
+| **能跑的**最小 init | 见 `wait1.img`（构建于 e88056de9）| ✅ 会记录、能挂载 ✓ |
+| 完整 init 源码 | 两处都有 ✗ | ❌ 都跑不起来 |
