@@ -1,0 +1,43 @@
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index fdbd4e052..9974cf29e 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_load_mods m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1 mt76_usb.force_ep_idx=5 mt7615_common.dmas_vendor=1 mt7615_common.no_wtbl_key=1 mt7615_common.no_wtbl_rates=1 mt7615_common.skip_wtbl_poll=1 mt7615_common.flat_sta_rec=1 mt7615_common.wmm_parms=1 mt7615_common.feature_to_fw=0 mt7615_common.vendor_bss=0";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+@@ -194,6 +194,17 @@ usb_dma_pool: m7642-usb-dma@23400000 {
+ 	 */
+ 	emac: ethernet@1f204000 {
+ 		compatible = "mstar-emac";
++		/* A reg property is what makes of_platform_populate() instantiate a
++		 * platform device for this node.  Without it there is no
++		 * 1f204000.ethernet device at all, so the vendor driver (which creates its
++		 * netdev itself) works while macb, a platform driver, can never bind.
++		 * The vendor driver ignores reg, so adding it changes nothing for eth0. */
++		reg = <0x0 0x1f204000 0x0 0x1000>;
++		/* The MAC's MDIO reads this PHY's capability registers as zero, so
++		 * phy_attach_direct() fails with -EINVAL and eth0 cannot come up.  A
++		 * fixed-link lets macb come up without a PHY at all, which is enough to
++		 * prove the MAC data path (rings, XIU16, DMA) works end to end. */
++		phy-mode = "rgmii-id";
+ 		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+ 		/* The vendor kernel reads this MAC from the OTP
+ 		 * (2c:e0:32:54:eb:a8, /sys/class/net/eth0/address on Android).  The
+@@ -201,6 +212,11 @@ emac: ethernet@1f204000 {
+ 		 * over from DT until the OTP path is understood. */
+ 		local-mac-address = [2c e0 32 54 eb a8];
+ 		status = "okay";
++
++		fixed-link {
++			speed = <100>;
++			full-duplex;
++		};
+ 	};
+ 
+ };
