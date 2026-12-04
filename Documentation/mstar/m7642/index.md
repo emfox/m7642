@@ -127,3 +127,15 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
   （用 `iwpriv wlan0 driver "get_wtbl N"` 采自 Android；对照我们自己的表项用）
 * [RULES.md](RULES.md) **§10** — WiFi（MT7663）专项：判据、迭代手法、已排雷、当前卡点
 * [TODO.md](TODO.md) §1 — WiFi 线现状与下一步（含"已构建未刷"的 `wifi228` 功率表实验）
+
+## 2026-12-04 起的文档结构
+
+| 先读这个 | 说明 |
+|---|---|
+| [`RULES.md`](RULES.md) | 动手前必读（唯一规则文件） |
+| [`WORKFLOW.md`](WORKFLOW.md) | **工作区与工作流规范**：四个区域、`ws.sh`、硬约束 |
+| [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方、G0–G6 闸门、16 条禁止事项 |
+| [`baseline.md`](baseline.md) | 当前唯一基线 `exact1` |
+| [`TODO.md`](TODO.md) | 当前任务与下一步 |
+
+被取代的历史：`TODO-history.md`、`baseline-history.md`。

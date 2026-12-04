@@ -61,13 +61,30 @@
 - 判"没起来"必须另有**不依赖 Android** 的读数。
 - 关键结论重复两次一致才算。
 
-## 4 构建
+## 4 构建（2026-12-04 起：只走 ws.sh）
 
-- 只用 `tools/host/build-image.sh <out-tree> <tag>`（删 `.dtb`/`m7642-dtb.o`，dtbs 失败即中止）。
-- 配置事实从 `autoconf.h` / `System.map` **复算**，不信文档里的"当前配置"。
-- 每张镜像旁边留 `.meta`（image md5 / kernel md5 / sysmap / config / 参数）。
-- patch 落点硬断言（`readelf -SW vmlinux`，落点 < `_edata`）。
-- 动手前查有没有残留后台任务在改这棵树。
+**不要再用 `build-image.sh` 手工拼**。它会把模块直接拷进 `CONFIG_INITRAMFS_SOURCE` 指向的目录，
+如果那目录是基线（`baseline/<tag>/initramfs`），就会**静默弄脏基线**（已发生过一次：9 个 `.ko`
+落进 `baseline/exact1`）。脚本现在会拒绝这种用法，但正确做法是从一开始就用 `ws.sh`。
+
+```sh
+tools/host/ws.sh init  exact1 <ws>                 # 从基线派生工作区（复制 initramfs + config）
+tools/host/ws.sh set   <ws> CONFIG_MODULES=y ...   # 声明变更，只写 ws.conf
+tools/host/ws.sh build <ws>                        # config→dtbs→vmlinux→modules→initramfs→Image→meta
+tools/host/ws.sh image <ws>                        # 打包
+tools/host/ws.sh verify <ws>                       # 上机 + 记录到 runs/
+```
+
+四条硬约束（脚本保证，别绕）：
+
+| | |
+|---|---|
+| 基线存档**只读** | `ws.sh` 每次先查 `git status baseline/<tag>`，非空即中止 |
+| `CONFIG_INITRAMFS_SOURCE` **只能**是 `m7642-work/<ws>/initramfs` | 构建前写入并回读校验 |
+| 模块**由脚本**编出并拷进工作区 initramfs | 顺序固定：vmlinux → modules → 拷贝 → 删 `usr/initramfs_data.o` → Image |
+| 产物**只**出现在 `m7642-work/<ws>/out/` | 每次构建写 `.meta` |
+
+细则见 [`WORKFLOW.md`](WORKFLOW.md)。
 
 ## 5 主机环境
 
@@ -145,6 +162,22 @@
 | **从代码推断"现在用的是哪条路径"** | 我一直以为 RX 靠 5 ms 轮询（代码里有），实测把定时器**彻底关掉**后 ping 仍通、`rx_bytes` 仍涨 ⟹ **一直是中断驱动**。而且 `/dev/mem` 只读有效、**写寄存器一律被丢弃**（16/32 位都一样），所以"写 IER 打开 RX 位"这条路本就不成立。**路径归属要靠计数器/开关 A/B 验证，不要靠读代码**（N 文 §45） |
 | **逐条 `fsync` 的介质转储会把机器写死** | 每条记录 = pread 头 + 写 `/dev/kmsg` + pwrite + `fsync`（≈30 ms）；65 KB 的 dmesg 切成 164 条 ≈ **5 s 不间断 eMMC 写**。2026-11-29 连续 8 发（boots 168–175）**都停在转储开始处**，看起来像"内核偶发挂死"。修法：转储走**批量模式**（不镜像 kmsg、末尾一次 fsync、每 32 块留进度标记），并且**先把日志放进 DRAM 报告页再碰介质**（0.06 s，两发连续正常返回，N 文 §44） |
 | **把"发不出去"和"发出去没人回"混为一谈** | 有线网排查里两者差一步：`sendto` 的返回值 + 对端是否收到（在主机上开一个 UDP 监听）能直接分开。2026-11-29 就是先证明 **TV→主机的 UDP 单播能到**，才把范围收窄到 ICMP 帧本身 |
+
+### 2026-12-04 新排的雷
+
+| 雷 | 现象 | 根因 |
+|---|---|---|
+| `INITRAMFS_SOURCE` 指向构建目录 | 同 config、同 `tramp_at`，有时启动有时不启动 | 那个目录被反复改，输入没登记 |
+| git 不存空目录 | `/init` 第一步 `mount devtmpfs /dev` 失败，整机看起来"挂住" | `dev proc run sys tmp` 丢了；必须 `.gitkeep` |
+| 仓库根 `.gitignore` 的 `*.bin` | 归档里没有固件，编不出同一镜像 | 它把 4 个 MT7663 固件静默排除 |
+| `make` 不察觉 initramfs 变化 | 加 19 个 `.ko` 后 Image md5 **完全不变** | 必须显式 `rm usr/initramfs_data.o` |
+| `modules` 先于 `vmlinux` | `modpost: symbol ... undefined` | 新 O= 目录里还没有 vmlinux |
+| DT 里属性写在子节点之后 | `dtc: Properties must precede subnodes` | DTS 语法要求 |
+| macb 的 `pclk`/`hclk` | probe 失败 | `devm_clk_get`（非 optional）；本 DTS 无 clock provider，要用 `fixed-clock` |
+
+**关于 `MACB=m`**：它**能启动** ✓。2026-12-04 一度认为"`=m` 起不来"，那批实验全部作废 ——
+原因是 `INITRAMFS_SOURCE` 指向了当时正在被我改的目录。**任何"某个配置开关导致起不来"的结论，
+必须先确认输入（initramfs、config）与上一次完全相同。**
 
 ## 8 每次执行前的检查
 
@@ -309,3 +342,15 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 
 `init` 源码的真身在 `m7642/initramfs/init.c`（12-01 10:26）✓，能编出 943032 字节的同一份 ✓ ——
 `probes/initramfs-init.c`（11-29）编出的 938608 字节**不能替代** ✗（实测不启动 ✓）。
+
+## 12 工作区与文档索引（2026-12-04）
+
+| 文档 | 作用 |
+|---|---|
+| [`WORKFLOW.md`](WORKFLOW.md) | **工作区与工作流规范**：四个区域、`ws.sh` 命令、硬约束 |
+| [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方构成、G0–G6 闸门、16 条禁止事项 |
+| [`baseline.md`](baseline.md) | 当前唯一基线 `exact1` 的登记 |
+| [`TODO.md`](TODO.md) | 当前任务与下一步 |
+| `TODO-history.md` / `baseline-history.md` | 已被取代的历史记录，仅作考古 |
+
+**旧的"基线存档"一节已并入 `BASELINE-STANDARD.md`**；本文件只保留与"动手前必读"有关的部分。
