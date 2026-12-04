@@ -1432,3 +1432,54 @@ MHal_EMAC_Write_Network_config_register2(CONFIG2_VAL);
 
 **⟹ 这样开机后 `eth0` 就是 macb 驱动的，且能 ping 通** ✓ —— **这就是目标的交付形态** ✓
 **代价**：厂方驱动在启动阶段短暂跑一下（约 20 秒）✓，之后完全由 macb 接管 ✓
+
+## 2026-12-05 07:2x：★★★ 关键区分 —— **交接成功，是 `eth0 up` 挂死**
+
+### `/var/log/macb-handover.log` 的完整内容
+
+```
+start
+vendor eth0 up after 0 s (flags=0x1003)
+generating traffic through the vendor interface
+    RX: 68949 bytes / 750 packets, 0 errors     ← 厂方真的载过流量 ✓
+    TX: 23685 bytes / 139 packets, 0 errors
+enable=Y
+unbind ok
+bind ok
+driver=macb                                    ← ★ 交接成功 ★
+（日志到此为止 ✗）
+```
+
+**⟹ 交接机制**完全正常** ✓**（`enable` → `unbind` → `bind` → `driver=macb` 全成功 ✓）
+**⟹ ⟹ 挂死在脚本的下一步 `ip link set eth0 up`** ✗
+
+### 因此
+
+**冷启动和 warm 交接是**同一个问题** ✓** —— **都在 `eth0 up`（`at91ether_open`）这一步** ✗
+**⟹ ⟹ 而之前 `98eeb3c` 那次 ping 3/3 成功** ✓ —— **⟹ ⟹ ⟹ 那是**更早的代码状态** ✓，
+我后来的 12 次实验 + 回退**没有完全恢复到那个状态** ✗
+
+### 现在的代码状态（相对 `98eeb3c`）
+
+**保留**：`MACB_CAPS_MACB_IS_EMAC` ✓、`at91ether_netdev_ops` ✓、跳过 `macb_init_dflt` ✓、
+`GFP_DMA32` ✓、`RBQP`/`TAR` 寄存器地址翻译 ✓
+
+**已移除**：RIU replay ✓、`Power_On_Clk`/`HW_init` 调用 ✓、`CFG2/CFG3` ✓、`NCFGR` 写 ✓、
+`IDR` 全清 ✓、`IER 0xE000` ✓、描述符地址翻译 ✓、DMA 窗口 ✓、DMA mask ✓
+
+**⟹ 但 `eth0 up` 仍然挂死** ✗ ⟹ **⟹ 说明 `98eeb3c` 那次成功**不只是这些改动的组合** ✓
+**⟹ ⟹ 还缺某个我没记录下来的差异** ⚠️
+
+### 一个重要的观察
+
+`98eeb3c` 那次成功时，日志显示：
+```
+up rc=0
+eth0 UP <BROADCAST,MULTICAST,UP,LOWER_UP>
+mstar: linear alloc ... pa 0x21738000
+eth0: configuring for fixed/rgmii-id link mode
+eth0: Link is Up - 100Mbps/Full - flow control off
+```
+**⟹ 那次 `at91ether_open` 走完了 `phylink_connect` 和 `netif_start_queue`** ✓
+**⟹ ⟹ 而现在卡在 `ip link set eth0 up`** ✗ ⟹ **⟹ 说明 `open` 现在阻塞在更早的地方** ✓
+**⟹ ⟹ ⟹ 需要重新加回黑匣子探针来定位** ✓（但黑匣子现在常读不到 ✗）
