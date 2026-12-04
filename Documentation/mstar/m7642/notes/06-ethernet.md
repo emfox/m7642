@@ -640,3 +640,41 @@ void dev_addr_check(struct net_device *dev)
 
 **`dmesg -c` 之后再做一次 `eth0 up`** ✓ —— 前面 `/init` 的 bb 转储把 dmesg 冲掉了 ✓，
 所以 `mstar: macb_open enter` 看不到 ✓。清空后重试就能拿到 `macb_open` 内部的真实失败点 ✓。
+
+## 2026-12-05 03:1x：★★★ 真正的失败点找到了 —— **PHY attach，不是 MAC 地址**
+
+清空 dmesg 后再 `eth0 up`，`macb_open` 的完整路径终于可见：
+
+```
+macb: mstar: open: reset_hw done
+macb 1f204000.ethernet eth0: validation of  with support 00000000,00000000,00000000,00006000
+                            and advertisement 00000000,00000000,00000000,00000000 failed: -22
+macb 1f204000.ethernet eth0: Could not attach PHY (-22)
+```
+
+**⟹ `macb_open` 确实跑了 ✓、`reset_hw` 过了 ✓、卡在 `phy_attach_direct` → `-EINVAL`** ✗
+
+### 含义
+
+| 观察 | 推论 |
+|---|---|
+| `mii_probe -> 0`（probe 时）✓ | PHY **找到了** ✓ |
+| `supported` = `00000000,...,00006000` ⚠️ | 只有零星位（`0x6000` = 10/100 全双工？），基本为空 ✓ |
+| `advertisement` = 全 0 ✗ | **PHY 的能力位没读出来** ✓ |
+| `validation ... failed: -22` ✗ | 支持集与通告集不相交 ⟹ `phy_attach` 拒绝 ✓ |
+
+**⟹ 也就是：MAC 侧（XIU16、reset_hw、ring 分配）都通了 ✓，卡在 **MDIO/PHY 这一层** ✓**
+**⟹ ⟹ 最可能：MDIO 读 PHY 寄存器返回 0（MAC 的 MDIO 控制器没初始化 / 时钟不对）** ✗
+
+### 这解释了之前的全部困惑
+
+- `dev_addr_check` 的 WARN 是**红鲱鱼** ✓（只是警告 ✓）
+- MAC 地址读 0 **不影响** `up` ✓（`eth_hw_addr_set` 已正确设置 ✓）
+- 真正挡住 `up` 的是 **PHY attach** ✓
+
+### 下一步（收敛）
+
+1. **检查 MAC 的 MDIO 是否真的在工作** ✓ —— 读 PHY 的 `BMCR`/`BMSR`（0x00/0x01）看是否非 0/非 0xffff ✓
+2. **若 MDIO 读不到** ⟹ 用 **DT `fixed-link`** 绕过 PHY ✓（厂方是 RGMII + 内部 PHY，但 `fixed-link`
+   可以让 macb 不依赖 PHY 就起来 ✓）
+3. 厂方的 PHY 地址与 `phy-mode` 需要和 DT 对齐 ✓
