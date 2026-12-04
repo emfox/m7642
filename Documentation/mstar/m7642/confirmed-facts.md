@@ -17626,3 +17626,32 @@ probe 2: read 1024@1024: rc=4      ← 第一次读成功（rc=4 是我探测脚
 
 ⟹ 代码已与基线一致 ✓ 而行为不一致 ✗ ⟹ **剩下的差异不在 `drivers/mmc/` 里** ✗
    （最可疑：`/init` 的操作顺序、或 `drivers/mmc/core/` 的改动、或 initramfs）
+
+## 2026-12-04 18:4x：★ WiFi 兜底不存在 —— `ip link set wlan0 up` 直接超时
+
+用**严格基线**（`exact1`，`eth0` 正常 ✓）上机后实测：
+
+```
+# ip link set wlan0 up
+RTNETLINK answers: Connection timed out
+# ip link show wlan0
+3: wlan0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN ...
+```
+
+命令本身也挂住 ✗ ⟹ **`ndo_open()` 卡死** ✓ —— 与 `load-wifi.sh:40` 记录的
+"`wlan0 registered but ip link set wlan0 up returned EIO`" 是同一问题 ✓
+
+**⟹ 结论：基线的管理通路只有厂方 `eth0`** ✗（`load-wifi.sh:32` 就是把 IP 配在 `eth0` 上 ✓）。
+**WiFi 不是可用的兜底** ✗ —— 这一点在动 `MSTAR_EMAC` 或改 DT 的 `compatible` 之前必须知道，
+否则一改就失联 ✓（本日已实际踩到一次：DT 改成 `cdns,macb` 后 `eth0` 消失，上机后无法取证 ✗）。
+
+### 同时做的准备（保留待用）
+
+按 Debian 标准 sysvinit 写好了 `tools/tv/debian/wifi-24g`（`/etc/init.d/wifi-24g` +
+`rc2.d/S99wifi-24g` + `wpa_supplicant-24g.conf`，SSID `zzz`），已装入 Debian 根 ✓。
+**但它现在跑不起来** ✗，两个原因：
+
+1. `/run` 在只读根上（`/init` 没有给 `/run`、`/tmp` 挂 tmpfs）✗ ⟹ 脚本第一行写日志就失败
+2. 即使跑起来，`ip link set wlan0 up` 仍然超时 ✗（上面那条）
+
+**⟹ 要让 WiFi 成为真兜底，得先修 `ndo_open` 挂死** ✓（与 macb 的 `ndo_open` 挂死是同一类问题 ✓）。

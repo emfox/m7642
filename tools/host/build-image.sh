@@ -53,6 +53,14 @@ make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
 # (2026-11-30): a driver change was built, an image was flashed, the box booted
 # the old module, and the run "proved" the change had no effect.
 INIRD=$(sed -n 's/^CONFIG_INITRAMFS_SOURCE="\(.*\)"/\1/p' "$K/.config")
+# A baseline archive is read-only: this script copies modules into the initramfs, so
+# pointing INITRAMFS_SOURCE at baseline/ would silently dirty the reference (it happened
+# on 2026-12-04: nine .ko files landed in baseline/exact1).  Daily work must go through
+# tools/host/ws.sh, which builds in ~/coding/m7642-work/<ws>/.
+case "$INIRD" in
+	*/baseline/*) echo "ABORT: INITRAMFS_SOURCE points into a baseline archive: $INIRD"; exit 1 ;;
+esac
+
 if [ -n "$INIRD" ] && [ -d "$INIRD" ] && grep -qx 'CONFIG_MODULES=y' "$K/.config"; then
 	echo "== [2/3] modules -> $INIRD/lib/modules"
 	make -C "$SRC" O="$K" ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- \
