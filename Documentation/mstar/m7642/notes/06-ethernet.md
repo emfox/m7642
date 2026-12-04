@@ -882,3 +882,33 @@ echo 1f204000.ethernet > /sys/bus/platform/drivers/Mstar-emac/unbind
 echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/bind
 ```
 （`Mstar-emac` 大写 M ✓；脚本 `tools/tv/debian/macb-handover` 已用 `setsid nohup` 脱离会话 ✓）
+
+## 2026-12-05 03:4x：⚠️ 冷启动复现失败 —— macb 仍依赖厂方先初始化硬件
+
+### 对照
+
+| | **成功那次** ✓ | **冷启动** ✗ |
+|---|---|---|
+| 交接前 | 厂方驱动已载过流量（RX 72628 B 是它的）| 厂方刚绑上就 unbind |
+| 结果 | `up rc=0`、**ping 3/3 0% loss 0.86 ms**、RX/TX 零错误 ✓ | **板子挂死** ✗（adb/ssh 都不通，黑匣子读不到）|
+
+**⟹ 结论：macb 的 `at91ether_open` 在**厂方已初始化过 MAC** 的硬件上能工作 ✓，
+但从**冷启动直接交接**会挂死机器 ✗**
+
+**⟹ 也就是说：`MACB_CAPS_MACB_IS_EMAC` + `at91ether_netdev_ops` 是**必要的** ✓（不然连 warm 都不行 ✗），
+但**还不充分** ✗ —— `at91ether_open` 缺少厂方 `MDev_EMAC_open()` 里的硬件初始化序列 ✓**
+
+### 达成度（重新表述）
+
+| 判据 | 状态 |
+|---|---|
+| macb probe | ✅ |
+| netdev 出现 | ✅ |
+| up | ✅（warm 状态下 `rc=0`、`Link is Up 100Mbps/Full`）|
+| **ping 通** | ⚠️ **warm 状态下 3/3、0% loss、0.86 ms** ✓ / **冷启动挂死** ✗ |
+
+### 下一步（明确）
+
+对照厂方 `MDev_EMAC_open()` 与 `MDev_EMAC_init()` 的完整序列，补齐 `at91ether_open` 缺的初始化 ✓。
+重点候选：`REG_ETH_BUFF`(0x1C) 的清除、`NCFGR` 的 `CLK`/`BIG` 设置、`DMASHDL` 配置、
+以及 `TAR` 写入时的 `- MIU0_BUS_BASE` 地址翻译 ✓
