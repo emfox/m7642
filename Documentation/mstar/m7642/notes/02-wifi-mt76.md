@@ -400,3 +400,60 @@ WiFi 镜像用 `mk-config.sh --with-fs --with-wifi --wifi-builtin`（md5 `051ed4
 
 ⚠️ **`init_sleep_ms` 从 45000 降到 5000 是关键**：45 s 空闲会让整机在 wpa 阶段硬挂，5 s 就不会 ——
 之后所有 WiFi 实验都用短 sleep。
+
+## 2026-12-05 01:3x：★★★ 2.4G 打通的**驱动根因**找到了 —— `mcu_ops` 选错
+
+### 结论
+
+**`mt7615/mcu.c` 里 MT7663 的 `dev->mcu_ops` 必须是**非 UNI**那套（`sta_update_ops`），
+而不是 `uni_update_ops`。**
+
+```c
+if (selected_rom == MT7663_OFFLOAD_ROM_PATCH) {
+	dev->fw_ver  = MT7615_FIRMWARE_V3;
+	dev->mcu_ops = &sta_update_ops;   /* 原来是 &uni_update_ops */
+}
+```
+
+### 证据链
+
+| | 用 `uni_update_ops` ✗ | 用 `sta_update_ops` ✓ |
+|---|---|---|
+| MCU 命令 | `0x20001`（`mt7615_mcu_uni_add_dev`）| **`0x2aed`**（`mt7615_mcu_add_dev`）|
+| 固件反应 | **永不回** ✗ → 20 s timeout → `wlan0` DOWN | **`mcu rsp cmd=0x2aed want_seq=10 got_seq=10`** ✓ |
+| `ip link set wlan0 up` | `RTNETLINK answers: Connection timed out` ✗ | **退出码 0，`wlan0 UP`** ✓ |
+| `iw dev wlan0 scan` | — | **扫到 8 个 AP** ✓ |
+
+**关键对照**：`out/m7642-wifi243.img`（能用的那个）dmesg 里就是
+`mcu send cmd=0x2aed from mt7615_mcu_add_dev` ✓ —— 也就是说 `wifi243` 走的一直是非 UNI ✓，
+是后来的改动把它切到了 UNI ✗。
+
+### 还需要的第二件事：MAC 随机化（三处都要）
+
+AP 拒绝电视自己的 MAC `b8:ab:62:09:23:7c`。**只写 `mac_addr=1` 不够** ✗
+（`wpa_cli status` 里 `address=` 仍是原 MAC ✗）。必须三处都写：
+
+```
+mac_addr=1              # 全局
+preassoc_mac_addr=1     # 全局
+network={ ... mac_addr=1 }   # network 块里
+```
+
+写全之后：`address=56:73:b6:e4:80:2c` ✓、`wpa_state=COMPLETED` ✓、`freq=2412` ✓、`ssid=zzz` ✓
+
+### 实测记录
+
+```
+t=12s: COMPLETED
+bssid=68:dd:b7:0c:83:3b   freq=2412   ssid=zzz
+address=56:73:b6:e4:80:2c
+dmesg: wlan0: RX AssocResp from 68:dd:b7:0c:83:3b (capab=0x31 status=0 aid=12)
+       wlan0: associated
+       mstar: sta_event AUTHORIZE -> re-sending the station record
+```
+
+**⚠️ 遗留**：关联成功后板子**挂住**了（adb/ssh 都不通 ✓）—— 与
+`confirmed-facts.md:16145` 记的"不可稳定复现"一致 ✗。**驱动层的 `mcu_ops` 修复是确定正确的** ✓，
+稳定性问题另算 ✓。
+
+**工具**：`tools/tv/debian/wifi-24g`（SSID/PSK 可用环境变量覆盖 ✓）
