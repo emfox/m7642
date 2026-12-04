@@ -912,3 +912,27 @@ echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/bind
 对照厂方 `MDev_EMAC_open()` 与 `MDev_EMAC_init()` 的完整序列，补齐 `at91ether_open` 缺的初始化 ✓。
 重点候选：`REG_ETH_BUFF`(0x1C) 的清除、`NCFGR` 的 `CLK`/`BIG` 设置、`DMASHDL` 配置、
 以及 `TAR` 写入时的 `- MIU0_BUS_BASE` 地址翻译 ✓
+
+## 2026-12-05 03:5x：冷启动仍然挂死 —— 线性分配不是唯一原因
+
+把 `at91ether_alloc_coherent()` 里的 `dma_alloc_coherent` 换成 `m7642_alloc_linear`
+（`GFP_DMA32` + 16 KiB 对齐 + `virt_to_phys`），并把 `m7642_free_linear` 的 order 对齐到 `size + 0x4000` ✓。
+
+**结果：冷启动仍然挂死** ✗（`ping` 不通、`ssh` 超时、adb 不在 Android）
+
+### 所以还有别的东西在冷启动路径上挂死
+
+已排除：
+- ✗ `dma_alloc_coherent`（换成线性分配后照挂 ✓）
+- ✗ `macb_init_dflt`（AT91 模式下已跳过 ✓）
+- ✗ PHY（`fixed-link` 已绕过 ✓）
+- ✗ IRQ（`free_irq` 已加 ✓）
+
+**嫌疑收敛到**（都在 `at91ether_open` 里，且只有冷启动会走）：
+1. **`macb_set_hwaddr(bp)`** ✓ —— 写 `SA1B`/`SA1T`，而我们的 `m7642_writel` 对低偏移也走 XIU16 ✓
+2. **`at91ether_start()` 里对 `NCR`/`RBQP`/`IER` 的写** ✓ —— 尤其 `RBQP` 写的是 `queue->rx_ring_dma`
+   （物理地址 `0x217xxxxx`）✓，而**厂方写 `RBQP` 前会做 `- MIU0_BUS_BASE`（`0x20000000`）翻译** ✗
+   ⟹ **`RBQP` 缺地址翻译极可能就是挂死点** ⚠️
+3. `ctl | RE` 使能接收 ✓
+
+**下一步**：给 `RBQP`/`TAR` 的写入加 `- 0x20000000` 翻译 ✓（厂方 `MHal_EMAC_Write_TAR(skb_addr - MIU0_BUS_BASE)` 就是这么做的 ✓）
