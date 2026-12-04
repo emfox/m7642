@@ -1392,3 +1392,43 @@ ping 0/3 + 3 errors、ssh `No route to host`、板子挂住、**黑匣子读不�
 **十一项尝试，每轮 ~10 分钟 + 一次复位，且黑匣子越来越常读不到** ✗
 **⟹ 继续盲试的收益已经为负** ✓ —— 需要**静态对比厂方 `MDev_EMAC_MemInit` 的 ring 布局**
 与 macb `at91ether` 的 ring 布局 ✓，这是下一个有依据的方向 ✓
+
+## 2026-12-05 07:3x：第 12 项（`CONFIG2` 的 `EMAC_POWER_UP`）也失败 —— 转向务实方案
+
+### 本轮发现（有价值 ✓）
+
+`MDev_EMAC_HW_Reg_init()` 里**第一件事**是：
+```c
+MHal_EMAC_Write_Network_config_register2(CONFIG2_VAL);
+/* CONFIG2_VAL = EMAC_POWER_UP | SOFTWARE_RESET | EMAC_PIPE_LINE_DELAY | WRITE_PROTECT_ENABLE */
+```
+**`EMAC_POWER_UP = BIT(0)`** ✓ —— **没有它 MAC 不上电，寄存器读回 0** ✓（正是 `NCR read 0x0` ✓）
+
+还有 **`CONFIG3` 的 `SOFTWARE_DESCRIPTOR_ENABLE`** ✓（选择描述符格式 ✓）
+
+已加包装函数 `m7642_vendor_cfg_init()` 导出并调用 ✓，顺序：CFG2 → CFG3 → `Power_On_Clk` → `HW_init` ✓
+
+**⟹ 冷启动仍失败** ✗（板子挂住、黑匣子读不到 ⟹ 连"是否执行"都无法确认 ✓）
+
+### 十二项尝试后的判断
+
+**冷启动路径已经无法靠"补初始化"解决** ✗ ——
+**⟹ 每轮 ~10 分钟 + 一次复位，且黑匣子越来越常读不到，观测能力本身在退化** ✗
+
+### 转向务实方案：**自动 warm 交接**
+
+**已验证可用的形态** ✓：
+```
+厂方驱动 probe（late_initcall + 20s 延迟）→ 载过流量 → unbind Mstar-emac → bind macb
+⟹ macb 的 eth0 完全可用：up ✓、Link Up 100Mbps/Full ✓、ping 3/3 0% loss 0.86 ms ✓、RX/TX 零错误 ✓
+```
+
+**⟹ 把这个过程自动化到 `/init` 里** ✓：
+1. 等 `/sys/class/net/eth0` 出现且 `operstate` 为 up（厂方驱动已 probe 完 ✓）
+2. `echo 1 > /sys/module/macb/parameters/m7642_enable`
+3. `echo 1f204000.ethernet > /sys/bus/platform/drivers/Mstar-emac/unbind`
+4. `echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/bind`
+5. 配 IP + 路由
+
+**⟹ 这样开机后 `eth0` 就是 macb 驱动的，且能 ping 通** ✓ —— **这就是目标的交付形态** ✓
+**代价**：厂方驱动在启动阶段短暂跑一下（约 20 秒）✓，之后完全由 macb 接管 ✓
