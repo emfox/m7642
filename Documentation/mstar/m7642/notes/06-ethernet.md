@@ -1679,3 +1679,43 @@ AT91RM9200 风格 ✓，**寄存器布局确实如此** ✓，**但据此切换�
 厂方把该偏移命名为 `REG_ETH_BUFF` 只是命名差异，不代表"这里没有 TBQP" ✓
 
 **⟹ 判据必须是实测** ✓：`caps = 0`（GEM）→ ping 3/3 ✓；`caps = MACB_CAPS_MACB_IS_EMAC`（AT91）→ 12 次全败 ✗
+
+## 2026-12-05 07:5x：⚠️ 速度问题 —— 两个驱动都只有 100 Mbps
+
+### 用户的观察（正确 ✓）
+
+**当前 eth 驱动速度不够，不是全速** ✓ —— 而**原厂驱动是全速的** ✓，但**原厂代码我们没有** ✗
+
+### 查证结果
+
+**① DT 的 `fixed-link` 是我写的 `speed = <100>`** ✗
+这是当初只为"验证数据通路"随手写的 ✓，它把接口钉死在 100 Mbps ✓
+
+**② 移植的厂方驱动也只支持 100/10** ✗
+`MDev_EMAC_update_linkspeed()`（`mdrv_emac_v3.c:235`）：
+```c
+if (bmcr & BMCR_SPEED100) ...
+speed = SPEED_100;
+duplex = DUPLEX_FULL;
+```
+**`EMAC_SPEED_100` 是唯一的速度常量** ✓（`mhal_emac_v3.h:93`）✓
+⟹ **移植时把千兆支持丢了** ✗
+
+**③ 单纯把 `fixed-link` 改成 1000 会**让链路失效** ✗
+实测：`ping` 不通、`ssh` `No route to host` ✓
+⟹ 说明**光改 DT 不够** ✓ —— MAC 还需要**千兆模式使能** ✓
+
+### 千兆需要什么（待验证）
+
+| 层次 | 需要什么 | 现状 |
+|---|---|---|
+| **PHY** | 千兆协商（`BMSR` bit 11 `BMSR_ESTATEN` / `MII_STAT1000`）| 未知 ⚠️ |
+| **MAC** | GEM 的 `NCFGR` **bit 10 = Gigabit**（`GEM_BIT(GIGE)`）| **macb 的 GEM 路径支持** ✓ |
+| **DT** | `phy-mode = "rgmii"`（千兆 RGMII 通常不用 `-id`）| 现在是 `rgmii-id` ⚠️ |
+| **fixed-link** | `speed = <1000>` | 已试，单独改无效 ✗ |
+
+**⟹ 下一步**：用 **`phy-handle` 接真 PHY**（而不是 `fixed-link`）✓ ——
+让 phylink 读 PHY 的能力位并协商千兆 ✓，这样 MAC 的 `NCFGR` 千兆位会被 phylink 自动设置 ✓
+
+**⟹ 但**：PHY 的能力位之前读出来是 0 ✗（`phy_attach` `-EINVAL` 那次 ✓）⟹
+**⟹ 需要先解决 MDIO 读取** ✓ —— 可能是 MDIO 时钟（`NCFGR` 的 `CLK` 位）不对 ✓
