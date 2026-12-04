@@ -488,3 +488,41 @@ dmesg: wlan0: RX AssocResp from 68:dd:b7:0c:83:3b (capab=0x31 status=0 aid=12)
 2. **`flat_sta_rec` 的 136 字节记录**里 TX 相关的字段 ✓
 3. 用 `m7642_txstat`（`submit`/`done` 计数 ✓）确认是**提交不出去**还是**完成不回来** ✓ ——
    `SUCCESS` 记的是 `submit 68 done 68` ✓ 零滞留 ✓，现在应该不是 ✓
+
+## 2026-12-05 02:0x：四次握手超时 —— 精确失败原因
+
+冷启动 + 完整配方（`ip addr flush` ✓、`ip route replace ... src` ✓、三处 `mac_addr=1` ✓）后：
+
+```
+t=3s  AUTHENTICATING
+t=18s ASSOCIATING
+t=33s SCANNING                       ← 回落
+dmesg: wlan0: deauthenticated from 68:dd:b7:0c:83:3b
+              (Reason: 15=4WAY_HANDSHAKE_TIMEOUT)
+```
+
+**⟹ 关联能成 ✓，但**四次握手（EAPOL）超时** ✗** ⟹ 单播 TX 或 RX 有一侧没通 ✓
+
+### 关键对照：**同一天早些时候成功过**
+
+用同样的驱动修复（`sta_update_ops`）+ 三处 `mac_addr=1`，**成功过** ✓：
+
+```
+t=5s: COMPLETED
+bssid=68:dd:b7:0c:83:3b   freq=2412   ssid=zzz
+address=56:73:b6:e4:80:2c
+dmesg: RX AssocResp ... status=0 aid=12
+       wlan0: associated
+       mstar: sta_event AUTHORIZE -> re-sending the station record
+rx urb census: ok=400 eproto=0 timeout=0 other=0
+```
+
+**⟹ 所以是**不稳定**，不是全坏** ✓ —— 与 `confirmed-facts.md:16145` 的"不可稳定复现"一致 ✓
+
+### 排查要点（按会话里 §7 的经验）
+
+1. **一台 AP 一次关联** ✓ —— 同一 boot 内二次关联不稳 ✓，每次实验前**冷启动** ✓
+2. **每次关联都是新随机 MAC** ✓（`26:a3:25:ae:3b:fb`、`aa:e0:20:5a:c0:9f` ✓）⟹ AP 侧可能留残留会话 ✓
+3. 判据：`ip neigh` 若 REACHABLE 而 ping 不通 ⟹ **单播 TX 问题** ✓；ARP 都 INCOMPLETE ⟹ **RX/TX 都断** ✓
+4. `m7642_txstat` 的 `submit`/`done` 能区分"提交不出去"和"完成不回来" ✓ ——
+   能工作的状态是 `submit 69 done 69` 零滞留 ✓
