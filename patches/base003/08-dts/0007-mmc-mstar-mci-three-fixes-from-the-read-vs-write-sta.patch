@@ -1,0 +1,128 @@
+From c80db0edc5980f77db655bcacf01e1e6d2459962 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 00:24:59 +0800
+Subject: [PATCH] mmc: mstar-mci: three fixes from the read-vs-write static
+ audit
+
+1) CONFIG_M7642_DISABLE_CACHE was dead code: the whole init_card() and its
+   registration sat inside #if IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH), which is
+   n in the current config, so nothing was compiled and mmc core went on to
+   enable the card write cache (mmc.c:1907 writes EXT_CSD_CACHE_CTRL=1).  Only
+   REQ_OP_FLUSH can flush that cache and sync() on a raw block device never
+   emits it, so writes looked fine and vanished on power loss.  Added a
+   dedicated init_card that only clears cache_size/bkops and leaves timing and
+   caps alone, registered ahead of the vendor one.
+
+2) The write path computed JOB_BL_CNT as dmalen>>9 without the dmalen<512
+   guard the read path has, so a sub-512-byte write would program zero blocks
+   and complete silently with no data transferred.
+
+3) The write path used eMMC_FCIE_ClearEvents_Reg0(), which does not W1C the
+   sticky SD_STATUS write error bits, so one past failure would make every
+   later write fail forever.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c     | 55 +++++++++++++++++--
+ 2 files changed, 51 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index c4b5fcac2..4d61fcebf 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -35,7 +35,7 @@ chosen {
+ 		 * log back from /sys/fs/pstore.  console takes 512 KB, the
+ 		 * remaining 512 KB is two 256 KB kmsg slots.
+ 		 */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 ramoops.mem_address=0x41980000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 ramoops.mem_address=0x41900000 ramoops.mem_size=0x100000 ramoops.record_size=0x40000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 4e8602845..7dc246cf1 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -720,7 +720,10 @@ static U32 mstar_mci_post_dma_read(struct mstar_mci_host *pMStarHost_st)
+ 
+     for(i=1; i<pData_st->sg_len; i++)
+     {
+-        eMMC_FCIE_ClearEvents_Reg0();
++        /* sbc: ClearEvents() also W1C's the sticky SD_STATUS write-error
++         * bits; ClearEvents_Reg0() does not, so one past failure would make
++         * every later write fail forever. */
++        eMMC_FCIE_ClearEvents();
+         pSG_st = sg_next(pSG_st);
+ 
+         dmaaddr = sg_dma_address(pSG_st);
+@@ -1139,10 +1142,21 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+ 
+         #endif
+ 
+-        eMMC_FCIE_ClearEvents_Reg0();
++        /* sbc: ClearEvents() also W1C's the sticky SD_STATUS write-error bits
++         * (W_FAIL/W_CRC_ERR); ClearEvents_Reg0() does not, so one past
++         * failure would make every later write fail forever. */
++        eMMC_FCIE_ClearEvents();
+ 
+-        REG_FCIE_W(FCIE_BLK_SIZE, 512);
+-        REG_FCIE_W(FCIE_JOB_BL_CNT, dmalen>>eMMC_SECTOR_BYTECNT_BITS);
++        /* sbc: dmalen<512 makes dmalen>>9 == 0, and JOB_BL_CNT=0 lets the
++         * controller "complete" with zero blocks and no error at all.  The
++         * read path guards this in mstar_mci_pre_adma_read(). */
++        if (dmalen >= eMMC_SECTOR_512BYTE) {
++                REG_FCIE_W(FCIE_BLK_SIZE, eMMC_SECTOR_512BYTE);
++                REG_FCIE_W(FCIE_JOB_BL_CNT, dmalen>>eMMC_SECTOR_512BYTE_BITS);
++        } else {
++                REG_FCIE_W(FCIE_BLK_SIZE, dmalen);
++                REG_FCIE_W(FCIE_JOB_BL_CNT, 1);
++        }
+ 
+         REG_FCIE_W(FCIE_MIU_DMA_ADDR_15_0, dmaaddr & 0xFFFF);
+         #if (defined(ENABLE_UMA) && ENABLE_UMA) && defined(CONFIG_ARM64)
+@@ -2932,6 +2946,35 @@ static struct attribute_group mstar_mci_attr_grp =
+ };
+ 
+ 
++
++#ifdef CONFIG_M7642_DISABLE_CACHE
++/*
++ * sbc (subagent analysis): CONFIG_M7642_DISABLE_CACHE used to live inside
++ * #if IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH), so with NO_HS_SWITCH=n it
++ * compiled to nothing and mmc core went on to enable the card's write cache
++ * (mmc.c:1907 writes EXT_CSD_CACHE_CTRL=1).  The only way to flush that cache
++ * is REQ_OP_FLUSH, which sync() on a raw block device never emits - so writes
++ * appeared to succeed but were lost on power-off.
++ *
++ * This init_card only disables the card write cache; it deliberately does not
++ * touch timing or caps (the vendor mstar_mci_init_card() also clears 4/8-bit
++ * caps and zeroes hs_max_dtr, which would undo our HS profile).
++ *
++ * Timing matters: core writes CACHE_CTRL=1 at mmc.c:1907, but calls
++ * ->init_card() earlier at mmc.c:1700, so clearing cache_size here makes that
++ * step be skipped.
++ */
++static void mstar_mci_no_card_cache(struct mmc_host *host, struct mmc_card *card)
++{
++	pr_info("%s: M7642: keeping card write cache off (was %u KB)\n",
++		mmc_hostname(host), card->ext_csd.cache_size / 1024);
++	card->ext_csd.cache_size = 0;
++	card->ext_csd.bkops = false;
++	card->ext_csd.man_bkops_en = false;
++	card->ext_csd.auto_bkops_en = false;
++}
++#endif /* CONFIG_M7642_DISABLE_CACHE */
++
+ #if IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH)
+ /*
+  * m7642 bring-up: CMD6 (SWITCH) never completes on this port -- the controller
+@@ -3059,7 +3102,9 @@ static int m7642_paniclog_init(void)
+ 
+ static const struct mmc_host_ops sg_mstar_mci_ops =
+ {
+-#if IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH)
++#ifdef CONFIG_M7642_DISABLE_CACHE
++    .init_card      = mstar_mci_no_card_cache,
++#elif IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH)
+     .init_card      = mstar_mci_init_card,
+ #endif
+     #if defined(ENABLE_EMMC_ASYNC_IO) && ENABLE_EMMC_ASYNC_IO

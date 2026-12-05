@@ -1,0 +1,58 @@
+From 767be58af521cb7953e62797a9246bf741f440e0 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 20:30:40 +0800
+Subject: [PATCH] wip(mt76): dump the first 16 bytes of every MCU command so
+ the two 0x8ed variants can be compared
+
+---
+ drivers/net/wireless/mediatek/mt76/mcu.c        |  3 ++-
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c | 15 ++++++++++++++-
+ 2 files changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mcu.c b/drivers/net/wireless/mediatek/mt76/mcu.c
+index 739541b31..79b946161 100644
+--- a/drivers/net/wireless/mediatek/mt76/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mcu.c
+@@ -90,7 +90,8 @@ int mt76_mcu_skb_send_and_get_msg(struct mt76_dev *dev, struct sk_buff *skb,
+ 
+ 	mutex_lock(&dev->mcu.mutex);
+ 
+-	pr_info("m7642: mcu cmd %#x len %d\n", cmd, skb->len);
++	pr_info("m7642: mcu cmd %#x len %d data %*phN\n", cmd, skb->len,
++		min_t(int, 16, skb->len), skb->data);
+ 	if (cmd == 0x32ed || cmd == 0x3eed || cmd == 0x47ed) {
+ 		pr_info("m7642: cmd %#x caller chain:\n", cmd);
+ 		dump_stack();
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index ad0f3db26..001537fa7 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -156,6 +156,12 @@ int mt7615_mcu_parse_response(struct mt76_dev *mdev, int cmd,
+ 	}
+ 
+ 	rxd = (struct mt7615_mcu_rxd *)skb->data;
++
++	/* m7642: a reply whose seq does not match is dropped silently by the retry
++	 * loop, so "no answer" and "answer with the wrong seq" look identical in the
++	 * logs.  Name every reply that reaches the matcher. */
++	pr_info("mstar: mcu rsp cmd=%#x want_seq=%d got_seq=%d eid=%u ext=%u len=%u\n",
++		cmd, seq, rxd->seq, rxd->eid, rxd->ext_eid, skb->len);
+ 	if (seq != rxd->seq)
+ 		return -EAGAIN;
+ 
+@@ -769,7 +775,14 @@ mt7615_mcu_add_beacon_offload(struct mt7615_dev *dev,
+  * keep the failure visible in the log but do not abort -- with the switch off
+  * (m7642_no_skip_set_pm) the original behaviour comes back for comparison.
+  */
+-static bool m7642_skip_set_pm;
++/* PM_STATE_CTRL (0x7ed) is the one command this firmware never answers, and because
++ * it sits first in mt7615_start() it made "ifconfig wlan0 up" fail outright.  Skip it
++ * by default everywhere; it is still switchable at runtime for module builds. */
++static bool m7642_skip_set_pm = true;
++#ifdef MODULE
++module_param_named(skip_set_pm, m7642_skip_set_pm, bool, 0644);
++MODULE_PARM_DESC(skip_set_pm, "m7642: skip PM_STATE_CTRL (firmware never answers it)");
++#endif
+ 
+ static int __init m7642_skip_set_pm_setup(char *str)
+ {

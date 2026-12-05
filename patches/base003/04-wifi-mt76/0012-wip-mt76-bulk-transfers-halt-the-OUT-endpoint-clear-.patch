@@ -1,0 +1,39 @@
+From 862780391375c597438aa4668c2e848f5fca015b Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 23:42:01 +0800
+Subject: [PATCH] wip(mt76): bulk transfers halt the OUT endpoint; clear the
+ halt and retry
+
+Every single retry after usb_clear_halt() succeeds (14/14), so the 'a few transfers
+work and then everything is NAKed' pattern is a halted endpoint, not a protocol
+rejection.  The scan still does not complete, so there is a second layer on top.
+---
+ .../net/wireless/mediatek/mt76/mt7615/usb_mcu.c   | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+index 35a5b5d87..8514ea457 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+@@ -123,6 +123,21 @@ mt7663u_mcu_send_message(struct mt76_dev *mdev, struct sk_buff *skb,
+ 	      m7642_mcu_queue(&dev->mt76, skb->data, skb->len, ep, timeout) :
+ 	      mt76u_bulk_msg(&dev->mt76, skb->data, skb->len, NULL, timeout, ep);
+ 
++	/* "A few transfers work, then everything is NAKed" looks exactly like a halted
++	 * endpoint.  Clear the halt and retry once when that happens. */
++	if (ret == -EPIPE || ret == -ETIMEDOUT) {
++		struct usb_interface *intf = to_usb_interface(dev->mt76.dev);
++		struct usb_device *udev = interface_to_usbdev(intf);
++
++		pr_err("mstar: bulk ep%#x failed (%d), clearing halt and retrying\n",
++		       ep, ret);
++		usb_clear_halt(udev, usb_sndbulkpipe(udev, dev->mt76.usb.out_ep[ep]));
++		msleep(20);
++		ret = mt76u_bulk_msg(&dev->mt76, skb->data, skb->len, NULL,
++				     timeout, ep);
++		pr_err("mstar: retry ep%#x -> %d\n", ep, ret);
++	}
++
+ out:
+ 	dev_kfree_skb(skb);
+ 

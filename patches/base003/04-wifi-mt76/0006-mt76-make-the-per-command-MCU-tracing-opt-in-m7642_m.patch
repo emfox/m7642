@@ -1,0 +1,68 @@
+From 15478d20107b720bc29d67563af3312d24aebe2a Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 20:32:01 +0800
+Subject: [PATCH] mt76: make the per-command MCU tracing opt-in (m7642_mcu_dbg)
+
+Two lines per MCU command plus one per rx urb filled the printk ring, which
+evicted everything else -- including wpa_supplicant's own output, which is how four
+rounds ended with an empty log.  Tracing is now behind m7642_mcu_dbg; milestone
+lines (firmware download, eeprom source, channel switches, ext-event payloads)
+stay unconditional because they are rare.
+---
+ drivers/net/wireless/mediatek/mt76/mt76.h       | 3 +++
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c | 7 +++++++
+ drivers/net/wireless/mediatek/mt76/usb.c        | 5 ++++-
+ 3 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76.h b/drivers/net/wireless/mediatek/mt76/mt76.h
+index e9bbec126..0f7186977 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76.h
++++ b/drivers/net/wireless/mediatek/mt76/mt76.h
+@@ -2174,3 +2174,6 @@ mt76_vif_link_phy(struct mt76_vif_link *mlink)
+ }
+ 
+ #endif
++
++/* m7642: per-command MCU tracing, off by default (see mt7615/mcu.c) */
++extern bool m7642_mcu_dbg;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index ab3ea0dd5..0435ca153 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -2592,6 +2592,13 @@ int mt7615_mcu_set_rx_hdr_trans_blacklist(struct mt7615_dev *dev)
+ 				 &req, sizeof(req), false);
+ }
+ 
++static int __init m7642_mcu_dbg_setup(char *str)
++{
++	m7642_mcu_dbg = true;
++	return 1;
++}
++early_param("m7642_mcu_dbg", m7642_mcu_dbg_setup);
++
+ int mt7615_mcu_set_bss_pm(struct mt7615_dev *dev, struct ieee80211_vif *vif,
+ 			  bool enable)
+ {
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index 695153998..0c80b49de 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -243,6 +243,9 @@ void mt76u_single_wr(struct mt76_dev *dev, const u8 req,
+ }
+ EXPORT_SYMBOL_GPL(mt76u_single_wr);
+ 
++/* m7642: per-command tracing floods the ring and evicts wpa's own output. */
++bool m7642_mcu_dbg;
++
+ static int
+ mt76u_req_wr_rp(struct mt76_dev *dev, u32 base,
+ 		const struct mt76_reg_pair *data, int len)
+@@ -583,7 +586,7 @@ static void mt76u_complete_rx(struct urb *urb)
+ 	{
+ 		static unsigned int n;
+ 		if (urb->status != 0 || n < 400) {
+-			pr_info("m7642: rx urb #%u status %d len %u\n", n++,
++			m7642_mcu_dbg && pr_info("m7642: rx urb #%u status %d len %u\n", n++,
+ 				urb->status, urb->actual_length);
+ 		}
+ 	}

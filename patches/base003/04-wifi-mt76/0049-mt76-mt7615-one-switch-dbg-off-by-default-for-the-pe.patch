@@ -1,0 +1,123 @@
+From 9d7226c2b3eb842f5aecbfa1a23dc9330f7cf8cd Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 07:21:29 +0800
+Subject: [PATCH] mt76: mt7615 -- one switch (dbg, off by default) for the
+ per-frame debug prints
+
+The rx/txwi/hdr/txprep/sta1 prints fired on every frame or every 400 ms; under traffic that
+is enough console output to make the box stop answering ssh (eth0 still pinged, port 22
+accepted, no banner).  All of them now hang off mt7615_common.dbg.
+
+Measured after the change: 10 and then 30 consecutive pings complete with load 0.2 and the
+interface still associated.
+---
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   | 19 +++++++++----------
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |  8 ++++++++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  1 +
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  |  4 ++--
+ 4 files changed, 20 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index 7585478a2..1d35b9a45 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -1876,16 +1876,12 @@ void mt7615_queue_rx_skb(struct mt76_dev *mdev, enum mt76_rxq_id q,
+ 	case PKT_TYPE_NORMAL: {
+ 		int __ret = mt7615_mac_fill_rx(dev, skb);
+ 
+-		if (__ret) {
+-			/* m7642: say so when a frame arrives but the RX path rejects it --
+-			 * otherwise "no frames received" and "frames rejected while parsing"
+-			 * look identical from the outside. */
++		if (__ret && m7642_dbg)
+ 			pr_info_ratelimited("mstar: rx FILL-FAIL ret=%d len=%u data=%*phN\n",
+-					    __ret, skb->len, (int)min_t(unsigned int, 16, skb->len),
+-					    skb->data);
+-		}
++					    __ret, skb->len,
++					    (int)min_t(unsigned int, 16, skb->len), skb->data);
+ 		if (!__ret) {
+-			if (skb->len > 20)
++			if (m7642_dbg && skb->len > 20)
+ 				pr_info_ratelimited("mstar: rx ok len=%u fc=%02x%02x scanning=%d\n",
+ 					skb->len, skb->data[0], skb->data[1],
+ 					test_bit(MT76_HW_SCANNING, &dev->mphy.state));
+@@ -1894,8 +1890,9 @@ void mt7615_queue_rx_skb(struct mt76_dev *mdev, enum mt76_rxq_id q,
+ 		}
+ 		/* m7642: a failed RX parse frees the frame silently, which is why the
+ 		 * scan completes with zero BSSes and rx_packets stays 0. */
+-		pr_info_ratelimited("mstar: fill_rx rejected a %u-byte frame (ret %d)\n",
+-				    skb->len, __ret);
++		if (m7642_dbg)
++			pr_info_ratelimited("mstar: fill_rx rejected a %u-byte frame (ret %d)\n",
++					    skb->len, __ret);
+ 		}
+ 		fallthrough;
+ 	default:
+@@ -2348,11 +2345,13 @@ void mt7615_mac_work(struct work_struct *work)
+ 			{
+ 				__le32 r[8];
+ 
++				if (m7642_dbg)
+ 				pr_info("mstar: sta1 w5=%08x ok=%lu fail=%lu\n", w5,
+ 					FIELD_GET(MT_WTBL_W5_MPDU_OK_COUNT, w5),
+ 					FIELD_GET(MT_WTBL_W5_MPDU_FAIL_COUNT, w5));
+ 				mt76_rr_copy(d, mt7615_mac_wtbl_addr(d, 1) + 4 * 4,
+ 					     r, sizeof(r));
++				if (m7642_dbg)
+ 				pr_info("mstar: sta1 w4..w11 %08x %08x %08x %08x %08x %08x %08x %08x\n",
+ 					le32_to_cpu(r[0]), le32_to_cpu(r[1]),
+ 					le32_to_cpu(r[2]), le32_to_cpu(r[3]),
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 740f0cc9f..eb36a2ab9 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -148,6 +148,14 @@ bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+  * the PSD queue) do. */
+ bool m7642_q0;
+ 
++/* m7642: master switch for the per-frame / periodic debug prints.  Off by default:
++ * with traffic flowing they produce enough console output to make the box look hung
++ * (measured 2026-12-02: eth0 answers, port 22 accepts, ssh never gets a banner). */
++bool m7642_dbg;
++EXPORT_SYMBOL_GPL(m7642_dbg);
++module_param_named(dbg, m7642_dbg, bool, 0644);
++MODULE_PARM_DESC(dbg, "m7642: per-frame and periodic debug prints");
++
+ /* m7642: install a group key in the station entries as well.
+  *
+  * The vendor driver says so itself ("secPrivacySeekForBcEntry: Always install gtk in
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index c80d5e203..f69bd6085 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -378,6 +378,7 @@ extern int m7642_wmm_set;
+ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+ extern bool m7642_q0;
++extern bool m7642_dbg;
+ extern bool m7642_qidx_alt;
+ extern int m7642_force_wcid;
+ extern bool m7642_retry1;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 0e8ff6b57..a80cfe9ec 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -247,7 +247,7 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 	/* Does a data frame get here at all?  The header dump below never fired,
+ 	 * which could mean either "not queued" or "condition wrong", so say it
+ 	 * plainly at entry: skb->data is still the 802.11 header here. */
+-	if (skb->len >= 24 && (skb->data[0] & 0x0c) == 0x08) {
++	if (m7642_dbg && skb->len >= 24 && (skb->data[0] & 0x0c) == 0x08) {
+ 		static unsigned int n;
+ 
+ 		if (n++ < 5)
+@@ -279,7 +279,7 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 		 * leaves in plaintext -- which the AP drops silently, with no ACK and
+ 		 * nothing on the bridge.  That possibility was invisible while the
+ 		 * condition required `key`. */
+-		if (nd < 8 && hl >= 24 && (h[0] & 0x0c) == 0x08) {
++		if (m7642_dbg && nd < 8 && hl >= 24 && (h[0] & 0x0c) == 0x08) {
+ 			nd++;
+ 			pr_info("mstar: txwi[%u] %*phN\n", nd, (int)MT_USB_TXD_SIZE, p);
+ 			pr_info("mstar: hdr[%u] len=%u key=%s fc=%02x%02x a1=%pM a2=%pM a3=%pM hdr=%*phN\n",

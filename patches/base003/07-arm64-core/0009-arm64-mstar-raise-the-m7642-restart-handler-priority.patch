@@ -1,0 +1,35 @@
+From 3acae8914a29d57f3f0267ad563ece9336e6308b Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 19:43:41 +0800
+Subject: [PATCH] arm64: mstar: raise the m7642 restart handler priority to 210
+ - PSCI registers at 200 and earlier, and equal priorities run in registration
+ order, so PSCI always won; its SYSTEM_RESET is unimplemented here so the call
+ failed and PM51 went to standby
+
+---
+ arch/arm64/kernel/m7642-restart.c | 2 +-
+ drivers/net/Makefile              | 1 -
+ 2 files changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/arch/arm64/kernel/m7642-restart.c b/arch/arm64/kernel/m7642-restart.c
+index 5e4d39984..c2c9629c0 100644
+--- a/arch/arm64/kernel/m7642-restart.c
++++ b/arch/arm64/kernel/m7642-restart.c
+@@ -67,7 +67,7 @@ static int m7642_restart(struct notifier_block *this, unsigned long mode,
+ 
+ static struct notifier_block m7642_restart_nb = {
+ 	.notifier_call	= m7642_restart,
+-	.priority	= 200,
++	.priority	= 210,	/* above PSCI (200): its SYSTEM_RESET is unimplemented here */
+ };
+ 
+ static int __init m7642_restart_init(void)
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+index 869bb8b94..ba5734dc9 100644
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -87,4 +87,3 @@ obj-$(CONFIG_USB4_NET) += thunderbolt/
+ obj-$(CONFIG_NETDEVSIM) += netdevsim/
+ obj-$(CONFIG_NET_FAILOVER) += net_failover.o
+ CFLAGS_mdrv_emac_v3.o := -DM7642_EMAC_NEUTER=1
+-obj-y += ethernet/mstar/emac/mdrv_emac_v3.o ethernet/mstar/emac/mhal_emac_v3.o

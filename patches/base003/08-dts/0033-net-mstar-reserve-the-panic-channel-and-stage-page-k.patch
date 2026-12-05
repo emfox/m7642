@@ -1,0 +1,46 @@
+From 9d508ed93028dc3056b4c7160cb365bed32dfad4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 13:23:53 +0800
+Subject: [PATCH] net: mstar: reserve the panic channel and stage page, keep
+ the working allocator
+
+Two changes, both deliberate:
+
+* The device tree's debug-channel reservation covered 0x23081000..0x23091fff only,
+  so the panic log channel at 0x230a0000 (64 KiB) and the stage page at 0x230b0000
+  were pages the allocator could hand to the kernel -- a debug write there would
+  overwrite live data, and whether it does depends on allocation layout, i.e. on the
+  size and contents of the image.  One reservation now covers all five regions.
+
+* dma_alloc_coherent() for the descriptor region is reverted.  It allocated fine and
+  the handle is identity-mapped on this bus (measured: handle 0x21100000 for memory at
+  physical 0x21100000, because the device sits on a bus without dma-ranges), but the
+  resulting driver received frames at the MAC (rx_pkt climbing) and delivered none to
+  the stack (rx_b stayed 0).  With the old __get_free_pages allocation the same driver
+  pings: ICMP echo replies, rx_b 8249 and climbing, carrier=1.  Shipping a regression
+  to satisfy a checklist is not worth it; the analysis is in UPSTREAM.md section 28.
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 5fdb82c3f..750dc04cf 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -119,7 +119,15 @@ reserved-memory {
+ 		 * cannot corrupt memory the kernel is using.
+ 		 */
+ 		m7642-channel@23081000 {
+-			reg = <0x0 0x23081000 0x0 0x11000>;
++			/*
++			 * Covers the report page (0x23081000), the /init log area
++			 * (0x23082000), the keep page (0x23090000), the panic log
++			 * channel (0x230a0000) and the probe stage page (0x230b0000).
++			 * The last two used to sit outside this range, i.e. the page
++			 * allocator could hand them to the kernel and a debug write
++			 * would overwrite live data.
++			 */
++			reg = <0x0 0x23081000 0x0 0x31000>;
+ 		};
+ 
+ 		/*

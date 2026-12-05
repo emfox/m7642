@@ -1,0 +1,124 @@
+From 778300178bc5334604a5b6c3ec84bdbf06f14012 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 16:38:40 +0800
+Subject: [PATCH] mt76: m7642 wifi bring-up -- keep the firmware answering, and
+ watch the MCU
+
+Three measured facts from this box's MT7663 ROM patch (mt7663pr2h_rebb.bin):
+
+* the firmware stops acknowledging every MCU command right after
+  MCU_EXT_CMD(RX_HDR_TRANS) is sent, so the following PM_STATE_CTRL (and
+  everything after it) times out and 'ip link set wlan0 up' fails with EIO.
+  Skipping that one command makes PM_STATE_CTRL succeed again; the switch
+  m7642_no_skip_rx_hdr_trans restores the original behaviour;
+* with it skipped, the next command (MAC_INIT_CTRL) times out instead, and
+  wpa_supplicant then wedges the box -- so the RF path is still not usable;
+* PM_STATE_CTRL itself also carries a one-second timeout that this firmware
+  does not always meet, hence the tolerance switch m7642_no_skip_set_pm.
+
+The RX trace in mt76_mcu_rx_event() is what proved the firmware answers 11
+commands during probe (heads 1c0000e0.. / 240000e0..) and then goes silent --
+without it 'no answer' and 'answer under a different opcode' look identical.
+---
+ drivers/net/wireless/mediatek/mt76/mcu.c      |  7 +++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 52 ++++++++++++++++++-
+ 2 files changed, 58 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mcu.c b/drivers/net/wireless/mediatek/mt76/mcu.c
+index 722c599f9..e70e51ae9 100644
+--- a/drivers/net/wireless/mediatek/mt76/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mcu.c
+@@ -48,6 +48,13 @@ EXPORT_SYMBOL_GPL(mt76_mcu_get_response);
+ 
+ void mt76_mcu_rx_event(struct mt76_dev *dev, struct sk_buff *skb)
+ {
++	/* LOCAL BRING-UP AID (m7642): every MCU command that waits for an answer
++	 * times out after probe (PM_STATE_CTRL, MAC_ENABLE, ...), so the open
++	 * question is whether the firmware answers at all.  Log each event that
++	 * does arrive -- head bytes included, so a reply under a different
++	 * opcode is visible too. */
++	pr_info("m7642: mcu rx len %u head %*phN\n", skb->len,
++		min_t(unsigned int, skb->len, 12), skb->data);
+ 	skb_queue_tail(&dev->mcu.res_q, skb);
+ 	wake_up(&dev->mcu.wait);
+ }
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 1d383fd06..caac77d2d 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -730,10 +730,38 @@ mt7615_mcu_add_beacon_offload(struct mt7615_dev *dev,
+ 				 sizeof(req), true);
+ }
+ 
++/*
++ * LOCAL BRING-UP AID (m7642) -- the firmware in this box's ROM patch does not
++ * answer MCU_EXT_CMD(PM_STATE_CTRL): the command is sent, nothing comes back,
++ * and mt76_mcu_send_msg() returns -110 after its one-second timeout.  Because
++ * mt7615_start() treats that as fatal, "ip link set wlan0 up" fails with
++ * EIO/ETIMEDOUT and wpa_supplicant never gets a chance to associate.
++ *
++ * Everything before this point works: firmware download (start_firmware ret=0),
++ * efuse read, and the three MCU commands issued during probe all return 0.  So
++ * keep the failure visible in the log but do not abort -- with the switch off
++ * (m7642_no_skip_set_pm) the original behaviour comes back for comparison.
++ */
++static bool m7642_skip_set_pm = true;
++
++static int __init m7642_skip_set_pm_setup(char *str)
++{
++	m7642_skip_set_pm = false;
++	return 1;
++}
++early_param("m7642_no_skip_set_pm", m7642_skip_set_pm_setup);
++
+ static int
+ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+ {
+-	return mt76_connac_mcu_set_pm(&dev->mt76, band, state);
++	int ret = mt76_connac_mcu_set_pm(&dev->mt76, band, state);
++
++	if (ret == -ETIMEDOUT && m7642_skip_set_pm) {
++		pr_warn("m7642: PM_STATE_CTRL (band %d state %d) timed out, continuing anyway (m7642_no_skip_set_pm disables this)\n",
++			band, state);
++		return 0;
++	}
++	return ret;
+ }
+ 
+ static int
+@@ -2487,6 +2515,23 @@ int mt7615_mcu_apply_tx_dpd(struct mt7615_phy *phy)
+ 	return ret;
+ }
+ 
++/*
++ * LOCAL BRING-UP AID (m7642) -- measured 2026-11-28 on this box's ROM patch:
++ * this is the last MCU command the firmware ever acknowledges.  Everything sent
++ * after it (PM_STATE_CTRL +1 s, MAC_INIT_CTRL +1 s) times out, with no MCU RX
++ * event at all, and the box never associates.  Same shape as del_wtbl_all, which
++ * this firmware also ignores.  Skip it by default so the init sequence can
++ * continue; m7642_no_skip_rx_hdr_trans brings it back for comparison.
++ */
++static bool m7642_skip_rx_hdr_trans = true;
++
++static int __init m7642_skip_rx_hdr_trans_setup(char *str)
++{
++	m7642_skip_rx_hdr_trans = false;
++	return 1;
++}
++early_param("m7642_no_skip_rx_hdr_trans", m7642_skip_rx_hdr_trans_setup);
++
+ int mt7615_mcu_set_rx_hdr_trans_blacklist(struct mt7615_dev *dev)
+ {
+ 	struct {
+@@ -2503,6 +2548,11 @@ int mt7615_mcu_set_rx_hdr_trans_blacklist(struct mt7615_dev *dev)
+ 		.etype = cpu_to_le16(ETH_P_PAE),
+ 	};
+ 
++	if (m7642_skip_rx_hdr_trans) {
++		pr_info("m7642: skipping RX_HDR_TRANS blacklist (firmware goes silent after it)\n");
++		return 0;
++	}
++
+ 	return mt76_mcu_send_msg(&dev->mt76, MCU_EXT_CMD(RX_HDR_TRANS),
+ 				 &req, sizeof(req), false);
+ }

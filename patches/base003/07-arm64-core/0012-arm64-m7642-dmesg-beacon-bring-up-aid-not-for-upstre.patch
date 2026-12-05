@@ -1,0 +1,123 @@
+From 267e6adadbc912d39529e007b765f3aa769fe7b9 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 22:55:29 +0800
+Subject: [PATCH] arm64: m7642: dmesg beacon (bring-up aid, not for upstream)
+
+LOCAL BRING-UP AID.  The only read-back channel on this board is PA
+0x23081000 (report page) plus PA 0x23082000 (dmesg page), which /init
+writes just before it panics so the panic trampoline can hand over to the
+factory kernel.  That channel is worthless exactly when it is needed
+most: when the kernel stops before /init.
+
+Write the same two pages from a 1 Hz timer, so whatever the kernel
+managed to print is already in DRAM by the time it stops.  Both pages are
+reserved in the board DTS (mapped, not no-map) so the allocator never
+hands them out.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ arch/arm64/kernel/Makefile        |  1 +
+ arch/arm64/kernel/m7642-logdump.c | 82 +++++++++++++++++++++++++++++++
+ 2 files changed, 83 insertions(+)
+ create mode 100644 arch/arm64/kernel/m7642-logdump.c
+
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index f1d7c3975..ba8a862bf 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -89,6 +89,7 @@ AFLAGS_head.o += -DVMLINUX_PATH="\"$(abspath vmlinux)\""
+ endif
+ 
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-restart.o
++obj-$(CONFIG_ARCH_MSTAR)		+= m7642-logdump.o
+ obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
+ 
+ # m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
+diff --git a/arch/arm64/kernel/m7642-logdump.c b/arch/arm64/kernel/m7642-logdump.c
+new file mode 100644
+index 000000000..3c26d6250
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-logdump.c
+@@ -0,0 +1,82 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- not intended for upstream.
++ *
++ * Kernel-side dmesg beacon.
++ *
++ * The only read-back channel on this board is PA 0x23081000 (report page) plus
++ * PA 0x23082000 (log page), which /init writes just before it panics so the
++ * panic trampoline hands over to the factory kernel and Android boots.
++ *
++ * That channel is worthless exactly when it is needed most: when the kernel
++ * stops *before* /init, e.g. an initcall that spins forever waiting for a
++ * hardware bit, or a register access that never returns.  Every such stop has
++ * so far cost a full hardware cycle and produced no data at all.
++ *
++ * This file writes the same two pages from a timer every second, so whatever
++ * the kernel managed to print is already in DRAM by the time it stops.  A
++ * single spinning CPU does not stop a timer on another CPU, so even a hung
++ * probe leaves its last lines behind.  A hard bus lockup of the whole
++ * interconnect is the one case this cannot cover.
++ *
++ * Both pages are reserved in the board DTS (reserved-memory, mapped -- not
++ * "no-map") so the page allocator never hands them out: a dump therefore
++ * cannot corrupt kernel memory that happens to live nearby.
++ */
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/jiffies.h>
++#include <linux/kernel.h>
++#include <linux/kmsg_dump.h>
++#include <linux/string.h>
++#include <linux/timer.h>
++
++#define M7642_REPORT_PA	0x23081000UL
++#define M7642_LOG_PA	0x23082000UL
++#define M7642_LOG_MAX	0x10000UL
++
++/* "M764": the magic run-image.sh looks for.  ver=4 marks a kernel-side dump
++ * (the /init one writes ver=3), so the two writers stay distinguishable. */
++#define M7642_MAGIC	0x4d373634U
++#define M7642_VER	4U
++
++static char m7642_log[M7642_LOG_MAX];
++static struct timer_list m7642_timer;
++
++static void m7642_logdump_flush(void)
++{
++	struct kmsg_dump_iter iter = { };
++	size_t len = 0;
++	u32 *rep;
++
++	kmsg_dump_rewind(&iter);
++	if (!kmsg_dump_get_buffer(&iter, true, m7642_log, M7642_LOG_MAX - 1, &len))
++		len = 0;
++
++	if (len)
++		memcpy(__va(M7642_LOG_PA), m7642_log, len);
++
++	rep = __va(M7642_REPORT_PA);
++	rep[0] = M7642_MAGIC;
++	rep[1] = M7642_VER;
++	rep[8] = len;			/* +0x20: log length, same as /init */
++	rep[9] = (u32)jiffies;		/* +0x24: freshness marker (debug only) */
++}
++
++static void m7642_logdump_tick(struct timer_list *t)
++{
++	m7642_logdump_flush();
++	mod_timer(t, jiffies + HZ);
++}
++
++/*
++ * postcore: must be armed before any device_initcall, because the thing we are
++ * trying to observe is an initcall that stops.
++ */
++static int __init m7642_logdump_init(void)
++{
++	timer_setup(&m7642_timer, m7642_logdump_tick, 0);
++	mod_timer(&m7642_timer, jiffies + 1);
++	return 0;
++}
++postcore_initcall(m7642_logdump_init);

@@ -1,0 +1,50 @@
+From 8578d94e6008f82af236376e320e13dd3549b0b7 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 20:56:19 +0800
+Subject: [PATCH] mt76: trace the station-add path
+
+Prints at mt7615_mac_sta_add entry, around add_bss_info and mcu_sta_add, plus the
+shared sta_cmd entry.  Measured: the auth path never reaches any of them, so the
+stall is earlier than the sta-record MCU traffic.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/main.c     | 4 ++++
+ drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c | 2 ++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 0b4341cd3..ecf28b800 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -684,15 +684,19 @@ int mt7615_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 	if (err)
+ 		return err;
+ 
++	pr_info("m7642: sta_add idx=%d vif=%d tdls=%d\n", idx, vif->type, sta->tdls);
+ 	if (vif->type == NL80211_IFTYPE_STATION && !sta->tdls) {
+ 		err = mt7615_mcu_add_bss_info(phy, vif, sta, true);
++		pr_info("m7642: sta_add bss_info -> %d\n", err);
+ 		if (err)
+ 			return err;
+ 	}
+ 
+ 	mt7615_mac_wtbl_update(dev, idx,
+ 			       MT_WTBL_UPDATE_ADM_COUNT_CLEAR);
++	pr_info("m7642: sta_add wtbl done, calling mcu_sta_add\n");
+ 	err = mt7615_mcu_sta_add(&dev->phy, vif, sta, true);
++	pr_info("m7642: sta_add mcu_sta_add -> %d\n", err);
+ 	if (err)
+ 		return err;
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c b/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c
+index 2f925d22b..74148981c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.c
+@@ -1094,6 +1094,8 @@ EXPORT_SYMBOL_GPL(mt76_connac_mcu_wtbl_ht_tlv);
+ int mt76_connac_mcu_sta_cmd(struct mt76_phy *phy,
+ 			    struct mt76_sta_cmd_info *info)
+ {
++	pr_info("m7642: connac sta_cmd enter (cmd %d enable %d)\n", info->cmd, info->enable);
++
+ 	struct mt76_vif_link *mvif = (struct mt76_vif_link *)info->vif->drv_priv;
+ 	struct ieee80211_link_sta *link_sta;
+ 	struct mt76_dev *dev = phy->dev;

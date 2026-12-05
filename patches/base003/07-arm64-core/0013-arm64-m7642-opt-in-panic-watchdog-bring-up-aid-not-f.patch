@@ -1,0 +1,89 @@
+From 3d33f618ae25fae7a6c972b4a906d4445daf7dd4 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 23:52:19 +0800
+Subject: [PATCH] arm64: m7642: opt-in panic watchdog (bring-up aid, not for
+ upstream)
+
+A kernel that stops before /init leaves no evidence: no panic means no
+hand-over to the factory kernel, and the read-back channel goes with the
+power cycle.  Everything learned from such a stop so far had to be
+inferred from one bit ("came back" / "did not").
+
+Panic after N seconds instead, from a workqueue (panicking from a timer
+wedges this box -- see BASELINES.md).  Off by default: m7642_wdg_s=N on
+the kernel command line turns it on, so a healthy boot keeps panicking
+from /init at ~11 s as every baseline does.
+
+Measured 2026-11-26: with mt76 built in, neither this watchdog (5 s,
+armed at postcore_initcall) nor /init's own panic makes the box come
+back -- see USB-WIFI-HANDOFF.md section 8.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ arch/arm64/kernel/m7642-logdump.c | 46 +++++++++++++++++++++++++++++++
+ 1 file changed, 46 insertions(+)
+
+diff --git a/arch/arm64/kernel/m7642-logdump.c b/arch/arm64/kernel/m7642-logdump.c
+index 3c26d6250..ecd206210 100644
+--- a/arch/arm64/kernel/m7642-logdump.c
++++ b/arch/arm64/kernel/m7642-logdump.c
+@@ -27,9 +27,11 @@
+ #include <linux/io.h>
+ #include <linux/jiffies.h>
+ #include <linux/kernel.h>
++#include <linux/module.h>
+ #include <linux/kmsg_dump.h>
+ #include <linux/string.h>
+ #include <linux/timer.h>
++#include <linux/workqueue.h>
+ 
+ #define M7642_REPORT_PA	0x23081000UL
+ #define M7642_LOG_PA	0x23082000UL
+@@ -80,3 +82,47 @@ static int __init m7642_logdump_init(void)
+ 	return 0;
+ }
+ postcore_initcall(m7642_logdump_init);
++
++/*
++ * Panic watchdog -- also LOCAL BRING-UP AID, not for upstream.
++ *
++ * A kernel that stops before /init leaves no evidence: no panic, so the
++ * trampoline that hands over to the factory kernel never runs, and the only
++ * read-back channel goes with the power cycle.  Everything learned from such a
++ * stop so far had to be inferred from one bit ("came back" / "did not").
++ *
++ * Panic instead after this many seconds, so the hand-over happens and the
++ * beacon above has already written the last lines to DRAM.
++ *
++ * It has to run from a workqueue: panicking from a timer (i.e. from interrupt
++ * context) wedges this box, because the hand-over switches TTBR/TCR and can
++ * only do that in process context (see BASELINES.md, section 4.2).
++ *
++ * A healthy boot panics on its own from /init after ~11 s, well before this
++ * fires, so the watchdog is invisible unless something is really stuck.
++ */
++/* Seconds; 0 disables.  Set from the kernel command line, which is how the
++ * experiments that need it turn it on (m7642_wdg_s=5).  Off by default so a
++ * healthy boot keeps panicking from /init at ~11 s, as every baseline does. */
++static unsigned int m7642_wdg_s;
++module_param_named(wdg_s, m7642_wdg_s, uint, 0644);
++
++static struct delayed_work m7642_watchdog_work;
++
++static void m7642_watchdog_fn(struct work_struct *w)
++{
++	pr_emerg("m7642: watchdog: no userspace after %u s, panicking to hand over\n",
++		 m7642_wdg_s);
++	panic("m7642-watchdog");
++}
++
++static int __init m7642_watchdog_init(void)
++{
++	if (!m7642_wdg_s)
++		return 0;
++
++	INIT_DELAYED_WORK(&m7642_watchdog_work, m7642_watchdog_fn);
++	schedule_delayed_work(&m7642_watchdog_work, m7642_wdg_s * HZ);
++	return 0;
++}
++postcore_initcall(m7642_watchdog_init);

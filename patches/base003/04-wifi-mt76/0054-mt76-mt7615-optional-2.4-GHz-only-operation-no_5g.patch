@@ -1,0 +1,61 @@
+From 7f8f5ef161077208dbc8f497b19fa3949fce9101 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 12:37:21 +0800
+Subject: [PATCH] mt76: mt7615 -- optional 2.4 GHz-only operation (no_5g)
+
+Our 5 GHz support is two channels at best, but merely probing there makes a dual-band AP
+treat us as a 5 GHz-capable client, and that is what its band steering uses to refuse the
+2.4 GHz association (measured: AUTH-REJECT status_code=1, auth_failures=2, on two different
+APs).  Clearing phy.cap.has_5ghz before mt76_register_device keeps the 5 GHz band out of the
+wiphy entirely, so the AP only ever sees a 2.4 GHz client.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/main.c     | 8 ++++++++
+ drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h   | 1 +
+ drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c | 3 +++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 10afee5b2..0e9ab6441 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -150,6 +150,14 @@ bool m7642_q0;
+ 
+ /* m7642: do not program MT_DMA_RCFR0 RX_DROPPED_UCAST/MCAST */
+ bool m7642_no_rcfr0;
++
++/* m7642: do not advertise the 5 GHz band.  Our 5 GHz support is two channels at best, and
++ * merely probing there makes the AP treat us as a dual-band client, which is what its band
++ * steering uses to refuse the 2.4 GHz association. */
++bool m7642_no_5g;
++EXPORT_SYMBOL_GPL(m7642_no_5g);
++module_param_named(no_5g, m7642_no_5g, bool, 0644);
++MODULE_PARM_DESC(no_5g, "m7642: advertise 2.4 GHz only");
+ module_param_named(rcfr0_zero, m7642_rcfr0_zero, bool, 0644);
+ MODULE_PARM_DESC(rcfr0_zero, "m7642: RCFR0 RX_DROPPED_* = 0 (mt7915 MT_MDP_TO_HIF) instead of 2");
+ EXPORT_SYMBOL_GPL(m7642_no_rcfr0);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 344d76ac4..bc229e069 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -382,6 +382,7 @@ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+ extern bool m7642_q0;
+ extern bool m7642_no_rcfr0;
++extern bool m7642_no_5g;
+ extern bool m7642_rcfr0_zero;
+ extern bool m7642_dbg;
+ extern bool m7642_qidx_alt;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index a80cfe9ec..d9d5e298b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -409,6 +409,9 @@ int mt7663_usb_sdio_register_device(struct mt7615_dev *dev)
+ 			hw->max_tx_fragments = 1;
+ 	}
+ 
++	if (m7642_no_5g)
++		dev->mt76.phy.cap.has_5ghz = false;
++
+ 	err = mt76_register_device(&dev->mt76, true, mt76_rates,
+ 				   ARRAY_SIZE(mt76_rates));
+ 	if (err < 0)

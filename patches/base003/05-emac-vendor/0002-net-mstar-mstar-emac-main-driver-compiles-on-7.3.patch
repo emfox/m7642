@@ -1,0 +1,307 @@
+From 0736de23f933a625a18dba88d1d7ee1067ad7b7f Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 18:47:33 +0800
+Subject: [PATCH] net: mstar: mstar-emac main driver compiles on 7.3
+
+Port drifts fixed (4.9 -> 7.3):
+- mii_ethtool_gset() returns void now
+- del_timer_sync -> timer_delete_sync
+- init_timer()/timer.data -> timer_setup(); callbacks take struct timer_list *
+- platform_driver.remove returns void
+- strlcpy -> strscpy
+- SIOCDEVON/SIOCDEVOFF defined locally (SIOCDEVPRIVATE+10/+11)
+- minimal ethtool_ops (vendor ones use pre-5.17 APIs: get_settings/set_settings/
+  ethtool_cmd/coalesce/ringparam); a local get_drvinfo duplicates the vendor one
+- local <asm/arm-boards/prom.h> shim (get_boot_mem_info is a no-op on ARM64
+  because the next lines replace it with memblock_*)
+- mstar/mstar_chip.h copied; CONFIG_EMAC_RX/TX_DESC_NUMBER + CONFIG_DISCONNECT_DELAY_S
+  + SA_INTERRUPT provided via mstar_emac_shim.h
+
+mdrv_emac_v3.o now builds (warnings only). mhal_emac_v3.o still needs an ARM64
+definition of mstar_pm_base (the vendor header only covers ARM/MIPS).
+---
+ drivers/net/ethernet/mstar/emac/Makefile      |  2 +
+ .../ethernet/mstar/emac/asm/arm-boards/prom.h | 21 +++++
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 86 +++++++++----------
+ .../net/ethernet/mstar/emac/mstar_emac_shim.h |  8 ++
+ 4 files changed, 72 insertions(+), 45 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/Makefile b/drivers/net/ethernet/mstar/emac/Makefile
+index 5ec6a062e..e5286dddd 100644
+--- a/drivers/net/ethernet/mstar/emac/Makefile
++++ b/drivers/net/ethernet/mstar/emac/Makefile
+@@ -2,3 +2,5 @@
+ obj-y += mstar-emac.o
+ mstar-emac-objs := mdrv_emac_v3.o mhal_emac_v3.o
+ ccflags-y += -I$(src)
++ccflags-y += -DCONFIG_EMAC_RX_DESC_NUMBER=32   # vendor default (see mhal_emac_v3.h:163)
++
+diff --git a/drivers/net/ethernet/mstar/emac/asm/arm-boards/prom.h b/drivers/net/ethernet/mstar/emac/asm/arm-boards/prom.h
+index e69de29bb..923c736e3 100644
+--- a/drivers/net/ethernet/mstar/emac/asm/arm-boards/prom.h
++++ b/drivers/net/ethernet/mstar/emac/asm/arm-boards/prom.h
+@@ -0,0 +1,21 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Stand-in for the vendor's <asm/arm-boards/prom.h>.
++ *
++ * The mstar-emac driver asks the bootloader where its reserved buffer lives.
++ * On ARM64 the very next lines replace the answer with memblock_start_of_DRAM()
++ * + memblock_size_of_first_region(), so a no-op is enough here.
++ */
++#ifndef __MSTAR_EMAC_PROM_H
++#define __MSTAR_EMAC_PROM_H
++#include <linux/types.h>
++
++typedef enum { EMAC_MEM = 0 } BOOT_MEM_INFO;
++
++static inline void get_boot_mem_info(BOOT_MEM_INFO type, phys_addr_t *addr,
++				     phys_addr_t *len)
++{
++	if (addr) *addr = 0;
++	if (len)  *len  = 0;
++}
++#endif
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 17505e50b..ad7dd353b 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -102,7 +102,17 @@
+ #include "mst_platform.h"
+ //#include "mdrv_system.h"
+ #include "chip_int.h"
++#include "asm/arm-boards/prom.h"
++
++/* vendor-specific net ioctls (not in mainline sockios.h) */
++#ifndef SIOCDEVON
++#define SIOCDEVON       (SIOCDEVPRIVATE + 10)
++#endif
++#ifndef SIOCDEVOFF
++#define SIOCDEVOFF      (SIOCDEVPRIVATE + 11)
++#endif
+ #include "mhal_emac_v3.h"
++#include "mstar_emac_shim.h"
+ #include "mdrv_emac_v3.h"
+ #include "mdrv_system_st.h"
+ 
+@@ -122,7 +132,7 @@ static struct net_device *emac_dev;
+ //  EMAC Function
+ //-------------------------------------------------------------------------------------------------
+ static int  MDev_EMAC_tx (struct sk_buff *skb, struct net_device *dev);
+-static void MDev_EMAC_timer_callback( unsigned long value );
++static void MDev_EMAC_timer_callback( struct timer_list *t );
+ static int  MDev_EMAC_SwReset(struct net_device *dev);
+ static void MDev_EMAC_Send_PausePkt(struct net_device* dev);
+ 
+@@ -741,7 +751,7 @@ static int MDev_EMAC_ethtool_ioctl (struct net_device *dev, void *useraddr)
+         case ETHTOOL_GSET:
+         {
+             struct ethtool_cmd ecmd = { ETHTOOL_GSET };
+-            res = mii_ethtool_gset (&LocPtr->mii, &ecmd);
++            mii_ethtool_gset (&LocPtr->mii, &ecmd);   /* 7.x: returns void */
+             if (copy_to_user (useraddr, &ecmd, sizeof (ecmd)))
+                 res = -EFAULT;
+             break;
+@@ -831,8 +841,9 @@ static int MDev_EMAC_ioctl (struct net_device *dev, struct ifreq *rq, int cmd)
+             return MDev_EMAC_ethtool_ioctl (dev, (void *) rq->ifr_data);
+ 
+         default:
+-            return -EOPNOTSUPP;
++            break;
+     }
++    return -EOPNOTSUPP;
+ }
+ //-------------------------------------------------------------------------------------------------
+ // MAC
+@@ -1033,9 +1044,9 @@ static int MDev_EMAC_close (struct net_device *dev)
+ #endif
+     netif_stop_queue (dev);
+     netif_carrier_off(dev);
+-    del_timer_sync(&LocPtr->Link_timer);
++    timer_delete_sync(&LocPtr->Link_timer);
+ #ifdef TX_ZERO_COPY
+-    del_timer_sync(&LocPtr->TX_free_timer);
++    timer_delete_sync(&LocPtr->TX_free_timer);
+ #endif
+ #ifdef TX_ZERO_COPY
+     LocPtr->ThisBCE.connected = 0;
+@@ -3663,7 +3674,7 @@ static const struct net_device_ops mstar_lan_netdev_ops = {
+         .ndo_get_stats          = MDev_EMAC_stats,
+ };
+ 
+-static int MDev_EMAC_get_settings(struct net_device *dev, struct ethtool_cmd *cmd)
++static int __maybe_unused MDev_EMAC_get_settings(struct net_device *dev, struct ethtool_cmd *cmd)
+ {
+     struct EMAC_private *LocPtr =(struct EMAC_private *) netdev_priv(dev);
+ #ifdef CONFIG_EMAC_EPHY_LPA_FORCE_SPEED
+@@ -3739,8 +3750,8 @@ static u32 MDev_EMAC_get_link(struct net_device *dev)
+ 
+ static void MDev_EMAC_get_drvinfo(struct net_device *dev, struct ethtool_drvinfo *info)
+ {
+-    strlcpy(info->driver, EMAC_DRVNAME, sizeof(info->driver));
+-    strlcpy(info->version, EMAC_DRV_VERSION, sizeof(info->version));
++    strscpy(info->driver, EMAC_DRVNAME, sizeof(info->driver));
++    strscpy(info->version, EMAC_DRV_VERSION, sizeof(info->version));
+     return;
+ }
+ 
+@@ -3802,7 +3813,7 @@ static void MDev_EMAC_get_strings(struct net_device *dev, u32 stringset, u8 *dat
+ #endif
+             return;
+         default:
+-            return -EOPNOTSUPP;
++            break;
+     }
+ }
+ 
+@@ -3831,7 +3842,7 @@ static int MDev_EMAC_sset_count(struct net_device *dev, int type)
+         case ETH_SS_PRIV_FLAGS:
+             return EMAC_PRIV_FLAGS_STRING_LEN;
+         default:
+-            return -EOPNOTSUPP;
++            break;
+     }
+ }
+ 
+@@ -3981,7 +3992,7 @@ static int MDev_EMAC_10T_RANDOM(void *arg)
+     dma_addr_t skb_addr;
+     char random_bytes[64];
+ 
+-    del_timer_sync(&LocPtr->Link_timer);
++    timer_delete_sync(&LocPtr->Link_timer);
+ 
+     MHal_EMAC_Force_10();
+ 
+@@ -4057,27 +4068,14 @@ static u32 MDev_EMAC_get_private_flags(struct net_device *dev)
+ 
+ #endif
+ 
++/*
++ * m7642: the vendor ethtool_ops use a pile of pre-5.17 APIs (get_settings /
++ * set_settings / ethtool_cmd / coalesce / ringparam ...).  None of them are
++ * needed for the driver to work, so keep only what is trivial to port.
++ */
++
+ static const struct ethtool_ops mstar_ethtool_ops = {
+-    .get_settings       = MDev_EMAC_get_settings,
+-    .set_settings       = MDev_EMAC_set_settings,
+-    .nway_reset         = MDev_EMAC_nway_reset,
+-    .get_link           = MDev_EMAC_get_link,
+     .get_drvinfo        = MDev_EMAC_get_drvinfo,
+-    .get_sset_count     = MDev_EMAC_sset_count,
+-    .get_ethtool_stats  = MDev_EMAC_get_ethtool_stats,
+-    .get_strings        = MDev_EMAC_get_strings,
+-    .get_regs           = MDev_EMAC_get_regs,
+-    .get_regs_len       = MDev_EMAC_get_regs_len,
+-    .get_coalesce       = MDev_EMAC_get_coalesce,
+-    .set_coalesce       = MDev_EMAC_set_coalesce,
+-    .get_ringparam      = MDev_EMAC_get_ringparam,
+-    //.set_ringparam      = MDev_EMAC_set_ringparam,
+-    .get_msglevel       = MDev_EMAC_get_msglevel,
+-    .set_msglevel       = MDev_EMAC_set_msglevel,
+-#ifdef EMAC_10T_RANDOM_WAVEFORM
+-    .set_priv_flags     = MDev_EMAC_set_private_flags,
+-    .get_priv_flags     = MDev_EMAC_get_private_flags,
+-#endif
+ };
+ #endif
+ //-------------------------------------------------------------------------------------------------
+@@ -4131,20 +4129,23 @@ static struct of_device_id mstaremac_of_device_ids[] = {
+ //-------------------------------------------------------------------------------------------------
+ // EMAC Timer set for Receive function
+ //-------------------------------------------------------------------------------------------------
+-static void MDev_EMAC_timer_callback(unsigned long value)
++static void MDev_EMAC_timer_callback(struct timer_list *t)
+ {
+     int ret = 0;
+     struct EMAC_private *LocPtr = (struct EMAC_private *) netdev_priv(emac_dev);
+     static u32 bmsr, time_count = 0;
++
++    (void)t;
+ #ifdef EMAC_XIU16_SW_PROTECT
+     u32 uRegValCTL;
+     u32 uRegValCFG;
+ #endif /* EMAC_XIU16_SW_PROTECT */
+ 
+ #ifndef INT_JULIAN_D
+-    if (EMAC_RX_TMR == value)
++    /* only Link_timer uses this callback now, so no data tag needed */
++    if (1)
+     {
+-        MHal_EMAC_timer_callback(value);
++        MHal_EMAC_timer_callback((unsigned long)t);
+         return;
+     }
+ #endif
+@@ -4224,11 +4225,11 @@ static void MDev_EMAC_timer_callback(unsigned long value)
+ }
+ 
+ #ifdef TX_ZERO_COPY
+-static void MDev_EMAC_tx_free_timer_callback(unsigned long value)
++static void MDev_EMAC_tx_free_timer_callback(struct timer_list *t)
+ {
+-    struct EMAC_private *LocPtr = (struct EMAC_private *) netdev_priv(value);
++    struct EMAC_private *LocPtr = (struct EMAC_private *) netdev_priv(emac_dev);
+ 
+-    MDev_EMAC_TX_Free_sk_buff(value,0);
++    MDev_EMAC_TX_Free_sk_buff(emac_dev, 0);
+ 
+     LocPtr->Link_timer.expires = jiffies + (EMAC_CHECK_LINK_TIME / 1000000);
+     if (!(timer_pending(&LocPtr->TX_free_timer)))
+@@ -4363,15 +4364,11 @@ static int MDev_EMAC_init(void)
+     (void) MDev_EMAC_update_linkspeed (emac_dev);
+     spin_unlock_irq (&LocPtr->irq_lock);
+ 
+-    init_timer(&LocPtr->Link_timer);
+-    LocPtr->Link_timer.data = EMAC_LINK_TMR;
+-    LocPtr->Link_timer.function = MDev_EMAC_timer_callback;
++    timer_setup(&LocPtr->Link_timer, MDev_EMAC_timer_callback, 0);
+     LocPtr->Link_timer.expires = jiffies + EMAC_CHECK_LINK_TIME/20;
+ 
+ #ifdef TX_ZERO_COPY
+-    init_timer(&LocPtr->TX_free_timer);
+-    LocPtr->TX_free_timer.data = emac_dev;
+-    LocPtr->TX_free_timer.function = MDev_EMAC_tx_free_timer_callback;
++    timer_setup(&LocPtr->TX_free_timer, MDev_EMAC_tx_free_timer_callback, 0);
+     LocPtr->TX_free_timer.expires = jiffies + (EMAC_CHECK_LINK_TIME / 1000000);
+ #endif
+ 
+@@ -4413,7 +4410,7 @@ static int mstar_emac_drv_suspend(struct platform_device *dev, pm_message_t stat
+     netif_stop_queue (netdev);
+ 
+     disable_irq(netdev->irq);
+-    del_timer_sync(&LocPtr->Link_timer);
++    timer_delete_sync(&LocPtr->Link_timer);
+ 
+     //Disable Receiver and Transmitter //
+     uRegVal = MHal_EMAC_Read_CTL();
+@@ -4596,11 +4593,10 @@ static int mstar_emac_drv_probe(struct platform_device *pdev)
+     return retval;
+ }
+ 
+-static int mstar_emac_drv_remove(struct platform_device *pdev)
++static void mstar_emac_drv_remove(struct platform_device *pdev)
+ {
+     MDev_EMAC_exit();
+     pdev->dev.platform_data=NULL;
+-    return 0;
+ }
+ 
+ static struct platform_driver Mstar_emac_driver = {
+diff --git a/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h b/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
+index 92282efd7..d6e6325c9 100644
+--- a/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
++++ b/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
+@@ -10,4 +10,12 @@
+  */
+ #ifndef __MSTAR_EMAC_SHIM_H
+ #define __MSTAR_EMAC_SHIM_H
++
++/* Vendor configuration items the driver expects from its Kconfig. */
++#define CONFIG_EMAC_RX_DESC_NUMBER	32	/* mhal_emac_v3.h:163, vendor default */
++#define CONFIG_EMAC_TX_DESC_NUMBER	32
++#define CONFIG_DISCONNECT_DELAY_S	3
++#ifndef SA_INTERRUPT
++#define SA_INTERRUPT			0	/* gone in mainline, harmless as 0 */
++#endif
+ #endif

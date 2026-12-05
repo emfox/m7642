@@ -1,0 +1,221 @@
+From 17f20fc94ad14a12bbbd2c8a00f60f4d33825a51 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 21:18:20 +0800
+Subject: [PATCH] mt76: mt7615 -- do not request host TX status for group
+ frames
+
+A group frame that asks for MT_TXD5_TX_STATUS_HOST can wait in the firmware queue until the
+next DTIM and wedge that queue permanently (upstream: 'mt7615: skip MT_TXD5_TX_STATUS_HOST
+for MT7663 group frames').  Measured on this box: q2 jammed with 15 broadcast/multicast
+frames, tail frozen at 5 while the head ran to 20, and nothing ever left the queue again.
+
+With status_group=1 (default) group frames carry only the PID: the same test now submits and
+completes 3/3, and the queue stays empty.  Unicast frames still jam in q2.
+---
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   | 14 +++++
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 52 +++++++++++++++++--
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 21 ++++++--
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  5 ++
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  | 18 +++++++
+ 5 files changed, 104 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index 1d35b9a45..e07eb47cb 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -923,8 +923,22 @@ int mt7615_mac_write_txwi(struct mt7615_dev *dev, __le32 *txwi,
+ 
+ 	if (!ieee80211_is_beacon(fc)) {
+ 		struct ieee80211_hw *hw = mt76_hw(dev);
++		bool group = false;
+ 
++		if (ieee80211_is_data(fc)) {
++			struct ieee80211_hdr *h = (struct ieee80211_hdr *)skb->data;
++
++			group = is_multicast_ether_addr(h->addr1);
++		}
++
++		/* m7642: a group frame that asks for host TX status can sit in the firmware
++		 * queue until the next DTIM and wedge it for good ("skip
++		 * MT_TXD5_TX_STATUS_HOST for MT7663 group frames" upstream).  Measured here:
++		 * q2 jammed with 15 broadcast/multicast frames, tail frozen at 5 while the
++		 * head ran to 20, and no further frame ever left the queue. */
+ 		val = MT_TXD5_TX_STATUS_HOST | FIELD_PREP(MT_TXD5_PID, pid);
++		if (m7642_status_group_on && group)
++			val = FIELD_PREP(MT_TXD5_PID, pid);
+ 		if (m7642_tx_vendor & 4)
+ 			val = MT_TXD5_TX_STATUS_MCU | FIELD_PREP(MT_TXD5_PID, pid);
+ 		if (!ieee80211_hw_check(hw, SUPPORTS_PS))
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 7da07af3f..93d7e7644 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -160,6 +160,44 @@ bool m7642_no_5g;
+  * Sending 0x11 has wedged the firmware three times; its payload comes from the vendor's
+  * secPrivacySeekForBcEntry() and we do not know which entry it picks. */
+ bool m7642_no_bss11;
++
++/* m7642: clear MT_WL_RX_AGG_EN in MT_UDMA_WLCFG_0 (the vendor leaves it off) */
++bool m7642_no_rx_agg;
++
++/* m7642: do NOT ask the firmware for host TX status on group-addressed frames.
++ * On this USB build such a frame can stay in the firmware queue until the next DTIM and
++ * wedge that queue permanently (upstream: "mt7615: skip MT_TXD5_TX_STATUS_HOST for MT7663
++ * group frames").  Measured 2026-12-02: q2 jammed with 15 group frames, tail frozen. */
++bool m7642_status_group_on = true;
++EXPORT_SYMBOL_GPL(m7642_status_group_on);
++module_param_named(status_group, m7642_status_group_on, bool, 0644);
++MODULE_PARM_DESC(status_group, "m7642: skip host TX status for group frames (default 1)");
++
++/* m7642: present the 2.4 GHz band as plain 11g (no HT).  The AP here is 11ax and rejects our
++ * association with status 1 while the vendor driver associates fine; dropping HT changes the
++ * single most complex part of the association request, so it isolates that class of cause. */
++bool m7642_no_ht24;
++EXPORT_SYMBOL_GPL(m7642_no_ht24);
++module_param_named(no_ht24, m7642_no_ht24, bool, 0644);
++MODULE_PARM_DESC(no_ht24, "m7642: do not advertise HT on 2.4 GHz");
++
++/* m7642: do not write key material into the WTBL from the host (fullmac firmware owns it) */
++bool m7642_no_wtbl_key;
++EXPORT_SYMBOL_GPL(m7642_no_wtbl_key);
++module_param_named(no_wtbl_key, m7642_no_wtbl_key, bool, 0644);
++MODULE_PARM_DESC(no_wtbl_key, "m7642: leave WTBL keys to the firmware (send 0x07 only)");
++
++/* m7642: explicit MT_WF_RFCR value.  0xffffffff keeps mt76's behaviour (phy->rxfilter,
++ * which this tree never initialises -- so 0, i.e. "drop nothing").  The vendor driver
++ * leaves the register at 0x000ce70b on this chip (read back through get_mcr on Android
++ * while connected), which is the ordinary station filter: drop control/other-BSS frames. */
++unsigned int m7642_rfcr = 0xffffffff;
++EXPORT_SYMBOL_GPL(m7642_rfcr);
++module_param_named(rfcr, m7642_rfcr, uint, 0644);
++MODULE_PARM_DESC(rfcr, "m7642: value to write to MT_WF_RFCR (0xffffffff = mt76 default)");
++EXPORT_SYMBOL_GPL(m7642_no_rx_agg);
++module_param_named(no_rx_agg, m7642_no_rx_agg, bool, 0644);
++MODULE_PARM_DESC(no_rx_agg, "m7642: disable UDMA RX aggregation");
+ EXPORT_SYMBOL_GPL(m7642_no_bss11);
+ module_param_named(no_bss11, m7642_no_bss11, bool, 0644);
+ MODULE_PARM_DESC(no_bss11, "m7642: do not send CMD_ID_BSS_ACTIVATE_CTRL (0x11)");
+@@ -767,7 +805,13 @@ static int mt7615_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 	}
+ 
+ 	mt76_wcid_key_setup(&dev->mt76, wcid, key);
+-	if (mt76_is_mmio(&dev->mt76))
++	/* m7642: the vendor driver for this chip is fullmac -- the *firmware* owns the
++	 * WTBL and the host only sends CMD_ID_ADD_REMOVE_KEY (0x07).  mt76 instead writes
++	 * the key material straight into the WTBL from the host, which may fight with
++	 * the firmware's own bookkeeping.  no_wtbl_key leaves the table to the firmware. */
++	if (m7642_no_wtbl_key)
++		err = 0;
++	else if (mt76_is_mmio(&dev->mt76))
+ 		err = mt7615_mac_wtbl_set_key(dev, wcid, key);
+ 	else
+ 		err = __mt7615_mac_wtbl_set_key(dev, wcid, key);
+@@ -849,7 +893,8 @@ static int mt7615_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
+ 		else
+ 			phy->rxfilter &= ~MT_WF_RFCR_DROP_OTHER_UC;
+ 
+-		mt76_wr(dev, MT_WF_RFCR(band), phy->rxfilter);
++		mt76_wr(dev, MT_WF_RFCR(band),
++			m7642_rfcr != 0xffffffff ? m7642_rfcr : phy->rxfilter);
+ 	}
+ 
+ 	mt7615_mutex_release(dev);
+@@ -928,7 +973,8 @@ static void mt7615_configure_filter(struct ieee80211_hw *hw,
+ 			     MT_WF_RFCR_DROP_NDPA);
+ 
+ 	*total_flags = flags;
+-	mt76_wr(dev, MT_WF_RFCR(band), phy->rxfilter);
++	mt76_wr(dev, MT_WF_RFCR(band),
++		m7642_rfcr != 0xffffffff ? m7642_rfcr : phy->rxfilter);
+ 
+ 	if (*total_flags & FIF_CONTROL)
+ 		mt76_clear(dev, MT_WF_RFCR1(band), ctl_flags);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 479936ebe..1b4e72e9b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -1268,9 +1268,24 @@ int m7642_mcu_send_flat_sta_rec(struct mt7615_dev *dev,
+ 		le16_to_cpu(rec.ht_cap), rec.mcs_set);
+ 	pr_info("mstar: flat sta_rec bytes: %*phN\n", (int)sizeof(rec), &rec);
+ 
+-	ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_STA_REC, &rec,
+-				sizeof(rec), false);
+-	pr_info("mstar: flat sta_rec send -> %d\n", ret);
++	{
++		struct sk_buff *skb = NULL;
++
++		/* Ask the firmware for its verdict instead of firing and forgetting: the RX
++		 * gate in the vendor's own host code is "staRec->ucStaState <= 1 -> drop",
++		 * so whether the firmware accepted this record decides everything. */
++		ret = mt76_mcu_send_and_get_msg(&dev->mt76, M7642_CMD_STA_REC, &rec,
++						sizeof(rec), true, &skb);
++		if (!ret && skb && skb->len >= 4) {
++			const u8 *d = skb->data;
++
++			pr_info("mstar: flat sta_rec rsp len=%u hdr=%*phN\n",
++				skb->len, (int)min_t(unsigned int, 16, skb->len), d);
++		} else {
++			pr_info("mstar: flat sta_rec send -> %d (no rsp)\n", ret);
++		}
++		dev_kfree_skb(skb);
++	}
+ 
+ 	return ret;
+ }
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index db41280d7..835de61a5 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -385,6 +385,11 @@ extern bool m7642_q0;
+ extern bool m7642_no_rcfr0;
+ extern bool m7642_no_5g;
+ extern bool m7642_no_bss11;
++extern bool m7642_no_rx_agg;
++extern bool m7642_status_group_on;
++extern bool m7642_no_ht24;
++extern bool m7642_no_wtbl_key;
++extern unsigned int m7642_rfcr;
+ extern bool m7642_rcfr0_zero;
+ extern bool m7642_dbg;
+ extern bool m7642_qidx_alt;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 8235015e8..9728b096c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -373,6 +373,16 @@ static int mt7663u_dma_sched_init(struct mt7615_dev *dev)
+ 		 FIELD_PREP(MT_WL_RX_AGG_LMT, 32) |
+ 		 FIELD_PREP(MT_WL_RX_AGG_TO, 100));
+ 
++	/* m7642: the vendor's own UDMA config for this chip is
++	 *   TX_EN | RX_EN | RX_MPSZ_PAD0 | 1US_TIMER_EN
++	 * -- it does *not* set RX_AGG_EN, while mt76 does.  With aggregation on, data
++	 * frames can sit in the firmware waiting for an aggregate that never forms,
++	 * which would look exactly like our symptom: management frames (never
++	 * aggregated) arrive, every data frame is lost.
++	 */
++	if (m7642_no_rx_agg)
++		mt76_clear(dev, MT_UDMA_WLCFG_0, MT_WL_RX_AGG_EN);
++
+ 	return 0;
+ }
+ 
+@@ -430,11 +440,19 @@ int mt7663_usb_sdio_register_device(struct mt7615_dev *dev)
+ 	if (m7642_no_5g)
+ 		dev->mt76.phy.cap.has_5ghz = false;
+ 
++
+ 	err = mt76_register_device(&dev->mt76, true, mt76_rates,
+ 				   ARRAY_SIZE(mt76_rates));
+ 	if (err < 0)
+ 		return err;
+ 
++	/* m7642: must happen *after* registration -- mt76_register_device() fills in the
++	 * band capabilities, so clearing them before is simply overwritten. */
++	if (m7642_no_ht24) {
++		dev->mphy.sband_2g.sband.ht_cap.ht_supported = false;
++		dev->mphy.sband_2g.sband.ht_cap.cap = 0;
++	}
++
+ 	if (!dev->mt76.usb.sg_en) {
+ 		struct ieee80211_sta_vht_cap *vht_cap;
+ 

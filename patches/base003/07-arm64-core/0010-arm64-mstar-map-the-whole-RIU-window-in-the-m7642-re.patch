@@ -1,0 +1,83 @@
+From eb376aef591ad0875021021b2248c7826e2fd0b2 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 19:50:57 +0800
+Subject: [PATCH] arm64: mstar: map the whole RIU window in the m7642 restart
+ handler
+
+The two 2-byte ioremaps at 0x1f201fcc / 0x1f20210c could fail, and the NULL
+checks then made the handler silently do nothing -- machine_restart printed
+Reboot failed and spun forever, which is exactly the 80W hang seen on hardware
+while the same register writes from userspace do reset the box.  Map the whole
+0x1f000000 window once (as the emac driver does) and report failure loudly.
+---
+ arch/arm64/kernel/m7642-restart.c | 45 +++++++++++++++++++------------
+ 1 file changed, 28 insertions(+), 17 deletions(-)
+
+diff --git a/arch/arm64/kernel/m7642-restart.c b/arch/arm64/kernel/m7642-restart.c
+index c2c9629c0..5642538c7 100644
+--- a/arch/arm64/kernel/m7642-restart.c
++++ b/arch/arm64/kernel/m7642-restart.c
+@@ -29,8 +29,17 @@
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+ 
+-#define MSTAR_RIU_BANK_PHYS	0x1f200000UL
+-#define MSTAR_REG_ADDR(idx)	(MSTAR_RIU_BANK_PHYS + ((idx) << 1))
++/*
++ * Map the whole RIU window once instead of two tiny unaligned ioremaps: a
++ * 2-byte ioremap at an unaligned device address can fail, and when it did the
++ * handler silently did nothing (machine_restart then printed "Reboot failed"
++ * and spun forever, which is exactly the 80 W hang seen on hardware).  The
++ * emac driver maps the same window the same way.
++ */
++#define MSTAR_IO_PHYS		0x1f000000UL
++#define MSTAR_RIU_SIZE		0x00a00000UL
++#define MSTAR_RIU_BANK_OFF	0x00200000UL
++#define MSTAR_REG_ADDR(idx)	(MSTAR_RIU_BANK_OFF + ((idx) << 1))
+ 
+ #define MHEG5_CPU_STOP		0x0fe6
+ #define REG_SW_RESET_CPU_AEON	0x1086
+@@ -39,26 +48,28 @@
+ static int m7642_restart(struct notifier_block *this, unsigned long mode,
+ 			 void *cmd)
+ {
+-	void __iomem *stop = ioremap(MSTAR_REG_ADDR(MHEG5_CPU_STOP), 2);
+-	void __iomem *rst  = ioremap(MSTAR_REG_ADDR(REG_SW_RESET_CPU_AEON), 2);
++	void __iomem *riu = ioremap(MSTAR_IO_PHYS, MSTAR_RIU_SIZE);
++	void __iomem *stop, *rst;
++
++	if (!riu) {
++		pr_emerg("m7642: reset failed - cannot map RIU window\n");
++		return NOTIFY_DONE;
++	}
++	stop = riu + MSTAR_REG_ADDR(MHEG5_CPU_STOP);
++	rst  = riu + MSTAR_REG_ADDR(REG_SW_RESET_CPU_AEON);
+ 
+-	pr_emerg("m7642: resetting via AEON_SW_RESET (%#lx)\n",
+-		 MSTAR_REG_ADDR(REG_SW_RESET_CPU_AEON));
++	pr_emerg("m7642: resetting via AEON_SW_RESET (riu=%p, stop=%p, rst=%p)\n",
++		 riu, stop, rst);
+ 
+ 	/* stop the AEON CPU first, exactly like the vendor does */
+-	if (stop) {
+-		writew(1, stop);
+-		msleep(1);
+-	}
+-	if (rst) {
+-		writew(readw(rst) & ~AEON_SW_RESET, rst);
+-		writew(AEON_SW_RESET, rst);
+-	}
++	writew(1, stop);
++	msleep(1);
++	writew(readw(rst) & ~AEON_SW_RESET, rst);
++	writew(AEON_SW_RESET, rst);
+ 
+-	/* If that did not take, keep asserting it: there is nothing else to do. */
++	/* keep asserting it -- this must never return */
+ 	for (;;) {
+-		if (rst)
+-			writew(AEON_SW_RESET, rst);
++		writew(AEON_SW_RESET, rst);
+ 		mdelay(10);
+ 	}
+ 

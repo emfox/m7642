@@ -1,0 +1,103 @@
+From 18027b082160819f8074cace56a8c0056504b5f4 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 19:02:58 +0800
+Subject: [PATCH] net: mstar: instrument the emac probe with M7642 MARK markers
+ and a NEUTER switch
+
+Hardware results: the kernel hangs (no panic page, no dmesg page) both with
+the markers and with the probe neutered to return -ENODEV immediately, so the
+emac driver is not what kills the box.  The suspect is the network stack that
+was enabled in one go (CONFIG_NET/INET/ETHERNET/PACKET/UNIX/IPV6) -- seven
+switches at once, which breaks the one-variable-at-a-time rule.
+---
+ drivers/net/Makefile                           |  1 +
+ drivers/net/ethernet/mstar/emac/Makefile       |  1 +
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 13 +++++++++++++
+ 3 files changed, 15 insertions(+)
+
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+index ef1429a12..869bb8b94 100644
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -86,4 +86,5 @@ obj-$(CONFIG_FUJITSU_ES) += fjes/
+ obj-$(CONFIG_USB4_NET) += thunderbolt/
+ obj-$(CONFIG_NETDEVSIM) += netdevsim/
+ obj-$(CONFIG_NET_FAILOVER) += net_failover.o
++CFLAGS_mdrv_emac_v3.o := -DM7642_EMAC_NEUTER=1
+ obj-y += ethernet/mstar/emac/mdrv_emac_v3.o ethernet/mstar/emac/mhal_emac_v3.o
+diff --git a/drivers/net/ethernet/mstar/emac/Makefile b/drivers/net/ethernet/mstar/emac/Makefile
+index 83d90d7fa..e8de5094d 100644
+--- a/drivers/net/ethernet/mstar/emac/Makefile
++++ b/drivers/net/ethernet/mstar/emac/Makefile
+@@ -2,6 +2,7 @@
+ obj-y += mstar-emac.o
+ mstar-emac-y := mdrv_emac_v3.o mhal_emac_v3.o
+ ccflags-y += -I$(src)
++ccflags-y += -DM7642_EMAC_NEUTER=1
+ ccflags-y += -DCONFIG_EMAC_RX_DESC_NUMBER=32
+ ccflags-y += -DCONFIG_EMAC_TX_DESC_NUMBER=32
+ ccflags-y += -DCONFIG_DISCONNECT_DELAY_S=3
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index f2ade2097..7ca7b9741 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -4300,6 +4300,7 @@ static int MDev_EMAC_init(void)
+     if(emac_dev)
+         return -1;
+ 
++    pr_info("M7642 MARK 01 alloc_etherdev\n");
+     emac_dev = alloc_etherdev(sizeof(*LocPtr));
+     LocPtr = netdev_priv(emac_dev);
+ 
+@@ -4315,9 +4316,11 @@ static int MDev_EMAC_init(void)
+         return -ENOMEM;
+     }
+ 
++    pr_info("M7642 MARK 02 netdev alloc ok\n");
+ #ifdef RX_NAPI
+     netif_napi_add(emac_dev, &LocPtr->napi_rx, MDev_EMAC_RX_napi_poll, RX_NAPI_WEIGHT);
+ #endif
++    pr_info("M7642 MARK 03 napi_add ok\n");
+ 
+ #ifdef TX_NAPI
+     netif_napi_add(emac_dev, &LocPtr->napi_tx, MDev_EMAC_TX_napi_poll, TX_NAPI_WEIGHT);
+@@ -4332,7 +4335,9 @@ static int MDev_EMAC_init(void)
+     spin_lock_init (&LocPtr->tx_lock);
+     spin_lock_init (&LocPtr->rx_lock);
+     ether_setup (emac_dev);
++    pr_info("M7642 MARK 06 base_addr=%#lx\n", (unsigned long)REG_ADDR_BASE);
+     emac_dev->base_addr     = (long) REG_ADDR_BASE;
++    pr_info("M7642 MARK 07 setting irq\n");
+     emac_dev->irq           = MAC_IRQ;
+     emac_dev->netdev_ops    = &mstar_lan_netdev_ops;
+ 
+@@ -4362,6 +4367,7 @@ static int MDev_EMAC_init(void)
+ 
+     //Install the interrupt handler //
+     //Notes: Modify linux/kernel/irq/manage.c  /* interrupt.h */
++    pr_info("M7642 MARK 09 request_irq(%d)\n", emac_dev->irq);
+     if (request_irq(emac_dev->irq, MDev_EMAC_interrupt, SA_INTERRUPT, emac_dev->name, emac_dev))
+         goto end;
+ 
+@@ -4383,6 +4389,7 @@ static int MDev_EMAC_init(void)
+     LocPtr->TX_free_timer.expires = jiffies + (EMAC_CHECK_LINK_TIME / 1000000);
+ #endif
+ 
++    pr_info("M7642 MARK 12 register_netdev\n");
+     return register_netdev (emac_dev);
+ 
+ end:
+@@ -4596,7 +4603,13 @@ static int mstar_emac_drv_probe(struct platform_device *pdev)
+     EMAC_DBG("EMAC V3: without any phy restart anto-nego patch\n");
+ #endif /* CONFIG_EMAC_PHY_RESTART_AN */
+ 
++    pr_info("M7642 MARK 00 probe entered\n");
++#ifdef M7642_EMAC_NEUTER
++    pr_info("M7642: probe neutered, not touching hardware\n");
++    return -ENODEV;
++#endif
+     retval = MDev_EMAC_init();
++    pr_info("M7642 MARK 20 MDev_EMAC_init returned %d\n", retval);
+     if(!retval)
+     {
+         pdev->dev.platform_data=emac_dev;

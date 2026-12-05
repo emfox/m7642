@@ -1,0 +1,68 @@
+From 870af9bb94ac8185013505feb9b0abc46aae3fa0 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 5 Dec 2026 15:48:44 +0800
+Subject: [PATCH] macb: WIP -- replay the vendor's enable tail verbatim, and it
+ still dies
+
+CFG was entirely wrong: macb wrote 0x00020100 (Cadence bit positions, and bit 17
+is not in the vendor's map at all) where the vendor writes 0x00000803 and
+0x00000843.  With that fixed the death moved past the NCR readback, so the CFG
+value was worth having -- but replaying the whole tail (CFG, CLRSTAT, IDR,
+vendor IER 0x0200e437, CFG twice, RBQP right before enabling) still kills the
+machine when RE goes high, and IMR reads back as the vendor's 0x1d001bc8, so the
+writes did land.
+
+Conclusion: the difference is upstream of the enable sequence, in the state the
+vendor builds during probe.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 37 ++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index d1791df37..23706c571 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -1697,6 +1697,43 @@ static void macb_mac_link_up(struct phylink_config *config,
+ 			     bp->tx_ring_size, sizeof(struct macb_dma_desc));
+ 	}
+ 
++	if (m7642_is_bp) {
++		/*
++		 * The vendor's CFG is 0x00000803, and 0x00000843 once the link is up
++		 * (captured 2026-12-05 15:2x from the working driver: "m7642w:
++		 * 004=00000803" then "004=00000843").  Bit 11 is their "CLK = 0x2"
++		 * MDC divider, bits 1:0 are SPD|FD, bit 6 comes on with the link.
++		 *
++		 * macb wrote 0x00020100 instead -- Cadence bit positions, and bit 17
++		 * is not in the vendor's map at all.  Force their value; if RE stops
++		 * being fatal, that was the whole problem.
++		 */
++		/*
++		 * Reproduce the vendor's enable tail exactly, as captured from the
++		 * working driver (2026-12-05 15:2x):
++		 *
++		 *   004=00000803   CFG
++		 *   000=00000020   CTL = CLRSTAT
++		 *   02c=0000ffff   IDR
++		 *   028=0200e437   IER        <- their mask, not macb's
++		 *   004=00000803   CFG
++		 *   004=00000843   CFG        <- link-up bits
++		 *   018=01700000   RBQP       <- immediately before enabling
++		 *   000=0000000c   CTL = RE|TE
++		 *
++		 * macb's own order is: RBQP long before, one CFG write, macb's IER,
++		 * then CTL.  Every one of those differences is now removed.
++		 */
++		/* numeric offsets: inside link_up the register names are not macros */
++		m7642_writel(bp, 0x04, 0x803);		/* CFG */
++		m7642_writel(bp, 0x00, 0x20);		/* CTL = CLRSTAT */
++		m7642_writel(bp, 0x2c, 0xffff);		/* IDR */
++		m7642_writel(bp, 0x28, 0x0200e437);	/* IER */
++		m7642_writel(bp, 0x04, 0x843);		/* CFG again, link-up bits */
++		m7642_writel(bp, 0x18, bp->queues[0].rx_ring_dma);	/* RBQP */
++		m7642_bb_log("link_up: vendor enable tail replayed (CFG/CLRSTAT/IDR/IER/CFG/CFG/RBQP)");
++	}
++
+ 	ctrl |= MACB_BIT(RE) | MACB_BIT(TE);
+ 	if (m7642_no_rx)
+ 		ctrl &= ~MACB_BIT(RE);

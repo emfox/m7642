@@ -1,0 +1,245 @@
+From 6f1aa7836d986a2239c0e9a133931c32482e6dae Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 1 Dec 2026 05:52:18 +0800
+Subject: [PATCH] mt76: bring-up switches learned while getting wlan0 up
+
+* start_scan (default off): the 1188-byte legacy scan that our own start()
+  fired right after mcu_init is what made the MCU go silent -- the firmware
+  answered seven init commands, then nothing.
+* skip_set_pm now also covers the direct mt7615_mcu_set_pm call inside
+  mt7615_start, and drop_set_pm skips the command entirely: this firmware never
+  answers PM_STATE_CTRL, and each attempt parked the open path for 20 s.
+* start_delay_ms: let the firmware settle before start() talks to the MCU.
+* legacy_scan / force_offload: this firmware is classified as non-offload, so
+  hw_scan() returns 1 and mac80211 does a sw-scan, which collects nothing
+  because RX stops while the driver hops channels.  force_offload makes
+  hw_scan() take the firmware path; measured: it must not be set at load time,
+  because then probe never registers wlan0.
+
+With these (power-on request + skip_protection + skip_set_pm + no start-time
+scan) `ip link set wlan0 up` succeeds and wlan0 reaches IFF_UP.
+---
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 51 +++++++++++++++++--
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 31 +++++++++--
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    | 10 ++++
+ .../net/wireless/mediatek/mt76/mt7615/usb.c   | 19 +++++++
+ 4 files changed, 103 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 819a8d6e7..7cd7a2836 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -64,6 +64,25 @@ static int m7642_mcu_scan_legacy(struct mt7615_dev *dev)
+ 	return ret;
+ }
+ 
++/* Experiment: the firmware answers seven init commands and then goes quiet right
++ * as start() begins.  The vendor polls CONN_CFG_ON ready for up to 5 s before
++ * sending anything; give the firmware the same courtesy and watch MISC. */
++/* The 1188-byte legacy scan used to be fired here, right after mcu_init, to test
++ * whether the firmware accepts that form.  It is off now: the MCU goes silent
++ * immediately after start() begins, and this is the first thing start() does
++ * (measured 2026-12-01).  m7642_start_scan=1 brings it back. */
++static bool m7642_legacy_scan;
++module_param_named(legacy_scan, m7642_legacy_scan, bool, 0644);
++MODULE_PARM_DESC(legacy_scan, "m7642: use the vendor 1188-byte legacy scan in hw_scan");
++
++static bool m7642_start_scan;
++module_param_named(start_scan, m7642_start_scan, bool, 0644);
++MODULE_PARM_DESC(start_scan, "m7642: fire the 1188-byte legacy scan from start()");
++
++static unsigned int m7642_start_delay_ms;
++module_param_named(start_delay_ms, m7642_start_delay_ms, uint, 0644);
++MODULE_PARM_DESC(start_delay_ms, "m7642: sleep this long before mt7615_start talks to the MCU");
++
+ static int mt7615_start(struct ieee80211_hw *hw)
+ {
+ 	struct mt7615_dev *dev = mt7615_hw_dev(hw);
+@@ -72,7 +91,16 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	bool running;
+ 	int ret;
+ 
+-	pr_err("mstar: mt7615_start enter\n");
++	pr_err("mstar: mt7615_start enter (MISC=%#x)\n",
++	       mt76_rr(dev, MT_CONN_ON_MISC));
++	if (m7642_start_delay_ms) {
++		u32 m0 = mt76_rr(dev, MT_CONN_ON_MISC);
++
++		msleep(m7642_start_delay_ms);
++		pr_err("mstar: after %u ms wait: MISC %#x -> %#x\n",
++		       m7642_start_delay_ms, m0,
++		       mt76_rr(dev, MT_CONN_ON_MISC));
++	}
+ 	{
+ 		struct file *f = filp_open("/trace", O_WRONLY | O_CREAT | O_APPEND, 0644);
+ 
+@@ -89,7 +117,7 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	pr_err("mstar: mt7615_start: mcu_init ok\n");
+ 	/* First attempt at the vendor's scan request: legacy CID 3, 1188 bytes, with the
+ 	 * channel table at 0xa0 (2 bytes per entry, 32 slots) and the count at 0xe0. */
+-	{
++	if (m7642_start_scan) {
+ 		u8 *buf = kzalloc(1188, GFP_KERNEL);
+ 		int r = -ENOMEM;
+ 
+@@ -131,8 +159,13 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 		       (void *)dev->mt76.phy.chandef.chan->center_freq : NULL,
+ 		       dev->mt76.phy.chandef.chan ?
+ 		       (void *)(unsigned long)dev->mt76.phy.chandef.chan->hw_value : NULL);
+-		ret = mt7615_mcu_set_pm(dev, 0, 0);
+-		pr_err("mstar: mt7615_start: set_pm -> %d\n", ret);
++		if (m7642_skip_set_pm) {
++			pr_err("mstar: mt7615_start: set_pm skipped\n");
++			ret = 0;
++		} else {
++			ret = mt7615_mcu_set_pm(dev, 0, 0);
++			pr_err("mstar: mt7615_start: set_pm -> %d\n", ret);
++		}
+ 		if (ret)
+ 			goto out;
+ 
+@@ -1244,8 +1277,16 @@ mt7615_hw_scan(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 	if (!mt7615_firmware_offload(dev))
+ 		return 1;
+ 
++	/* Use the driver's own hw_scan by default: the legacy 1188-byte form above
++	 * is accepted by the firmware but never sets MT76_HW_SCANNING, so mac80211
++	 * sits in the scan state and never reports the beacons that are in fact
++	 * being received (measured 2026-12-01: fill_rx parses 447-byte frames while
++	 * state says scanning=0).  m7642_legacy_scan=1 re-enables it for A/B. */
+ 	mt7615_mutex_acquire(dev);
+-	err = m7642_mcu_scan_legacy(dev);
++	if (m7642_legacy_scan)
++		err = m7642_mcu_scan_legacy(dev);
++	else
++		err = 1;
+ 	if (err)
+ 		err = mt76_connac_mcu_hw_scan(mphy, vif, req);
+ 	mt7615_mutex_release(dev);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 431d25b88..dee94268f 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -826,7 +826,15 @@ mt7615_mcu_add_beacon_offload(struct mt7615_dev *dev,
+ /* PM_STATE_CTRL (0x7ed) is the one command this firmware never answers, and because
+  * it sits first in mt7615_start() it made "ifconfig wlan0 up" fail outright.  Skip it
+  * by default everywhere; it is still switchable at runtime for module builds. */
+-static bool m7642_skip_set_pm = true;
++/* Second, harder switch: do not send PM_STATE_CTRL at all.  With the 2 s
++ * budget the send still parks the open path (mt76_mcu_skb_send_and_get_msg
++ * retries internally, so 2 s per attempt adds up), and this firmware never
++ * answers the command anyway. */
++static bool m7642_drop_set_pm = true;
++module_param_named(drop_set_pm, m7642_drop_set_pm, bool, 0644);
++MODULE_PARM_DESC(drop_set_pm, "m7642: never send PM_STATE_CTRL at all");
++
++bool m7642_skip_set_pm = true;
+ 
+ /* Some commands of this firmware are applied but never acknowledged.  Waiting for
+  * the (never coming) reply used to cost the full MCU timeout, which is why "up"
+@@ -864,12 +872,24 @@ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+ 	if (m7642_skip_set_pm) {
+ 		unsigned int old = dev->mt76.mcu.timeout;
+ 
++		if (m7642_drop_set_pm) {
++			pr_info("m7642: PM_STATE_CTRL band %d state %d dropped\n",
++				band, state);
++			return 0;
++		}
++
+ 		/* Still send it.  The firmware never answers, but the request itself may
+ 		 * be what leaves the radio able to scan -- skipping it entirely is the
+ 		 * one difference between "wlan0 up works" and "no scan ever completes".
+-		 * Fire it out with a 2 s budget so it cannot block the open path. */
++		 * Fire it out with a 2 s budget so it cannot block the open path.
++		 *
++		 * The budget has to be set on dev->mt76.mcu.timeout for real: the old
++		 * version fetched `old` and never used it, so every open still waited
++		 * the full 20 s (measured 2026-12-01, ip link set wlan0 up blocked in
++		 * mt76_mcu_get_response). */
++		dev->mt76.mcu.timeout = 2 * HZ;
+ 		ret = mt76_connac_mcu_set_pm(&dev->mt76, band, state);
+-		(void)old;
++		dev->mt76.mcu.timeout = old;
+ 		pr_info("m7642: PM_STATE_CTRL band %d state %d sent with 2s budget -> %d\n",
+ 			band, state, ret);
+ 		return 0;
+@@ -2776,6 +2796,11 @@ int mt7615_mcu_set_roc(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+  * command goes out (cmd 0x3eed = EXT 0xed / ext_id 0x3e, measured 2026-12-01:
+  * "pre: MISC=0x6 n9_rdy=1 fw_state=3" and then no answer, ever).  Skipping it
+  * tells us whether the command is the trigger or just the first casualty. */
++bool m7642_force_offload;
++module_param_named(force_offload, m7642_force_offload, bool, 0644);
++MODULE_PARM_DESC(force_offload, "m7642: treat the firmware as offload-capable (firmware scan)");
++EXPORT_SYMBOL_GPL(m7642_force_offload);
++
+ bool m7642_skip_protection;
+ module_param_named(skip_protection, m7642_skip_protection, bool, 0644);
+ MODULE_PARM_DESC(skip_protection, "m7642: do not send MCU_EXT_CMD(PROTECT_CTRL)");
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 70ede6cc9..5cf9bcf14 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -352,6 +352,7 @@ mt7615_ext_phy(struct mt7615_dev *dev)
+ extern struct ieee80211_rate mt7615_rates[12];
+ extern const struct ieee80211_ops mt7615_ops;
+ extern bool m7642_skip_protection;
++extern bool m7642_skip_set_pm;
+ extern const u32 mt7615e_reg_map[__MT_BASE_MAX];
+ extern const u32 mt7663e_reg_map[__MT_BASE_MAX];
+ extern const u32 mt7663_usb_sdio_reg_map[__MT_BASE_MAX];
+@@ -408,8 +409,17 @@ void mt7615_mcu_rx_event(struct mt7615_dev *dev, struct sk_buff *skb);
+ int mt7615_mcu_rdd_send_pattern(struct mt7615_dev *dev);
+ int mt7615_mcu_fw_log_2_host(struct mt7615_dev *dev, u8 ctrl);
+ 
++extern bool m7642_force_offload;
++
+ static inline bool mt7615_firmware_offload(struct mt7615_dev *dev)
+ {
++	/* The firmware reports a version we classify as V1/V2, so the driver
++	 * refuses its own hw_scan and falls back to sw-scan -- which on this chip
++	 * collects nothing because RX stops while the driver hops channels.  The
++	 * vendor scans in firmware, so allow forcing that path for A/B. */
++	if (m7642_force_offload)
++		return true;
++
+ 	return dev->fw_ver > MT7615_FIRMWARE_V2;
+ }
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+index f6a2debaa..f51ee0874 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+@@ -18,6 +18,17 @@
+ 
+ /* See the probe path below: this used to be unconditional and it is what made
+  * every register access after probe fail with -110. */
++/* Vendor's halWakeUpWiFi() sends bRequest 0x04 / bRequestType 0x40 / wValue 0 /
++ * wIndex 1 over ep0 to power the WiFi function on; halWakeUpWiFi is called before
++ * the firmware download.  Verified by disassembling
++ * ref/vendor-wifi/wlan_mt76x3_usb.ko (call site 0xa3060).  Upstream only sets the
++ * FW_PWR_ON bit in MT_CONN_ON_MISC, and that alone leaves this chip's firmware
++ * reporting "EMI Wakup Fail" and ignoring MCU commands afterwards. */
++static bool m7642_wifi_power_on = true;
++module_param_named(mstar_wifi_power_on, m7642_wifi_power_on, bool, 0644);
++MODULE_PARM_DESC(mstar_wifi_power_on,
++		 "send the vendor WiFi power-on control request in probe (default 1)");
++
+ static bool m7642_probe_hif_reset;
+ module_param_named(mstar_hif_reset_in_probe, m7642_probe_hif_reset, bool, 0644);
+ MODULE_PARM_DESC(mstar_hif_reset_in_probe,
+@@ -207,6 +218,14 @@ static int mt7663u_probe(struct usb_interface *usb_intf,
+ 			mdev->rev);
+ 	}
+ 
++	if (m7642_wifi_power_on) {
++		int r = mt76u_vendor_request(&dev->mt76, 0x04,
++					     USB_DIR_OUT | USB_TYPE_VENDOR,
++					     0, 1, NULL, 0);
++
++		pr_err("mstar: WIFI power-on (vendor req 0x04/idx 1) -> %d\n", r);
++	}
++
+ 	/* Reload case: the dongle is still running the firmware from the previous
+ 	 * instance.  Reset the USB device so it comes back in a clean state and the
+ 	 * normal power-on + download path below can run; without this every module

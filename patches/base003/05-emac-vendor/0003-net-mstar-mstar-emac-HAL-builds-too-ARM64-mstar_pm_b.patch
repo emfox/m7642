@@ -1,0 +1,86 @@
+From 7672cc7024d23b51fa6091ebad0e79ee4fa24c08 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 18:49:14 +0800
+Subject: [PATCH] net: mstar: mstar-emac HAL builds too; ARM64 mstar_pm_base +
+ RIU ioremap
+
+- mhal_emac_v3.h: the vendor only defines mstar_pm_base for ARM/MIPS; add an
+  ARM64 branch with an extern declaration
+- mdrv_emac_v3.c: define it as ptrdiff_t (matches the vendor chip_setup.h
+  declaration) and ioremap the 0x1F000000/0xA00000 RIU window at module init,
+  same approach as drivers/mmc/host/mstar-mci
+- composite object syntax updated to the modern mstar-emac-y form
+
+Both mdrv_emac_v3.o and mhal_emac_v3.o now compile.  Kbuild does not yet pick
+the directory up from drivers/net/ethernet/Makefile (obj-y += mstar/ is being
+ignored); next step is to mirror exactly how the working mstar-mci driver is
+wired into drivers/mmc/host.
+---
+ drivers/net/ethernet/mstar/emac/Makefile       |  7 ++++---
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 15 +++++++++++++++
+ drivers/net/ethernet/mstar/emac/mhal_emac_v3.h |  4 ++++
+ 3 files changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/Makefile b/drivers/net/ethernet/mstar/emac/Makefile
+index e5286dddd..83d90d7fa 100644
+--- a/drivers/net/ethernet/mstar/emac/Makefile
++++ b/drivers/net/ethernet/mstar/emac/Makefile
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ obj-y += mstar-emac.o
+-mstar-emac-objs := mdrv_emac_v3.o mhal_emac_v3.o
++mstar-emac-y := mdrv_emac_v3.o mhal_emac_v3.o
+ ccflags-y += -I$(src)
+-ccflags-y += -DCONFIG_EMAC_RX_DESC_NUMBER=32   # vendor default (see mhal_emac_v3.h:163)
+-
++ccflags-y += -DCONFIG_EMAC_RX_DESC_NUMBER=32
++ccflags-y += -DCONFIG_EMAC_TX_DESC_NUMBER=32
++ccflags-y += -DCONFIG_DISCONNECT_DELAY_S=3
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index ad7dd353b..28175919c 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -127,6 +127,14 @@
+ //-------------------------------------------------------------------------------------------------
+ //  Data structure
+ //-------------------------------------------------------------------------------------------------
++/* m7642: RIU register window, mapped once at module init.  Same approach as
++ * drivers/mmc/host/mstar-mci so both drivers talk about the same physical
++ * window in the same way.
++ */
++#define MSTAR_IO_PHYS		0x1F000000UL
++#define MSTAR_IO_SIZE		0x00A00000UL
++ptrdiff_t mstar_pm_base;
++
+ static struct net_device *emac_dev;
+ //-------------------------------------------------------------------------------------------------
+ //  EMAC Function
+@@ -4615,6 +4623,13 @@ static struct platform_driver Mstar_emac_driver = {
+ 
+ static int __init mstar_emac_drv_init_module(void)
+ {
++    void __iomem *base = ioremap(MSTAR_IO_PHYS, MSTAR_IO_SIZE);
++
++    if (!base)
++        return -ENOMEM;
++    mstar_pm_base = (ptrdiff_t)base;
++    pr_info("mstar-emac: RIU window mapped at %#lx\n",
++            (unsigned long)mstar_pm_base);
+     emac_dev=NULL;
+     return platform_driver_register(&Mstar_emac_driver);
+ }
+diff --git a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.h b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.h
+index 06fc73c61..b30b70526 100644
+--- a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.h
++++ b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.h
+@@ -121,6 +121,10 @@
+ #define  mstar_pm_base              0xFD000000
+ #elif defined(CONFIG_MIPS)
+ #define  mstar_pm_base              0xBF000000
++#elif defined(CONFIG_ARM64)
++/* m7642: RIU window mapped by the driver at module init */
++#include <linux/io.h>
++extern ptrdiff_t mstar_pm_base;
+ #endif
+ #define RIU_REG_BASE                mstar_pm_base
+ #define REG_ALBANY0_BANK            0x0032UL

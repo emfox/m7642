@@ -1,0 +1,46 @@
+From 1718a68ee4334e6270d01183ec29d31e6415541f Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 18:52:32 +0800
+Subject: [PATCH] mt76: treat MCU_EVENT_EXT as an event, and name every event
+
+Two findings from the same run:
+
+* mt7615_mcu_rx_event() only listed the extended event ids it knows, so an
+  unknown extended event (eid 0xED) with a non-zero seq fell through and was
+  queued as a *command response*.  The vendor driver treats 0xED as an event
+  unconditionally; do the same.  Effect measured on this box: 'up' goes from
+  failing after 1 s on the send to waiting two full 20 s MCU response timeouts,
+  i.e. commands are now transmitted and the firmware is the side that stays
+  silent.  That is a materially different (and cleaner) failure.
+* log eid/ext_eid/seq/len for every event, which is how the last three were
+  identified as MCU_EVENT_EXT at all.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 8d32a4d89..e7bee1349 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -578,7 +578,20 @@ void mt7615_mcu_rx_event(struct mt7615_dev *dev, struct sk_buff *skb)
+ {
+ 	struct mt7615_mcu_rxd *rxd = (struct mt7615_mcu_rxd *)skb->data;
+ 
+-	if (rxd->ext_eid == MCU_EXT_EVENT_THERMAL_PROTECT ||
++	/* m7642: name every event.  The last ones before the MCU goes quiet are the
++	 * only evidence of whether the firmware is still healthy (a COREDUMP or
++	 * ASSERT_DUMP event here would explain everything). */
++	pr_info("m7642: mcu evt eid=%u ext_eid=%u seq=%u len=%u skb_len=%u\n",
++		rxd->eid, rxd->ext_eid, rxd->seq, le16_to_cpu(rxd->len), skb->len);
++
++	/* m7642: an extended event (eid 0xED) carries its real id in ext_eid and is
++	 * never the answer to a command.  Upstream only lists the extended ids it
++	 * knows; anything else -- which is what this firmware sends right before it
++	 * stops answering -- fell through to the "is it a response?" branch because
++	 * its seq is non-zero, and was queued as a command response instead.  The
++	 * vendor driver treats 0xED as an event unconditionally. */
++	if (rxd->eid == MCU_EVENT_EXT ||
++	    rxd->ext_eid == MCU_EXT_EVENT_THERMAL_PROTECT ||
+ 	    rxd->ext_eid == MCU_EXT_EVENT_FW_LOG_2_HOST ||
+ 	    rxd->ext_eid == MCU_EXT_EVENT_ASSERT_DUMP ||
+ 	    rxd->ext_eid == MCU_EXT_EVENT_PS_SYNC ||

@@ -1,0 +1,70 @@
+From ee60ce2e96727204f34cc3f974b5b7e49d197b70 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 19:08:35 +0800
+Subject: [PATCH] mt76: skip the eeprom download for now, and dump
+ extended-event payloads
+
+wifi25 measured that skipping mt7615_mcu_set_eeprom removes every 'send ret
+-110': all extended commands now transmit (ret 0) and the firmware answers each
+of them with an eid=0xED packet whose payload starts with the command id.  That
+is the vendor's INIT_WIFI_EVENT layout (u2RxByteCount/u2PacketType 0xE000/ucEID/
+ucSeqNum), so the offsets are right and only the meaning is wrong: this firmware
+uses 0xED as the answer to an extended *command*, while mainline treats 0xED as an
+extended *event* and therefore never matches the response.
+
+Kept as switches so the next round can flip either way:
+  m7642_do_set_eeprom   -> restore the eeprom download
+  m7642_ext_event_dump  -> keep printing the payloads
+---
+ .../net/wireless/mediatek/mt76/mt7615/init.c  | 21 ++++++++++++++++++-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   |  3 +++
+ 2 files changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index e9f0d782e..c650f900c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -324,9 +324,28 @@ static int __init m7642_skip_del_wtbl_setup(char *str)
+ }
+ early_param("m7642_keep_del_wtbl", m7642_skip_del_wtbl_setup);
+ 
++/*
++ * LOCAL BRING-UP AID (m7642) -- measured 2026-11-28: the firmware answers this
++ * 1540-byte eeprom download with a *stub* extended event (eid 0xED, payload
++ * beginning 0x21, no data) twice, and then stops answering every MCU command,
++ * which is what makes 'ip link set wlan0 up' time out.  Skip it and the init
++ * sequence can continue; m7642_do_set_eeprom restores the original behaviour.
++ */
++static bool m7642_skip_set_eeprom = true;
++
++static int __init m7642_skip_set_eeprom_setup(char *str)
++{
++	m7642_skip_set_eeprom = false;
++	return 1;
++}
++early_param("m7642_do_set_eeprom", m7642_skip_set_eeprom_setup);
++
+ void mt7615_init_work(struct mt7615_dev *dev)
+ {
+-	mt7615_mcu_set_eeprom(dev);
++	if (m7642_skip_set_eeprom)
++		pr_info("m7642: skipping mt7615_mcu_set_eeprom (firmware stops answering after it)\n");
++	else
++		mt7615_mcu_set_eeprom(dev);
+ 	mt7615_mac_init(dev);
+ 	mt7615_phy_init(dev);
+ 	/*
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index e7bee1349..95655c001 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -583,6 +583,9 @@ void mt7615_mcu_rx_event(struct mt7615_dev *dev, struct sk_buff *skb)
+ 	 * ASSERT_DUMP event here would explain everything). */
+ 	pr_info("m7642: mcu evt eid=%u ext_eid=%u seq=%u len=%u skb_len=%u\n",
+ 		rxd->eid, rxd->ext_eid, rxd->seq, le16_to_cpu(rxd->len), skb->len);
++	if (rxd->eid == MCU_EVENT_EXT)
++		pr_info("m7642:  ext payload: %*phN\n",
++			min_t(unsigned int, skb->len, 32), skb->data);
+ 
+ 	/* m7642: an extended event (eid 0xED) carries its real id in ext_eid and is
+ 	 * never the answer to a command.  Upstream only lists the extended ids it
