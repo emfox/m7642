@@ -127,6 +127,22 @@ RIU replay（RX 描述符格式 + MII 模式）、厂方 `MHal_EMAC_Power_On_Clk
 （USB 窗口已经这么做过 ✓），让 DMA API 自己翻译 ⟹ `m7642_writel()` 里的特判可整段删掉 ✓
 **B 方案（不动 DT）**：每一处边界手工翻译、unmap 时翻回 ✓ —— 容易漏、容易不对称 ✗
 
+### 1b. **厂方 bring-up 的 replay 还没被有效测过** ✓（2026-12-05 09:5x）
+
+前几轮"replay 厂方 `Power_On_Clk()`/`HW_init()` 无效"的结论是**假的** ✗：
+那些函数走全局 `mstar_pm_base`，而这个变量由**厂方自己的 `module_init()`** 赋值 ✓；
+macb 与厂方同在 `device_initcall` 层、链接顺序 cadence 在前 ⟹ **macb 先 probe 时它是 0** ✗
+⟹ 上百条 RIU 写全落到物理地址 0 ⟹ 当场死机、黑匣子都写不出 ✓
+
+**已修**：macb 在 replay 前自行 `ioremap(0x1f000000)` 填好 `mstar_pm_base` ✓（见补丁）
+
+**⚠️ 但 09:3x-09:5x 的三次上机无效**：新工作区 `macb-phy` 用的是 **base001 的原始 initramfs**
+（42 文件 / 19 `.ko` / 另一份 `init.c`），而一切成功的对照都在 `rwquota` 那份**裁剪过**的
+initramfs 上（24 文件 / 0 `.ko`）✗ ⟹ 不可比 ✗
+
+**⟹ 下一轮**：`rwquota` 的 initramfs + `CONFIG_MSTAR_EMAC=y` + replay ✓
+判据：黑匣子里要出现 `probe: vendor replay done` 和 `open: complete` ✓
+
 ### 2. 通了之后再做（原有清单仍然有效 ✓）
 
 - `ramoops` 取证 ✓（参数已在 cmdline ✓，`CONFIG_PSTORE_CONSOLE=y` ✓）

@@ -48,10 +48,10 @@ index d6931c41f..219100f5a 100644
  
  	phy_interface_t		phy_interface;
 diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
-index 261a7e875..a36d28100 100644
+index 261a7e875..d6169ecad 100644
 --- a/drivers/net/ethernet/cadence/macb_main.c
 +++ b/drivers/net/ethernet/cadence/macb_main.c
-@@ -218,6 +218,550 @@ static void hw_writel(struct macb *bp, int offset, u32 value)
+@@ -218,6 +218,615 @@ static void hw_writel(struct macb *bp, int offset, u32 value)
  	writel_relaxed(value, bp->regs + offset);
  }
  
@@ -109,6 +109,8 @@ index 261a7e875..a36d28100 100644
 + */
 +#define MSTAR_XIU16_PHYS	0x1f204000UL
 +#define MSTAR_XIU32_PHYS	0x1f3a4200UL
++/* bus address = physical - this; the vendor's MIU0_BUS_BASE */
++#define MSTAR_MIU0_BUS_BASE	0x20000000UL
 +
 +extern bool m7642_bblog_ready(void);
 +
@@ -166,8 +168,21 @@ index 261a7e875..a36d28100 100644
 +	/* vendor: "IMPORTANT: Let lowest 14 bits as zero" */
 +	va = (va + 0x3FFFUL) & ~0x3FFFUL;
 +	pa = virt_to_phys((void *)va);
-+	*dma = pa;
-+	dev_info(dev, "mstar: linear alloc %zu B -> va %p pa %pad\n", size, (void *)va, dma);
++	/*
++	 * The handle is a BUS address, not the CPU physical address: the MAC
++	 * sees physical - MIU0_BUS_BASE (0x20000000), the same translation the
++	 * vendor does by hand everywhere (MHal_EMAC_Write_RBQP(RX_DESC_BASE -
++	 * MIU0_BUS_BASE)).  Handing out the physical address puts the ring
++	 * pointers and every descriptor buffer 512 MB too high, where the MAC
++	 * finds nothing -- measured 2026-12-05 09:0x: RBQP went out translated
++	 * and TBQP untranslated, and no frame moved.
++	 *
++	 * dma-ranges on the emac bus node now gives the DMA API the same view
++	 * (for dma_map_single on TX skbs), so both halves agree.
++	 */
++	*dma = pa - MSTAR_MIU0_BUS_BASE;
++	dev_info(dev, "mstar: linear alloc %zu B -> va %p pa %pa bus %pad\n",
++		 size, (void *)va, &pa, dma);
 +	return (void *)va;
 +}
 +
@@ -185,7 +200,7 @@ index 261a7e875..a36d28100 100644
 +
 +static void __iomem *m7642_xiu16;
 +static void __iomem *m7642_xiu32;
-+static u32 m7642_wr32_dbg_left = 4;
++static u32 m7642_wr32_dbg_left = 32;
 +
 +
 +
@@ -308,16 +323,12 @@ index 261a7e875..a36d28100 100644
 +	 */
 +	if (offset < 0x100 && m7642_xiu32) {
 +		/*
-+		 * The MAC addresses memory as physical minus MIU0_BUS_BASE
-+		 * (0x20000000): the vendor writes
-+		 * MHal_EMAC_Write_TAR(skb_addr - MIU0_BUS_BASE) and the same
-+		 * translation applies to the ring base registers.  Without it RBQP
-+		 * gets 0x217xxxxx, the MAC looks for descriptors at an address it
-+		 * cannot see, and the machine hangs the moment receive is enabled.
++		 * No address fix-up here any more: m7642_alloc_linear() and the
++		 * dma-ranges on the emac bus node already hand macb bus addresses,
++		 * so RBQP/TBQP and the descriptor buffers are all in the MAC's
++		 * space.  (The old special case translated RBQP and TAR only,
++		 * which left TBQP and every data address 512 MB too high.)
 +		 */
-+		if ((offset == MACB_RBQP || offset == MACB_TAR) &&
-+		    value >= 0x20000000UL)
-+			value -= 0x20000000UL;
 +		switch (offset) {
 +		case MACB_NCR: case MACB_NCFGR: case MACB_NSR:
 +		case MACB_TAR: case MACB_RBQP: case MACB_TBQP:
@@ -347,14 +358,10 @@ index 261a7e875..a36d28100 100644
 +	}
 +	if (m7642_xiu16) {
 +		/*
-+		 * The MAC addresses memory as physical minus MIU0_BUS_BASE (0x20000000):
-+		 * the vendor writes MHal_EMAC_Write_TAR(skb_addr - MIU0_BUS_BASE) and the
-+		 * same translation applies to the ring base registers.  Without it RBQP
-+		 * gets 0x217xxxxx, the MAC looks for descriptors at an address it cannot
-+		 * see, and the machine hangs the moment receive is enabled.
++		 * Fallback only (no XIU32 aperture): two 16-bit halves through XIU16.
++		 * No address fix-up -- see the note above; the addresses macb holds
++		 * are already bus addresses.
 +		 */
-+		if ((offset == MACB_RBQP || offset == MACB_TAR) && value >= 0x20000000UL)
-+			value -= 0x20000000UL;
 +		if (offset < 0x100 || m7642_hi_implemented(offset))
 +			m7642_wr32_hi(offset, value);
 +		return;
@@ -435,6 +442,64 @@ index 261a7e875..a36d28100 100644
 +	}
 +
 +	m7642_bb_log("probe: enter %s", pdev->name);
++
++#if IS_ENABLED(CONFIG_MSTAR_EMAC)
++	/*
++	 * Replay what the vendor does to the MAC and its internal PHY before any
++	 * register of ours means anything.  This was tried on 2026-12-05 07:2x and
++	 * "did not help", but that test ran on top of the torn 16-bit-half register
++	 * writes (see m7642_writel), so its verdict was meaningless -- every ring
++	 * pointer was still being sampled mid-update.  The writes below are RIU
++	 * byte/word writes and are unaffected either way.
++	 */
++	{
++		/*
++		 * The vendor HAL reaches the RIU through the global mstar_pm_base,
++		 * which its own module_init() ioremaps.  Both drivers are at
++		 * device_initcall level and cadence sorts before mstar, so macb probes
++		 * FIRST and mstar_pm_base is still 0 -- every RIU write then lands at
++		 * physical 0 and the box dies before anything can log it (measured
++		 * 2026-12-05 09:3x: two runs of the replay image produced no black box
++		 * record at all, not even the boot banner).  This is also why the
++		 * 07:2x/07:3x replay attempts "did not help": they never reached the
++		 * hardware.
++		 */
++		extern ptrdiff_t mstar_pm_base;
++		extern void m7642_vendor_cfg_init(void);
++		extern void m7642_vendor_phy_up(void);
++		extern void MHal_EMAC_Power_On_Clk(void);
++		extern void MHal_EMAC_HW_init(void);
++
++		if (!mstar_pm_base) {
++			void __iomem *riu = ioremap(0x1f000000UL, 0x300000UL);
++
++			if (riu)
++				mstar_pm_base = (ptrdiff_t)riu;
++			dev_info(&pdev->dev, "mstar: RIU window mapped here (%#lx)\n",
++				 (unsigned long)mstar_pm_base);
++		}
++		m7642_bb_log("probe: vendor Power_On_Clk");
++		MHal_EMAC_Power_On_Clk();
++		m7642_bb_log("probe: vendor cfg_init (CFG2|CFG3)");
++		m7642_vendor_cfg_init();
++		m7642_bb_log("probe: vendor phy_up");
++		m7642_vendor_phy_up();
++		m7642_bb_log("probe: vendor HW_init");
++		MHal_EMAC_HW_init();
++		m7642_bb_log("probe: vendor replay done");
++	}
++#endif
++
++	/*
++	 * The MAC reaches 4 GiB of bus space at most, and everything it is handed
++	 * must survive the -0x20000000 translation, so the DMA mask is 32 bits no
++	 * matter what the GEM DAW64 probe says (DCFG6 reads back 0 here, so the
++	 * conditional 32-bit mask further down never runs).  Without this
++	 * dma_map_single() can return a buffer above 4 GiB and the TX descriptor
++	 * points outside the dma-ranges window.
++	 */
++	if (dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32)))
++		dev_warn(&pdev->dev, "mstar: cannot force a 32-bit DMA mask\n");
 +
 +	if (!m7642_xiu16) {
 +		m7642_xiu16 = ioremap(MSTAR_XIU16_PHYS, 0x1000);
@@ -602,7 +667,7 @@ index 261a7e875..a36d28100 100644
  /* Find the CPU endianness by using the loopback bit of NCR register. When the
   * CPU is in big endian we need to program swapped mode for management
   * descriptor access.
-@@ -1616,7 +2160,8 @@ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
+@@ -1616,7 +2225,8 @@ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
  		queue->rx_tail++;
  		count++;
  
@@ -612,7 +677,7 @@ index 261a7e875..a36d28100 100644
  			netdev_err(bp->netdev,
  				   "not whole frame pointed by descriptor\n");
  			bp->netdev->stats.rx_dropped++;
-@@ -1798,13 +2343,13 @@ static int macb_rx(struct macb_queue *queue, struct napi_struct *napi,
+@@ -1798,13 +2408,13 @@ static int macb_rx(struct macb_queue *queue, struct napi_struct *napi,
  
  		ctrl = desc->ctrl;
  
@@ -628,7 +693,7 @@ index 261a7e875..a36d28100 100644
  			int dropped;
  
  			if (unlikely(first_frag == -1)) {
-@@ -2126,6 +2671,24 @@ static irqreturn_t macb_interrupt(int irq, void *dev_id)
+@@ -2126,6 +2736,24 @@ static irqreturn_t macb_interrupt(int irq, void *dev_id)
  
  	status = queue_readl(queue, ISR);
  
@@ -653,7 +718,7 @@ index 261a7e875..a36d28100 100644
  	if (unlikely(!status))
  		return IRQ_NONE;
  
-@@ -2479,10 +3042,51 @@ static int macb_pad_and_fcs(struct sk_buff **skb, bool add_fcs)
+@@ -2479,10 +3107,51 @@ static int macb_pad_and_fcs(struct sk_buff **skb, bool add_fcs)
  	return ETH_FCS_LEN;
  }
  
@@ -705,7 +770,7 @@ index 261a7e875..a36d28100 100644
  	unsigned int q = skb_get_queue_mapping(skb);
  	unsigned int desc_cnt, nr_frags, frag_size, f;
  	struct macb_queue *queue = &bp->queues[q];
-@@ -2738,8 +3342,8 @@ static int macb_alloc_rx_buffers(struct macb *bp)
+@@ -2738,8 +3407,8 @@ static int macb_alloc_rx_buffers(struct macb *bp)
  	int size;
  
  	size = bp->rx_ring_size * bp->rx_buffer_size;
@@ -716,7 +781,7 @@ index 261a7e875..a36d28100 100644
  	if (!queue->rx_buffers)
  		return -ENOMEM;
  
-@@ -2766,7 +3370,7 @@ static int macb_alloc(struct macb *bp)
+@@ -2766,7 +3435,7 @@ static int macb_alloc(struct macb *bp)
  	 */
  
  	size = bp->num_queues * macb_tx_ring_size_per_queue(bp);
@@ -725,7 +790,7 @@ index 261a7e875..a36d28100 100644
  	if (!tx)
  		goto out_err;
  	/* Record the buffer so that the error path frees it. */
-@@ -2778,7 +3382,7 @@ static int macb_alloc(struct macb *bp)
+@@ -2778,7 +3447,7 @@ static int macb_alloc(struct macb *bp)
  		   size, bp->num_queues, (unsigned long)tx_dma, tx);
  
  	size = bp->num_queues * macb_rx_ring_size_per_queue(bp);
@@ -734,7 +799,7 @@ index 261a7e875..a36d28100 100644
  	if (!rx)
  		goto out_err;
  	/* Record the buffer so that the error path frees it. */
-@@ -2789,6 +3393,16 @@ static int macb_alloc(struct macb *bp)
+@@ -2789,6 +3458,16 @@ static int macb_alloc(struct macb *bp)
  	netdev_dbg(bp->netdev, "Allocated %zu bytes for %u RX rings at %08lx (mapped %p)\n",
  		   size, bp->num_queues, (unsigned long)rx_dma, rx);
  
@@ -751,7 +816,7 @@ index 261a7e875..a36d28100 100644
  	for (q = 0, queue = bp->queues; q < bp->num_queues; ++q, ++queue) {
  		queue->tx_ring = tx + macb_tx_ring_size_per_queue(bp) * q;
  		queue->tx_ring_dma = tx_dma + macb_tx_ring_size_per_queue(bp) * q;
-@@ -3170,6 +3784,7 @@ static int macb_open(struct net_device *netdev)
+@@ -3170,6 +3849,7 @@ static int macb_open(struct net_device *netdev)
  	int err;
  
  	netdev_dbg(bp->netdev, "open\n");
@@ -759,7 +824,7 @@ index 261a7e875..a36d28100 100644
  
  	err = pm_runtime_resume_and_get(&bp->pdev->dev);
  	if (err < 0)
-@@ -3187,6 +3802,7 @@ static int macb_open(struct net_device *netdev)
+@@ -3187,6 +3867,7 @@ static int macb_open(struct net_device *netdev)
  
  	bp->macbgem_ops.mog_init_rings(bp);
  	macb_init_buffers(bp);
@@ -767,7 +832,7 @@ index 261a7e875..a36d28100 100644
  
  	for (q = 0, queue = bp->queues; q < bp->num_queues; ++q, ++queue) {
  		napi_enable(&queue->napi_rx);
-@@ -3194,6 +3810,7 @@ static int macb_open(struct net_device *netdev)
+@@ -3194,6 +3875,7 @@ static int macb_open(struct net_device *netdev)
  	}
  
  	macb_init_hw(bp);
@@ -775,15 +840,17 @@ index 261a7e875..a36d28100 100644
  
  	err = phy_set_mode_ext(bp->phy, PHY_MODE_ETHERNET, bp->phy_interface);
  	if (err)
-@@ -3208,6 +3825,7 @@ static int macb_open(struct net_device *netdev)
+@@ -3208,6 +3890,9 @@ static int macb_open(struct net_device *netdev)
  		goto phy_off;
  
  	netif_tx_start_all_queues(netdev);
-+	m7642_bb_log("open: complete");
++	m7642_bb_log("open: complete, ncr %#x ncfgr %#x nsr %#x",
++		     m7642_readl(bp, MACB_NCR), m7642_readl(bp, MACB_NCFGR),
++		     m7642_readl(bp, MACB_NSR));
  
  	if (bp->ptp_info)
  		bp->ptp_info->ptp_init(netdev);
-@@ -3404,6 +4022,11 @@ static void macb_get_stats(struct net_device *netdev,
+@@ -3404,6 +4089,11 @@ static void macb_get_stats(struct net_device *netdev,
  			   struct rtnl_link_stats64 *nstat)
  {
  	struct macb *bp = netdev_priv(netdev);
@@ -795,7 +862,7 @@ index 261a7e875..a36d28100 100644
  	struct macb_stats *hwstat = &bp->hw_stats.macb;
  
  	netdev_stats_to_stats64(nstat, &bp->netdev->stats);
-@@ -4972,6 +5595,7 @@ static int at91ether_alloc_coherent(struct macb *bp)
+@@ -4972,6 +5662,7 @@ static int at91ether_alloc_coherent(struct macb *bp)
  {
  	struct macb_queue *queue = &bp->queues[0];
  
@@ -803,7 +870,7 @@ index 261a7e875..a36d28100 100644
  	queue->rx_ring = dma_alloc_coherent(&bp->pdev->dev,
  					    (AT91ETHER_MAX_RX_DESCR *
  					     macb_dma_desc_get_size(bp)),
-@@ -5001,18 +5625,14 @@ static void at91ether_free_coherent(struct macb *bp)
+@@ -5001,18 +5692,14 @@ static void at91ether_free_coherent(struct macb *bp)
  	struct macb_queue *queue = &bp->queues[0];
  
  	if (queue->rx_ring) {
@@ -826,7 +893,7 @@ index 261a7e875..a36d28100 100644
  		queue->rx_buffers = NULL;
  	}
  }
-@@ -5030,6 +5650,15 @@ static int at91ether_start(struct macb *bp)
+@@ -5030,6 +5717,15 @@ static int at91ether_start(struct macb *bp)
  	if (ret)
  		return ret;
  
@@ -842,7 +909,7 @@ index 261a7e875..a36d28100 100644
  	addr = queue->rx_buffers_dma;
  	for (i = 0; i < AT91ETHER_MAX_RX_DESCR; i++) {
  		desc = macb_rx_desc(queue, i);
-@@ -5049,9 +5678,27 @@ static int at91ether_start(struct macb *bp)
+@@ -5049,9 +5745,27 @@ static int at91ether_start(struct macb *bp)
  
  	/* Enable Receive and Transmit */
  	ctl = macb_readl(bp, NCR);
@@ -871,7 +938,7 @@ index 261a7e875..a36d28100 100644
  	macb_writel(bp, IER, MACB_BIT(RCOMP)	|
  			     MACB_BIT(RXUBR)	|
  			     MACB_BIT(ISR_TUND)	|
-@@ -5547,10 +6194,13 @@ static int macb_alloc_tieoff(struct macb *bp)
+@@ -5547,10 +6261,13 @@ static int macb_alloc_tieoff(struct macb *bp)
  	if (bp->caps & MACB_CAPS_QUEUE_DISABLE)
  		return 0;
  
@@ -888,7 +955,7 @@ index 261a7e875..a36d28100 100644
  	if (!bp->rx_ring_tieoff)
  		return -ENOMEM;
  
-@@ -5764,6 +6414,13 @@ static const struct of_device_id macb_dt_ids[] = {
+@@ -5764,6 +6481,13 @@ static const struct of_device_id macb_dt_ids[] = {
  	{ .compatible = "cdns,macb" },
  	{ .compatible = "cdns,np4-macb", .data = &np4_config },
  	{ .compatible = "cdns,pc302-gem", .data = &pc302gem_config },
@@ -902,7 +969,7 @@ index 261a7e875..a36d28100 100644
  	{ .compatible = "cdns,gem", .data = &pc302gem_config },
  	{ .compatible = "cdns,sam9x60-macb", .data = &at91sam9260_config },
  	{ .compatible = "atmel,sama5d2-gem", .data = &sama5d2_config },
-@@ -5855,7 +6512,19 @@ static int macb_probe(struct platform_device *pdev)
+@@ -5855,7 +6579,19 @@ static int macb_probe(struct platform_device *pdev)
  	bp->netdev = netdev;
  	bp->regs = mem;
  	bp->native_io = native_io;
@@ -923,7 +990,7 @@ index 261a7e875..a36d28100 100644
  		bp->macb_reg_readl = hw_readl_native;
  		bp->macb_reg_writel = hw_writel_native;
  	} else {
-@@ -5918,7 +6587,15 @@ static int macb_probe(struct platform_device *pdev)
+@@ -5918,7 +6654,15 @@ static int macb_probe(struct platform_device *pdev)
  
  #ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
  	if (GEM_BFEXT(DAW64, gem_readl(bp, DCFG6))) {
@@ -941,10 +1008,28 @@ index 261a7e875..a36d28100 100644
  			dev_err(&pdev->dev, "failed to set DMA mask\n");
  			goto err_out_free_netdev;
 diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
-index e4c5b66d8..b7b897cb1 100644
+index e4c5b66d8..d2b71f007 100644
 --- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
 +++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
-@@ -5107,8 +5107,29 @@ pr_info("M7642 MARK 00 probe entered\n");
+@@ -4331,7 +4331,16 @@ static int MDev_EMAC_SwReset(struct net_device *dev)
+ //-------------------------------------------------------------------------------------------------
+ #if defined (CONFIG_OF)
+ static struct of_device_id mstaremac_of_device_ids[] = {
+-         {.compatible = "mstar-emac"},
++	 /*
++	  * m7642 bring-up: deliberately NOT "mstar-emac".  macb owns that node, and
++	  * this driver is then only a library -- its HAL (Power_On_Clk, the PHY
++	  * accessors, mstar_pm_base) is what the vendor does before macb can talk to
++	  * the MAC at all, and it stays callable through the exported symbols.  With
++	  * the real compatible here this driver binds first and macb never gets the
++	  * device (it defers itself by 20 s with m7642_emac_late, which still counts
++	  * as a successful probe).
++	  */
++         {.compatible = "mstar-emac-vendor-helper-only"},
+          {},
+ };
+ #endif
+@@ -5107,8 +5116,29 @@ pr_info("M7642 MARK 00 probe entered\n");
      return retval;
  }
  
@@ -975,10 +1060,10 @@ index e4c5b66d8..b7b897cb1 100644
      pdev->dev.platform_data=NULL;
  }
 diff --git a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
-index 5e2169ecf..7ebe1b712 100644
+index 5e2169ecf..59d777361 100644
 --- a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
 +++ b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
-@@ -987,6 +987,22 @@ void MHal_EMAC_HW_init(void)
+@@ -987,6 +987,37 @@ void MHal_EMAC_HW_init(void)
      MHal_EMAC_Set_Patch_Dummy0();
      MHal_EMAC_Set_Patch_Dummy1();
  }
@@ -998,10 +1083,25 @@ index 5e2169ecf..7ebe1b712 100644
 +    MHal_EMAC_Write_Network_config_register3(SOFTWARE_DESCRIPTOR_ENABLE);
 +}
 +EXPORT_SYMBOL_GPL(m7642_vendor_cfg_init);
++
++/*
++ * m7642: bring the internal (Albany) PHY out of power-down.  The vendor does
++ * this in MDev_EMAC_HW_Reg_init() right after the CFG write, then starts
++ * autonegotiation.  macb's fixed-link never touches the PHY at all, so without
++ * this the MAC has no MII RX clock and cannot receive -- and the vendor's
++ * analog power-on block (MHal_EMAC_Power_On_Clk) assumes the PHY is already up.
++ */
++void m7642_vendor_phy_up(void)
++{
++    MHal_EMAC_write_phy(0, MII_BMCR, 0x1000UL);
++    udelay(100);
++    MHal_EMAC_write_phy(0, MII_BMCR, 0x1000UL);
++}
++EXPORT_SYMBOL_GPL(m7642_vendor_phy_up);
  
  //-------------------------------------------------------------------------------------------------
  //  PHY INTERFACE
-@@ -1576,6 +1592,9 @@ void MHal_EMAC_Power_On_Clk( void )
+@@ -1576,6 +1607,9 @@ void MHal_EMAC_Power_On_Clk( void )
      MHal_EMAC_WritReg8(0x101eUL, 0xdfUL, uRegVal);
  #endif
  }

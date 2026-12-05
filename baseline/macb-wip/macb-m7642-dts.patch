@@ -1,5 +1,5 @@
 diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
-index fdbd4e052..9974cf29e 100644
+index fdbd4e052..33b81bdb4 100644
 --- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
 +++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
 @@ -43,7 +43,7 @@ chosen {
@@ -11,33 +11,76 @@ index fdbd4e052..9974cf29e 100644
  		stdout-path = "serial0:115200n8";
  
  		/*
-@@ -194,6 +194,17 @@ usb_dma_pool: m7642-usb-dma@23400000 {
+@@ -187,22 +187,62 @@ usb_dma_pool: m7642-usb-dma@23400000 {
+ 		};
+ 	};
+ 
+-	/* MStar/MTK EMAC ethernet.  The register window is hardcoded in the
++	/*
++	 * MStar/MTK EMAC ethernet.  The register window is hardcoded in the
+ 	 * vendor driver (RIU 0x1F204000 / XIU32 0x1F3A4200 relative to the
+ 	 * mstar_pm_base mapping), so only the IRQ needs to be described here.
+ 	 * SPI 9 = emac, SPI 105 = emac management (from the factory DTB).
++	 *
++	 * This MAC has no view of the CPU physical address space either: its DMA
++	 * (bus) address B is the physical address B + 0x20000000.  The vendor
++	 * driver subtracts MIU0_BUS_BASE by hand (mhal_emac_v3.c, MIU0_BUS_BASE),
++	 * which macb cannot do for the DMA API -- dma_map_single() would hand the
++	 * MAC a physical address it cannot reach, so every TX descriptor would
++	 * point at the wrong 512 MB.  Describe the window on a bus node so the
++	 * generic DMA API does the translation; "ranges" keeps MMIO 1:1 (same
++	 * pattern as usb_dma_window in m7642.dtsi).
  	 */
- 	emac: ethernet@1f204000 {
- 		compatible = "mstar-emac";
-+		/* A reg property is what makes of_platform_populate() instantiate a
-+		 * platform device for this node.  Without it there is no
-+		 * 1f204000.ethernet device at all, so the vendor driver (which creates its
-+		 * netdev itself) works while macb, a platform driver, can never bind.
-+		 * The vendor driver ignores reg, so adding it changes nothing for eth0. */
-+		reg = <0x0 0x1f204000 0x0 0x1000>;
-+		/* The MAC's MDIO reads this PHY's capability registers as zero, so
-+		 * phy_attach_direct() fails with -EINVAL and eth0 cannot come up.  A
-+		 * fixed-link lets macb come up without a PHY at all, which is enough to
-+		 * prove the MAC data path (rings, XIU16, DMA) works end to end. */
-+		phy-mode = "rgmii-id";
- 		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
- 		/* The vendor kernel reads this MAC from the OTP
- 		 * (2c:e0:32:54:eb:a8, /sys/class/net/eth0/address on Android).  The
-@@ -201,6 +212,11 @@ emac: ethernet@1f204000 {
- 		 * over from DT until the OTP path is understood. */
- 		local-mac-address = [2c e0 32 54 eb a8];
- 		status = "okay";
+-	emac: ethernet@1f204000 {
+-		compatible = "mstar-emac";
+-		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+-		/* The vendor kernel reads this MAC from the OTP
+-		 * (2c:e0:32:54:eb:a8, /sys/class/net/eth0/address on Android).  The
+-		 * ported driver's own read returns all zero on this board, so hand it
+-		 * over from DT until the OTP path is understood. */
+-		local-mac-address = [2c e0 32 54 eb a8];
+-		status = "okay";
++	emac_dma_window: emac-dma-window {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0xe0000000>;
 +
-+		fixed-link {
-+			speed = <100>;
-+			full-duplex;
++		emac: ethernet@1f204000 {
++			compatible = "mstar-emac";
++			/* A reg property is what makes of_platform_populate() instantiate a
++			 * platform device for this node.  Without it there is no
++			 * 1f204000.ethernet device at all, so the vendor driver (which creates its
++			 * netdev itself) works while macb, a platform driver, can never bind.
++			 * The vendor driver ignores reg, so adding it changes nothing for eth0. */
++			reg = <0x0 0x1f204000 0x0 0x1000>;
++			/* The MAC's MDIO reads this PHY's capability registers as zero, so
++			 * phy_attach_direct() fails with -EINVAL and eth0 cannot come up.  A
++			 * fixed-link lets macb come up without a PHY at all, which is enough to
++			 * prove the MAC data path (rings, XIU16, DMA) works end to end. */
++			phy-mode = "rgmii-id";
++			interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
++			/* The vendor kernel reads this MAC from the OTP
++			 * (2c:e0:32:54:eb:a8, /sys/class/net/eth0/address on Android).  The
++			 * ported driver's own read returns all zero on this board, so hand it
++			 * over from DT until the OTP path is understood. */
++			local-mac-address = [2c e0 32 54 eb a8];
++			status = "okay";
++
++			/* speed = <100> for now.  The factory driver runs this port at gigabit and
++			 * the PHY is gigabit-capable, but simply raising this to 1000 makes the link
++			 * fail (measured 2026-12-05) -- the MAC also needs its gigabit mode set, which
++			 * is GEM's NCFGR bit 10 rather than the MACB SPD bit.  See notes/06-ethernet.md
++			 * for the speed work. */
++			fixed-link {
++				speed = <100>;
++				full-duplex;
++			};
 +		};
  	};
  
++
  };
+ 
+ /*

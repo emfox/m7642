@@ -2106,3 +2106,67 @@ dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x20000000>;
 `macb_tx_map()` 的 `dma_map_single` 结果减基址并在 unmap 时加回 ✓
 
 **观测已经不再是问题** ✓：黑匣子现在能记下 `open` 的每个阶段 ✓，下一轮不用再盲试 ✓
+
+## 2026-12-05 09:2x-09:5x：dma-ranges 修好了地址翻译，**但数据面仍不动**；以及另一个"假结论"的根因 ✓
+
+### 一、09:2x（boot 626）`dma-ranges` —— 地址翻译对了 ✓
+
+改动（A 方案 ✓）：
+1. DT 把 `emac` 包进 `emac-dma-window`（`simple-bus` + `ranges` + `dma-ranges = <0 0 0 0x20000000 0 0xe0000000>`），
+   与 `m7642.dtsi` 的 `usb_dma_window` 同一写法 ✓
+2. `m7642_alloc_linear()` 的 DMA 句柄改成 `pa − 0x20000000` ✓
+3. `m7642_writel()` 里 `RBQP`/`TAR` 的特判**删掉**（已经是总线地址了）✓
+4. probe 里无条件 `dma_set_mask_and_coherent(DMA_BIT_MASK(32))` ✓
+   （原来只在 `GEM_BFEXT(DAW64, DCFG6)` 为真时才设，而 DCFG6 在本机被钳成 0 ⟹ 从来没设过 ✗）
+
+**黑匣子（boot 626）** ✓：
+```
+xiu32 wr 0x18 = 0x01610000      ← RBQP ✓
+xiu32 wr 0x1c = 0x01608000      ← TBQP **也翻译了** ✓（上一轮是 0x21608000）
+open: kind ... rx_ring_dma 0x0000000001610000 ✓
+open: complete ✓               之后又活了 100 s，没有锁死 ✓
+```
+**⟹ 地址翻译这一层已经一致** ✓ —— **但 `/init` 仍然拿不到网络** ✗（60 秒后 `system_state=3` 自行重置）
+
+### 二、★★ 又一个被埋掉的"假结论"：`mstar_pm_base` 在 macb probe 时还是 0 ✓
+
+我们（和前几轮）在 macb 的 `config->init` 里直接调用厂方
+`MHal_EMAC_Power_On_Clk()` / `m7642_vendor_cfg_init()` / `MHal_EMAC_HW_init()` ✓ ——
+这些函数全部通过**全局 `mstar_pm_base`** 访问 RIU ✓，而这个变量是**厂方自己的 `module_init()` 里
+`ioremap()` 之后才赋值**的 ✓。
+
+**macb 和厂方 emac 都在 `device_initcall` 层，链接顺序 cadence 在 mstar 之前** ✓
+⟹ **macb 先 probe，此时 `mstar_pm_base == 0`** ✗ ⟹ 那上百条 RIU 写全部落到**物理地址 0** ✗
+⟹ 机器当场死掉，连黑匣子都来不及写 ✓
+
+**⟹ 这就是 07:2x/07:3x 那两次"replay 厂方初始化，仍失败"的真相** ✓ ——
+**那些写根本没到硬件** ✓ —— 而当时无法确认"是否执行"，只能记为"无效" ✗
+
+**⟹ 已修**：macb 在 replay 之前自己检查并按需 `ioremap(0x1f000000, 0x300000)` 填 `mstar_pm_base` ✓
+
+### 三、09:3x-09:5x 的 `macb-phy` 三次上机：**都没留下任何黑匣子记录** ✗
+
+新工作区 `macb-phy`：`CONFIG_MSTAR_EMAC=y` + `CONFIG_MACB=y`（厂方 HAL 作为库，`of_match` 改成
+`"mstar-emac-vendor-helper-only"` 以免抢设备 ✓）
+
+三次 `ws.sh verify` 全部 `timeout`，黑匣子**最新一条仍是 boot 626** ✓
+⟹ 内核在 `late_initcall`（黑匣子打开文件）之前就死了 ✗ —— 或镜像根本没跑起来 ⚠️
+
+**⚠️ 但这一组实验有混杂因素 ✗**：`ws.sh init base001 macb-phy` 复制的是 **base001 的原始 initramfs**
+（42 个文件 / 19 个 `.ko` / **另一份 `init.c`**）✓，而 `rwquota` 的 initramfs 是**被裁剪过的**
+（24 个文件 / 0 个 `.ko` / `init.c` md5 不同）✗ ⟹ **两个工作区的用户态不一样 ⟹ 不可比** ✗
+
+**⟹ 下一轮必须把 replay 放回 `rwquota` 的那份 initramfs 上再测** ✓
+（`cp -a rwquota/initramfs` 到新工作区，或直接给 `rwquota` 加 `CONFIG_MSTAR_EMAC=y` ✓）
+
+### 四、现在的判断
+
+| 层 | 状态 |
+|---|---|
+| 寄存器写（XIU32 单双字）| **已修 ✓**（锁死消失 ✓）|
+| DMA 地址（总线 vs 物理）| **已修 ✓**（`TBQP`/描述符/`dma-ranges` 一致 ✓）|
+| 厂方硬件 bring-up（RIU 模拟块 + 内部 PHY 上电）| **代码已就位、还没被有效测试过** ⚠️（`mstar_pm_base` 的坑刚修 ✓，工作区混杂 ⚠️）|
+| 数据面 | 仍无流量 ✗ |
+
+**⟹ 下一步唯一有信息量的实验**：`rwquota` 的 initramfs + `MSTAR_EMAC=y` + replay ✓ ——
+只要黑匣子里出现 `probe: vendor replay done` 与 `open: complete`，就能知道 replay 到底做没有、以及之后有没有流量 ✓
