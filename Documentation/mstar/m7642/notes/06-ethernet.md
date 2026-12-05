@@ -1862,3 +1862,54 @@ step3: addr done
 
 **⟹ 建议：启用 `ramoops` 的 console 记录** ✓ —— 让内核日志在锁死时落到保留内存 ✓，
 重启后从 `/sys/fs/pstore/` 读 ✓ —— 这是唯一不需要串口的方案 ✓
+
+## 2026-12-05 08:2x：⚠️ 交接的 flaky 仍在 —— 不是厂方 remove 没关硬件
+
+### 本轮假设与结果
+
+**假设**：厂方 `MDev_EMAC_exit()` 只做 `unregister_netdev` + `free_netdev` ✓，
+**没调 `MDev_EMAC_close()`** ✗ ⟹ TX/RX 仍在跑 ⟹ 与 macb 的重新编程竞态 ⟹ 随机锁死 ✓
+
+**修法**：`remove` 里加
+```c
+if (emac_dev && netif_running(emac_dev)) {
+	pr_info("mstar-emac: stopping the MAC before hand-over\n");
+	MDev_EMAC_close(emac_dev);
+}
+```
+
+**结果：仍然锁死** ✗（`ping` 0/3 + 2 errors、`ssh` `No route to host`）
+
+### 三次锁死位置（同一份代码）
+
+| 运行 | 锁死位置 |
+|---|---|
+| A | `step4: pinging`（`up` 和 `addr` 都成功 ✓）|
+| B | `driver=macb`（`up` 之前 ✗）|
+| C | 走完 ✓ ping 3/3、0% 丢包 0.71 ms ✓ |
+| D（本轮）| 锁死 ✗ |
+
+**⟹ 位置随机 ⟹ 是竞态或硬件不稳** ✓ —— **不是"某一步没做"** ✗
+
+### 已排除
+
+- ✗ 冷启动 vs warm（都是 warm 交接 ✓）
+- ✗ `up` 失败（`up rc=0` 稳定 ✓）
+- ✗ `addr` 失败（稳定 ✓）
+- ✗ 厂方 remove 没关硬件（本轮已加 `MDev_EMAC_close` ✓，仍锁 ✓）
+- ✗ IRQ 未释放（已加 `free_irq` ✓）
+- ✗ 地址翻译、DMA mask、IER 位、IDR 清、NCFGR、DMA 窗口、RIU replay、厂方初始化函数（12 项 ✓）
+
+### 判断
+
+**macb 驱动本身是**对的** ✓**（两次 ping 3/3 为证 ✓），
+**但"运行时从厂方驱动接管"这个动作在这颗 MAC 上**本质上是竞态的** ✗** ——
+**⟹ 每次 unbind/bind 都是对同一块硬件的一次非原子重新配置** ✓
+
+**⟹ 可能的根治方向**：
+1. **不要运行时交接** ✗ —— 让 macb 在 boot 时直接绑定 ✓
+   （但这就是"冷启动"路径 ✓ —— 而冷启动路径**也**是锁死的 ✗ ⟹ 需要先解决冷启动 ✓）
+2. **交接后给硬件一个完整的复位** ✓ —— 例如通过 `Mstar-emac` 的复位寄存器 ✓（未找到 ✓）
+3. **串口/ramoops 取证** ✓ —— 看锁死前最后几行 ✓
+
+**⟹ 现状**：`macb` 在**约 1/4 的尝试**中能完整工作（ping 3/3 ✓），其余锁死 ✗
