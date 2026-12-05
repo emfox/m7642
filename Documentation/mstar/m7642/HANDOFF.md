@@ -193,6 +193,14 @@ initramfs 上（24 文件 / 0 `.ko`）✗ ⟹ 不可比 ✗
    ⟹ `baseline/macb-wip/macb-m7642.patch` 从 `4c0f2edb3^..6d8520bcc` 导出 ✓；
    **修好之后 squash 成一条正式提交** ✓
    原历史保存在 tag `presplit-2026-12-05` ✓
+
+1b. **eMMC 高速化（2026-12-06）** ✓：`m7642-dev` 上另有 4 条提交，已导出成
+   [`patches/emmc-speed/`](../../../patches/emmc-speed/)（基点 `d6e45d3a8`）——
+   它们只动 `drivers/mmc/host/mstar-mci/`，**不新增任何 CONFIG_M7642_* 开关**：
+   `8d3bec0ed`（轮询让出 CPU）→ `56e4ac7ef`（块大小/块数取自请求）→
+   `acdc86c98`（删 20 ms 盲等）→ `008a95cf0`（按 `ios->clock` 编时钟）。
+   结果：写 16 MiB `conv=fsync` 从 ~96 s → **0.459 s（36.5 MB/s）**，读 12.7 MB/s，
+   细节与全部失败尝试见 [`notes/emmc-speed.md`](notes/emmc-speed.md) ✓
 2. **`ws.sh build`** 会：删 `m7642-dtb.o`（两个路径 ✓）、编译 `init.c`、清陈旧 `.ko` ✓
 3. **`/tmp` 会被清** ✗ ⟹ 中间文件写到 `~/coding/m7642-build/work/` ✓
 4. **黑匣子** `tools/host/bb-read.sh` ✓ —— 但**锁死后读不到** ✗

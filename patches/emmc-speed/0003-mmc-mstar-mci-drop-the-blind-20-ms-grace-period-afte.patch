@@ -1,0 +1,53 @@
+From 643f6d31be054be60964be9adbd7cac00ac2d613 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sun, 6 Dec 2026 00:02:36 +0800
+Subject: [PATCH 3/4] mmc: mstar-mci: drop the blind 20 ms grace period after a
+ write
+
+Every write request ended with `if (sg_is_last(sg)) msleep(20);`, added because
+the card ignores commands while it programs NAND and the busy bit in SD_STATUS
+is not usable on this silicon.  The next command already waits for DAT0 to go
+high (mstar_mci_WaitD0High() at the top of mstar_mci_send_command), and that is
+the real handshake, so the fixed sleep was pure loss: 20 ms per request, which
+at 64 KiB requests was over 5 s of a 16 MiB write and at 256 KiB requests still
+1.3 s.
+
+Measured on the board (16 MiB, conv=fsync): 9.5 s before -> 1.6-1.7 s now
+(~10 MB/s), and the data still checks out: an 8 MiB and a 32 MiB random file
+read back with identical md5 after `echo 3 > drop_caches`.
+
+(cherry picked from commit acdc86c986304b292cea489410ac6bd4e9ef52d8)
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 62546edb4..7b87e4fc0 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -1220,8 +1220,14 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+          * programming before the next command goes out.  Without this the
+          * FLUSH_CACHE collides with the still-busy card and never completes.
+          */
+-        if (sg_is_last(pSG_st))
+-            msleep(20);
++        /*
++         * No fixed grace period here: the next command already waits for DAT0
++         * to go high in mstar_mci_send_command(), and that wait is what
++         * guarantees the card is no longer programming.  A blind 20 ms sleep
++         * costs 20 ms per request -- 1.3 s of a 16 MiB write at 256 KiB
++         * requests, and over 5 s of it at 64 KiB.
++         */
++        
+ 
+         pData_st->bytes_xfered += pSG_st->length;
+         pSG_st = sg_next(pSG_st);
+@@ -3339,7 +3345,7 @@ static s32 mstar_mci_probe(struct platform_device *pDev_st)
+      * get split by the block layer instead of corrupting memory.
+      */
+     pMMCHost_st->max_segs       = 1;
+-    pMMCHost_st->max_seg_size   = 65536;	/* one 64 KiB run is plenty per request */
++    pMMCHost_st->max_seg_size   = 262144;	/* measured: 512 KiB hangs, 256 KiB works */
+ #endif
+ 
+     //---------------------------------------

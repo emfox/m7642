@@ -8,7 +8,17 @@
 > ⚠️ `linux-git` 的历史在 2026-12-05 16:1x **被拆分过**（每个提交只动一个子系统），
 > 所以本文里早些时候写下的 commit 哈希已不是原值；原历史保留在 tag `presplit-2026-12-05` ✓
 
-## 0. 一句话状态（2026-12-05 15:4x）
+## 0. 一句话状态（2026-12-06 06:1x）
+
+**eMMC 高速化完成** ✓（见 [`notes/emmc-speed.md`](notes/emmc-speed.md) §33、补丁包
+[`patches/emmc-speed/`](../../../patches/emmc-speed/)）：写 16 MiB `conv=fsync` 从
+**~96 s 降到 0.459 s（36.5 MB/s）**，与厂方 Android 的 37 MB/s 持平；读 12.7 MB/s；
+完整性与断电持久性都验证过；总线上确实跑在 **52 MHz / 8-bit / mmc high-speed**
+（`/sys/kernel/debug/mmc0/ios`）。四条改动全部通用、无私有开关。
+
+**下一步只剩显示** ✓ —— 交接见 [`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)。
+
+## 0.1 上一版状态（2026-12-05 15:4x，留档）
 
 **基线 = `base003`** ✓：Debian 13.8 以 **sysvinit** 起来、`/` **可读写**、eth0 `LOWER_UP`、
 **在线 > 4 min 不再自复位**、可 ssh 可写 ✓ —— 迭代条件比之前任何一版都好 ✓

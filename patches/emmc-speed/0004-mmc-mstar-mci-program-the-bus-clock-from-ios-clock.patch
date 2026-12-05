@@ -1,0 +1,68 @@
+From 996df8716f6a2e2c137ff3f7a2d6aed4da0b6893 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sun, 6 Dec 2026 06:05:31 +0800
+Subject: [PATCH 4/4] mmc: mstar-mci: program the bus clock from ios->clock
+
+The driver never used the rate the mmc core asked for: it selected one fixed
+clock source (the 200 MHz eMMC PLL) and left every transfer at whatever divider
+the silicon applies.  Deriving the source from ios->clock -- the fastest FCIE
+clock-generator rate at or below the request, no eMMC PLL programming, which is
+what locks the controller up on this SoC -- is how a host driver is supposed to
+behave, and it is also what the throughput was waiting for:
+
+  16 MiB conv=fsync writes: 10.5 MB/s -> 36.2 MB/s  (vendor kernel: 37 MB/s)
+  64 MiB reads:              6.6 MB/s -> 12.8 MB/s
+
+Both measured on a cold boot; see notes for the warm-reset caveat (the
+controller keeps its previous clock until the power is actually cut).
+
+This replaces the earlier WIP constant, which only worked because it hardcoded
+48 MHz: FCIE_DEFAULT_CLK is back to the vendor's value and is only the default
+for paths that do not go through set_ios.
+
+(cherry picked from commit 008a95cf041cf69c2762d2bcfb7ff888a994e1fc)
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 7b87e4fc0..dac0cda04 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -2398,6 +2398,25 @@ static u32 mstar_mci_read_blocks(struct mmc_host *host, u8 *buf, ulong blkaddr,
+ 
+ #endif
+ 
++/* Map the rate the core asks for onto a clock source this controller has.
++ * Only the FCIE clock generator is used: fixed rates, no eMMC PLL programming. */
++static u16 mstar_mci_clk_param(u32 hz)
++{
++	if (hz <= 400000)
++		return FCIE_SLOWEST_CLK;
++	if (hz <= 12000000)
++		return BIT_FCIE_CLK_12M;
++	if (hz <= 24000000)
++		return BIT_FCIE_CLK_24M;
++	if (hz <= 32000000)
++		return BIT_FCIE_CLK_32M;
++	if (hz <= 36000000)
++		return BIT_FCIE_CLK_36M;
++	if (hz <= 40000000)
++		return BIT_FCIE_CLK_40M;
++	return BIT_FCIE_CLK_48M;
++}
++
+ static void mstar_mci_set_ios(struct mmc_host *pMMCHost_st, struct mmc_ios *pIOS_st)
+ {
+     if (unlikely(m7642_mmcdbg) && pIOS_st)
+@@ -2452,6 +2471,10 @@ static void mstar_mci_set_ios(struct mmc_host *pMMCHost_st, struct mmc_ios *pIOS
+     // ----------------------------------
+     else
+     {
++        /* Program the clock from ios->clock on every call: the core may change
++         * the rate without changing the timing mode. */
++        eMMC_clock_setting(mstar_mci_clk_param(pIOS_st->clock));
++
+         if( pIOS_st->bus_width == MMC_BUS_WIDTH_8 )
+         {
+             g_eMMCDrv.u8_BUS_WIDTH = BIT_SD_DATA_WIDTH_8;

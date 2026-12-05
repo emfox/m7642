@@ -1,0 +1,40 @@
+From b129aaa4beada6477861fa5f50028397837b411b Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 22:45:55 +0800
+Subject: [PATCH 1/4] mmc: mstar-mci: yield between polls instead of hogging
+ the CPU
+
+Waiting for a card program/erase operation can take milliseconds, and the
+wait loop in eMMC_FCIE_PollingEvents() spins through it without giving up the
+CPU.  On a single-CPU system that stalls everything else for the duration of
+the transfer -- here it presented as ssh going dead during every eMMC write,
+which also made write throughput look far worse than it is.
+
+cond_resched() is a no-op where rescheduling is not allowed, so the probe-time
+callers are unaffected.
+
+(cherry picked from commit 8d3bec0ed9b0e98c6adb3256c6fb7481f23ecd60)
+---
+ drivers/mmc/host/mstar-mci/eMMC_hal_v5.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+index dd3b19d26..9405e7b25 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+@@ -112,6 +112,15 @@ U32 eMMC_FCIE_PollingEvents(uintptr_t ulongRegAddr, U16 u16_Events, U32 u32_Micr
+ 
+ 	for(u32_i=0; u32_i<u32_MicroSec; u32_i++)
+ 	{
++		/*
++		 * Yield between polls.  Waiting for the card to finish a program or
++		 * erase operation can take milliseconds, and a wait loop that hogs
++		 * the CPU for that long stalls everything else on the system --
++		 * measured here as ssh going dead for the whole duration of an eMMC
++		 * write.
++		 */
++		if((u32_i & 63) == 0)
++			cond_resched();
+ 		eMMC_hw_timer_delay(HW_TIMER_DELAY_1us*u32_DelayX);
+ 		REG_FCIE_R(ulongRegAddr, u16_val);
+ 

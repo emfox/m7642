@@ -1,0 +1,42 @@
+From b60dcfbc74b7dd80497685836a13450893d9ced9 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 23:16:03 +0800
+Subject: [PATCH 2/4] mmc: mstar-mci: take block size and block count from the
+ request
+
+The read path derived the block count as length >> 9 and left the block size at
+whatever the controller was initialised with (512).  That is only correct for
+whole 512-byte sectors: CMD6 (SWITCH) returns a single 64-byte block, and the
+shift turned it into a block count of zero, so the controller moved nothing and
+the command never completed -- which is exactly the failure the bring-up notes
+describe, and the reason every CMD6 user (HS timing, bus width, cache, BKOPS)
+was switched off in the first place.
+
+Use data->blksz and data->blocks instead, which is what the core asked for.
+
+(cherry picked from commit 56e4ac7ef4e5dd3b0d1a8bddb98c1ab371da74ab)
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 6a1071dfe..62546edb4 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -682,7 +682,15 @@ static void mstar_mci_pre_dma_read(struct mstar_mci_host *pMStarHost_st)
+ 	#endif
+ 
+ 
+-    REG_FCIE_W(FCIE_JOB_BL_CNT, dmalen>>eMMC_SECTOR_512BYTE_BITS);
++    /*
++     * Block count and block size come from the request, not from the length
++     * divided by 512.  Not every data transfer is a whole number of 512-byte
++     * sectors: CMD6 (SWITCH) returns a single 64-byte block, and integer
++     * division turned that into a block count of zero, so the controller moved
++     * nothing and the command never completed.
++     */
++    REG_FCIE_W(FCIE_BLK_SIZE, pData_st->blksz);
++    REG_FCIE_W(FCIE_JOB_BL_CNT, pData_st->blocks);
+ 
+     REG_FCIE_W(FCIE_MIU_DMA_ADDR_15_0, dmaaddr & 0xFFFF);
+ 
