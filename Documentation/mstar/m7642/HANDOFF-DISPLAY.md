@@ -98,5 +98,84 @@ macb 的 RX 一开 `RE` 就整机停；厂方的**使能尾部已逐条照抄**�
 ## 8. 仓库现状（接手前核对一次）
 
 * `m7642`：`master` 已推远端；`patches/base003/` = **8 个桶 243 条，每桶都能独立 `git am` 到 `988117cc1`** ✓
-* `linux-git`：`5g-attempts` 单分支、**243 条**、工作区干净；原 200 条历史在 tag `presplit-2026-12-05` ✓
+* `linux-git`：`m7642-dev` 单分支（2026-12-05 由 `5g-attempts` 改名）、**243 条**、工作区干净；原 200 条历史在 tag `presplit-2026-12-05` ✓
 * `base003` 的 `kernel/patches/` 是**拆分前**导出的 198 条（按时序仍可复现 base003）✓
+
+---
+
+## 9. 2026-12-05 16:2x–17:xx 的进展（本轮实测，接手先读这里）
+
+> 详细数据在 [`notes/07-display-gop.md`](notes/07-display-gop.md) §8。
+
+### 9.1 内核侧已经不是瓶颈了 ✓
+
+`base003` 原样复跑（**一行没改**）：`simple-framebuffer chosen:framebuffer@2d100000`、
+`format=a8r8g8b8, mode=1920x1080x32, linelength=7680`、`fb0: simplefb registered!`、
+`Console: switching to colour frame buffer device 240x67`、`/proc/fb` = `0 simple`、
+`vtcon1 bind=1`。**而且 fbcon 真的在往那块内存里画**（读 `0x2d100000` 前 512 KB：
+只有 `0xff000000` 95.8% + `0xffaaaaaa` 4.2%，就是 VGA 浅灰字）。
+
+### 9.2 ★ 但是：`0x2d100000` 根本不是面板在扫的那块 ✗
+
+**实验**：先 `echo 0 > /sys/class/vtconsole/vtcon1/bind` 让 fbcon 停手，
+再把 8 MB 全填 `0xff`（回读确认全 `ff`）—— **屏幕上一点变化都没有**，
+还是那张"上半 logo、下半雪花"的旧图。
+
+⟹ 两个结论：
+1. **simplefb 再正确也点不亮屏幕** —— 这块地址不是面板的扫描源；
+2. 屏幕上那张图是**上一次被驱动时留下的静态画面**（跨多次冷启动不变），不是本次启动画的。
+
+### 9.3 GOP 侧：配好了，但没在跑
+
+`0x1f240000` 起 4 KB 与 Android 黄金态只差 **90/2048** 个 16 位寄存器，几何全同；
+相隔 2 s 采两份 64 KB 只有 **3** 个 word 变化，**没有帧计数器在走** ⟹ 显示通路当时是静止的。
+
+### 9.4 ★★ mboot 自己的 env 里有完整内存地图（新证据）
+
+`tools/host/boot-file.sh --env` → `~/coding/m7642-build/logs/boot-file/primary.bin`：
+
+| 项 | 值 |
+|---|---|
+| `MI_GOP_GWIN_RB_ADR` | `0x2D100000`（16 MB）— GOP 的 GWIN ring buffer |
+| `MI_AN_RECOVERY_BUF_ADR` | `0x2D100000`（32 MB）— `recovery_fbaddr` 指的就是它 |
+| **`MI_BOOTLOGO_BUF_ADR`** | **`0x24E00000`（16 MB）— 开机 logo 缓冲** |
+| `BootlogoFile` / `bootlogo_gopidx` | `/tclconfig/ffalcon/boot0.jpg` / `2` |
+| **`bootcmd`** | `mmc read.p 0x23000000 dtb 0x100000; mmc read.p 0x25000000 boot 0x2000000; bootm 0x25000000` |
+| **`recoverycmd`** | `mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x45000000` |
+
+**关键**：`boot-file.sh` 走的是 `recoverycmd` ⟹ **mboot 正常启动路径里的显示初始化
+（logo 解码 + GOP 显示）从来没被执行过**。这与"recovery 槽没显示"的老结论对得上。
+
+`/vendor/tvconfig/config/dfbrc.ini` 还纠正了一条：GOP 的地址字段是 **MIU 相对偏移**
+（`MIU0_CPU_OFFSET=0x20000000`），所以 `0x2d100000` 会以 `0x0d100000` 出现 ——
+但两种编码在 64 KB GOP 窗口里**都是零命中**，这条线索彻底作废 ✓
+
+### 9.5 本轮已做/正在做的实验（一次只改一个变量）
+
+| 轮次 | 变量 | 判据 | 结果 |
+|---|---|---|---|
+| r1 | 无（`base003` 原样） | 只测数据 | ✓ 见 9.1–9.3 |
+| r2 | **DTS：`simple-framebuffer` 指向 `0x24E00000`**（`bootlogo`, `no-map`, 16 MB） | 屏幕变不变（二值） | 见下 |
+
+### 9.6 后面还剩的候选（按风险排序）
+
+* **A**：r2 不成立就再试 `0x2D100000 + 偏移` / `MI_AN_RECOVERY_BUF` 的另外半边（32 MB 里我们只用前 8 MB）
+* **B**：让 `recoverycmd` 也做显示初始化（**env 可写且有回滚副本**，`boot-file.sh` 已实现写入与回滚）
+* **C**：改走 `bootcmd`（把镜像塞进 boot 槽）：显示一定活，但 boot 槽没有 BCB 兜底，
+  坏了走 U 盘强刷（`RESCUE-CARD.txt`，约 1 分钟，**已验证可用**）
+
+### 9.7 新工具与新坑（本轮）
+
+| 工具 | 说明 |
+|---|---|
+| `tools/host/mmio-dump.c` | `/dev/mem` 读物理内存，**只读**；先 `pread()`，`EFAULT` 才回落 `mmap()` |
+| `tools/host/mmio-read.sh <addr> <len> <label>` | 编译→scp→读→存 `artifacts/mmio/<label>.txt`（probeRW 同格式） |
+
+⚠ **三条实测坑**：
+1. `pread(/dev/mem)` 对 MMIO 与 `no-map` 保留区一律 `EFAULT`（arm64 走 `__va` 线性映射）
+   ⟹ 那两种地址必须用 `mmap()`；
+2. `mmap()` 拿到的是 uncached 映射，**逐字节 printf 式读 8 MB 会把整机拖到 sshd 不响应**
+   （本轮发生两次；而且 `ssh` 客户端被杀后**远端的 dump 进程还在跑**，要 `pkill -f mmio-dump`）；
+   ⟹ 先 `memcpy` 整段再 dump，窗口别超过几 MB；
+3. **盲读大范围 MMIO 真的会挂机**：`0x1f000000` 起 8 MB 的 dump 在 `0x1f01a2e0` 处把板子读死
+   （只能 `powercycle`）⟹ §五那条"读错地址不挂总线"**只对已知窗口成立**

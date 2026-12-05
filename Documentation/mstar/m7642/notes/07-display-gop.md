@@ -428,3 +428,108 @@ linux-chenxing 的 Round 1 是 UART console，**我们做不到** ⟹ 我们的 
 
 `0x2D100000` 在 `grep -i tcon /proc/kallsyms` 里查不到任何东西，**不是找错了地方**，
 而是 framebuffer 的物理地址本来就不在内核符号表里（必须由 bootloader 交付）。
+
+---
+
+## 8. 2026-12-05 现场复位：**面板根本没有在扫 `0x2d100000`**
+
+上一节之前的所有推演都建立在一个未验证的前提上：*"mboot 配好了 TCON，并且正在扫 `0x2d100000`"*。
+这一轮用一个二值实验把它推翻了。**结论：内核侧全对，硬件侧那块显存不是面板在看的那块。**
+
+### 8.1 内核侧：全部 OK（`base003` 原样复跑，未改任何一行）
+
+```
+[    0.069619] simple-framebuffer chosen:framebuffer@2d100000: framebuffer at 0x2d100000, 0x7e9000 bytes
+[    0.069637] simple-framebuffer chosen:framebuffer@2d100000: format=a8r8g8b8, mode=1920x1080x32, linelength=7680
+[    0.074297] simple-framebuffer chosen:framebuffer@2d100000: fb0: simplefb registered!
+[    0.069868] Console: switching to colour frame buffer device 240x67
+```
+
+| 项 | 值 |
+|---|---|
+| `/proc/fb` | `0 simple` |
+| `fb0/{name,virtual_size,stride,bits_per_pixel}` | `simple` / `1920,1080` / `7680` / `32` |
+| `vtcon1`（frame buffer device） | `bind=1` |
+| 走哪条路 | **fbdev `simplefb`**（`CONFIG_FB_SIMPLE=y`；`CONFIG_DRM_SIMPLEDRM` 仍是 `n`）|
+
+**而且 fbcon 真的在往那块内存里画**：直接读 PA `0x2d100000` 的前 512 KB，只有两个 32 位值 ——
+`0xff000000` 占 95.82%，`0xffaaaaaa` 占 4.18%（VGA 浅灰字 + 黑底）⟹ 文字确实写进去了 ✓
+
+### 8.2 决定性的一步：整块填白，屏幕不动
+
+1. `echo 0 > /sys/class/vtconsole/vtcon1/bind`（先让 fbcon 停手）
+2. 用 `dd of=/dev/fb0` 把 **8 MB 全填 `0xff`**，回读 `0x2d100000` 已确认全 `ff`
+3. 人眼：**画面一帧都没变**，还是那块"上半 logo、下半雪花"的旧图
+
+⟹ 面板**没有在扫** `0x2d100000`（或者根本没在扫）。
+
+### 8.3 GOP 窗口是"配好了但没在跑"
+
+用 `/dev/mem` mmap 采 `0x1f240000` 起 4 KB（2048 个 16 位寄存器），与 Android 黄金态
+`artifacts/gop-1f240000.txt` 对比：
+
+* 只有 **90** 个 16 位寄存器不同（≈4%），**几何全部相同**（`0x03c0`=960、`0x0438`=1080、`0x0780`=1920 ×2）
+* 相隔 2 s 采两份 64 KB，只有 **3** 个 word 变化（`+0x0420` 的 bit14 busy 位、`+0x780c`、`+0x7ec0`），
+  **没有任何 60 Hz 帧计数器在走** ⟹ 显示器这条通路当时基本是静止的
+
+### 8.4 显存到底在哪：mboot 自己的 env 里写着
+
+`tools/host/boot-file.sh --env` 读出的 mboot 环境变量（`~/coding/m7642-build/logs/boot-file/primary.bin`）：
+
+| env | 值 | 含义 |
+|---|---|---|
+| `MI_AN_RECOVERY_BUF_ADR` | `0x2D100000` / `0x2000000`（32 MB）| `recovery_fbaddr` 指的就是这块 |
+| `MI_GOP_GWIN_RB_ADR` | `0x2D100000` / `0x1000000`（16 MB）| GOP 的 GWIN ring buffer，**同一个基址** |
+| **`MI_BOOTLOGO_BUF_ADR`** | **`0x24E00000` / `0x1000000`（16 MB）** | **开机 logo 缓冲** |
+| `BootlogoFile` | `/tclconfig/ffalcon/boot0.jpg` | logo 是 JPEG，由 mboot 解码进上面那块 |
+| `bootlogo_gopidx` | `2` | 用 GOP idx 2 显示 logo |
+| `bootargs`（厂商）| `delaylogo=true … recovery_fbaddr=0x2D100000 … GOPDst=3` | |
+| `bootcmd` | `mmc read.p 0x23000000 dtb 0x100000; mmc read.p 0x25000000 boot 0x2000000; bootm 0x25000000` | 正常启动路径 |
+| `recoverycmd` | `mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x45000000` | **我们每次启动走的就是这条** |
+
+`/vendor/tvconfig/config/dfbrc.ini`（Android 侧读到的）：
+
+```
+DFBRC_MST_MIU0_CPU_OFFSET = 0x20000000;   ← GOP 的地址是 MIU 相对偏移，不是裸物理地址
+DFBRC_MST_MIU1_CPU_OFFSET = 0xA0000000;
+DFBRC_MST_MIU2_CPU_OFFSET = 0xE0000000;
+DFBRC_PIXELFORMAT        = "ARGB";
+DFBRC_MST_GOP_COUNTS = 3;   DFBRC_MST_GOP_DSTPLANE_0/1/2 = 2 / 2 / 0;
+DFBRC_MUXCOUNTS = 5;        DFBRC_LAYERCOUNTS = 5;
+```
+
+⟹ 这解释了 §3.3 为什么在 GOP 窗口里搜不到 `0x2d10xxxx`：**GOP 的地址字段是 MIU 相对偏移**
+（`0x0d100000` = `0x2d100000 - 0x20000000`）。但把 `0x0d100000` 拿去搜我们的 64 KB 和 Android 的 4 KB
+**同样零命中** ⟹ 目标地址不在这 16 位访问器够得到的窗口里，这条线索到此为止。
+
+### 8.5 新结论（本轮最重要的三句话）
+
+1. **`0x2d100000` 不是面板在扫的那块**（填白实验直接判定）⟹ simplefb 再正确也点不亮屏幕。
+2. **我们从不走 `bootcmd`，只走 `recoverycmd`**（`boot-file.sh` 就是这么设计的）⟹
+   mboot 的"正常启动路径"里的显示初始化（logo 解码 + GOP 显示）从来没有被执行过。
+3. 屏幕上那张"半 logo / 半雪花"是**上一次被驱动过时留下的静态画面**（跨多次冷启动不变），
+   不是我们这次启动画的。
+
+**⟹ 下一步的候选（按风险排序）**：
+* **A（最省事，先做）**：把 `MI_BOOTLOGO_BUF_ADR`（`0x24E00000`，16 MB）当成显存 —— 先只读 dump 它，
+  看里面是不是"上半 logo、下半雪花"；若是，说明面板扫的就是它，只要在 DTS 里给它 `no-map` 保留区
+  并把 `simple-framebuffer` 指过去，fbcon 就能直接画在电视上 ✓
+* **B**：让 mboot 在 `recoverycmd` 这条路上也做显示初始化（env 里加命令，env 有回滚副本）
+* **C**：改走 `bootcmd`（把我们的镜像塞进 boot 槽）—— 显示一定活，但 boot 槽没有 BCB 兜底，
+  坏了要走 U 盘强刷（`RESCUE-CARD.txt`，约 1 分钟）
+
+### 8.6 本轮新增的两个工具与一条新坑
+
+| 工具 | 用途 |
+|---|---|
+| `tools/host/mmio-dump.c` | `/dev/mem` **mmap** 读物理内存（只读），输出 probeRW 同格式 hexdump |
+| `tools/host/mmio-read.sh <addr> <len> <label>` | 编译→scp→读→存 `artifacts/mmio/<label>.txt` |
+
+**为什么不能用 `read()`**：arm64 的 `xlate_dev_mem_ptr()` 是 `__va()` + `copy_from_kernel_nofault`，
+而 `0x1f240000`（MMIO）和 `0x2d100000`（`no-map` 保留区）都不在线性映射里 ⟹ `pread()` 一律 `EFAULT`
+（实测两者都是 "Bad address"）；`mmap()` 走 `remap_pfn_range`，不受此限 ✓
+
+⚠ **新坑（2026-12-05 实测）**：**盲读大范围 MMIO 会把整机读死**。
+`0x1f000000` 起 8 MB 的 dump 在 `0x1f01a2e0` 处把板子挂死（最后一行是 `0x1f01a2d0`），
+需要 `powercycle` 才回来。所以 §3.5 那条"读错地址不会挂总线"**只对已知窗口成立**，
+范围要一个一个窗口地加，别一把梭。

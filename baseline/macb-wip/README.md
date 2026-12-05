@@ -12,7 +12,7 @@
 | `macb-m7642.patch` | 1013 | `macb_main.c` +714、`macb.h` +22、厂方 `mhal_emac_v3.c` +19、`mdrv_emac_v3.c` +9 |
 | `macb-m7642-dts.patch` | 43 | DT：`reg` 属性 + `fixed-link` + `phy-mode` |
 
-**这两个 patch 从哪来**：`linux-git` 分支 `5g-attempts` 上的五条提交 ✓
+**这两个 patch 从哪来**：`linux-git` 分支 `m7642-dev`（原 `5g-attempts`）上的五条提交 ✓
 `4c0f2edb3`（emac 侧 glue）+ `272a60b8e`（macb 侧）+ `b9b53139e`（DTS）—— 原 `8ef32ce7b` 在
 2026-12-05 16:1x 历史拆分后的三段；另有 `05fd33ff6`（厂方 trace 钩子）与 `6d8520bcc`
 （照抄厂方使能尾部，仍死）✓ 合起来从 `4c0f2edb3^..6d8520bcc` 导成 `macb-m7642.patch` ✓

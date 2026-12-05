@@ -297,7 +297,7 @@ tools/host/baseline-check.sh <tag> $OUT/m7642-<tag>.img
 |---|---|
 | tag | `exact1`（2026-12-04，从源码重建并上机进 Debian 的第一份） |
 | 内核起点 | `988117cc1`（`Linux 7.3.5`） |
-| 内核分支 | `5g-attempts`，含 `f99eb73ef`（恢复 12-01 的 eMMC 树） |
+| 内核分支 | `5g-attempts`（2026-12-05 改名 `m7642-dev`），含 `f99eb73ef`（恢复 12-01 的 eMMC 树） |
 | `tramp_at` | `0x68cc00`（与 `wifi250` 一致 ✓） |
 | initramfs | 从 `wifi250.kernel.Image` 偏移 `0x88e514` 提取，48 个条目 |
 | `init` | 943032 字节，md5 `eae713ad638b` —— **源码不可重建，见 §1.3 的例外条款** |

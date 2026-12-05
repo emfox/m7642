@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 内核起点 | `988117cc1` —— `Linux 7.3.5`（gregkh stable，kernel.org 可获取） |
-| 分支 | `5g-attempts` |
+| 分支 | `5g-attempts`（2026-12-05 改名为 `m7642-dev`）|
 | 提交数 | 189（`kernel/patches/0001..0189`，`git am` 顺序即文件名顺序） |
 | 配置 | `kernel/config.raw`（人写）→ `olddefconfig` → `kernel/config.used`（实际构建） |
 | initramfs | `initramfs/` 整棵树（48 条目，含 `init`/`busybox`/`wpa_supplicant`/固件） |

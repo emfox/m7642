@@ -186,7 +186,7 @@ initramfs 上（24 文件 / 0 `.ko`）✗ ⟹ 不可比 ✗
 
 ## 十、环境要点（避免重复踩坑）
 
-1. **`linux-git` 有自己的 git** ✓，macb 改动是**五条 WIP 提交**（分支 `5g-attempts`）：
+1. **`linux-git` 有自己的 git** ✓，macb 改动是**五条 WIP 提交**（分支 `m7642-dev`，2026-12-05 由 `5g-attempts` 改名）：
    `4c0f2edb3`（emac 侧 glue）+ `272a60b8e`（macb 侧）+ `b9b53139e`（DTS）—— 这是原
    `8ef32ce7b` 在 2026-12-05 16:1x 历史拆分后的三段；另有 `05fd33ff6`（厂方 trace 钩子）与
    `6d8520bcc`（照抄使能尾部，仍死）✓

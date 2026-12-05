@@ -664,12 +664,36 @@ static int wait_dev(const char *path, int secs, const char *who)
 	return i < secs * 5 ? 0 : -1;
 }
 
+/*
+ * Division of labour for the black box (base002+):
+ *   userspace -> /dev/kmsg (always, tagged "m7642: bb[..]: "), and
+ *   kernel    -> the eMMC ring (m7642-bblog.c picks the tag up and writes).
+ *
+ * Two writers on the same partition was the old arrangement, and the block
+ * layer did not like it: the kernel side already trips "scheduling while
+ * atomic" in its own write path, and this side has written nothing at all since
+ * boot 588 -- all of its records were in dmesg, none on the medium.
+ *
+ * /etc/m7642-kmsg-only turns the medium half off here.  bb_fd then stays -1 and
+ * bb_log() degrades to the /dev/kmsg mirror, which is exactly what the kernel
+ * channel needs.
+ */
+static int bb_kmsg_only;
+static int bb_kmsg_checked;
+
 static void bb_open(void)
 {
 	struct bb_hdr h;
 	ssize_t n;
 
 	if (bb_fd >= 0)
+		return;
+	if (!bb_kmsg_checked) {
+		bb_kmsg_checked = 1;
+		if (access("/etc/m7642-kmsg-only", F_OK) == 0)
+			bb_kmsg_only = 1;
+	}
+	if (bb_kmsg_only)
 		return;
 	/* devtmpfs normally has the node already; harmless if it does not */
 	mknod(BB_DEV, S_IFBLK | 0600, makedev(179, 12));
@@ -728,8 +752,15 @@ static void bb_log(uint32_t tag, const char *fmt, ...)
 	k = bb_bulk ? -1 : open("/dev/kmsg", O_WRONLY);
 	if (k >= 0) {
 		char m[512];
-		int ml = snprintf(m, sizeof(m), "m7642: bb[%u/%u]: %.*s\n",
-				  bb_boot, bb_next, l, rec.text);
+		/*
+		 * The tag goes into the mirror as well: "]S: " step, "]R: " result,
+		 * "]T: " text.  The kernel side drops the text class, which is what
+		 * keeps whole dmesg lines from crowding the narrative out.
+		 */
+		int ml = snprintf(m, sizeof(m), "m7642: bb[%u/%u]%c: %.*s\n",
+				  bb_boot, bb_next,
+				  tag == BB_TAG_STEP ? 'S' :
+				  tag == BB_TAG_RESULT ? 'R' : 'T', l, rec.text);
 
 		if (ml > 0 && write(k, m, ml) < 0) { }
 		close(k);
@@ -1385,16 +1416,43 @@ static void fs_probe(void)
 	BB_STEP("mount /data: begin");
 	BB_STEP("fs: settle 15s before the first mount");
 	sleep(15);
-	run_step("mount /data: ro+noload", 300, s_mount_ud_ro_noload);
-	if (sr->rc) {
-		BB_STEP("mount /data: ro+noload FAILED");
-		run_step("mount /data: rw+noload", 300, s_mount_ud_rw_noload);
-	}
-	if (sr->rc) {
-		BB_STEP("mount /data: rw+noload FAILED, trying plain rw -- last resort");
-		run_step("mount /data: rw", 60, s_mount_userdata);
+	/*
+	 * base002 ORDER: read-write first.
+	 *
+	 * The old order tried ro+noload first and stopped there when it worked --
+	 * and it always works, so /data (and with it the Debian root under
+	 * /data/local/root) was never writable: "/ mounted ext4 (ro,relatime,
+	 * norecovery)".  Anything that needs to write -- apt, ssh host keys, logs,
+	 * /etc -- then fails in ways that look like a Debian bug.
+	 *
+	 * rw needs no journal replay in the normal case, because Android mounts this
+	 * very partition read-write at every boot (by-name/userdata == mmcblk0p26),
+	 * so the journal is already clean when this kernel runs.  The replay path is
+	 * only entered after *our* kernel left it dirty, and that replay is the one
+	 * the MStar controller wedges on (measured 2026-12-04); the run_step()
+	 * timeout records it, and the ladder then falls back instead of dying there.
+	 *
+	 * Kernel requirement: the volume carries the quota feature, so CONFIG_QUOTA,
+	 * CONFIG_QUOTA_TREE and CONFIG_QFMT_V2 must be on or ext4 refuses rw at all
+	 * ("The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2").  base002
+	 * has them.
+	 */
+	run_step("mount /data: rw", 60, s_mount_userdata);
+	if (!sr->rc) {
+		BB_STEP("mount /data: ok (rw%s)", " -- journal replayed if it was dirty");
 	} else {
-		BB_STEP("mount /data: ok");
+		BB_STEP("mount /data: rw FAILED (rc=%d err=%d), trying rw+noload",
+			sr->rc, sr->err);
+		run_step("mount /data: rw+noload", 300, s_mount_ud_rw_noload);
+		if (!sr->rc) {
+			BB_STEP("mount /data: ok (rw, journal NOT replayed -- fs stays dirty)");
+		} else {
+			BB_STEP("mount /data: rw+noload FAILED (rc=%d err=%d), falling back to ro+noload",
+				sr->rc, sr->err);
+			run_step("mount /data: ro+noload", 300, s_mount_ud_ro_noload);
+			if (!sr->rc)
+				BB_STEP("mount /data: ok but READ-ONLY -- expect Debian to be unable to write");
+		}
 	}
 	if (sr->rc)
 		goto bb_out;
@@ -2680,7 +2738,15 @@ static void sh_early(void)
 	    access("/data/local/root/sbin/init.m7642", X_OK) == 0) {
 		mkdir("/newroot", 0755);
 		if (mount("/data/local/root", "/newroot", NULL, MS_BIND, NULL) == 0) {
-			bb_log(BB_TAG_STEP, "step8: switch_root into /data/local/root");
+			/*
+			 * Disarm the watchdog we left armed as a fallback.  It is the right
+			 * thing while /init is still the instrument, but once PID 1 belongs
+			 * to sysvinit it resets a perfectly healthy Debian about a minute
+			 * after it boots (measured 2026-12-05 13:58: Debian 13.8 up,
+			 * / rw, ssh answering -- gone within two minutes).
+			 */
+			wdt_disarm();
+			bb_log(BB_TAG_STEP, "step8: switch_root into /data/local/root (watchdog disarmed)");
 			execl("/bin/busybox", "busybox", "switch_root",
 			      "/newroot", "/sbin/init.m7642", (char *)NULL);
 			/* Only reached if exec failed. */
@@ -2734,6 +2800,46 @@ static void sh_early(void)
 			pause();
 }
 
+/*
+ * Mount the Debian root the way an initramfs is supposed to, and switch to it if
+ * the marker asks for it.  Returns only when the marker is absent or something
+ * failed -- on success execl() never returns.
+ */
+static int switch_root_if_armed(void)
+{
+	int tries;
+
+	mkdir("/data", 0755);
+	for (tries = 0; tries < 30; tries++) {
+		if (mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL) == 0 ||
+		    errno == EBUSY)
+			break;
+		sleep(1);
+	}
+	if (tries >= 30) {
+		bb_log(BB_TAG_STEP, "root: /data never mounted");
+		return -1;
+	}
+
+	if (access("/data/local/root/.m7642-switch-root", F_OK) != 0 ||
+	    access("/data/local/root/sbin/init.m7642", X_OK) != 0)
+		return -1;
+
+	mkdir("/newroot", 0755);
+	if (mount("/data/local/root", "/newroot", NULL, MS_BIND, NULL) != 0) {
+		bb_log(BB_TAG_STEP, "root: bind mount of /data/local/root failed");
+		return -1;
+	}
+
+	/* Nothing below is our job any more: no probe, no dump, no sw_reset(). */
+	wdt_disarm();
+	bb_log(BB_TAG_STEP, "root: mounted, switch_root into /data/local/root");
+	execl("/bin/busybox", "busybox", "switch_root",
+	      "/newroot", "/sbin/init.m7642", (char *)NULL);
+	bb_log(BB_TAG_STEP, "root: switch_root exec failed");
+	return -1;
+}
+
 int main(void)
 {
 	/* Load the macb stack as early as possible: the kernel has already mounted the
@@ -2773,6 +2879,23 @@ int main(void)
 
 	/* NOT a second mount: a stacked devtmpfs hides /dev/mmcblk0p12. */
 	ensure_pseudo_fs();
+
+	/*
+	 * STANDARD ORDER, and the reason for it being here rather than later.
+	 *
+	 * Every Debian initramfs mounts the root and hands it to init before doing
+	 * anything else; nothing user-space-looking happens in front of it.  This
+	 * /init used to do the opposite: the ethernet probe (and, on failure, the
+	 * handover path with sw_reset()) ran first, at 17.7-18.3 s, when /data did
+	 * not exist yet -- so a switch-root guard could not see its marker, sw_reset
+	 * fired, and the Debian session ended about two minutes later.
+	 *
+	 * Mount the root first.  If the switch-root marker is there, hand over
+	 * immediately and never reach the probe/reset machinery below.
+	 */
+	/* Returns only when we are staying in probe mode; on success execl() never
+	 * comes back.  Everything below is bring-up instrumentation. */
+	(void)switch_root_if_armed();
 	/* Ratelimiting swallowed 13-16 of the bulk-test lines at exactly the
 	 * moment they mattered. */
 	{
@@ -3677,7 +3800,21 @@ handover:
 	 * reset turns into a reboot 60 s later instead of a manual power cycle.  A
 	 * successful reset clears the watchdog anyway, so nothing leaks into Android.
 	 */
-	bb_log(BB_TAG_STEP, "handover: sw_reset now, watchdog left armed as fallback");
+	/*
+	 * If we are about to become Debian, do NOT reset: sw_reset() sometimes
+	 * "does not take" and fires asynchronously later, which is what ended
+	 * every Debian session about two minutes in (measured 2026-12-05 14:0x:
+	 * boot 653 shows the shim handing PID 1 to sysvinit at 32.5 s and the
+	 * session gone before 3 min; 18.5 s had called sw_reset()).  The
+	 * switch-root branch disarms the watchdog itself, so nothing needs this
+	 * fallback here.
+	 */
+	if (access("/data/local/root/.m7642-switch-root", F_OK) == 0) {
+		bb_log(BB_TAG_STEP, "handover: switch-root armed -- NOT resetting, staying alive");
+	} else {
+		bb_log(BB_TAG_STEP, "handover: sw_reset now, watchdog left armed as fallback");
+		sw_reset();
+	}
 
 	/*
 	 * Optional: put the same dump where an AEON reset cannot lose it, and use
