@@ -232,3 +232,63 @@ Android 的开机动画在内核 + `init` 起来之后（一般 ≥8 s），所�
    ⟹ 先 `memcpy` 整段再 dump，窗口别超过几 MB；
 3. **盲读大范围 MMIO 真的会挂机**：`0x1f000000` 起 8 MB 的 dump 在 `0x1f01a2e0` 处把板子读死
    （只能 `powercycle`）⟹ §五那条"读错地址不挂总线"**只对已知窗口成立**
+
+---
+
+## 10. 2026-12-05 17:2x–17:4x：**改走 boot 槽成功**（新的实验通道）+ 面板确实被重画了
+
+### 10.1 现在我们的内核可以从 boot 槽启动 ✓（新能力）
+
+`boot-file.sh` 那条 `recoverycmd` 路以外，第一次有了 boot 槽路：
+
+| 项 | 值 |
+|---|---|
+| boot 分区 | **`/dev/mmcblk0p8`**（整分区 md5 = 原厂备份 `6272b10dcaf5e9efa40491d87f2c1289`，据此认出来的）|
+| 原厂镜像形状 | `ANDROID!` 头，`page_size 0x800`、`header_version 1`、`kernel_addr 0x20280000`、**`ramdisk_size 0`**、`cmdline "buildvariant=user"` |
+| 造镜像 | `tools/host/mk-bootslot.py <ws>` —— 只改 `kernel_size`，其余头字段逐字节照抄原厂；`+0xFA0000 = mov x0,#0x23000000; b primary_entry`（入口来历见 `tools/host/mk-entry.py`）|
+| 写入 | **在 Debian 里直接写**：`scp` 到 `/tmp` → `dd of=/dev/mmcblk0p8 bs=1M conv=fsync`（16 MB，实测 **170 kB/s ≈ 96 s**，慢但可用）|
+| 还原 | `dd if=backups/partitions/boot-stock-backup.bin of=/dev/mmcblk0p8`（Android 侧还有 `restore-boot.sh`）|
+| 验证 | `/proc/cmdline` 是我们的（`console=tty0 … m7642_*`）、`/proc/fb` = `0 simple`、Debian 13.8 起、ssh 可用 ✓ |
+
+⚠ 两个小坑：`/tmp` 每次启动被清 ⟹ 工具要重推；写 `/dev/mmcblk0p8` 时**不要**同时跑别的 eMMC 大 I/O。
+
+### 10.2 ★ mboot 的 boot 路**确实**重画面板（用户现场确认）
+
+* **boot 路**（`bootcmd`）：屏幕上是**完整的 logo** ✓
+* **recovery 路**（`recoverycmd`）：那张"**上半 logo、下半雪花**"的旧帧 ✗
+
+⟹ 面板在 boot 路上是活的、被 mboot 重新画过的；recovery 路上 mboot 不画，面板停在旧帧
+（旧帧是更早某次实验留下的残影）。这条把 §9.5c 的推论又推翻了一半：
+**不是"没人点亮面板"，而是"只有 bootcmd 这条路点亮"** ✓
+
+### 10.3 ✗ 但现在还找不到它扫的是哪块显存
+
+面板亮着，做了两个二值实验，**屏幕都不动**：
+
+| 写入 | 方式 | 结果 |
+|---|---|---|
+| `0x2d100000` 起 8 MB 全 `0xff` | `tools/host/mem-fill`（只许写这两块保留区）| 屏幕不变 ✗ |
+| `simple-framebuffer` 指到 `0x24e00000`（fbcon 画字）| DTS + boot 槽 | 屏幕不变 ✗ |
+
+配套的测量（都在"面板亮着"的状态下）：
+
+* GOP 窗口 `0x1f240000` 起 64 KB：**没有任何 RAM 形态的地址值**（0 个候选），和 recovery 路一样
+* 但两条路的 GOP 窗口有 **18 个 word 不同**，最显眼的是 `+0x4c0` 的窗口几何：
+  recovery 路 `960/1080`，boot 路 `360/576`（还有 `+0x4c8=100`）
+* mboot env 里其余候选缓冲（`MI_JPD_OUT 0x32E90000`、`MI_VDEC_AEON 0x24170000`、
+  `MI_VE_FRAME_BUF 0x24A39000`、`0x35400000`、`0x33E90000`）**采样全是 0** ✗
+* 全 bank0 扫描（新加的 `mmio-dump --scan`，每 1 MB 取 1 KB 看"去重值数"）只找到：
+  我们自己 boot 镜像的代码/initramfs（`0x25100000–0x25c00000`）、内核 Image 里的压缩 initramfs
+  （`0x20c00000–0x20f00000`）、以及 `0x27500000`/`0x28e00000` 的 ARM32 代码残留
+  —— **没有一块像"8 MB 图像"** ✗
+
+### 10.4 ⟹ 下一步（静态，不占板子）
+
+1. **反 mboot.bin**：从 5 MB dump 里找
+   (a) 读 `BootlogoFile`（`/tclconfig/ffalcon/boot0.jpg`）之后解码到哪里、
+   (b) 写 GOP 窗口地址/dst 的那几行（`GOP_CreateBufferByAddr` / `GOP_GWIN_*` / `GOPDst` 都在串里）。
+2. 对照 **M7332（`mt9653`）GPL 源码**里的 `mdrv_gop` / `mdrv_pnl`，确认 M7642 的窗口 dst 字段编码。
+3. 一旦知道地址 ⟹ 把 `simple-framebuffer` 指过去（本轮的工具链已经能 5 分钟一轮：
+   `ws.sh build disp1` → `mk-bootslot.py disp1` → `dd` → `powercycle`）。
+4. 备选：直接实现"MVP 版 GOP show"（enable + 窗口 dst = `0x2d100000`），
+   等于把 mboot 那一步在核心里重做一遍 —— 就是最初的"要写驱动"那条路。

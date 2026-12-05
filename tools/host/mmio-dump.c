@@ -26,7 +26,16 @@
  *
  *   000000001f240000: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
  *
- * usage: mmio-dump <phys-addr> <length> [outfile] [--mmap|--pread]
+ * usage: mmio-dump <phys-addr> <length> [outfile] [--mmap|--pread] [--raw]
+ *        mmio-dump --scan <start> <end> <step> [sample-bytes]
+ *
+ * --scan walks a range in <step> strides, reads one sample per stride and
+ * prints "<addr> <distinct-u32> <top-value>" so that a big region can be
+ * searched for image-like content without shovelling gigabytes over ssh.
+ *
+ * --raw writes the bytes themselves instead of a hexdump, which is what the
+ * framebuffer dumps want: 1920x1080x32 of a candidate buffer is a 8 MB PNG
+ * waiting to happen, and pulling hex text over ssh for that is silly.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -72,6 +81,55 @@ static int dump(unsigned char *buf, unsigned long addr, unsigned long len, FILE 
 	return 0;
 }
 
+static int scan(unsigned long start, unsigned long end, unsigned long step,
+		unsigned long splen, FILE *out)
+{
+	unsigned char buf[65536];
+	int fd = open("/dev/mem", O_RDONLY | O_SYNC);
+	unsigned long a;
+
+	if (fd < 0) { perror("/dev/mem"); return 1; }
+	if (splen > sizeof(buf)) splen = sizeof(buf);
+
+	for (a = start; a + splen <= end; a += step) {
+		ssize_t n = pread(fd, buf, splen, (off_t)a);
+		unsigned long i, j, ndistinct = 0, total;
+		unsigned int top = 0, topn = 0;
+		int ok = 0;
+
+		if (n != (ssize_t)splen) {
+			unsigned long pg = a & ~(unsigned long)(PAGE - 1);
+			unsigned long off = a - pg, span = splen + off;
+			unsigned char *map = mmap(NULL, span, PROT_READ, MAP_SHARED, fd, (off_t)pg);
+
+			if (map == MAP_FAILED) {
+				fprintf(out, "%016lx - -" "\n", a);
+				continue;
+			}
+			memcpy(buf, map + off, splen);
+			munmap(map, span);
+		}
+		/* distinctness over at most the first 256 words, plus the mode */
+		total = splen / 4;
+		for (i = 0; i < splen; i += 4) {
+			unsigned int v = (unsigned int)buf[i] | (buf[i+1] << 8) |
+					 (buf[i+2] << 16) | ((unsigned int)buf[i+3] << 24);
+			unsigned long count = 0;
+			for (j = 0; j < splen; j += 4) {
+				unsigned int w = (unsigned int)buf[j] | (buf[j+1] << 8) |
+						 (buf[j+2] << 16) | ((unsigned int)buf[j+3] << 24);
+				if (w == v) count++;
+			}
+			if (count > topn) { topn = (unsigned int)count; top = v; }
+			if (count == 1) ndistinct++;
+		}
+		if (total && ndistinct) ok = 1;
+		fprintf(out, "%016lx %lu %#010x%s\n", a, ndistinct, top, ok ? "" : " (uniform)");
+	}
+	close(fd);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long addr, len, i;
@@ -79,9 +137,16 @@ int main(int argc, char **argv)
 	FILE *out = stdout;
 	int fd, rc;
 
+	if (argc >= 6 && !strcmp(argv[1], "--scan"))
+		return scan(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0),
+			    strtoul(argv[4], NULL, 0),
+			    argc > 5 && argv[5][0] != '-' ? strtoul(argv[5], NULL, 0) : 1024,
+			    stdout);
+
 	if (argc < 3) {
-		fprintf(stderr, "usage: %s <phys-addr> <length> [outfile] [--mmap|--pread]\n",
-			argv[0]);
+		fprintf(stderr, "usage: %s <phys-addr> <length> [outfile] [--mmap|--pread|--raw]\n"
+			"       %s --scan <start> <end> <step> [sample-bytes]\n",
+			argv[0], argv[0]);
 		return 2;
 	}
 	addr = strtoul(argv[1], NULL, 0);
@@ -100,6 +165,12 @@ int main(int argc, char **argv)
 		}
 	}
 
+	int raw = 0;
+
+	for (i = 3; i < (unsigned long)argc; i++)
+		if (!strcmp(argv[i], "--raw"))
+			raw = 1;
+
 	fd = open("/dev/mem", O_RDONLY | O_SYNC);
 	if (fd < 0) {
 		perror("/dev/mem");
@@ -112,6 +183,23 @@ int main(int argc, char **argv)
 	}
 
 	fprintf(out, "mmio-dump addr=0x%lx len=%lu\n", addr, len);
+
+	if (raw && use_mmap != 1) {
+		unsigned long done = 0;
+		int ok = 1;
+
+		while (done < len) {
+			size_t want = len - done > CHUNK ? CHUNK : len - done;
+			ssize_t n = pread(fd, buf + done, want, (off_t)(addr + done));
+
+			if (n <= 0) { ok = 0; break; }
+			done += (unsigned long)n;
+		}
+		if (ok) {
+			fwrite(buf, 1, len, out);
+			goto done;
+		}
+	}
 
 	if (use_mmap != 1) {
 		rc = read_pread(fd, addr, len, buf, out);
@@ -138,7 +226,10 @@ int main(int argc, char **argv)
 		}
 		memcpy(buf, map + off, len);
 		munmap(map, span);
-		dump(buf, addr, len, out);
+		if (raw)
+			fwrite(buf, 1, len, out);
+		else
+			dump(buf, addr, len, out);
 	}
 
 done:

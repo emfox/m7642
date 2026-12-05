@@ -38,8 +38,11 @@
 * mboot 的 env 里写着候选：`MI_BOOTLOGO_BUF_ADR=0x24E00000`、`MI_GOP_GWIN_RB_ADR=0x2D100000` ✓
 * 我们**只走 `recoverycmd`**、从不走 `bootcmd` ⟹ mboot 正常启动路径的显示初始化从没执行过 ✓
 * 指到 `0x24E00000` 也**没用**（已 revert）✗
-* **但冷启动 Android 时 logo 在上电 2 s 就出现** ⟹ **mboot 会点亮面板**，
-  只是不走我们用的 `recoverycmd` ✓ ⟹ **下一步：把镜像走 boot 槽（`bootcmd`）**
+* **boot 槽路已经打通** ✓：`mk-bootslot.py` + `dd /dev/mmcblk0p8`，我们的内核经 `bootcmd` 起、
+  Debian 在线 ✓；**用户确认 boot 路屏幕是"完整 logo"、recovery 路是"半 logo+雪花"**
+  ⟹ **mboot 在 boot 路会重画面板** ✓
+* 但 `0x2d100000`（面板亮着时填白）和 `0x24e00000`（fbcon 指过去）**都不上屏** ✗，
+  GOP 窗口里也依旧没有任何地址字段 ⟹ **下一步：反 `mboot.bin` 找它真正的扫描地址**（静态，不占板子）
 
 **macb 的 RX（冻结，不再投入）** ✓（详见 `notes/06-ethernet.md` 与 `notes/vendor-emac-regtrace.md`）：
 
