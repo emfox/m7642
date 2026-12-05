@@ -1,0 +1,50 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          m7642-net
+# Required-Start:    $local_fs
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: static IPv4 on eth0 (this tree has no ifupdown)
+### END INIT INFO
+
+log() { echo "m7642: bb[0/0]R: net: $*" > /dev/kmsg 2>/dev/null; }
+
+wait_dev() {
+	i=0
+	while [ ! -e /sys/class/net/eth0 ] && [ "$i" -lt 300 ]; do
+		sleep 0.1; i=$((i + 1))
+	done
+	[ -e /sys/class/net/eth0 ]
+}
+
+case "$1" in
+start)
+	# Wait for the device instead of guessing when the driver probes: the
+	# vendor emac defers itself by 20 s (m7642_emac_late), and bringing the
+	# interface up before that is what made this look like a Debian bug.
+	if ! wait_dev; then
+		log "eth0 never appeared -- giving up"
+		exit 1
+	fi
+	log "eth0 present: $(cat /sys/class/net/eth0/address 2>/dev/null)"
+	ip addr add 192.168.10.61/24 dev eth0 2>/dev/null || log "addr add failed"
+	ip link set eth0 up 2>/dev/null || log "link up failed"
+	ip route add default via 192.168.10.1 2>/dev/null || log "route add failed"
+	log "configured: $(ip -br addr show eth0 2>/dev/null | tr -s ' ')"
+	touch /run/m7642-net.started
+	;;
+stop)
+	ip route del default via 192.168.10.1 2>/dev/null
+	ip addr flush dev eth0 2>/dev/null
+	rm -f /run/m7642-net.started
+	;;
+status)
+	ip -br addr show eth0 2>/dev/null
+	;;
+*)
+	echo "usage: $0 {start|stop|status}" >&2
+	exit 1
+	;;
+esac
+exit 0
