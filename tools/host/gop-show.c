@@ -70,7 +70,7 @@ int main(int argc, char **argv)
 	uint32_t addr = 0x24e00000, w = 1920, h = 1080, pitch = 1920;
 	uint32_t ctrl = 0x0091;
 	int dry = 0, latch = 1, i, fd;
-	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0, commit_only = 0;
+	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0, commit_only = 0, init = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -89,6 +89,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--offall")) offall = 1;
 		else if (!strcmp(argv[i], "--onall")) onall = 1;
 		else if (!strcmp(argv[i], "--commit-only")) commit_only = 1;
+		else if (!strcmp(argv[i], "--init")) init = 1;
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
@@ -131,6 +132,25 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (init) {
+		/*
+		 * _HAL_GOP_Init() from hal/m7322/graphic/mhal_graphic.c, in the same
+		 * order: clear reset and the H/V sync reserve, mask Hsync while VFDE
+		 * is low, enable RGB output, set the REGDMA interval, the blink rate,
+		 * the FIFO burst/threshold, and stop the dynamic clock gating.
+		 */
+		*GREG(0x00) &= ~0x0007u;		/* rst, H/V sync reserve */
+		*GREG(0x00) |= 0x4000u;			/* bit14: mask Hsync when VFDE low */
+		*GREG(0x00) |= 0x0400u;			/* bit10: enable RGB output */
+		*GREG(0x00) |= 0x0800u;			/* bit11: transparent colour */
+		*GREG(0x01) = 0x4100u;			/* REGDMA interval */
+		*GREG(0x02) = 0x0018u;			/* blink rate */
+		*GREG(0x19) = 0x1FD0u;			/* FIFO burst 32 + threshold 3/4 */
+		*GREG(0x3b) &= ~0x0003u;		/* no dynamic clock gating */
+		printf("init gop%u: GCTRL0=%#x GCTRL1=%#x RATE=%#x BW=%#x OLDADDR=%#x\n",
+		       gop, *GREG(0x00), *GREG(0x01), *GREG(0x02), *GREG(0x19), *GREG(0x3b));
+	}
+
 	if (commit_only) {
 		/* Pulse only the commit bit: no window register is touched, so the
 		 * picture can only change if the engine re-reads the plane. */
