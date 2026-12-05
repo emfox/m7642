@@ -76,6 +76,7 @@
 | **L3** | `HANDOVER_PA` 的硬编码默认值（`0x21680200`）与桩实际落点 `max(len(kern), 0x1400000)` 分歧 | ⚠️ 未修 | 镜像 >20.97 MB 时桩入口变野地址 ✓；改成从 `_end` 算 ✓ |
 | **L4** | **initramfs 大 1 MB 就起不来**（`0x1010000` 起 ✓ / `0x1110000` 不起 ✗），机制未明 | ⚠️ 未解 | 已排除：对齐/边界 ✗、PA 冲突 ✗、`free_initmem` 的 `vunmap_range` ✗、异步解包 ✗。**死在 `late_initcall` 之前** ⟹ 只能靠 **UART/earlycon** ✓。当前用 `ws.sh` 的 `0x1080000` 守卫兜住 ✓ |
 | **L5** | 文档归并（`notes/` 49 → 9 个主题文件）进行中 | 🔄 子代理在跑 | 完成后按映射表删原件 ✓，并处理 L1 ✓ |
+| **L6** | **`init.c` 的挂载修复只活在临时工作区里**：devtmpfs 只挂一次（`ensure_pseudo_fs()`）、补 `devpts`、`/run` 用 tmpfs 0755 + `/run/lock` `/run/udev`、`/tmp` 建 1777，并开了 `CONFIG_TMPFS=y`。现在只存在于 `~/coding/m7642-build/work/macb-phy2/initramfs/init.c` 与两个工作区的 `ws.conf` 里 ✗ —— **`baseline/*/initramfs/init.c` 还是旧版**（会重复挂 devtmpfs，第二次挂载把 `/dev/mmcblk0p12` 藏掉）| ⚠️ **未并入基线** | 下个基线包（`exact2` 或 `net1`）里：① 把修好的 `init.c` 落进 `baseline/<tag>/initramfs/init.c` 并重编 `init` ✓；② `config.used` 加 `CONFIG_TMPFS=y` ✓；③ `ws.sh build` 复验 `image_size` 仍在 `0x1080000` 以内 ✓（现在**正好顶到 `0x1080000`** ⚠️，离 L4 的悬崖只差 1 MB）；④ **效果仍未验证** ⚠️：用户态黑匣子照样不写（boot 631 起一直没有 `/init` 记录），所以并入前先确认它真的修好了什么 ✓ |
 
 ## 5. 常用命令
 
