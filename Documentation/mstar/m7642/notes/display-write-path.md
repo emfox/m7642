@@ -350,3 +350,28 @@ gop4 -> 0x3000            (bit4 未置)
   只有 GOP），所以 A 更靠谱。
 
 拿到面板初始化序列之后，"写屏"就变成：**初始化 TCON → 配 GOP 窗口 → 提交 → 持续刷新**。
+
+## 13. 08:2x —— 面板/TCON 的证据来源盘点（下一步只差"地址映射"）
+
+| 来源 | 有什么 | 能不能直接用 |
+|---|---|---|
+| `mboot-part-full-2026-11-17.bin` | `_MDrv_PNL_Init_LPLL`、`_MDrv_PNL_Init_Output_Dclk`、`MDrv_PNL_Update_Ini_Para`、`MDrv_PNL_SetPanelType`、`MDrv_PNL_SetSSC` 的**名字**（字符串表 `0x2529xx`）| 只有名字，反汇编里**没有按名引用**（调试打印被裁掉）⟹ 要按"写寄存器序列"反推 |
+| 本机 `kernel_mstar-main`（M7322 通用树）| GOP/MIU/EMAC 等；**没有 TCON/PNL 驱动** | ✗ |
+| `mt9653` GPL（M7332，已按需抓取）| `video_pnl/mtk_tv_drm_video_panel.c`：`_mtk_tgen_init()`（legacy 模式 / 软复位 / `tgen_video_en=1`）、`mtk_render_output_en()`（按 `E_FHD_60HZ` 写 `output_conf_ch07_ch00=0x0440`）、`mtk_render_cfg_crtc()` | **序列可以抄，地址是 M7332 的** ⟹ 需要 M7642 的寄存器映射 |
+
+### 13.1 结论
+
+现在"写屏"这件事被拆成了两半：
+
+* **前半（GOP 侧）**：已打通，并且**真的出过一帧**（§10）；
+* **后半（TCON/面板输出）**：序列有了（M7332 的 `_mtk_tgen_init` + `mtk_render_output_en`），
+  缺的是把这些 `reg_*` 名映射到 M7642 的实际偏移。
+
+### 13.2 下一步的三条具体路径
+
+1. **从 mboot 反汇编里找 TCON 写序列**：搜 `tgen`/`output_conf` 对应的**常量地址**
+   （mboot 用的是 M7642 的真地址），比映射 M7332 的名字更可靠；
+2. **用 M7332 的序列 + 试错定位 M7642 偏移**：在 XC/TCON 窗口附近按 0x100 步进扫，
+   用"写完读回是否变化"当判据（风险：盲写，需要一次一个寄存器）；
+3. **等一次 boot 路的机会**：boot 路 mboot 会跑完整面板初始化（屏幕出完整 logo），
+   若那时我们的 kernel 能把 GOP 窗口抢过来（而不是被 mboot 停掉），就能绕过 TCON 移植。
