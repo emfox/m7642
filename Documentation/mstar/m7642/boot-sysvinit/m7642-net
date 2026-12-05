@@ -28,8 +28,33 @@ start)
 		exit 1
 	fi
 	log "eth0 present: $(cat /sys/class/net/eth0/address 2>/dev/null)"
+	# Let the driver settle before touching the interface.  Bringing it up the
+	# instant the netdev appeared (21.5 s) left NO-CARRIER for 30 s and never
+	# recovered (boot 660), while the old flow that touched it ~10 s later got
+	# LOWER_UP straight away.  The vendor emac's own link setup races ours.
+	sleep 10
 	ip addr add 192.168.10.61/24 dev eth0 2>/dev/null || log "addr add failed"
-	ip link set eth0 up 2>/dev/null || log "link up failed"
+	# `ip link set up` alone left the interface DOWN (measured 2026-12-05 14:52,
+	# boot 658: 'net: configured: eth0 DOWN 192.168.10.61/24'), while the
+	# initramfs's own SIOCSIFFLAGS with IFF_UP|IFF_RUNNING had worked.  Retry
+	# until the flag sticks, and say so either way.
+	u=0
+	while [ "$u" -lt 50 ]; do
+		ip link set eth0 up 2>/dev/null
+		ip -br link show eth0 2>/dev/null | grep -q ',UP' && break
+		u=$((u + 1)); sleep 0.2
+	done
+	log "link up after ${u} retries: $(ip -br link show eth0 2>/dev/null)"
+	# UP is not enough: the vendor PHY still has to finish autoneg, and until it
+	# does the interface reports NO-CARRIER (measured 2026-12-05 14:56, boot 659:
+	# '<NO-CARRIER,BROADCAST,MULTICAST,UP>').  The old /init slept 3 s here for
+	# the same reason; wait for the carrier file instead of guessing.
+	c=0
+	while [ "$c" -lt 300 ]; do
+		[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = "1" ] && break
+		c=$((c + 1)); sleep 0.1
+	done
+	log "carrier after ${c}00 ms: $(cat /sys/class/net/eth0/carrier 2>/dev/null) speed=$(cat /sys/class/net/eth0/speed 2>/dev/null)"
 	ip route add default via 192.168.10.1 2>/dev/null || log "route add failed"
 	log "configured: $(ip -br addr show eth0 2>/dev/null | tr -s ' ')"
 	touch /run/m7642-net.started
