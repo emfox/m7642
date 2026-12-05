@@ -65,10 +65,8 @@ mount | grep " / "             /dev/mmcblk0p26 on / type ext4 (rw,relatime,resgi
    顺序重跑（`CONCURRENCY=none /etc/init.d/rc 2`）也只看到 sshd/`m7642-regdom`/`m7642-wifi`，
    **完全没提到我们的脚本** ⟹ 需要读 `/usr/lib/init/rc` 的列举逻辑，看它按什么条件跳过。
    （`rcS.d`/`rc2.d` 本身确实在工作：`/run/runlevel`、`/run/sendsigs.omit.d` 都在 ✓）
-2. ~~`/etc/m7642/sysinit.sh` / `runlevel2.sh` 的日志查不到~~（已降级为 fallback，不再接线）
-3. （`0` 条），
-   `/run` 里也没有 `udev` 起来 ⟹ 这两个脚本**可能没被 sysvinit 执行**；而 eth0 的地址来自
-   initramfs 的 `SIOCSIFADDR`、sshd 又是谁起的还没定。要么 sysvinit 没跑 `si`/`l2`，要么
-   脚本执行了但 `echo > /dev/kmsg` 被限流。**下一步：在脚本里改用可验证的落点**（写 `/run/` 下的标记文件）。
-4. **约 2 分钟后失联**：`/init` 的 handover 分支在 18.5 s 调过 `sw_reset()`（"didn't take"），
+2. ~~自制脚本没被执行的疑问~~ —— 已作废：那两处"看不到"分别是 usrmerge 的绝对符号链接
+   （从 Android 里解析到 Android 自己的 `/lib`）和 `tail` 截断造成的误判，不是脚本问题。
+
+3. 4. **约 2 分钟后失联**：`/init` 的 handover 分支在 18.5 s 调过 `sw_reset()`（"didn't take"），
    可能异步生效。**下一步：switch-root 分支存在时，整段跳过 handover/sw_reset。**
