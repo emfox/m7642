@@ -1,5 +1,17 @@
 # 01 · eMMC 存储：驱动移植、ext4 打通、介质黑匣子
 
+## ★ 2026-12-05 最新状态（先看这段）
+
+**基线 `base003`**：`/` = `/dev/mmcblk0p26 on / type ext4 (rw,relatime,resgid=1065)` ✓
+
+| 事项 | 结论 |
+|---|---|
+| **rw 挂载的硬前提** | 卷带 quota 特性 ⟹ 内核必须有 **`CONFIG_QUOTA` + `CONFIG_QUOTA_TREE` + `CONFIG_QFMT_V2`**，否则 rw 直接 `EINVAL`（"built with CONFIG_QUOTA…"）。`base001` 缺这三个 ⟹ 一直只能 ro ✗；`base002`/`base003` 已补 ✓ |
+| journal 回放会不会楔死 | 正常不会：**Android 每次启动都以 rw 挂载同一分区**（`by-name/userdata` = `mmcblk0p26`，实测 `/proc/mounts`），journal 早就被厂方内核清干净 ✓。真正的风险只在"我们自己的内核 rw 挂上后非正常退出 → 下一次 rw 要回放"这一种情况 ⚠️ |
+| 挂载阶梯 | `base003` 的真实启动路径（`/init` 里 switch_root 前那段）**直接 rw 挂、重试 30 次**；`probes/` 里那份诊断阶梯改成 rw 优先、失败退 `rw+noload`、再退 `ro+noload` ✓ |
+| 观测 | eMMC 黑匣子（`mmcblk0p12` 的 blk 504+）仍在用，但**真 DTB 在偏移 0（约 10 块）** ⟹ 任何写入不得低于第 11 块 ⚠️ |
+
+
 ## 现在是什么状态
 
 `mstar_mci` 已经从厂方 4.9 搬进 7.3 并能编进内核（改动约 94 行），块设备、分区、ext4、文件级

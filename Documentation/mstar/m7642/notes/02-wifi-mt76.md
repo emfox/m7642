@@ -1,5 +1,17 @@
 # 02 · WiFi：MT7663 USB（mt76）
 
+## ★ 2026-12-05 最新状态（先看这段）
+
+* 核心修复（MT7663 用**非 UNI** `mcu_ops` = `sta_update_ops`，cmd `0x2aed`；并去掉 `mt7615_start`
+  顶部那次会卡死的 `MT_CONN_ON_MISC` 读）**已提交**：`linux-git` `78eccc501` ✓
+* 该提交**已进 `base003` 的 198 条补丁序列** ✓（`patches/019x`），补丁副本另存于
+  `Documentation/mstar/m7642/wifi-24g/mt7615-non-uni-mcu-ops.patch` ✓
+* 现状不变：2.4G 关联 `COMPLETED` ✓、RX `ok=400` ✓、SLAAC 拿到地址 ✓；四次握手仍时好时坏
+  （上游 `openwrt/mt76#1015`）✗
+* ⚠️ **`base003` 的 initramfs 里没有 WiFi 的 `.ko`**（`CONFIG_MODULES` 关着；base002 起就把那
+  19 个加载不了的 `.ko` 删了）。要做 WiFi 实验请另建工作区并显式开 `CONFIG_MODULES=y` ✓
+
+
 ## 现在是什么状态
 
 MT7663（`0e8d:7663`）在 mainline 7.3.5 + 我们移植的 MStar EHCI 上**能枚举、能下载固件、

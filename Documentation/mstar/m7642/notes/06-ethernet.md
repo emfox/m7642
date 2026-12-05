@@ -1,5 +1,28 @@
 # 06 · 以太网：MStar EMAC（厂方驱动）与 macb 移植
 
+## ★ 2026-12-05 15:4x 最新状态（先看这段）
+
+**厂方 `MStar-emac` 可用** ✓（`base003` 就是它；eth0 有地址、有默认路由、在线 > 4 min）。
+**macb 的 RX 仍不通** ✗ —— 但已经把范围压到"probe 阶段"这一个口袋里：
+
+| 已对齐/已排除 | 依据 |
+|---|---|
+| XIU32 单双字写（不再拆半字）| `mhal_emac_v3.h` 的 `XIU32_MODE` |
+| `dma-ranges` + 全部总线地址 | `TBQP=0x01690000` 之类都已是 `PA-0x20000000` |
+| 厂方 bring-up replay（RIU + 内部 PHY）| 黑匣子 `early: probe: vendor replay done` |
+| RX 描述符布局/地址/几何（2048 B × 32）| 与厂方 `MDev_EMAC_RX_DESC_Init_memcpy` 逐项一致 |
+| `0x1c=BUFF=0`、`0x15e` TX 基址、`0x166=0x8020` | 已补，回读正确 |
+| 描述符 cache 清理（非相干 SoC）| `link_up` 前 `dc cvac` |
+| `NCFGR` 值 | 已改成厂方的 `0x843`（原来 `0x20100` 位布局完全不同）|
+| **整个使能尾部** | **逐条照抄厂方 8 条**（CFG→CLRSTAT→IDR→IER 0x0200e437→CFG→CFG→RBQP→CTL=RE\|TE），`imr` 回读变成厂方的 `0x1d001bc8` ✓ —— **仍然死** ✗ |
+
+**⟹ 差异在 probe 阶段**（`MDev_EMAC_init` 的 `HW_Reg_init` + `MemInit`，含 probe 期
+`CTL=0x1c` 那一下自检）✓ 详细序列见 `notes/vendor-emac-regtrace.md` ✓
+
+**下一步**：① 把 `WritReg32` 钩子的窗口推到 `MDev_EMAC_init`（上限 2000）；② 或把 macb 的 ring
+换成厂方 `MemInit` 的布局（厂方 `RBQP=0x01700000`，macb `0x0169xxxx`）✓
+
+
 ## 现在是什么状态
 
 有线口是**真的**、100 Mbps、**SoC 内部 PHY**（代号 Albany，MDIO 地址 0）。两条路并存：

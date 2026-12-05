@@ -5,53 +5,47 @@
 
 ---
 
-## 0. 一句话状态（2026-12-04 18:3x）
+## 0. 一句话状态（2026-12-05 15:4x）
 
-**可复现、可启动的基线已经有了（`exact1`）；macb 以模块形式编进来并能启动；DT 已改成 `cdns,macb`，
-但 macb 还没真正 probe 成功。厂方 emac 已关，eth0 随之消失，所以现在**上机取证只能靠 WiFi 兜底**。**
+**基线 = `base003`** ✓：Debian 13.8 以 **sysvinit** 起来、`/` **可读写**、eth0 `LOWER_UP`、
+**在线 > 4 min 不再自复位**、可 ssh 可写 ✓ —— 迭代条件比之前任何一版都好 ✓
+**macb 仍卡在 RX**：开 `RE` 就死；厂方的使能尾部已逐条照抄仍死 ⟹ 差异在 probe 阶段 ✓
 
----
+## 1. 现在能用的（都已实测 ✓）
 
-## 1. 已完成（本轮）
-
-| 事项 | 结论 |
+| 项 | 状态 |
 |---|---|
-| 基线可复现 | `exact1`：全新目录 + 189 补丁 + 归档 initramfs → Debian 13.8 ✓ |
-| eMMC 挂载 | **必须 `MS_RDONLY` + `noload`** 先试；rw 会触发 ext4 日志重放，卡死控制器 |
-| `MACB=m` 能否启动 | **能** ✓（9 个模块自动编出并进 initramfs）。之前"`=m` 起不来"全是 initramfs 被污染造成的假结论 |
-| DT 节点 | 已改 `cdns,macb` + `reg` + `fixed-clock` 的 `pclk`/`hclk` + `phy-mode = "mii"` + `fixed-link` |
-| 工作流 | `tools/host/ws.sh`（init/set/build/image/verify/status/rm），基线只读 |
-| 两个文档 | `BASELINE-STANDARD.md`、`WORKFLOW.md` |
+| 基线 | `base003`（`baseline/base003/`，判断依据见其 `fingerprints.txt`）✓ |
+| 上机 | Debian 13.8；`/` = `ext4 (rw,relatime,resgid=1065)`；PID 1 = `init [2]`（sysvinit）✓ |
+| 网络 | eth0 `<BROADCAST,MULTICAST,UP,LOWER_UP>` + `192.168.10.61/24` + `default via 192.168.10.1` ✓ |
+| 稳定性 | 连续在线 > 4 min，`sw_reset` 计数 **0** ✓ |
+| 观测 | `/init` 的叙事经 `printk` → 内核落 eMMC；dmesg 也能直接 ssh 读 ✓ |
+| 工作流 | `ws.sh init base003 <ws>` + `build/image/verify`；`base003` 归档只读 ✓ |
 
 ## 2. 现在卡在哪
 
-**macb 还没绑定。** DT 改完之后的状态需要一次上机确认：看 `ip -br link` 有没有第二个 netdev、
-`dmesg | grep macb` 里 probe 走到哪一步。
+**macb 的 RX** ✓（详见 `notes/06-ethernet.md` 与 `notes/vendor-emac-regtrace.md`）：
 
-**拦路的问题**：`MSTAR_EMAC` 关掉后 `eth0` 没了，`/init` 的 ssh 通路只剩 WiFi；而基线里
-`wlan0` 一直是 DOWN —— **得先确认 `/init` 会把 2.4G WiFi 带起来**，否则上机后无法取证。
+* 不开 `RE`：活 360 s、`tx_pkts=9` ✓；开 `RE`：几秒内整机停 ✗ ⟹ 死在"**第一帧被 DMA 进缓冲区**" ✓
+* 描述符、地址、几何、`0x1c/0x15e/0x166`、cache 清理、`NCFGR=0x843`、**整个使能尾部**都已对齐 ✗
+* **⟹ 差异在 probe 阶段**（`MDev_EMAC_init` 的 `HW_Reg_init`+`MemInit`，含 probe 期 `CTL=0x1c` 自检）
 
 ## 3. 下一步（按顺序）
 
-### 3.1 先确认 WiFi 兜底（阻塞项）
+### 3.1 抓 probe 阶段的厂方寄存器序列（最有信息量 ✓）
 
-- [ ] 上机一次，确认 `wlan0` 是否被 `/init` 拉起、能否 ssh
-- [ ] 若不能：查 `/init` 里 `load-wifi.sh` 的调用条件，以及 `etc/wpa_supplicant.conf` 是否指向 2.4G SSID
-- [ ] **在 WiFi 可用之前，不要关 `MSTAR_EMAC`** —— 否则上机就失联
+同一个 `WritReg32` 钩子，把上限放到 2000，窗口从 `MDev_EMAC_init` 开始 —— 现在只覆盖了
+`open` 之后的那一段（见 `notes/vendor-emac-regtrace.md`）。
 
-### 3.2 让 macb 真正 probe
+### 3.2 或：把 macb 的 ring 换成厂方 `MemInit` 的布局
 
-- [ ] 在 `/init` 的模块表里加 `phylink.ko` + `macb.ko`（在工作区里改，不动基线）
-- [ ] 上机看 `dmesg | grep -i macb`：`cdns_macb 1f204000.ethernet` 是否出现、失败在哪一步
-- [ ] 可能的坑：`fixed-clock` 频率不对导致 `CLK` 分频错；`fixed-link` 与真实 PHY 不符；
-      `reg` 窗口大小（现在写 `0x1000`）与实际不符
+厂方 `RBQP=0x01700000`，我们 `0x0169xxxx`；厂方的 1 MiB carve-out 里描述符/缓冲区/ring 的相对
+位置是固定的。macb 用自己的布局，且它是唯一没对齐的东西之一。
 
-### 3.3 通了之后
+### 3.3 收敛之后
 
-- [ ] `ip link set <macb netdev> up` + 配 IP + `ping`
-- [ ] **必须验证 eth0 UP 不会把机器搞挂**（这是整个目标的原始风险）；用 WiFi 作兜底取证
-- [ ] 把 DT 改动、`/init` 改动整理成**最小补丁集**（去掉所有调试面包屑）
-- [ ] 登记成新基线（`exact1` 之后的下一个 tag）
+* 把 macb 的 WIP（`linux-git` `8ef32ce7b`）squash 成正式提交 ✓（HANDOFF §10.1）
+* 再回头做 WiFi 5G / 显示 / HDMI
 
 ## 4. 已知的坑（别再踩）
 
@@ -75,8 +69,11 @@
 | **L2** | `0x23090000` 被 **4 处共用**：交接桩 FDT 记录、`M7642_KEEP_PA`、`WTEST_PA`、`MSTAR_STUB_PA`（SMP spin table）| ⚠️ 未修 | 给 SMP spin table 单独一页 ✓（覆盖它会让次核起不来 ✓）|
 | **L3** | `HANDOVER_PA` 的硬编码默认值（`0x21680200`）与桩实际落点 `max(len(kern), 0x1400000)` 分歧 | ⚠️ 未修 | 镜像 >20.97 MB 时桩入口变野地址 ✓；改成从 `_end` 算 ✓ |
 | **L4** | **initramfs 大 1 MB 就起不来**（`0x1010000` 起 ✓ / `0x1110000` 不起 ✗），机制未明 | ⚠️ 未解 | 已排除：对齐/边界 ✗、PA 冲突 ✗、`free_initmem` 的 `vunmap_range` ✗、异步解包 ✗。**死在 `late_initcall` 之前** ⟹ 只能靠 **UART/earlycon** ✓。当前用 `ws.sh` 的 `0x1080000` 守卫兜住 ✓ |
+| **L7** | **`adb` 极不稳**：连续两次命令之间经常掉设备（"no devices/emulators found"）| ⚠️ **每次都要绕** | push/cat 前先 `adb kill-server && start-server && connect && sleep 2`，并在**同一条命令里**紧接着做操作 ✓（2026-12-05 实测：不加这一套，push 十次九败）|
+| **L8** | **`/init` 里"先探测后挂根"会自毁**：`sw_reset()` 在 `/data` 挂载前就被调用，异步生效后把健康的 Debian 收掉（约 2 min）| ✅ **已修（base003）** | 挂根 + `switch_root` 提到一切探测之前 ⟹ `sw_reset` 计数恒 0 ✓；改回去会复发 |
+| **L9** | **Debian 标准件不许手抄进仓**：`.depend.start`、`rc/rcS`、`.ko` 之类会被当成"我们的修复"存档，然后随发行版漂移 | ✅ 规矩已立 | 标准件走 **apt**（`sysvinit-core`/`sysv-rc`/`initscripts`）；仓里只留 `m7642-net` + `init.m7642` ✓ |
 | **L5** | 文档归并（`notes/` 49 → 9 个主题文件）进行中 | 🔄 子代理在跑 | 完成后按映射表删原件 ✓，并处理 L1 ✓ |
-| **L6** | **`init.c` 的挂载修复只活在临时工作区里**：devtmpfs 只挂一次（`ensure_pseudo_fs()`）、补 `devpts`、`/run` 用 tmpfs 0755 + `/run/lock` `/run/udev`、`/tmp` 建 1777，并开了 `CONFIG_TMPFS=y`。**已同步进仓**：`probes/initramfs-init.c` 现在就是这一版 ✓（2026-12-05 从 `macb-phy2` 工作区拷回 ✓）；工作区里的同名副本与两个工作区的 `ws.conf` 也随之保留 ✓ —— **`baseline/*/initramfs/init.c` 还是旧版**（会重复挂 devtmpfs，第二次挂载把 `/dev/mmcblk0p12` 藏掉）| ⚠️ **未并入基线** | 下个基线包（`exact2` 或 `net1`）里：① 把修好的 `init.c` 落进 `baseline/<tag>/initramfs/init.c` 并重编 `init` ✓；② `config.used` 加 `CONFIG_TMPFS=y` ✓；③ `ws.sh build` 复验 `image_size` 仍在 `0x1080000` 以内 ✓（现在**正好顶到 `0x1080000`** ⚠️，离 L4 的悬崖只差 1 MB）；④ **效果仍未验证** ⚠️：用户态黑匣子照样不写（boot 631 起一直没有 `/init` 记录），所以并入前先确认它真的修好了什么 ✓ |
+| **L6 ✅ 已闭** | `init.c` 的挂载修复（devtmpfs 只挂一次 / devpts / `/run` tmpfs 0755 / `/tmp` 1777 / `ensure_pseudo_fs()`）**已并入 base003** ✓ | ✅ | 无（`base003/initramfs/init.c` 就是它，`probes/initramfs-init.c` 是同源）|
 
 ## 5. 常用命令
 

@@ -1,4 +1,4 @@
-# 基线：`base001`（唯一在用的那一份）
+# 基线：`base003`（唯一在用的那一份）
 
 > 旧的基线记录已移到 [`baseline-history.md`](baseline-history.md)。本文只讲**现在这一份**。
 > 规范见 [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md)。
@@ -11,23 +11,34 @@
 
 | 项 | 值 |
 |---|---|
-| 名字 | `base001` |
-| 建立日期 | 2026-12-04 |
-| 状态 | `boots` ✓ —— **独立复现验证过**（全新目录、只从 git 取料）|
+| 名字 | **`base003`** |
+| 建立日期 | 2026-12-05 |
+| 状态 | `boots` ✓ —— 构建 + 上机都验过（见其 `fingerprints.txt`）|
 | 内核起点 | **`988117cc1`** = `Linux 7.3.5`（kernel.org / gregkh stable 可获取）|
-| 内核改动 | **189 个补丁**（`baseline/base001/kernel/patches/0001..0189.patch`）|
-| 配置 | `kernel/config.raw` → `olddefconfig` → `kernel/config.used` |
-| initramfs | `initramfs/` 整棵树（54 个 cpio 条目）|
+| 内核改动 | **198 个补丁**（`baseline/base003/kernel/patches/0001..0198`）|
+| 配置 | `kernel/config.raw` → `olddefconfig` → `kernel/config.used`；**含 `CONFIG_TMPFS=y` + `CONFIG_QUOTA/QUOTA_TREE/QFMT_V2`** |
+| initramfs | `initramfs/` 整棵树（**24** 个 cpio 条目，**无 `.ko`** —— `CONFIG_MODULES` 关着）|
 | **`init`** | **由 `initramfs/init.c` 现场编译** —— 归档里**没有** `init` 二进制 ✓ |
 | 设备树 | `dts/`（`.dtb` 由 `make dtbs` 派生）|
 | 工具链 | `aarch64-buildroot-linux-gnu-gcc.br_real (Buildroot 2021.11-12449-g1bef613319) 13.3.0` |
+| 闸门 | `tramp_at 0x69bc00`、`image_size 0xf00000`、`init_md5` 见 `fingerprints.txt` |
+| **上机判据** | Debian 13.8、`/` = `ext4 (rw,…)`、PID 1 = `init [2]`、eth0 `LOWER_UP`、**在线 > 4 min 不自复位** |
+
+### base003 与 base001 的差别（只有三条，但都关键）
+
+1. **`/init` 把挂根分区提到一切探测之前** ⟹ `sw_reset()` 走不到 ⟹ 不再约 2 分钟自复位
+2. **`/data` 的 rw 挂载前提补齐**：`CONFIG_QUOTA` + `QUOTA_TREE` + `QFMT_V2`（缺则 ext4 直接 `EINVAL`）
+3. **删掉 19 个加载不了的 `.ko`**（2.3 MB，`CONFIG_MODULES` 关着）⟹ `image_size` 从 `0xfb0000` 降到 `0xf00000`
+
+Debian 侧的标准件（`sysvinit-core`/`sysv-rc`/`initscripts`）**用 apt 装，不入库**；
+我们自己的只有 `boot-sysvinit/{m7642-net,init.m7642}` ✓
 
 ## 二、放在哪里
 
 ### git 里（配方，必须可复现）
 
 ```
-baseline/base001/
+baseline/base003/
   META                    状态与来源摘要
   source.md               起点 commit、补丁数、initramfs 来源
   toolchain.md            工具链精确版本与获取方式
@@ -36,7 +47,7 @@ baseline/base001/
   reproduce.sh            ★ 复现脚本
   verify.md               上机验收步骤
   kernel/
-    patches/0001..0189.patch
+    patches/0001..0198.patch
     config.raw            人写的配置
     config.used           olddefconfig 之后的配置
   initramfs/              整棵 initramfs 源树（含 init.c、busybox、固件、.ko、空目录的 .gitkeep）
@@ -46,11 +57,11 @@ baseline/base001/
 ### git 外（产物，证据，不是基线）
 
 ```
-baseline/base001/artifacts/
+baseline/base003/artifacts/
   Image                   构建出的裸内核
   System.map              mk-multi.sh 用它算 panic 偏移
   vmlinux
-  m7642-exact1.img        最终 32 MiB 刷机镜像
+  m7642-base003.img        最终 32 MiB 刷机镜像
 ```
 
 **判据**：删掉 `artifacts/` 仍能复现 ⟹ 才算合格。`artifacts/` 不进 git（`.gitignore` 里）。
@@ -58,7 +69,7 @@ baseline/base001/artifacts/
 ### 仓库
 
 - 仓库：`git@github.com:emfox/m7642.git`（分支 `master`）
-- **基线登记所在 commit：`07686e9`**（`git log --oneline -1 -- baseline/base001`）
+- **基线登记所在 commit：** `git log --oneline -1 -- baseline/base003` ✓
 - 取用：`git clone git@github.com:emfox/m7642.git && git checkout 07686e9`
 
 ## 三、怎么复现
@@ -79,13 +90,13 @@ git clone --filter=blob:none --no-checkout \
 git -C linux checkout 988117cc1
 
 # 2. 打全部补丁（顺序即文件名顺序）
-git -C linux am --3way baseline/base001/kernel/patches/*.patch
+git -C linux am --3way baseline/base003/kernel/patches/*.patch
 test -z "$(git -C linux status --porcelain)"      # G1：必须干净
 
 # 3. 配置（INITRAMFS_SOURCE 必须指向**归档自己的** initramfs，不许用本机目录）
-cp baseline/base001/kernel/config.raw linux/.config
+cp baseline/base003/kernel/config.raw linux/.config
 linux/scripts/config --file linux/.config \
-    --set-str INITRAMFS_SOURCE "$PWD/baseline/base001/initramfs"
+    --set-str INITRAMFS_SOURCE "$PWD/baseline/base003/initramfs"
 make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- olddefconfig
 make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- dtbs
 
@@ -101,12 +112,12 @@ cd m7642/probes/handoff
 PANIC=$(awk '$3=="panic"{print $1}' <build>/System.map)
 POFF=$(python3 -c "print(hex(int('$PANIC',16) - 0xffffffc080000000))")
 KERNEL=<build> PANIC_DUMP_VA=0 ./mk-multi.sh exact1 d0=save "$POFF=restore"
-# → m7642-build/out/m7642-exact1.img
+# → m7642-build/out/m7642-base003.img
 ```
 
 ### 上机
 
-按 [`verify.md`](../../../baseline/base001/verify.md)：adb push → `cp` 到 `/data/local/root/boot/our.img`
+按 [`verify.md`](../../../baseline/base003/verify.md)：adb push → `cp` 到 `/data/local/root/boot/our.img`
 → 写 `boot-recovery` → 断电上电 → `tools/host/wait-boot.sh 240` 期望 `debian 192.168.10.61`。
 
 ## 四、验收闸门（`tools/host/baseline-check.sh exact1`）

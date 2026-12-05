@@ -354,3 +354,49 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 | `TODO-history.md` / `baseline-history.md` | 已被取代的历史记录，仅作考古 |
 
 **旧的"基线存档"一节已并入 `BASELINE-STANDARD.md`**；本文件只保留与"动手前必读"有关的部分。
+
+## 13 2026-12-05 新增：Debian 启动、观测通道、以及"标准件不抄"
+
+### 13.1 `/init` 的顺序是铁律
+
+**挂根分区 → `switch_root` → 其余全部交给 Debian** ✓。绝不能在挂根**之前**做任何"决定要不要复位"
+的判断：`sw_reset()` 在 `/data` 还没挂载时被调用，异步生效后会把一个健康的 Debian 收掉
+（连测两次都是 ~2 分钟失联）。`base003` 已把顺序改对，`sw_reset` 计数恒 0 ✓。
+
+### 13.2 黑匣子：用户态只发 `/dev/kmsg`，内核负责落盘
+
+* 用户态每条记录同时镜像成 `m7642: bb[boot/next]<S|R|T>: …`（S=step, R=result, T=text）
+* 内核侧（`m7642-bblog.c`）**直接**迭代 printk 环把这些行抄进 eMMC —— **不要**用
+  `kmsg_dump_desc()`（它会调用所有 dumper，包括 pstore ⟹ 每 5 s 重写 ramoops，真崩机时记录就没了）
+* **拷贝步里不许 I/O/睡眠**：环写会 sleep（`kernel_write → iomap → __block_write_begin_int`），
+  在 RCU/原子上下文里做就是 `BUG: scheduling while atomic`
+* `T` 类（整行 dmesg）必须丢掉，否则 WiFi 固件下载会把叙事挤出环 ✓
+
+### 13.3 Debian 标准件一律 apt，不许手抄进仓
+
+`sysvinit-core` / `sysv-rc` / `initscripts` / `ifupdown` 这些是发行版的一部分；抄进我们的仓库
+既会漂移、又会让"我们的修复"里混进别人的东西。仓里只留**本板特有**的：
+`boot-sysvinit/m7642-net`（等设备/等 carrier）、`boot-sysvinit/init.m7642`（switch_root 薄壳）。
+
+### 13.4 装 rc 脚本必须 `update-rc.d`，不能 `ln -s`
+
+`/usr/lib/init/rc` 用 `CONCURRENCY=makefile` ⟹ startpar 只跑 `/etc/init.d/.depend.start` 里
+`TARGETS` 列的脚本。手工 `ln -sf ../init.d/x /etc/rc2.d/S05x` **不进依赖图**，`rc 2` 连名字都不提
+（实测：同目录 `S05ssh` 正常跑，手工的 `S05m7642-net` 静默不执行）。
+
+### 13.5 网卡的三个时序（都实测过）
+
+1. **netdev 出现后等 ~10 s 再 up**：厂方 emac 的链路建立和我们是竞态，立刻 up 会 `NO-CARRIER` 且 30 s 不恢复
+2. up 之后**轮询 `/sys/class/net/<if>/carrier`** 直到 1，再配默认路由
+3. `ip link set up` 有时不置位（老 `/init` 用 `SIOCSIFFLAGS`+`IFF_RUNNING`），要重试到 `,UP` 出现
+
+### 13.6 `adb` 三连（本机必用）
+
+推送/读取前：`adb kill-server && adb start-server && adb connect <ip>:5555 && sleep 2`，
+并且**在同一条命令里**紧接着做 push/pull —— 否则十次九次是 `no devices/emulators found`。
+
+### 13.7 想拿厂方"真实序列"时，直接给它的写函数加钩子
+
+`MHal_EMAC_WritReg32()` 里加 400 条上限的 `pr_info("m7642w: %03x=%08x")`，dmesg 从 ssh 直接读 ——
+比用 eMMC 黑匣子省事得多，而且厂方驱动是**唯一已知可用**的参照 ✓（见
+`notes/vendor-emac-regtrace.md`）。

@@ -137,7 +137,7 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 | [`RULES.md`](RULES.md) | 动手前必读（唯一规则文件） |
 | [`WORKFLOW.md`](WORKFLOW.md) | 工作区与工作流规范、`ws.sh` 命令与硬约束 |
 | [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方、G0–G6 闸门、16 条禁止事项 |
-| [`baseline.md`](baseline.md) | 当前唯一基线 **`base001`** |
+| [`baseline.md`](baseline.md) | 当前唯一基线 **`base003`**（Debian rw + sysvinit + 不再自复位）|
 | [`TODO.md`](TODO.md) | 当前任务与下一步 |
 | [`index.md`](index.md) | 本文件 |
 
