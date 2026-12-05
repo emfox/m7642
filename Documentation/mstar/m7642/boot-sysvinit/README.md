@@ -59,6 +59,23 @@ mount | grep " / "             /dev/mmcblk0p26 on / type ext4 (rw,relatime,resgi
 `m7642-net` 手工跑**已验证可用**（marker `/run/m7642-net.started`、默认路由、`dmesg` 三条
 `net: …` 记录）✓
 
+## ★ `rc` 为什么一开始不跑 `S05m7642-net`（已解）
+
+`/usr/lib/init/rc` 第 63 行：`CONCURRENCY=makefile` —— Debian 的 rc 走 **startpar 并发模式**，
+它只启动 `/etc/init.d/.depend.start` 里 **`TARGETS`** 列出的脚本。用 `ln -sf` 手工建的
+`S05m7642-net` 链接**不进依赖图** ⟹ startpar 完全不知道它存在，`rc 2` 连提都不会提它。
+
+证据（2026-12-05 14:23）：`.depend.start` 原文是
+`TARGETS = bootlogs killprocs rmnologin ssh rc.local single` —— 没有 m7642-net。
+
+两条修法（都在 `boot-sysvinit/` 里）：
+* **正规**：在 Debian 里 `update-rc.d m7642-net defaults 05`（内部调 insserv 重写 `.depend.*`）
+* **手工**：直接把 `depend-start` 这个文件覆盖到 `/etc/init.d/.depend.start`
+  （见 `fixdepend.sh`），其中 `ssh: m7642-net` 保证 ssh 排在网络之后
+
+改完实测（15:0x）：`/run/m7642-net.started` 出现 ✓、`default via 192.168.10.1` ✓、
+`dmesg` 有 `net: configured` ✓ —— **`m7642-net` 终于在标准 rc 里跑起来了**。
+
 ## 两个已知未决
 
 1. **`rc 2` 不执行 `S05m7642-net`** ✗ —— 同一目录下 `S05ssh` 正常执行（sshd 的 PPID=1），
@@ -68,5 +85,11 @@ mount | grep " / "             /dev/mmcblk0p26 on / type ext4 (rw,relatime,resgi
 2. ~~自制脚本没被执行的疑问~~ —— 已作废：那两处"看不到"分别是 usrmerge 的绝对符号链接
    （从 Android 里解析到 Android 自己的 `/lib`）和 `tail` 截断造成的误判，不是脚本问题。
 
-3. **约 2 分钟后失联**：`/init` 的 handover 分支在 18.5 s 调过 `sw_reset()`（"didn't take"），
-   可能异步生效。**下一步：switch-root 分支存在时，整段跳过 handover/sw_reset。**
+3. **约 2 分钟后失联** —— 根因已定位到 `sw_reset()`，但两次修法都不成：
+   * ① 在 handover 处用 `/data/local/root/.m7642-switch-root` 做守卫 ⟹ **无效** ✗：
+     那个时刻（18.3 s）`/data` **还没挂载**，`access()` 必然失败（黑匣子 boot 655 仍打印
+     `handover: sw_reset now`）。
+   * ② 把 eth0 检查改成"等设备出现（最多 30 s）" ⟹ **更糟** ✗：那次启动根本没进 Debian，
+     已回退（回退后立刻恢复进 Debian，15:1x 复验 ✓）。
+   ⟹ 下一次要么把 `/data` 的挂载提到 eth0 检查**之前**（标记就能读到），
+   要么用 cmdline 开关而不是文件标记来判定"这次是要进 Debian"。

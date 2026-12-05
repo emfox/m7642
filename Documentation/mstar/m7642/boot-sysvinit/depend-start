@@ -1,0 +1,11 @@
+# /etc/init.d/.depend.start  —— 改过的版本（rc 用 makefile/startpar 并发模式，
+# 只跑这个文件 TARGETS 里列出的脚本；用 ln -sf 手工建的 S 链接不会进依赖图，
+# 于是 rc 根本不会执行它 —— 2026-12-05 实测）。
+# 正规做法：在 Debian 里 `update-rc.d m7642-net defaults 05`（或 `insserv`），
+# 由它重写这三个 .depend.* 文件。这里是把结果直接落盘的手工版。
+TARGETS = bootlogs killprocs m7642-net rmnologin ssh rc.local single
+INTERACTIVE =
+m7642-net:
+ssh: m7642-net
+rc.local: bootlogs rmnologin ssh
+single: killprocs
