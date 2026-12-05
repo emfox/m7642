@@ -316,3 +316,37 @@ GOP_BAK_SEL：GOP0→bit12、GOP1→bit13、**GOP2→bit14**、GOP3→bit15、GO
 2. 活实例定下来之后，再解决格式：`pitch` 很可能以 16 位字为单位（`1920 → 3840 字节`），
    窗口 `size=0x3F4800=1920*1080*2` 也指向 16bpp；用 16bpp framebuffer + 正确 ctrl 再试；
 3. 若仍只出一次图 ⟹ 转 TCON/输出侧（`notes/display-init.md` §11.5）。
+
+## 12. 08:1x —— 实例扫描结果 + 结论：**引擎只放了一帧，缺的是 TCON**
+
+按 §11.3 扫 0..4（每次都对窗口提交一次，看 `BANK_SEL` 哪些位置位）：
+
+```
+gop0 -> BANK_SEL=0x3000   (bit12+13)
+gop1 -> 0x3000            (不变)
+gop2 -> 0x7000            (bit14 也置上)
+gop3 -> 0x0000            (被清)
+gop4 -> 0x3000            (bit4 未置)
+```
+
+⟹ **实例 0/1/2 的提交位都会锁存**，所以"ack 置位"并不能区分哪个是显示中的实例；
+而**同一次上电里再提交，屏幕不再变化** ⟹
+**引擎在"输出使能"那一刻把当前缓冲刷了一帧，之后就停住了。**
+
+### 12.1 结论链（现在已经闭合）
+
+1. 地址、窗口、pitch、使能、提交 —— 全部对过，并且**真的改变过一次屏幕** ✓
+2. 之后不再刷新 ⟹ 缺的是**持续扫描/输出**这一环，也就是 **TCON/面板输出**；
+3. **mboot 里有面板驱动**：`_MDrv_PNL_Init_LPLL`、`_MDrv_PNL_Init_Output_Dclk`、
+   `MDrv_PNL_Update_Ini_Para`、`MDrv_PNL_SetPanelType`、`MDrv_PNL_SetSSC`
+   （mboot dump 的字符串表里就在 `0x2529xx` 一带）—— 说明这套初始化是**存在的**，
+   只是它只在 boot 路（画 logo 之前）跑过，交棒给内核前又把输出停了。
+
+### 12.2 下一步（两条，按成本）
+
+* **A（推荐先做）**：从 `mboot.asm` 里把 `_MDrv_PNL_Init_Output_Dclk` / `MDrv_PNL_Update_Ini_Para`
+  的调用链与写序列抠出来；它们**就在我们手里那份 5 MB dump 里**，不需要板子；
+* **B**：退回到 vendor 4.9 的 `mstar2/drv/graphic` 里找 TCON 启动（这棵树里没有 TCON 驱动，
+  只有 GOP），所以 A 更靠谱。
+
+拿到面板初始化序列之后，"写屏"就变成：**初始化 TCON → 配 GOP 窗口 → 提交 → 持续刷新**。
