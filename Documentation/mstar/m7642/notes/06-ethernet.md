@@ -2003,3 +2003,106 @@ boot 时绑定 → `ping` 0/3 + 3 errors、`ssh` `No route to host` ✗
    我们的顺序完全不同 ✗
 
 **⟹ 最可疑的是第 2 条：`NCR` bit 7（WES = Write Enable Statistics）** ✓ —— 从没写过 ✓
+
+## 2026-12-05 09:0x：★★★★ 厂方**写**寄存器从不走 XIU16 —— 以及冷启动 `up` 不再锁死 ✓
+
+### 一、静态发现（决定性 ✓）
+
+整整 13 轮实验都建立在 macb_main.c:430-441 那段注释上：
+"厂方 `REG_ADDR_BASE` 就是 `REG_ADDR_BASE_XIU16` ⟹ 所有寄存器都走 XIU16" ✓
+**这个推论是错的** ✗ —— `REG_ADDR_BASE` 只被少量宏用到，真正读写寄存器的是下面两个函数：
+
+```c
+u32 MHal_EMAC_ReadReg32( u32 xoffset )        /* mhal_emac_v3.c:145 */
+{
+    #ifdef XIU32_MODE                         /* ← 无条件 #define，见 mhal_emac_v3.h:37 */
+        if(xoffset < 0x100UL) return ReadReg32_XIU32(xoffset);  /* 一个 32 位字 */
+        else                  return ReadReg32_XIU16(xoffset);  /* 两个 32 位字 */
+    ...
+}
+
+void MHal_EMAC_WritReg32( u32 xoffset, u32 xval )   /* mhal_emac_v3.c:155 */
+{
+    #ifdef XIU32_MODE
+        WritReg32_XIU32(xoffset,xval);        /* ← 没有分支：**永远**一次 32 位写 */
+    #else
+        WritReg32_XIU16(xoffset,xval);
+    #endif
+}
+```
+
+**⟹ 读有分支，写没有** ✓：厂方对**所有**寄存器（含 `NCR`/`NCFGR`/`RBQP`/`TBQP`/`IER`/`SA1B`）
+都是一次 32 位写进 **XIU32 光圈 `0x1F3A4200`** ✓，**从不**拆成两个 16 位半字 ✓
+（唯一例外是 `MHal_EMAC_Write_LOW_PRI_TX_DESC_BASE()`，它显式调用 `_XIU16` ✓）
+
+**⟹ 而我们的端口把所有写都拆成两个半字**（`m7642_wr32_hi()`）✓
+
+**⟹ 为什么这能致命**：`RBQP`/`TBQP` 是指针寄存器 ✓。两个半字之间，MAC 可以采到一个
+**既不是旧值也不是新值**的撕裂指针 ✓，于是 DMA 从一个野地址出发，MIU 解不出这个地址，
+AXI 周期永远等不到响应 ⟹ **整机 bus lockup**：无 `PANIC:`、连黑匣子 tick 都停 ✓
+（这正是前几轮"`eth0 up` 必然锁死"的形状 ✓）
+
+**⟹ 为什么看着是随机**：ring 是 16 KiB 对齐的 ✓，高 16 位只有在跨 64 KiB 边界时才变 ✓
+⟹ 变与不变取决于分配器把 ring 放在哪里 ✓ ⟹ 每次启动时好时坏 ✓
+
+### 二、改动（`macb-m7642.patch` 本轮新增）
+
+1. `ioremap(0x1F3A4200, 0x1000)` 映射 XIU32 光圈 ✓
+2. `offset < 0x100` 的**写**改成一次 `writel`（读保持原样 ✓，`RBQP`/`TAR` 的 `-0x20000000` 不变 ✓）
+3. 关键写（`NCR`/`NCFGR`/`NSR`/`TAR`/`RBQP`/`TBQP`/`IMR`/`IDR`/`SA1B`/`SA1T`）与 `open` 各阶段
+   写进**黑匣子**（`m7642_bb_log()`）✓ —— 这是唯一能活过 lockup 的观测通道 ✓
+
+### 三、上机结果（`ws.sh verify rwquota`，boot **625**，image md5 `9c13a162…`）✓
+
+配置：`CONFIG_MSTAR_EMAC=n` + `CONFIG_MACB=y` ⟹ **冷启动直接绑定**（本轮之前**必然锁死**的那条路）✓
+
+黑匣子原文 ✓：
+
+```
+open: enter eth0
+xiu32 wr 0x18 = 0x01610000      ← RBQP：已做 -0x20000000 翻译 ✓
+xiu32 wr 0x1c = 0x21608000      ← TBQP：**没有**翻译 ✗
+open: rings init done, rx_ring_dma 0x0000000021610000
+xiu32 wr 0x00 = 0x00000020      ← NCR
+open: init_hw done
+open: complete                  ← ★ open 走完了
+tick …/12 … /19                 ← ★ 之后又活了 100 秒，**没有锁死** ✓
+HANG? system_state=3            ← 第 60 秒的一次性快照：此时内核已在关机流程
+                                ⟹ /init 拿不到网络，走失败路径重置 ✓
+```
+
+**⟹★★ 冷启动的 `eth0 up` 锁死没有了** ✓ —— 本轮之前这条路 100% 挂死 ✓
+**⟹ 但网络仍不通** ✗ —— `/init` 配不上地址、ping 不通，60 秒后自行重置 ✓
+
+### 四、新的确切阻塞：**交给 MAC 的地址没做总线翻译** ✓
+
+本机总线地址 = **物理地址 − `MIU0_BUS_BASE`(`0x20000000`)** ✓（厂方每处都这么写 ✓）
+
+| 交给 MAC 的地址 | 现在的值 | 应该的值 | 对不对 |
+|---|---|---|---|
+| `RBQP`（RX ring）| `0x01610000` | `0x01610000` | ✓（`m7642_writel` 里特判翻译过）|
+| `TBQP`（TX ring）| `0x21608000` | `0x01608000` | ✗ **漏了** |
+| RX 描述符里的缓冲区地址 | `0x216…` | `0x216…−0x20000000` | ✗ |
+| TX skb（`dma_map_single` 返回值）| `0x216…` | 同上 | ✗ |
+
+**根因**：DT 里**没有** `dma-ranges` ✓ ⟹ `dma_map_single()` 返回的就是物理地址 ✓；
+而 `m7642_alloc_linear()` 也把 `virt_to_phys()` 直接当 DMA 句柄 ✓ ⟹
+**除了 `m7642_writel` 里特判过的两个寄存器，其余地址全是物理地址** ✓
+
+**⟹ 这也是"`RBQP` 对了、RX 还是不动"的原因** ✓：ring 基址对了，但描述符里的**缓冲区**地址不对 ✓
+
+### 五、下一步（两条路，都不需要再猜）
+
+**A. DT `dma-ranges`（推荐 ✓，上游可接受）**
+把 `emac` 节点放进一个带 `dma-ranges` 的 bus 节点（USB 窗口已经这么做过 ✓）：
+```
+dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x20000000>;
+```
+⟹ DMA API 自己减 `0x20000000` ✓，`dma_map_single`/`dma_alloc_coherent` 全部自洽 ✓，
+`m7642_writel` 里的特判可以整段删掉 ✓
+
+**B. 手工翻译（不改 DT）** ⟹ 必须在**每一处**边界翻译，并在 `dma_unmap_single` 处翻回来 ✓
+：`m7642_alloc_linear()` 的 `*dma` 改成 `pa - 0x20000000` ✓、`TBQP` 加进特判 ✓、
+`macb_tx_map()` 的 `dma_map_single` 结果减基址并在 unmap 时加回 ✓
+
+**观测已经不再是问题** ✓：黑匣子现在能记下 `open` 的每个阶段 ✓，下一轮不用再盲试 ✓

@@ -4,8 +4,9 @@
 
 ## 一、当前状态一句话
 
-**macb 能跑通，但只有约 25% 成功率** ✓ —— **⟹ 唯一可行形态是"厂方驱动先跑 + 运行时交接"** ✓
-**boot 时直接绑定必然锁死** ✗
+**冷启动的 `eth0 up` 锁死已修掉**（2026-12-05 09:0x ✓）—— 根因是**写寄存器走了 XIU16 拆半字** ✓
+**但网络仍不通** ✗ —— 新阻塞是**交给 MAC 的 DMA 地址没做总线翻译**（`PA − 0x20000000`）✓
+**⟹ 已经从"必然整机锁死"前进到"能起来、差地址翻译"** ✓
 
 ## 二、已验证可用的（两次实测 ✓）
 
@@ -54,20 +55,49 @@ ping -c 3 192.168.10.1 → 3/3，0% 丢包，0.710~0.774 ms
 厂方叫它 `REG_ETH_BUFF` 只是命名 ✓
 **⟹ 教训：从寄存器表推断功能不够，必须实测** ✓
 
-## 六、当前阻塞：**flaky，锁死在随机位置**
+### 更正二：**厂方写寄存器从不走 XIU16**（2026-12-05 09:0x）✓
 
-| 运行 | 锁死位置 |
-|---|---|
-| A | `step4: pinging`（`up`/`addr` 都成功 ✓）|
-| B | `driver=macb`（`up` 之前）|
-| C | **走完 ✓ ping 3/3** |
-| D | 锁死（加了 `MDev_EMAC_close`）|
-| E | **boot 时绑定（`MSTAR_EMAC=n`）→ 必然锁死** ✗ |
+13 轮实验都建立在"厂方 `REG_ADDR_BASE = REG_ADDR_BASE_XIU16` ⟹ 全走 XIU16"上 ✗ —— **错** ✓
 
-**⟹ 规律**：**厂方先跑 → macb 接管 = 约 1/4 成功** ✓；**macb 从零初始化 = 必然锁死** ✗
-**⟹ 所以缺的确实是"厂方那段硬件初始化"** ✓
+```c
+/* mhal_emac_v3.h:37 —— 无条件打开 */
+#define XIU32_MODE
 
-**锁死性质**：**bus lockup**（黑匣子连 tick 都停 ✗、无 `PANIC:` 记录 ✓、黑匣子随后读不到 ✗）
+/* mhal_emac_v3.c:145 —— 读**有**分支 */
+if (xoffset < 0x100) return ReadReg32_XIU32(xoffset);   /* 一次 32 位 */
+else                 return ReadReg32_XIU16(xoffset);   /* 两个 32 位字 */
+
+/* mhal_emac_v3.c:155 —— 写**没有**分支 ⟹ 永远一次 32 位写进 XIU32 */
+void MHal_EMAC_WritReg32(u32 off, u32 val) { WritReg32_XIU32(off, val); }
+```
+
+**⟹ 厂方对 `NCR`/`NCFGR`/`RBQP`/`TBQP`/`IER`/`SA1B` 全都是一次 32 位写** ✓，
+**从不**拆半字 ✓；而我们把所有写拆成两个 16 位半字 ✗
+
+**⟹ 后果**：指针寄存器被撕裂 —— MAC 采到一个既非旧值也非新值的指针 ✓，
+DMA 从野地址出发 ⟹ MIU 解不出 ⟹ AXI 周期永不完成 ⟹ **bus lockup**（无 `PANIC:`、tick 停）✓
+**⟹ 为什么看着随机**：ring 16 KiB 对齐 ⟹ 高 16 位只在跨 64 KiB 边界时才变 ⟹ 取决于分配落点 ✓
+
+**⟹ 教训：厂方代码里"宏定义"和"实际调用路径"是两件事，要看函数体，不要看宏** ✓
+
+## 六、当前阻塞：**DMA 地址没做总线翻译**（不再是锁死）
+
+**2026-12-05 09:0x（boot 625）实测**：`CONFIG_MSTAR_EMAC=n` 冷启动直接绑定 ✓
+
+```
+open: enter eth0
+xiu32 wr 0x18 = 0x01610000      ← RBQP 翻译过 ✓
+xiu32 wr 0x1c = 0x21608000      ← TBQP 没翻译 ✗
+open: complete                  ← ★ open 走完
+tick 12..19                     ← ★ 之后又活了 100 s，没有锁死 ✓
+```
+
+**⟹ 锁死根因 = 写寄存器被拆成两个 16 位半字**（见第五节后的"更正二"）✓
+**⟹ 现在卡在数据面**：本机**总线地址 = 物理 − `0x20000000`**，而 DT 没有 `dma-ranges` ⟹
+`dma_map_single()`/`m7642_alloc_linear()` 交出去的全是物理地址 ✗ ⟹
+`RBQP` 靠 `m7642_writel` 里特判被翻译了，**`TBQP`、RX 缓冲区地址、TX skb 地址都没翻译** ✗
+
+**⟹ /init 拿不到网络 ⟹ 60 秒后走失败路径重置**（黑匣子 `system_state=3` 就是这个意思 ✓）
 
 ## 七、已排除的（16 项，都有实测）
 
@@ -82,47 +112,38 @@ RIU replay（RX 描述符格式 + MII 模式）、厂方 `MHal_EMAC_Power_On_Clk
 
 ## 八、下一步（按优先级）
 
-### 0. ~~`CFG4` / `CFG5`~~ —— **已试，无效** ✗（2026-12-05 08:4x）
+### 1. **把交给 MAC 的地址全变成总线地址**（`PA − 0x20000000`）✓ —— 这是现在唯一的核心问题
 
-`HW_TX_CHECKSUM_IPV6` **已定义** ✓ ⟹ 厂方确实写 `CFG4`（XIU16 `0x144`）✓
-`TX_V6_CHECKSUM_ENABLE = 0xC` ✓
-已加进端口 init：`m7642_writel(bp3, 0x144, cfg4 | 0xC)` ✓
-**⟹ boot 时绑定仍然锁死** ✗（`ping` 0/3 + 3 errors、`ssh` `No route to host`）
+本机总线地址 = 物理 − `MIU0_BUS_BASE`(`0x20000000`) ✓（厂方每一处都这么写 ✓）。
+现在只有 `RBQP`/`TAR` 靠 `m7642_writel()` 里特判翻译了 ✓，其余全错 ✗：
 
-`CONFIG_MSTAR_JUMBO_PACKET` 未定义 ✗ ⟹ `CFG5` 厂方也不写 ✓
+| 地址 | 现在 | 应该 |
+|---|---|---|
+| `TBQP` | `0x21608000` | `0x01608000` ✗ |
+| RX 描述符里的缓冲区地址 | `0x216…` | `0x216… − 0x20000000` ✗ |
+| TX skb（`dma_map_single` 返回值）| `0x216…` | 同上 ✗ |
 
-**⟹ 所以厂方 7 条初始化写**全部**都已试过** ✗ ⟹ **问题不在"漏了某条寄存器写"** ✓
+**A 方案（推荐 ✓，上游干净 ✓）**：DT 给 `emac` 加一个带 `dma-ranges` 的 bus 节点
+（USB 窗口已经这么做过 ✓），让 DMA API 自己翻译 ⟹ `m7642_writel()` 里的特判可整段删掉 ✓
+**B 方案（不动 DT）**：每一处边界手工翻译、unmap 时翻回 ✓ —— 容易漏、容易不对称 ✗
 
-### 1. ~~`CFG4` / `CFG5`~~（已完成，见上）
+### 2. 通了之后再做（原有清单仍然有效 ✓）
 
-厂方 `MDev_EMAC_HW_Reg_init()` 只写 7 个寄存器 ✓，我试过其中 5 个 ✓，**剩下两个没试** ✗：
+- `ramoops` 取证 ✓（参数已在 cmdline ✓，`CONFIG_PSTORE_CONSOLE=y` ✓）
+- 串口 ✓（最直接，需要硬件 ✓）
+- 速度：已结案（第 4 节）✓ —— **不要再试 1000** ✗
 
-```c
-MHal_EMAC_Write_Network_config_register4(config4_Value);   /* CFG4 = 0x144 */
-MHal_EMAC_Write_Network_config_register5(config5_Value);   /* CFG5 = ?    */
-```
+### 3. 观测手段已经解决 ✓
 
-两者都在 `#ifdef HW_TX_CHECKSUM_IPV6` / `#ifdef CONFIG_MSTAR_JUMBO_PACKET` 里 ✓ ——
-**先确认这两个宏在本树里是否定义** ✓，若定义则 `config4_Value` / `config5_Value` 有实际值 ✓
-
-### 2. **逐条比对厂方 7 条写的**精确值** vs macb 实际写的值** ✓（纯静态 ✓）
-
-`word_ETH_CFG = 0x00000800 | SPD(0x1) | FD(0x2) | ...` ✓
-`word_ETH_CTL |= 0x00000080`（WES）✓
-
-### 3. **ramoops 取证** ✓（cmdline 参数已在 ✓）
-
-`ramoops.mem_address=0x41940000 mem_size=0x40000 console_size=0x40000` ✓
-确认 `CONFIG_PSTORE=y` + `CONFIG_PSTORE_RAM=y` + `CONFIG_PSTORE_CONSOLE=y` ✓
-锁死后重启 `cat /sys/fs/pstore/console-ramoops-0` ✓
-
-### 4. **串口** ✓（最直接 ✓，需要硬件 ✓）
+黑匣子现在能记 `probe`（⚠️ 只到 `late_initcall` 之后 —— 更早的调用是哑的 ✗）、
+`open` 的每个阶段、以及 10 种关键寄存器写 ✓（`m7642_bb_log()`，见补丁）。
+**⟹ 下一轮不要再盲改：先看黑匣子，再改一处** ✓
 
 ## 九、关键文件与提交
 
 | 路径 | 内容 |
 |---|---|
-| `baseline/macb-wip/macb-m7642.patch` | 895 行，从 `linux-git` 干净 HEAD 导出 ✓ |
+| `baseline/macb-wip/macb-m7642.patch` | **1013 行**，从 `linux-git` 干净 HEAD 导出 ✓ |
 | `baseline/macb-wip/macb-m7642-dts.patch` | 43 行（`reg` + `fixed-link` + `phy-mode`）✓ |
 | `tools/tv/debian/macb-handover-init` | 自动交接脚本 ✓（已装 Debian 的 `/etc/init.d/` + `/etc/rc2.d/S99`）|
 | `tools/tv/debian/macb-handover` | 手动版 ✓ |
@@ -130,7 +151,10 @@ MHal_EMAC_Write_Network_config_register5(config5_Value);   /* CFG5 = ?    */
 | `notes/09-pitfalls.md` | 118 条坑 ✓ |
 | `baseline/wifi-24g/` + tag `wifi24g-2026-12-05` | WiFi 2.4G 驱动修复与配置 ✓ |
 
-**最新提交**：`52d25ec`（已推送 `master` ✓）
+**最新提交**：见 `git log -1`（本轮提交 = XIU32 写路径 + 黑匣子探针 + 本文档）✓
+
+**本轮运行记录**：`~/coding/m7642-build/work/rwquota/runs/20261205-090954` ✓
+**黑匣子原文**：`~/coding/m7642-build/work/rwquota/logs/bb-091524.txt` ✓
 
 ## 十、环境要点（避免重复踩坑）
 
