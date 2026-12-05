@@ -1,6 +1,6 @@
-From 34013ce824b8e5ff38d6e5514acd83759313690b Mon Sep 17 00:00:00 2001
-From: m7642 <m7642@local>
-Date: Mon, 23 Nov 2026 00:25:05 +0800
+From 21b0284e1c0a5c81757220dc0ca2628ebe024ee1 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:05 +0800
 Subject: [PATCH] arm64: head: bring-up colour beacon call sites
  (CONFIG_MSTAR_M7642_BEACON, disabled)
 

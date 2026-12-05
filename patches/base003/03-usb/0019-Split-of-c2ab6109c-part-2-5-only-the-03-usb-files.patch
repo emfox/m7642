@@ -1,0 +1,204 @@
+From a1c662f7450463e0c6be0b1ae2c65bf20e5d25d1 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:19 +0800
+Subject: [PATCH] Split of c2ab6109c (part 2/5): only the 03-usb files.
+
+Original subject: arm64: m7642: freeze the bring-up tree state the 11-28 rounds were built from
+---
+ drivers/phy/mstar/m7642-usb-seq.c | 29 +++++++++++++++++++++++--
+ drivers/usb/host/ehci-hcd.c       |  4 ++++
+ drivers/usb/host/ehci-mstar.c     | 35 +++++++++++++++++++++++++++++++
+ drivers/usb/host/ehci-q.c         | 25 +++++++++++++++++++++-
+ drivers/usb/host/ehci.h           | 22 +++++++++++++++++++
+ 5 files changed, 112 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/phy/mstar/m7642-usb-seq.c b/drivers/phy/mstar/m7642-usb-seq.c
+index 1a1e30c52..7d222280e 100644
+--- a/drivers/phy/mstar/m7642-usb-seq.c
++++ b/drivers/phy/mstar/m7642-usb-seq.c
+@@ -26,6 +26,14 @@ void MIU_select_setting_ehc(uintptr_t USBC_base)
+ #endif
+ 
+ 
++static bool m7642_no_miu_wait;
++static int __init m7642_no_miu_wait_setup(char *str)
++{
++	m7642_no_miu_wait = true;
++	return 1;
++}
++early_param("m7642_no_miu_wait", m7642_no_miu_wait_setup);
++
+ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 		uintptr_t USBC_base, uintptr_t UHC_base, unsigned int flag)
+ {
+@@ -331,8 +339,25 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ #endif
+ 
+ #if _USB_MIU_WRITE_WAIT_LAST_DONE_Z_PATCH
+-	/* Enabe PVCI i_miwcplt wait for mi2uh_last_done_z */
+-	writeb(readb((void *)(UHC_base+0x83*2-1)) | BIT4, (void *)(UHC_base+0x83*2-1));
++	/*
++	 * "Enable PVCI i_miwcplt wait for mi2uh_last_done_z": the vendor sets
++	 * this bit, which makes the controller wait for MIU write completion.
++	 * On m7642 the related status word (pm+0x203140) reads 0xffff, i.e. the
++	 * status looks unimplemented -- so this wait is a prime suspect for
++	 * "every IN transfer never completes".  Runtime switch (m7642_no_miu_wait)
++	 * so one image can A/B it.
++	 */
++	{
++		u8 before = readb((void *)(UHC_base + 0x83 * 2 - 1));
++
++		if (m7642_no_miu_wait)
++			writeb(before & ~BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
++		else
++			writeb(before | BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
++		pr_info("m7642: UHC+0x105 miu-wait %#x -> %#x (%s)\n", before,
++			readb((void *)(UHC_base + 0x83 * 2 - 1)),
++			m7642_no_miu_wait ? "off" : "on");
++	}
+ #endif
+ 
+ #if defined(ENABLE_UHC_EXTRA_HS_SOF_ECO)
+diff --git a/drivers/usb/host/ehci-hcd.c b/drivers/usb/host/ehci-hcd.c
+index b3329fa35..d19ebc287 100644
+--- a/drivers/usb/host/ehci-hcd.c
++++ b/drivers/usb/host/ehci-hcd.c
+@@ -395,6 +395,10 @@ static void ehci_work (struct ehci_hcd *ehci)
+ 	}
+ 	ehci->scanning = true;
+ 
++	/* completion decisions read hw_token back from DRAM; make sure we are
++	 * not looking at a stale copy (vendor: Chip_Read_Memory(), :478). */
++	ehci_mstar_drain_writes(ehci);
++
+  rescan:
+ 	ehci->need_rescan = false;
+ 	if (ehci->async_count)
+diff --git a/drivers/usb/host/ehci-mstar.c b/drivers/usb/host/ehci-mstar.c
+index f6f1b0905..def0ea445 100644
+--- a/drivers/usb/host/ehci-mstar.c
++++ b/drivers/usb/host/ehci-mstar.c
+@@ -117,6 +117,22 @@ static const struct ehci_driver_overrides ehci_mstar_overrides __initconst = {
+ 	.extra_priv_size = sizeof(struct mstar_priv),
+ };
+ 
++bool m7642_ehci_dbg;
++static int __init m7642_ehci_dbg_setup(char *str)
++{
++	m7642_ehci_dbg = true;
++	return 1;
++}
++early_param("m7642_ehci_dbg", m7642_ehci_dbg_setup);
++
++static bool m7642_no_has_tt;
++static int __init m7642_no_has_tt_setup(char *str)
++{
++	m7642_no_has_tt = true;
++	return 1;
++}
++early_param("m7642_no_has_tt", m7642_no_has_tt_setup);
++
+ static bool mstar_has_tt;
+ 
+ static int __init mstar_has_tt_setup(char *str)
+@@ -215,6 +231,25 @@ static int ehci_mstar_probe(struct platform_device *pdev)
+ 
+ 	ehci_mstar_unmask_line(dev, irq);
+ 
++	/*
++	 * The vendor sets this (mstar-4.9/drivers/usb/host/ehci-mstar.c:989).
++	 * Without it ehci_port_speed() takes the "not a TDI controller" path and
++	 * returns USB_PORT_STAT_HIGH_SPEED unconditionally, so the "new
++	 * high-speed USB device" line in dmesg is a constant, never a
++	 * measurement -- which is exactly what the old m7642_has_tt switch
++	 * appeared to prove and never could (it only set a static bool that
++	 * nothing read).
++	 */
++	/*
++	 * The vendor sets this.  Keep it switchable: if it makes us report a
++	 * speed the device is not actually running at (ehci_port_speed() then
++	 * reads the private bmcs field), the QH's maxpacket is wrong and bulk
++	 * transfers can fail in exactly the way we see (IN never completes).
++	 * m7642_no_has_tt turns it off for an A/B.
++	 */
++	hcd->has_tt = !m7642_no_has_tt;
++	pr_info("m7642: has_tt=%d\n", hcd->has_tt);
++
+ 	ret = usb_add_hcd(hcd, irq, IRQF_SHARED);
+ 	if (ret)
+ 		goto err_unmap_pool;
+diff --git a/drivers/usb/host/ehci-q.c b/drivers/usb/host/ehci-q.c
+index ba37a9fca..403ba4c62 100644
+--- a/drivers/usb/host/ehci-q.c
++++ b/drivers/usb/host/ehci-q.c
+@@ -1141,8 +1141,31 @@ submit_async (
+ 	/* Control/bulk operations through TTs don't need scheduling,
+ 	 * the HC and TT handle it when the TT has a buffer ready.
+ 	 */
+-	if (likely (qh->qh_state == QH_STATE_IDLE))
++	if (unlikely(m7642_ehci_dbg) && qh) {
++		struct ehci_qtd *q0 = list_first_entry_or_null(&qh->qtd_list,
++							      struct ehci_qtd,
++							      qtd_list);
++
++		pr_info("m7642: %s ep%d maxp=%u info1=%#x info2=%#x qh_tok=%#x next=%#x\n",
++			usb_pipein(urb->pipe) ? "IN " : "OUT",
++			usb_pipeendpoint(urb->pipe),
++			usb_endpoint_maxp(&urb->ep->desc),
++			hc32_to_cpup(ehci, &qh->hw->hw_info1),
++			hc32_to_cpup(ehci, &qh->hw->hw_info2),
++			hc32_to_cpup(ehci, &qh->hw->hw_token),
++			hc32_to_cpup(ehci, &qh->hw->hw_qtd_next));
++		if (q0)
++			pr_info("m7642:   qtd tok=%#x len=%d buf0=%#x buf1=%#x\n",
++				hc32_to_cpup(ehci, &q0->hw_token), q0->length,
++				hc32_to_cpup(ehci, &q0->hw_buf[0]),
++				hc32_to_cpup(ehci, &q0->hw_buf[1]));
++	}
++
++	if (likely (qh->qh_state == QH_STATE_IDLE)) {
+ 		qh_link_async(ehci, qh);
++		/* the HC may fetch this QH chain immediately (vendor: :1198) */
++		ehci_mstar_drain_writes(ehci);
++	}
+  done:
+ 	spin_unlock_irqrestore (&ehci->lock, flags);
+ 	if (unlikely (qh == NULL))
+diff --git a/drivers/usb/host/ehci.h b/drivers/usb/host/ehci.h
+index 02025d2a1..cd2534f61 100644
+--- a/drivers/usb/host/ehci.h
++++ b/drivers/usb/host/ehci.h
+@@ -694,6 +694,7 @@ ehci_mstar_port_speed(struct ehci_hcd *ehci)
+ 	}
+ }
+ 
++
+ /* Returns the speed of a device attached to a port on the root hub. */
+ static inline unsigned int
+ ehci_port_speed(struct ehci_hcd *ehci, unsigned int portsc)
+@@ -1004,4 +1005,25 @@ extern void	ehci_adjust_port_wakeup_flags(struct ehci_hcd *ehci,
+ extern int	ehci_hub_control(struct usb_hcd	*hcd, u16 typeReq, u16 wValue,
+ 				 u16 wIndex, char *buf, u16 wLength);
+ 
++/*
++ * The vendor flushes the SoC's MIU write pipe after it hands a descriptor to
++ * the host controller (Chip_Flush_Memory() at ehci-q.c:1198/:1346 and
++ * Chip_Read_Memory() at ehci-hcd.c:478 in the 4.9 tree).  That flush is what
++ * makes a posted write to DRAM visible to the USB master; dma-ranges and the
++ * DMA API only cover address translation and cache coherency, not the write
++ * buffer.  We have no MIU flush hook (its completion bit is not known on
++ * m7642 yet), so do the next best thing where the vendor does it: read back a
++ * register (a non-posted access, which drains posted writes to the same
++ * interconnect) and add a store barrier.
++ */
++static inline void ehci_mstar_drain_writes(struct ehci_hcd *ehci)
++{
++	if (!ehci->split_regs)
++		return;
++	(void) ehci_readl(ehci, &ehci->regs->status);
++	dma_wmb();
++}
++
++extern bool m7642_ehci_dbg;
++
+ #endif /* __LINUX_EHCI_HCD_H */

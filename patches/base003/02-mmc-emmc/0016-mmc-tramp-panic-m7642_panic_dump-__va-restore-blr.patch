@@ -1,6 +1,6 @@
-From aec4589829d05381b3739704d88ff4cd6ce7a518 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 14:46:06 +0800
+From 2efd2d33718d9f7d596e4fc853f2bc455683a129 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:08 +0800
 Subject: [PATCH] =?UTF-8?q?mmc/tramp:=20=E6=8E=A2=E9=92=88=E5=86=85=20pani?=
  =?UTF-8?q?c=20=E5=8F=96=E8=AF=81=E6=9C=BA=E5=88=B6=EF=BC=88m7642=5Fpanic?=
  =?UTF-8?q?=5Fdump=20+=20=5F=5Fva=20=E7=9B=B4=E5=86=99=20+=20restore=20?=

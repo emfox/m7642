@@ -1,0 +1,32 @@
+From 1e9acdcf221a232d027f8babac9706eb4fa26415 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:13 +0800
+Subject: [PATCH] Split of cc3ecacb2 (part 3/3): only the 08-dts files.
+
+Original subject: phy: add MStar m7642 USB2 PHY, and enable EHCI port 3 in the board DTS
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 445ff95b5..610812a50 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -156,3 +156,17 @@ emac: ethernet@1f204000 {
+ 	};
+ 
+ };
++
++/*
++ * USB port 3 -- the one the MT7663 WiFi module is wired to.
++ * The SoC dtsi already describes both halves: usb_phy3 (utmi/usbc/uhc) and
++ * ehci3 (generic-ehci + split-registers).  They were left disabled until the
++ * PHY power-on sequence existed; phy-mstar-m7642-usb2 provides it now.
++ */
++&usb_phy3 {
++	status = "okay";
++};
++
++&ehci3 {
++	status = "okay";
++};

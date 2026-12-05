@@ -1,0 +1,70 @@
+From 997677fdc93dd1f0701264e205eaf52feb8d016d Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:15 +0800
+Subject: [PATCH] Split of 8b998dc08 (part 2/2): only the 08-dts files.
+
+Original subject: phy: mstar m7642 usb2: use the real port-3 windows and follow the vendor's order
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 13 +++++--------
+ arch/arm64/boot/dts/mstar/m7642.dtsi            | 17 ++++++++++++++---
+ 2 files changed, 19 insertions(+), 11 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 61149934b..210a947d7 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -163,12 +163,9 @@ emac: ethernet@1f204000 {
+  * ehci3 (generic-ehci + split-registers).  They were left disabled until the
+  * PHY power-on sequence existed; phy-mstar-m7642-usb2 provides it now.
+  */
+-/* Enable every USB2 host we can find, each with its own PHY, so that the one
+- * the MT7663 is wired to identifies itself in dmesg instead of being guessed. */
+-&usb_phy1 { status = "okay"; };
+-&usb_phy2 { status = "okay"; };
+-&usb_phy4 { status = "okay"; };
+-
+-&ehci1 { status = "okay"; };
+-&ehci2 { status = "okay"; };
++/* Port 3 is the one the MT7663 WiFi module sits on (vendor: Mstar-ehci-3, IRQ 68
++ * = GIC SPI 36).  Its real register windows were read out of the vendor kernel's
++ * ehci_mstar_probe: UHC 0x1f222600, UTMI 0x1f222900, USBC 0x1f222400 - the tree
++ * had the right low half but based it on 0x1f200000 instead of 0x1f220000. */
++&usb_phy3 { status = "okay"; };
+ &ehci3 { status = "okay"; };
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 70eeb0702..56c849a00 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -155,11 +155,11 @@ ehci2: usb@1f201a00 {
+ 		status = "disabled";
+ 	};
+ 
+-	ehci3: usb@1f6e2800 {
++	ehci3: usb@1f222600 {
+ 		compatible = "mstar,m7642-ehci", "generic-ehci";
+-		reg = <0x0 0x1f6e2800 0x0 0x200>;
++		reg = <0x0 0x1f222600 0x0 0x200>;
+ 		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+-		phys = <&usb_phy4>;
++		phys = <&usb_phy3>;
+ 		split-registers;
+ 		status = "disabled";
+ 	};
+@@ -191,6 +191,17 @@ usb_phy2: phy@1f207400 {
+ 		status = "disabled";
+ 	};
+ 
++	usb_phy3: phy@1f222900 {
++		compatible = "mstar,m7642-usb2-phy";
++		reg = <0x0 0x1f222900 0x0 0x100>,
++		      <0x0 0x1f222400 0x0 0x100>,
++		      <0x0 0x1f222600 0x0 0x200>,
++		      <0x0 0x1f222000 0x0 0x100>;
++		reg-names = "utmi", "usbc", "uhc", "bc";
++		#phy-cells = <0>;
++		status = "disabled";
++	};
++
+ 	usb_phy4: phy@1f6e2400 {
+ 		compatible = "mstar,m7642-usb2-phy";
+ 		reg = <0x0 0x1f6e2400 0x0 0x100>,

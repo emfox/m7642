@@ -1,6 +1,6 @@
-From bd87a67289318609282cfb80a7977513334c27db Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 20:43:04 +0800
+From efd61216749ab71a7512bb8a745682aafc8ca8ec Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:11 +0800
 Subject: [PATCH] mmc: mstar-mci: add a real Chip_Clean_Cache_Range_VA_PA and
  try ENABLE_FCIE_ADMA. With ADMA enabled the write still returns without
  landing, so the descriptors were not the missing piece; reverted to

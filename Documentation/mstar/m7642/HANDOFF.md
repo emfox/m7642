@@ -2,6 +2,9 @@
 
 > 换对话时先读这一份。所有结论都有实测对照 ✓，未验证的标 ⚠️。
 
+> ⚠️ `linux-git` 的历史在 2026-12-05 16:1x **被拆分过**（每个提交只动一个子系统），
+> 所以本文里早些时候写下的 commit 哈希已不是原值；原历史保留在 tag `presplit-2026-12-05` ✓
+
 ## 一、当前状态一句话
 
 **冷启动的 `eth0 up` 锁死已修掉**（2026-12-05 09:0x ✓）—— 根因是**写寄存器走了 XIU16 拆半字** ✓
@@ -183,10 +186,13 @@ initramfs 上（24 文件 / 0 `.ko`）✗ ⟹ 不可比 ✗
 
 ## 十、环境要点（避免重复踩坑）
 
-1. **`linux-git` 有自己的 git** ✓，macb 改动是**三条 WIP 提交**（分支 `5g-attempts`）：
-   `8ef32ce7b`（checkpoint）+ `dccd766c9`（厂方 trace 钩子）+ `870af9bb9`（照抄使能尾部，仍死）✓
-   ⟹ `baseline/macb-wip/macb-m7642.patch` 就是从 `8ef32ce7b^..HEAD` 导出的 ✓；
+1. **`linux-git` 有自己的 git** ✓，macb 改动是**五条 WIP 提交**（分支 `5g-attempts`）：
+   `4c0f2edb3`（emac 侧 glue）+ `272a60b8e`（macb 侧）+ `b9b53139e`（DTS）—— 这是原
+   `8ef32ce7b` 在 2026-12-05 16:1x 历史拆分后的三段；另有 `05fd33ff6`（厂方 trace 钩子）与
+   `6d8520bcc`（照抄使能尾部，仍死）✓
+   ⟹ `baseline/macb-wip/macb-m7642.patch` 从 `4c0f2edb3^..6d8520bcc` 导出 ✓；
    **修好之后 squash 成一条正式提交** ✓
+   原历史保存在 tag `presplit-2026-12-05` ✓
 2. **`ws.sh build`** 会：删 `m7642-dtb.o`（两个路径 ✓）、编译 `init.c`、清陈旧 `.ko` ✓
 3. **`/tmp` 会被清** ✗ ⟹ 中间文件写到 `~/coding/m7642-build/work/` ✓
 4. **黑匣子** `tools/host/bb-read.sh` ✓ —— 但**锁死后读不到** ✗

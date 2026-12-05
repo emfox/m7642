@@ -1,6 +1,6 @@
-From 18027b082160819f8074cace56a8c0056504b5f4 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 19:02:58 +0800
+From 1375c08216d65aa8ef28042641d92b21b674154a Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:10 +0800
 Subject: [PATCH] net: mstar: instrument the emac probe with M7642 MARK markers
  and a NEUTER switch
 

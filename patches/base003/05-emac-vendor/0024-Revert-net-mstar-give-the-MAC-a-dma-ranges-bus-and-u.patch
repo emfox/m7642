@@ -1,0 +1,55 @@
+From 2c02ba7df7c640fce72af195bc264456e1c395a3 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:26 +0800
+Subject: [PATCH] Revert "net: mstar: give the MAC a dma-ranges bus and use
+ coherent memory"
+
+This reverts commit 7734791880618fdd6c43ab6441a557453143906d.
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 26 +++++--------------
+ 1 file changed, 6 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 3adf5d1fd..a013dc77b 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -3735,33 +3735,19 @@ static phys_addr_t MDev_EMAC_MemInit(struct net_device *dev)
+      * at the few places that matter (TX bounce-buffer clean, RX descriptor
+      * invalidate/clean).
+      */
+-    /*
+-     * Descriptor ring + TX bounce buffer, allocated through the DMA API.
+-     *
+-     * The DT describes the MAC's bus with dma-ranges = <0x20000000 ...>, i.e. the
+-     * vendor's MIU0_BUS_BASE, so dma_alloc_coherent() returns a *bus* address and
+-     * the region is uncached.  Converting the handle back into the physical space
+-     * the vendor arithmetic works in keeps every existing "bus = VA -
+-     * RAM_VA_PA_OFFSET" and "- MIU0_BUS_BASE" expression valid.
+-     */
+     {
+-	    struct device *dma_dev = m7642_emac_dmadev ? m7642_emac_dmadev : &dev->dev;
+-	    dma_addr_t handle = 0;
+-	    void *va;
++	    unsigned long va = __get_free_pages(GFP_KERNEL | GFP_DMA32,
++						get_order(M7642_EMAC_ALLORAM_SIZE));
+ 
+-	    dma_set_mask_and_coherent(dma_dev, DMA_BIT_MASK(32));
+-	    va = dma_alloc_coherent(dma_dev, M7642_EMAC_ALLORAM_SIZE, &handle,
+-				    GFP_KERNEL);
+ 	    if (!va) {
+-		    pr_err("mstar-emac: no coherent memory for the descriptor region\n");
++		    pr_err("mstar-emac: no memory for the descriptor region\n");
+ 		    return -ENOMEM;
+ 	    }
+ 	    alloRAM_VA_BASE = (phys_addr_t *)va;
+-	    alloRAM_PA_BASE = (phys_addr_t)handle + MIU0_BUS_BASE;	/* bus -> PA */
++	    alloRAM_PA_BASE = virt_to_phys((void *)va);
+ 	    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
+-	    pr_info("mstar-emac: coherent region bus=%#lx pa=%#lx va=%#lx\n",
+-		    (unsigned long)handle, (unsigned long)alloRAM_PA_BASE,
+-		    (unsigned long)va);
++	    pr_info("mstar-emac: descriptor region pa=%#lx va=%#lx (linear map)\n",
++		    (unsigned long)alloRAM_PA_BASE, (unsigned long)alloRAM_VA_BASE);
+     }
+     }
+ 

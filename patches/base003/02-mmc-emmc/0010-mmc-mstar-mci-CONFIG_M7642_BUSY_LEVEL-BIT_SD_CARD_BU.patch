@@ -1,6 +1,6 @@
-From 0bb6d732db239a2ec2c346abf07693cd7269f13a Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 13:26:20 +0800
+From cd5c40286766bcf89c35915687b0b209313fabab Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:07 +0800
 Subject: [PATCH] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FBUSY=5FLEV?=
  =?UTF-8?q?EL=EF=BC=88=E7=94=A8=20BIT=5FSD=5FCARD=5FBUSY=20=E7=94=B5?=
  =?UTF-8?q?=E5=B9=B3=E8=BD=AE=E8=AF=A2=E6=9B=BF=E4=BB=A3=E5=9D=8F=E6=8E=89?=

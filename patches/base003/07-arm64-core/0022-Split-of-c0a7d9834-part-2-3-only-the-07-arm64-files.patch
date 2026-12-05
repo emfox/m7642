@@ -1,0 +1,80 @@
+From 5cc1511d0558ef22da116413e9d19fb1cec24939 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:18 +0800
+Subject: [PATCH] Split of c0a7d9834 (part 2/3): only the 07-arm64 files.
+
+Original subject: arm64: m7642: eMMC write works -- wait for the card, then prove it on the medium
+---
+ arch/arm64/kernel/m7642-emmc-wtest.c | 31 ++++++++++++++++++++++++----
+ 1 file changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/kernel/m7642-emmc-wtest.c b/arch/arm64/kernel/m7642-emmc-wtest.c
+index b0cdc7799..e672a51d0 100644
+--- a/arch/arm64/kernel/m7642-emmc-wtest.c
++++ b/arch/arm64/kernel/m7642-emmc-wtest.c
+@@ -27,6 +27,7 @@
+  * and re-flash anyway, so a bad write cannot destroy anything we need.
+  */
+ #include <linux/blkdev.h>
++#include <linux/delay.h>
+ #include <linux/errno.h>
+ #include <linux/fcntl.h>
+ #include <linux/fs.h>
+@@ -36,7 +37,7 @@
+ #include <linux/string.h>
+ #include <linux/uaccess.h>
+ 
+-#define WTEST_PA	0x2308f000UL
++#define WTEST_PA	0x23090000UL
+ #define WTEST_SIZE	0x1000UL
+ #define WTEST_BLOCK	((31UL * 1024 * 1024) / 512)	/* 31 MiB into the slot */
+ #define WTEST_DEV	MKDEV(179, 7)			/* mmcblk0p7 = recovery */
+@@ -47,7 +48,7 @@ static int __init m7642_emmc_wtest(void)
+ 	loff_t pos;
+ 	u8 *buf;
+ 	ssize_t nw = -1, nr = -1, nfy = -1;
+-	int diff = -1, i, err = 0;
++	int diff = -1, i, err = 0, tries_done = 0;
+ 	u64 block = WTEST_BLOCK;
+ 	void __iomem *res;
+ 	const char *p;
+@@ -74,8 +75,28 @@ static int __init m7642_emmc_wtest(void)
+ 		writel(0, res + 0x20);
+ 	}
+ 
+-	f = bdev_file_open_by_dev(WTEST_DEV, BLK_OPEN_READ | BLK_OPEN_WRITE,
+-				  NULL, NULL);
++	/*
++	 * The card is probed asynchronously: at late_initcall time (0.88 s here)
++	 * mmcblk0p7 does not exist yet -- it appears around 2.0 s.  My first
++	 * version opened immediately and "proved" the device was unopenable with
++	 * -ENXIO.  Wait for it instead, up to 15 s.
++	 */
++	{
++		int tries = 0;
++
++		for (;;) {
++			f = bdev_file_open_by_dev(WTEST_DEV,
++						  BLK_OPEN_READ | BLK_OPEN_WRITE,
++						  NULL, NULL);
++			if (!IS_ERR(f))
++				break;
++			if (++tries > 75)	/* 75 * 200 ms = 15 s */
++				break;
++			msleep(200);
++		}
++		pr_info("m7642: wtest: open after %d retries\n", tries);
++		tries_done = tries;
++	}
+ 	if (IS_ERR(f)) {
+ 		err = PTR_ERR(f);
+ 		pr_err("m7642: wtest: open %u:%u failed: %d\n",
+@@ -103,6 +124,8 @@ static int __init m7642_emmc_wtest(void)
+ 				}
+ 		}
+ 	}
++	pr_info("m7642: wtest: RESULT nw=%zd nr=%zd diff=%d (1 = identical, >1 = first bad byte)\n",
++		nw, nr, diff < 0 ? -1 : diff + 1);
+ 	fput(f);
+ 
+ out_record:

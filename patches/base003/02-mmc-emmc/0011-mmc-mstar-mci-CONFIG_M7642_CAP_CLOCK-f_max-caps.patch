@@ -1,6 +1,6 @@
-From 021331e913a8066805c3d3e457abb9c8c849e419 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 13:33:56 +0800
+From 86f353c73adf1da5662b1f99d23c040485069a8a Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:07 +0800
 Subject: [PATCH] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FCAP=5FCLOC?=
  =?UTF-8?q?K=EF=BC=88=E5=8F=AA=E9=92=89=20f=5Fmax=20=E4=B8=8D=E5=8A=A8=20c?=
  =?UTF-8?q?aps=EF=BC=8C=E7=94=A8=E4=BA=8E=E9=9A=94=E7=A6=BB=E6=97=B6?=

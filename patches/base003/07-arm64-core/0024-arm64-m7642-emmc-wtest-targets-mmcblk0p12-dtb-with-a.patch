@@ -1,0 +1,29 @@
+From 74c3a03b1496b4b7a24bcfef57c91eb282d5f5c4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:19 +0800
+Subject: [PATCH] arm64: m7642: emmc wtest targets mmcblk0p12 (dtb) with an
+ in-partition offset
+
+Writing a whole-disk offset through the p7 device gave -ENOSPC (the offset is
+past that 32 MiB device).  Open the dtb partition itself and write 64 KiB into
+it: the real DTB is ~23 KiB, so this area is blank and restorable from
+backups/dtb.img.
+---
+ arch/arm64/kernel/m7642-emmc-wtest.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/kernel/m7642-emmc-wtest.c b/arch/arm64/kernel/m7642-emmc-wtest.c
+index 0fafef163..21a089890 100644
+--- a/arch/arm64/kernel/m7642-emmc-wtest.c
++++ b/arch/arm64/kernel/m7642-emmc-wtest.c
+@@ -40,8 +40,8 @@
+ 
+ #define WTEST_PA	0x23090000UL
+ #define WTEST_SIZE	0x1000UL
+-#define WTEST_BLOCK	(264832UL + 128UL)	/* dtb partition + 64 KiB */
+-#define WTEST_DEV	MKDEV(179, 7)			/* mmcblk0p7 = recovery */
++#define WTEST_BLOCK	128UL			/* 64 KiB into the dtb partition */
++#define WTEST_DEV	MKDEV(179, 12)			/* mmcblk0p12 = dtb, 1 MiB */
+ 
+ static int __init m7642_emmc_wtest(void)
+ {

@@ -1,0 +1,26 @@
+From e2b3af632fc7b70f7273ecd0b3d2e3448af2456b Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:29 +0800
+Subject: [PATCH] mt76: stop flooding the log with the per-queue rx counter
+
+---
+ drivers/net/wireless/mediatek/mt76/usb.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index 86271c201..0e5d2d7dd 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -635,8 +635,10 @@ static void mt76u_complete_rx(struct urb *urb)
+ 			main_cnt++;
+ 		else
+ 			mcu_cnt++;
+-		if (!(main_cnt % 64) || !(mcu_cnt % 8))
+-			pr_info("mstar: rxq bytes main=%u mcu=%u\n", main_cnt, mcu_cnt);
++		/* Only report the first few: this print flooded the log and pushed the
++		 * messages that matter out of the capture window. */
++		if ((main_cnt == 1 || mcu_cnt == 1) && main_cnt + mcu_cnt < 4)
++			pr_info("mstar: rxq main=%u mcu=%u\n", main_cnt, mcu_cnt);
+ 	}
+ 
+ 	switch (urb->status) {

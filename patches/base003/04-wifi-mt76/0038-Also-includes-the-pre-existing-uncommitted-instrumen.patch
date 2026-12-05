@@ -1,0 +1,60 @@
+From aafb1513fd2cf02cfdd994c8208aaab63e98314a Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:31 +0800
+Subject: [PATCH] (Also includes the pre-existing, uncommitted instrumentation
+ in drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c -- the wired-ethernet
+ bring-up prints that every image since net75 has been built with.  No
+ behaviour change from this session; it is committed here only so that "git
+ status clean" can be used as the single-variable guarantee again.)
+
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/main.c   |  6 ++++++
+ drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h | 11 ++++++++++-
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index ea4bbc4d6..de26cd476 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -94,6 +94,12 @@ MODULE_PARM_DESC(no_qos, "m7642: clear sta->wme so mac80211 sends non-QoS data f
+  * while the GTK was installed at 127, so every broadcast/multicast frame would be
+  * encrypted with the pairwise key.  A broadcast ARP is exactly what
+  * tools/host/wifi-airtest.sh judges, so this is worth one A/B. */
++/* Vendor-consistent WTBL size on the non-offload path (see mt7615.h). */
++bool m7642_wtbl32;
++module_param_named(wtbl32, m7642_wtbl32, bool, 0644);
++MODULE_PARM_DESC(wtbl32, "m7642: report 32 WTBL entries on mt7663 (vendor: wlanIdx is 0..0x1f)");
++EXPORT_SYMBOL_GPL(m7642_wtbl32);   /* used by the mt7663-usb-sdio-common inline */
++
+ unsigned int m7642_bmc_fix;
+ module_param_named(bmc_fix, m7642_bmc_fix, uint, 0644);
+ MODULE_PARM_DESC(bmc_fix, "m7642: advertise WTBL size-1 as bmc_tx_wlan_idx (group-key index)");
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index c5e2b5d0d..dcc3347b0 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -355,6 +355,7 @@ extern bool m7642_skip_protection;
+ extern unsigned int m7642_fix_rate;
+ extern unsigned int m7642_tx_vendor;
+ extern unsigned int m7642_bmc_fix;
++extern bool m7642_wtbl32;
+ extern bool m7642_sta_stats;
+ extern bool m7642_no_qos;
+ extern bool m7642_wtbl_valid_bits;
+@@ -432,7 +433,15 @@ static inline bool mt7615_firmware_offload(struct mt7615_dev *dev)
+ 
+ static inline u16 mt7615_wtbl_size(struct mt7615_dev *dev)
+ {
+-	if (is_mt7663(&dev->mt76) && mt7615_firmware_offload(dev))
++	/* The vendor's own TX path rejects any wlan index above 0x1f:
++	 *   "(TX WARN) Unexpected WIDX[%u] BSS[%u] STA[%u], set WIDX to default value"
++	 * i.e. this chip has 32 WTBL entries.  Upstream only uses 32 on the offload
++	 * path, so on our (non-offload) path the BSS/vif entry lands at 127 and the
++	 * group key is installed there -- outside the table.  m7642_wtbl32=1 forces
++	 * the vendor's size on this path too (BSS entry becomes 31, STA entries come
++	 * from 0..13). */
++	if (is_mt7663(&dev->mt76) &&
++	    (mt7615_firmware_offload(dev) || m7642_wtbl32))
+ 		return MT7663_WTBL_SIZE;
+ 	else
+ 		return MT7615_WTBL_SIZE;

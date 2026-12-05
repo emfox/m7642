@@ -1,6 +1,6 @@
-From 0736de23f933a625a18dba88d1d7ee1067ad7b7f Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 18:47:33 +0800
+From b371c32723ba5cc5b7d059de1b159f14f82c5396 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:09 +0800
 Subject: [PATCH] net: mstar: mstar-emac main driver compiles on 7.3
 
 Port drifts fixed (4.9 -> 7.3):

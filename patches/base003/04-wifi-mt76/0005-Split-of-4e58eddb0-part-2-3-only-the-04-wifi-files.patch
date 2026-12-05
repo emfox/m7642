@@ -1,0 +1,41 @@
+From d391916d203f31ba1db6c0ec212cd3a7bd4ce6a6 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:22 +0800
+Subject: [PATCH] Split of 4e58eddb0 (part 2/3): only the 04-wifi files.
+
+Original subject: m7642: drop the A/B switches whose answer was 'no difference' -- match the vendor
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 1ac8ccdaf..8d32a4d89 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -753,14 +753,14 @@ mt7615_mcu_add_beacon_offload(struct mt7615_dev *dev,
+  * keep the failure visible in the log but do not abort -- with the switch off
+  * (m7642_no_skip_set_pm) the original behaviour comes back for comparison.
+  */
+-static bool m7642_skip_set_pm = true;
++static bool m7642_skip_set_pm;
+ 
+ static int __init m7642_skip_set_pm_setup(char *str)
+ {
+-	m7642_skip_set_pm = false;
++	m7642_skip_set_pm = true;
+ 	return 1;
+ }
+-early_param("m7642_no_skip_set_pm", m7642_skip_set_pm_setup);
++early_param("m7642_skip_set_pm", m7642_skip_set_pm_setup);
+ 
+ static int
+ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+@@ -768,7 +768,7 @@ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+ 	int ret = mt76_connac_mcu_set_pm(&dev->mt76, band, state);
+ 
+ 	if (ret == -ETIMEDOUT && m7642_skip_set_pm) {
+-		pr_warn("m7642: PM_STATE_CTRL (band %d state %d) timed out, continuing anyway (m7642_no_skip_set_pm disables this)\n",
++		pr_warn("m7642: PM_STATE_CTRL (band %d state %d) timed out, continuing anyway (m7642_skip_set_pm)\n",
+ 			band, state);
+ 		return 0;
+ 	}

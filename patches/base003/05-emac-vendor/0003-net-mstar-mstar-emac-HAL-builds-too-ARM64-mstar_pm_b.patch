@@ -1,6 +1,6 @@
-From 7672cc7024d23b51fa6091ebad0e79ee4fa24c08 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 18:49:14 +0800
+From 2d7d1e4175708e83e2bf33c2322bdf4528e95ed5 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:10 +0800
 Subject: [PATCH] net: mstar: mstar-emac HAL builds too; ARM64 mstar_pm_base +
  RIU ioremap
 

@@ -1,0 +1,39 @@
+From 5a153dfa204eb1148b3004761779cc1889cc6dbe Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:17 +0800
+Subject: [PATCH] arm64: m7642: beacon keeps a reset-surviving copy; has_tt
+ behind a switch
+
+m7642-logdump.c: the two channel pages only survive the panic trampoline, not a
+reset -- and they are the pages the beacon itself rewrites every second.  So the
+beacon now also keeps a compact copy (64-byte header, then the last 8 KiB of
+dmesg) at 0x23090000, the page that came back intact in both reset-survival
+runs, and cleans it out of the cache so a reset-based round can read it.
+
+ehci-mstar.c: the vendor sets hcd->has_tt = 1 on this host even though the port
+only ever carries a high-speed device, and it had never been A/B tested here.
+Flag-gated ("m7642_has_tt") so it costs nothing until someone wants it.
+---
+ drivers/usb/host/ehci-mstar.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/usb/host/ehci-mstar.c b/drivers/usb/host/ehci-mstar.c
+index 9ffb2560c..f6f1b0905 100644
+--- a/drivers/usb/host/ehci-mstar.c
++++ b/drivers/usb/host/ehci-mstar.c
+@@ -117,6 +117,15 @@ static const struct ehci_driver_overrides ehci_mstar_overrides __initconst = {
+ 	.extra_priv_size = sizeof(struct mstar_priv),
+ };
+ 
++static bool mstar_has_tt;
++
++static int __init mstar_has_tt_setup(char *str)
++{
++	mstar_has_tt = true;
++	return 0;
++}
++early_param("m7642_has_tt", mstar_has_tt_setup);
++
+ static int ehci_mstar_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;

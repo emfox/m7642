@@ -1,0 +1,183 @@
+From 1109eec4b06f7ef1affca12aa1ff18d3e00c6ce6 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:28 +0800
+Subject: [PATCH] mt76: bounded mcu-init wait, legacy scan probe, and a start()
+ entry trace
+
+The unbounded flush_work() made 'ifconfig up' hang forever; poll the state with a
+bound instead.  Also send the vendor's 1188-byte legacy CID 3 scan request (accepted
+by this firmware) in hw_scan, and trace start() to ramfs /trace.
+---
+ .../net/wireless/mediatek/mt76/mt7615/init.c  | 30 +++++++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 71 +++++++++++++++----
+ .../net/wireless/mediatek/mt76/mt7615/usb.c   |  2 +-
+ 3 files changed, 88 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index 7e2e7ca22..a4277a106 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -221,10 +221,36 @@ mt7615_check_offload_capability(struct mt7615_dev *dev)
+ 
+ bool mt7615_wait_for_mcu_init(struct mt7615_dev *dev)
+ {
+-	flush_work(&dev->mcu_work);
++	/* flush_work() waits forever if the MCU init work never finishes, which is what
++	 * made "ifconfig up" hang indefinitely.  Poll the state with a bound instead. */
++	{
++		int i;
++
++		for (i = 0; i < 300; i++) {
++			if (test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state))
++				break;
++			msleep(100);
++		}
++	}
+ 
+ 	pr_err("mstar: wait_for_mcu_init: running=%d\n",
+ 	       test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state));
++	{
++		struct file *f = filp_open("/trace",
++					   O_WRONLY | O_CREAT | O_APPEND, 0644);
++
++		if (!IS_ERR(f)) {
++			char b[96];
++			u32 misc = mt76_rr(dev, MT_CONN_ON_MISC);
++			int n = scnprintf(b, sizeof(b),
++					  "wait_mcu: running=%d misc=%#x fw_state=%u\n",
++					  test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state),
++					  misc, FIELD_GET(MT7663_TOP_MISC2_FW_STATE, misc));
++
++			kernel_write(f, b, n, &f->f_pos);
++			filp_close(f, NULL);
++		}
++	}
+ 	return test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
+ }
+ EXPORT_SYMBOL_GPL(mt7615_wait_for_mcu_init);
+@@ -354,7 +380,7 @@ void mt7615_init_work(struct mt7615_dev *dev)
+ 	{
+ 		u8 buf[16] = {0};
+ 		int r = mt76_mcu_send_msg(&dev->mt76, 3, buf, sizeof(buf), false);
+-		struct file *f = filp_open("/tmp/probe-trace",
++		struct file *f = filp_open("/trace",
+ 					   O_WRONLY | O_CREAT | O_APPEND, 0644);
+ 
+ 		if (!IS_ERR(f)) {
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index d6ed2e723..744b5c7ac 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -44,6 +44,26 @@ early_param("m7642_do_sku_en", m7642_skip_sku_en_setup);
+ module_param_named(m7642_do_sku_en, m7642_skip_sku_en, bool, 0644);
+ #endif
+ 
++/* The vendor scans with legacy CID 3 and an 1188-byte request whose channel table
++ * lives at 0xa0 (2 bytes per entry, 32 slots) with the count at 0xe0.  That form is
++ * accepted by this firmware; the UNI hw_scan_req is not. */
++static int m7642_mcu_scan_legacy(struct mt7615_dev *dev)
++{
++	u8 *buf = kzalloc(1188, GFP_KERNEL);
++	int i, ret;
++
++	if (!buf)
++		return -ENOMEM;
++
++	for (i = 0; i < 13; i++)
++		buf[0xa0 + i * 2] = i + 1;      /* 2.4 GHz channels 1..13 */
++	buf[0xe0] = 13;
++
++	ret = mt76_mcu_send_msg(&dev->mt76, 3, buf, 1188, false);
++	kfree(buf);
++	return ret;
++}
++
+ static int mt7615_start(struct ieee80211_hw *hw)
+ {
+ 	struct mt7615_dev *dev = mt7615_hw_dev(hw);
+@@ -53,25 +73,50 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	int ret;
+ 
+ 	pr_err("mstar: mt7615_start enter\n");
++	{
++		struct file *f = filp_open("/trace", O_WRONLY | O_CREAT | O_APPEND, 0644);
++
++		if (!IS_ERR(f)) {
++			kernel_write(f, "start called\n", 13, &f->f_pos);
++			filp_close(f, NULL);
++		}
++	}
++
+ 	if (!mt7615_wait_for_mcu_init(dev)) {
+ 		pr_err("mstar: mt7615_start: mcu init never completed\n");
+ 		return -EIO;
+ 	}
+ 	pr_err("mstar: mt7615_start: mcu_init ok\n");
+-
+-	/* Does this firmware accept the legacy scan command (CID 3) at all? */
++	/* First attempt at the vendor's scan request: legacy CID 3, 1188 bytes, with the
++	 * channel table at 0xa0 (2 bytes per entry, 32 slots) and the count at 0xe0. */
+ 	{
+-		static const u8 buf[16] = { 0 };
+-		int r = mt76_mcu_send_msg(&dev->mt76, 3, (void *)buf, sizeof(buf), false);
+-		struct file *f = filp_open("/tmp/probe-trace",
+-					   O_WRONLY | O_CREAT | O_APPEND, 0644);
++		u8 *buf = kzalloc(1188, GFP_KERNEL);
++		int r = -ENOMEM;
++
++		if (buf) {
++			int i;
++
++			for (i = 0; i < 13; i++) {
++				buf[0xa0 + i * 2] = i + 1;   /* channel 1..13 */
++				buf[0xa0 + i * 2 + 1] = 0;
++			}
++			buf[0xe0] = 13;
++			r = mt76_mcu_send_msg(&dev->mt76, 3, buf, 1188, false);
++			kfree(buf);
++		}
++		{
++			struct file *f = filp_open("/trace",
++						   O_WRONLY | O_CREAT | O_APPEND, 0644);
++
++			if (!IS_ERR(f)) {
++				char b[64];
++				int n = scnprintf(b, sizeof(b), "legacy scan 1188B -> %d\n", r);
++
++				kernel_write(f, b, n, &f->f_pos);
++				filp_close(f, NULL);
++			}
+ 
+-		if (!IS_ERR(f)) {
+-			char b[64];
+-			int n = scnprintf(b, sizeof(b), "legacy scan(cid3) -> %d\n", r);
+ 
+-			kernel_write(f, b, n, &f->f_pos);
+-			filp_close(f, NULL);
+ 		}
+ 	}
+ 
+@@ -1192,7 +1237,9 @@ mt7615_hw_scan(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 		return 1;
+ 
+ 	mt7615_mutex_acquire(dev);
+-	err = mt76_connac_mcu_hw_scan(mphy, vif, req);
++	err = m7642_mcu_scan_legacy(dev);
++	if (err)
++		err = mt76_connac_mcu_hw_scan(mphy, vif, req);
+ 	mt7615_mutex_release(dev);
+ 
+ 	return err;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+index 94cd93ce0..b18755089 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb.c
+@@ -127,7 +127,7 @@ static void m7642_trace(const char *fmt, ...)
+ 	va_end(ap);
+ 	if (n <= 0)
+ 		return;
+-	f = filp_open("/tmp/probe-trace", O_WRONLY | O_CREAT | O_APPEND, 0644);
++	f = filp_open("/trace", O_WRONLY | O_CREAT | O_APPEND, 0644);
+ 	if (IS_ERR(f))
+ 		return;
+ 	kernel_write(f, buf, n, &f->f_pos);

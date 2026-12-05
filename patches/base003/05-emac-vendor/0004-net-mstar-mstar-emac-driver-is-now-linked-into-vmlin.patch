@@ -1,6 +1,6 @@
-From 661d7c8a78ed2ce7fa0109e57de70c71d6b860ca Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 18:55:30 +0800
+From 5bbf9517aad14fe848638a6f7b11b1383c3c387a Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:10 +0800
 Subject: [PATCH] net: mstar: mstar-emac driver is now linked into vmlinux
 
 Build/fixups that made it work:

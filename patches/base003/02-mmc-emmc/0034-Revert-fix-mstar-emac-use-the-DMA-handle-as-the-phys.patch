@@ -1,0 +1,30 @@
+From dbe25e2432a27fd221c39ba752adeaebb1cce0b5 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:25 +0800
+Subject: [PATCH] Revert "fix(mstar-emac): use the DMA handle as the physical
+ address (identity on this bus)"
+
+This reverts commit 9b817c4bfed38c427703c9463070b64d2d9c4f25.
+---
+ drivers/mmc/host/mstar-mci/eMMC_platform.c | 8 --------
+ 1 file changed, 8 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_platform.c b/drivers/mmc/host/mstar-mci/eMMC_platform.c
+index 281117a79..bc98bea0a 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_platform.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_platform.c
+@@ -1739,14 +1739,6 @@ U32 eMMC_PlatformInit(void)
+      * (one run hung exactly that way).  EMMC_PLL+0x45 is left alone too.
+      */
+     pr_info("M7642 before: emmc_test=%#x\n", REG_FCIE_U16(reg_emmc_test));
+-    /*
+-     * Tried the vendor's exact 0x0035 here on 2026-11-29 and it broke the eMMC:
+-     * the next boot produced a 2307-line eMMC_FCIE_DumpDebugBus() trace and the
+-     * medium could not be written at all (net86).  The board evidently needs the
+-     * 1.8V bit set in place rather than the vendor's whole value, so keep the
+-     * bit-twiddle that has been booting reliably.
+-     */
+-    pr_info("M7642 before: emmc_test=%#x\n", REG_FCIE_U16(reg_emmc_test));
+     REG_FCIE_SETBIT(reg_emmc_test, BIT0);   /* 1.8V IO enable */
+     REG_FCIE_CLRBIT(reg_emmc_test, BIT6|BIT7);
+     pr_info("M7642 vendor static: emmc_test=%#x (was %#x)\n",

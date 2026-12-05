@@ -1,0 +1,42 @@
+From 05fd33ff6a3d82eed1e5262270e412954edf902c Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:39 +0800
+Subject: [PATCH] m7642: emac -- trace hook on MHal_EMAC_WritReg32
+
+The vendor driver is the only known-working reference for this MAC, so its
+ordered register writes are the ground truth the cadence port has been missing.
+Log them (400 cap, low offsets plus everything >= 0x100) and read them over ssh
+instead of going through the eMMC ring.
+
+Captured that way on 2026-12-05: the probe phase opens and closes the receiver
+before any ring exists, and the enable tail is CFG 0x803 -> CLRSTAT -> IDR ->
+IER 0x0200e437 -> CFG 0x803 -> CFG 0x843 -> RBQP -> CTL RE|TE.
+---
+ drivers/net/ethernet/mstar/emac/mhal_emac_v3.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+index 214b5b82d..70b03c101 100644
+--- a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+@@ -153,8 +153,20 @@ u32 MHal_EMAC_ReadReg32( u32 xoffset )
+     #endif
+ }
+ 
++/*
++ * m7642 trace: the vendor driver is the only known-working reference for this
++ * MAC, and its register sequence is what the cadence port is missing.  Log the
++ * ordered writes to dmesg (readable over ssh, no eMMC needed): low offsets plus
++ * everything from 0x100 up, capped so a packet burst cannot flood it.
++ */
++static int m7642_wtrace_left = 400;
++
+ void MHal_EMAC_WritReg32( u32 xoffset, u32 xval )
+ {
++    if (m7642_wtrace_left > 0 && (xoffset < 0x40 || xoffset >= 0x100)) {
++        m7642_wtrace_left--;
++        pr_info("m7642w: %03x=%08x\n", xoffset, xval);
++    }
+     #ifdef XIU32_MODE
+         MHal_EMAC_WritReg32_XIU32(xoffset,xval);
+     #else

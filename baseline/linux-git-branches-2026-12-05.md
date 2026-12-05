@@ -4,10 +4,13 @@
 > 所以它里面的东西**只有本机一份**。这份记录就是为了让"删掉的分支曾经指向哪个 commit"
 > 在仓外也有一份 ✓
 
+> ⚠️ `linux-git` 的历史在 2026-12-05 16:1x **被拆分过**（每个提交只动一个子系统），
+> 所以本文里早些时候写下的 commit 哈希已不是原值；原历史保留在 tag `presplit-2026-12-05` ✓
+
 ## 清理后
 
 ```
-HEAD = 5g-attempts @ 870af9bb9   （工作区干净，stash 1 条）
+HEAD = 5g-attempts @ `6d8520bcc`   （工作区干净，stash 1 条）
 ```
 
 只有一条分支了。`5g-attempts` 之上 200 条提交，起点 `988117cc1`（Linux 7.3.5）。
@@ -45,6 +48,6 @@ stash@{0}  WIP on m7642-macb-spike: 00d92fbcf
 
 * `base003` 的 **198 条补丁 = HEAD~2**（最后一条是 `0198 … bblog: drop the 't: ' dmesg mirror`，
   = `f91628b65`）。此后新增的两条是诊断/WIP：
-  `dccd766c9`（厂方 `WritReg32` trace 钩子）、`870af9bb9`（照抄厂方使能尾部，仍死）。
+  ``05fd33ff6``（厂方 `WritReg32` trace 钩子）、``6d8520bcc``（照抄厂方使能尾部，仍死）。
   ⟹ **复现 base003 得到的就是当时上机验过的状态** ✓
 * 建议：给 `linux-git` 加一个自己的 fork 远端，把 `5g-attempts` 推上去；否则它始终只有本机一份 ⚠️

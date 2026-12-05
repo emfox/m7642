@@ -1,5 +1,8 @@
 # macb for m7642 —— 工作补丁集（WIP，2026-12-05）
 
+> ⚠️ `linux-git` 的历史在 2026-12-05 16:1x **被拆分过**（每个提交只动一个子系统），
+> 所以本文里早些时候写下的 commit 哈希已不是原值；原历史保留在 tag `presplit-2026-12-05` ✓
+
 ## 这两个 patch 是什么
 
 从 `linux-git` 的 **HEAD（干净的主线 7.3.5）** 导出的**完整改动集** ✓：
@@ -9,12 +12,13 @@
 | `macb-m7642.patch` | 1013 | `macb_main.c` +714、`macb.h` +22、厂方 `mhal_emac_v3.c` +19、`mdrv_emac_v3.c` +9 |
 | `macb-m7642-dts.patch` | 43 | DT：`reg` 属性 + `fixed-link` + `phy-mode` |
 
-**这两个 patch 从哪来**：`linux-git` 分支 `5g-attempts` 上的三个提交 ✓
-`8ef32ce7b`（WIP checkpoint）+ `dccd766c9`（厂方 `WritReg32` 的 trace 钩子）+
-`870af9bb9`（照抄厂方使能尾部，仍死）—— 合起来导成 `macb-m7642.patch` ✓
-**修好之后 squash 成一条正式提交** ✓
+**这两个 patch 从哪来**：`linux-git` 分支 `5g-attempts` 上的五条提交 ✓
+`4c0f2edb3`（emac 侧 glue）+ `272a60b8e`（macb 侧）+ `b9b53139e`（DTS）—— 原 `8ef32ce7b` 在
+2026-12-05 16:1x 历史拆分后的三段；另有 `05fd33ff6`（厂方 trace 钩子）与 `6d8520bcc`
+（照抄厂方使能尾部，仍死）✓ 合起来从 `4c0f2edb3^..6d8520bcc` 导成 `macb-m7642.patch` ✓
+**修好之后 squash 成一条正式提交** ✓（原历史在 tag `presplit-2026-12-05`）
 
-**应用方式**（在 `linux-git` 里，或者直接 `git cherry-pick 8ef32ce7b`）：
+**应用方式**（在 `linux-git` 里，或者直接 `git cherry-pick 4c0f2edb3^..6d8520bcc`）：
 ```sh
 git apply baseline/macb-wip/macb-m7642.patch
 git apply baseline/macb-wip/macb-m7642-dts.patch

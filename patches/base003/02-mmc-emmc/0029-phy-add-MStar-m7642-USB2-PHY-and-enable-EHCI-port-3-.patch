@@ -1,0 +1,32 @@
+From eff0603c853d997a07f198584e650bc769faa3ed Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:13 +0800
+Subject: [PATCH] phy: add MStar m7642 USB2 PHY, and enable EHCI port 3 in the
+ board DTS
+
+The SoC dtsi already described all four EHCI ports and the USB2 PHYs, and
+mainline ehci-platform already implements this SoC 16-bit register layout
+behind the split-registers property, so the only missing piece was the PHY
+power-on sequence the vendor does in its own EHCI glue.  Add a PHY driver for
+that: the sequence and the ECO switch table are copied verbatim from the
+vendor tree, with only the struct type and printk adapted.  Board DTS enables
+usb_phy3 and ehci3, the port the MT7663 is wired to.
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index fdecc225a..cb42d92b3 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -3160,7 +3160,9 @@ static int m7642_paniclog_init(void)
+ 
+ static const struct mmc_host_ops sg_mstar_mci_ops =
+ {
+-#if IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH)
++#if IS_ENABLED(CONFIG_M7642_DISABLE_CACHE)
++    .init_card      = mstar_mci_no_card_cache,
++#elif IS_ENABLED(CONFIG_M7642_NO_HS_SWITCH)
+     .init_card      = mstar_mci_init_card,
+ #endif
+     #if defined(ENABLE_EMMC_ASYNC_IO) && ENABLE_EMMC_ASYNC_IO

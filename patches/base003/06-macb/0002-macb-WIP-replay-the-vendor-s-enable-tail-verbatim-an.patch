@@ -1,6 +1,6 @@
-From 870af9bb94ac8185013505feb9b0abc46aae3fa0 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 5 Dec 2026 15:48:44 +0800
+From 6d8520bccf1535e0d1c55e67720c6c48b1559df4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:40 +0800
 Subject: [PATCH] macb: WIP -- replay the vendor's enable tail verbatim, and it
  still dies
 

@@ -1,0 +1,202 @@
+From bd1a276fd569beb24be91e104077bc016044afca Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:39 +0800
+Subject: [PATCH] arm64: m7642 -- bblog: take the printk path directly, and
+ only the narrative
+
+Three fixes from reading the code before flashing it:
+
+  * kmsg_dump_desc() walks every registered dumper, pstore's included.  Calling
+    it every 5 s would rewrite the ramoops record zone continuously and destroy
+    a real panic record -- the one channel that survives a crash.  Call our own
+    copy step instead, and do not register a dumper at all.
+  * the text class ('T') carries whole dmesg lines (WiFi firmware download), and
+    it filled the queue so completely that boot 649's ring held nothing but
+    'mt76 fwdl ...'.  /init now tags the mirror with S/R/T and this side drops T.
+  * bb_open() did an access() per record in kmsg-only mode; cached.
+
+Queue 32 -> 64.  Copy step still does no I/O: the ring write sleeps and nothing
+may sleep there.
+---
+ arch/arm64/kernel/m7642-bblog.c | 127 ++++++++++++++++++++++----------
+ 1 file changed, 88 insertions(+), 39 deletions(-)
+
+diff --git a/arch/arm64/kernel/m7642-bblog.c b/arch/arm64/kernel/m7642-bblog.c
+index 4edd1097e..555c04be1 100644
+--- a/arch/arm64/kernel/m7642-bblog.c
++++ b/arch/arm64/kernel/m7642-bblog.c
+@@ -192,57 +192,97 @@ static int __init bb_period_setup(char *str)
+ early_param("m7642_bblog", bb_period_setup);
+ 
+ /*
+- * The userspace logger mirrors every record it writes to /dev/kmsg ("m7642:
+- * bb[boot/next]: ..."), so /init's whole narrative is already in dmesg -- it is
+- * only the *medium* side that fails.  Dump the tail of dmesg into the eMMC ring
+- * at the same 60 s snapshot, and /init becomes readable again without needing
+- * its own block device writer to work.
++ * Userspace sends, the kernel writes the medium.
+  *
+- * CONFIG_PRINTK-only and called from the beacon workqueue, so no panic context:
+- * each record is 512 B plus an fsync, hence the modest tail.
++ * The block device has one writer: this one.  /init keeps mirroring every
++ * record to /dev/kmsg ("m7642: bb[boot/next]: ...") -- which it already did --
++ * and stops touching mmcblk0p12 itself (/etc/m7642-kmsg-only).  That removes
++ * the two-writers-one-partition problem and, more importantly, makes the kernel
++ * channel work even when the userspace block writes silently fail, which is
++ * exactly the state since boot 588: the records were in dmesg all along, only
++ * the medium copy was missing.
++ *
++ * The split here is not cosmetic.  The ring write sleeps
++ * (kernel_write -> blkdev_write_iter -> iomap -> __block_write_begin_int waits
++ * on a buffer bit), and it already produced
++ * "BUG: scheduling while atomic: kworker/1:1 ... Workqueue: events bb_tick".
++ * So the copy step only moves matching lines into a RAM ring and touches no
++ * lock; the flush to the medium happens right after, in the same workqueue but
++ * outside any RCU/lock section.
++ *
++ * The iterator is static and never rewound, so each pass continues where the
++ * last one stopped: incremental, no duplicates.
+  */
+-#define BB_TAIL_N	30
+-#define BB_TAIL_LEN	192
+-static char bb_tail[BB_TAIL_N][BB_TAIL_LEN];
+-
+-static void bb_dump_kmsg_tail(void)
++#define BB_KQ_N		64
++#define BB_KQ_LEN	200
++static char bb_kq[BB_KQ_N][BB_KQ_LEN];
++static unsigned int bb_kq_head, bb_kq_tail;
++static struct kmsg_dump_iter bb_iter;
++
++static void bb_dumper_dump(struct kmsg_dumper *dumper,
++			   struct kmsg_dump_detail *detail)
+ {
+-	struct kmsg_dump_iter it = { };
++	char line[BB_KQ_LEN];
+ 	size_t len;
+-	char line[BB_TAIL_LEN];
+-	int n = 0;
+-
+-	if (!IS_ENABLED(CONFIG_PRINTK))
+-		return;
++	int guard = 4096;
+ 
+-	kmsg_dump_rewind(&it);
+-	while (n < 20000 &&
+-	       kmsg_dump_get_line(&it, false, line, sizeof(line), &len)) {
++	/* Copy only: no lock, no I/O, no sleeping -- see bb_drain_kmsg(). */
++	while (guard-- > 0 &&
++	       kmsg_dump_get_line(&bb_iter, false, line, sizeof(line), &len)) {
++		unsigned int next = (bb_kq_head + 1) % BB_KQ_N;
+ 		int l = (int)len;
+ 
+-		while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r'))
+-			line[--l] = 0;
+-		if (l == 0)
++		if (!l)
+ 			continue;
+ 		/*
+-		 * Stack frames are indented (" show_stack+0x14/0x1c") and a single
+-		 * warning can fill the whole tail with them; /init's own lines are
+-		 * flush left, so drop the indented ones and keep the narrative.
++		 * Only what the userspace logger tagged.  Substring, not prefix:
++		 * kmsg_dump_get_line() still prepends the printk timestamp
++		 * ("[   72.635981] m7642: bb[..]: ..."), which is also what made the
++		 * first attempt copy nothing at all.
+ 		 */
+-		if (line[0] == ' ' || line[0] == '\t')
++		{
++			char *p = strstr(line, "m7642: bb[");
++
++			if (!p)
++				continue;
++			/*
++			 * /init tags the mirror with the record class: "]S: " step,
++			 * "]R: " result, "]T: " text.  The text class carries whole
++			 * dmesg lines (WiFi firmware download and friends) and would
++			 * otherwise push the narrative out of this ring within seconds.
++			 */
++			p = strchr(p, ']');
++			if (!p || p[1] == 'T')
++				continue;
++		}
++		while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r'))
++			line[--l] = 0;
++		if (l == 0)
+ 			continue;
+-		snprintf(bb_tail[n % BB_TAIL_N], BB_TAIL_LEN, "%s", line);
+-		n++;
++		if (next == bb_kq_tail)
++			continue;		/* ring full: drop, keep draining */
++		snprintf(bb_kq[bb_kq_head], BB_KQ_LEN, "%s", line);
++		bb_kq_head = next;
+ 	}
++}
+ 
+-	{
+-		int i;
+-		int start = (n > BB_TAIL_N) ? n - BB_TAIL_N : 0;
++/* Normal context: safe to write the medium. */
++static void bb_drain_kmsg(void)
++{
++	if (!IS_ENABLED(CONFIG_PRINTK))
++		return;
+ 
+-		m7642_bb_log("kmsg tail: %d lines seen, dumping last %d",
+-			     n, n - start);
+-		for (i = start; i < n; i++)
+-			m7642_bb_log("kmsg: %s", bb_tail[i % BB_TAIL_N]);
++	/*
++	 * NOT kmsg_dump_desc(): that walks every registered dumper, and pstore's
++	 * is one of them -- calling it every 5 s would rewrite the ramoops record
++	 * zone continuously and destroy a real panic record.  Only our own copy
++	 * step runs here, in plain workqueue context.
++	 */
++	bb_dumper_dump(NULL, NULL);
++
++	while (bb_kq_tail != bb_kq_head) {
++		m7642_bb_log("ini: %s", bb_kq[bb_kq_tail]);
++		bb_kq_tail = (bb_kq_tail + 1) % BB_KQ_N;
+ 	}
+ }
+ 
+@@ -266,6 +306,9 @@ static void bb_tick(struct work_struct *w)
+ {
+ 	struct task_struct *p;
+ 
++	/* Stream whatever /init logged since the last pass; every 5 s by default. */
++	bb_drain_kmsg();
++
+ 	m7642_bb_log("tick %u ms: %u/%u", jiffies_to_msecs(jiffies),
+ 		     bb_boot, bb_next);
+ 
+@@ -289,8 +332,6 @@ static void bb_tick(struct work_struct *w)
+ 		 * driver is not the thing to look at.  The userspace logger has been
+ 		 * silent since boot 588, so this is the only channel left.
+ 		 */
+-		bb_dump_kmsg_tail();
+-
+ 		{
+ 			struct net_device *nd = dev_get_by_name(&init_net, "eth0");
+ 
+@@ -319,12 +360,20 @@ static void bb_tick(struct work_struct *w)
+ static int __init m7642_bblog_init(void)
+ {
+ 	int tries;
++	int kmret;
+ 	struct bb_khdr h;
+ 	loff_t pos;
+ 
+ 	if (!strstr(saved_command_line, "m7642_bblog"))
+ 		return 0;
+ 
++	/*
++	 * Nothing to register: the copy step is called directly from the tick (see
++	 * bb_drain_kmsg for why kmsg_dump_desc() must not be used).  /init logs from
++	 * ~0.7 s and its lines simply wait in the printk ring for the first pass.
++	 */
++	(void)kmret;
++
+ 	mutex_lock(&bb_lock);
+ 	tries = bb_open_wait(125);		/* up to 25 s */
+ 	if (tries < 0) {

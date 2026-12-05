@@ -1,0 +1,38 @@
+From 13a3ef8028cfe8059ed8a09633ee9409f9833266 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:22 +0800
+Subject: [PATCH] mt76: print the efuse read result, and freeze the wifi28
+ bootargs
+
+wifi28 (eeprom download re-enabled on top of the two protocol fixes) puts 'up'
+back to 'errno 110': the 1540-byte eeprom download is what breaks the commands
+that follow, so skipping it is not optional with this firmware.
+
+The same run answers why: 'eeprom head ... check_ret=-22 flash=0' -- the efuse
+read through MT_EFUSE_CTRL returns something mt7615_check_eeprom() rejects, so the
+eeprom we would hand the firmware is not the real calibration.  Next step is to
+populate dev->mt76.eeprom.data from the vendor's EEPROM_MT7663.bin (already in
+the initramfs) instead of trusting that read.
+
+Bootargs frozen as built: m7642_skip_set_pm + m7642_do_set_eeprom (the eeprom
+download is on in this image on purpose).
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c b/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
+index d6828e1cd..5e91a6e6c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
+@@ -347,6 +347,11 @@ int mt7615_eeprom_init(struct mt7615_dev *dev, u32 addr)
+ 		mt7615_cal_free_data(dev);
+ 	}
+ 
++	/* m7642: what did the efuse read actually produce?  All-0xff means the
++	 * register path failed and everything downstream is using defaults. */
++	pr_info("m7642: eeprom head %*phN check_ret=%d flash=%d\n",
++		16, dev->mt76.eeprom.data, ret, dev->flash_eeprom);
++
+ 	mt7615_eeprom_parse_hw_cap(dev);
+ 	memcpy(dev->mphy.macaddr, dev->mt76.eeprom.data + MT_EE_MAC_ADDR,
+ 	       ETH_ALEN);

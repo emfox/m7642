@@ -1,0 +1,22 @@
+From 4f3ee04a09ea90849b2de2fd09f8c721d5f00ddd Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:20 +0800
+Subject: [PATCH] Split of c2ab6109c (part 4/5): only the 07-arm64 files.
+
+Original subject: arm64: m7642: freeze the bring-up tree state the 11-28 rounds were built from
+---
+ arch/arm64/kernel/Makefile | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index aa2811c92..277b30e8f 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -94,6 +94,7 @@ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-xiu.o
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-wdt.o
+ obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
+ obj-$(CONFIG_ARCH_MSTAR)	+= m7642-emmc-wtest.o
++obj-$(CONFIG_ARCH_MSTAR)	+= m7642-bblog.o
+ 
+ # m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
+ # the kernel is linked -- build with "make dtbs Image".  A kbuild dependency was

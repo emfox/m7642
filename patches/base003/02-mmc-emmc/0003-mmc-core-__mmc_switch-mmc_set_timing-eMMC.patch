@@ -1,6 +1,6 @@
-From 645b983763ddb24ee8571dd798dc96258b2ee5c3 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 11:41:45 +0800
+From 6a1d95e6c60755e3604cd89542df4cb4824d4701 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:06 +0800
 Subject: [PATCH] =?UTF-8?q?mmc:=20core:=20=E4=B8=B4=E6=97=B6=E5=9F=8B?=
  =?UTF-8?q?=E7=82=B9=EF=BC=88=5F=5Fmmc=5Fswitch=20=E6=88=90=E5=8A=9F?=
  =?UTF-8?q?=E8=B7=AF=E5=BE=84=20/=20mmc=5Fset=5Ftiming=EF=BC=89=EF=BC=8C?=

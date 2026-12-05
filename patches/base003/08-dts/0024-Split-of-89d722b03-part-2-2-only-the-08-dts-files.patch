@@ -1,0 +1,23 @@
+From 0605977721c261322fd4f10f1e6b6338e4c01415 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:19 +0800
+Subject: [PATCH] Split of 89d722b03 (part 2/2): only the 08-dts files.
+
+Original subject: arm64: m7642: read-size ladder with progress recorded on the medium
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index d8b651f20..ac2b90d36 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 m7642_emmc_wtest panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*

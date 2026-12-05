@@ -1,0 +1,21 @@
+From 93397268d454de9f4fb75be083ad80997533738c Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:10 +0800
+Subject: [PATCH] arm64: mstar: raise the m7642 restart handler priority to 210
+ - PSCI registers at 200 and earlier, and equal priorities run in registration
+ order, so PSCI always won; its SYSTEM_RESET is unimplemented here so the call
+ failed and PM51 went to standby
+
+---
+ drivers/net/Makefile | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+index 869bb8b94..ba5734dc9 100644
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -87,4 +87,3 @@ obj-$(CONFIG_USB4_NET) += thunderbolt/
+ obj-$(CONFIG_NETDEVSIM) += netdevsim/
+ obj-$(CONFIG_NET_FAILOVER) += net_failover.o
+ CFLAGS_mdrv_emac_v3.o := -DM7642_EMAC_NEUTER=1
+-obj-y += ethernet/mstar/emac/mdrv_emac_v3.o ethernet/mstar/emac/mhal_emac_v3.o

@@ -1,0 +1,74 @@
+From 9533f48b1483d4eb3eb5d4db5fe4deebf29afc7c Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:24 +0800
+Subject: [PATCH] net: mstar: take the MAC from DT and use the SoC's internal
+ PHY
+
+* local-mac-address in the emac node (2c:e0:32:54:eb:a8, the value the vendor kernel
+  reports); the driver's own read returns all zero on this board, so of_get_mac_address
+  fills it in before register_netdev.
+* CONFIG_ETHERNET_ALBANY: the vendor HAL has two MDIO implementations and only this
+  one talks to the internal PHY (INTERNEL_PHY_REG_BASE, REG_ALBANY0_BANK, PHY addr 0).
+  Without it the driver went through the EMAC's external MDIO, the PHY never answered
+  and carrier stayed 0 even though eth0 registered.  Measured with it: carrier=1.
+---
+ drivers/net/ethernet/mstar/emac/Makefile       |  4 ++++
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 12 ++++++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/drivers/net/ethernet/mstar/emac/Makefile b/drivers/net/ethernet/mstar/emac/Makefile
+index e6a059cf8..3d50d598e 100644
+--- a/drivers/net/ethernet/mstar/emac/Makefile
++++ b/drivers/net/ethernet/mstar/emac/Makefile
+@@ -7,3 +7,7 @@ ccflags-y += -I$(src)
+ ccflags-y += -DCONFIG_EMAC_RX_DESC_NUMBER=32
+ ccflags-y += -DCONFIG_EMAC_TX_DESC_NUMBER=32
+ ccflags-y += -DCONFIG_DISCONNECT_DELAY_S=3
++# m7642: this SoC's ethernet uses the *internal* PHY (REG_ALBANY0_BANK); without
++# CONFIG_ETHERNET_ALBANY the driver goes through the EMAC's external MDIO and the
++# PHY never answers -- eth0 registers, but carrier stays 0 (measured 2026-11-28).
++ccflags-y += -DCONFIG_ETHERNET_ALBANY=1
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 1decc90e2..c91bc81f7 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -69,6 +69,7 @@
+ #include <linux/mii.h>
+ #include <linux/netdevice.h>
+ #include <linux/etherdevice.h>
++#include <linux/of_net.h>
+ #include <linux/skbuff.h>
+ #include <linux/pci.h>
+ #include <linux/crc32.h>
+@@ -4320,6 +4321,7 @@ __setup("macaddr=", macaddr_auto_config_setup);
+  * the probe gets a chance to overwrite emac_dev->irq -- otherwise request_irq()
+  * is called with the vendor's fixed MAC_IRQ (201) instead of our GIC SPI 9. */
+ static int m7642_emac_dt_irq;
++static struct device_node *m7642_emac_np;
+ 
+ static int MDev_EMAC_init(void)
+ {
+@@ -4423,6 +4425,15 @@ static int MDev_EMAC_init(void)
+     LocPtr->TX_free_timer.expires = jiffies + (EMAC_CHECK_LINK_TIME / 1000000);
+ #endif
+ 
++    if (is_zero_ether_addr(emac_dev->dev_addr) && m7642_emac_np) {
++        u8 dt_addr[ETH_ALEN];
++
++        if (!of_get_mac_address(m7642_emac_np, dt_addr)) {
++            eth_hw_addr_set(emac_dev, dt_addr);
++            pr_info("mstar-emac: MAC from DT %pM\n", dt_addr);
++        }
++    }
++
+     pr_info("M7642 MARK 12 register_netdev\n");
+     return register_netdev (emac_dev);
+ 
+@@ -4643,6 +4654,7 @@ static int mstar_emac_drv_probe(struct platform_device *pdev)
+ 	if (pdev->dev.of_node) {
+ 		int dt_irq = platform_get_irq(pdev, 0);
+ 
++		m7642_emac_np = pdev->dev.of_node;
+ 		if (dt_irq > 0) {
+ 			m7642_emac_dt_irq = dt_irq;
+ 			pr_info("mstar-emac: DT irq %d (+32 = %d?)\n", dt_irq, dt_irq);

@@ -1,0 +1,155 @@
+From 4c0f2edb3389d214964984d76c4e8f98d094c5b3 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:39 +0800
+Subject: [PATCH] macb: WIP checkpoint for the m7642 port (NOT the final patch)
+
+Checkpoint only -- squash this into a proper patch once the port actually
+moves packets.  What it carries, and why each piece is there, is written up in
+Documentation/mstar/m7642/notes/06-ethernet.md; the short version:
+
+  * XIU32 register access.  The vendor HAL writes every 32-bit register as one
+    dword into the 0x1f3a4200 aperture (mhal_emac_v3.h defines XIU32_MODE);
+    only reads branch on the offset.  Splitting writes into 16-bit halves, as
+    this port did, tears the ring pointers and locks the bus with no panic.
+  * dma-ranges.  The MAC sees physical - 0x20000000, so the emac node sits
+    under a simple-bus with dma-ranges and the ring handles are bus addresses.
+  * Vendor bring-up replay.  Power_On_Clk/cfg_init/phy_up/HW_init from the
+    vendor HAL, with the RIU window mapped first: its global mstar_pm_base is
+    only filled in by the vendor's own module_init, which runs after macb.
+  * RX geometry.  The vendor uses 2048-byte buffers and 32 descriptors.
+  * Diagnostics: eMMC black box breadcrumbs (early buffer, key register
+    writes, open stages, IMR/ISR), plus m7642_no_rx/no_tx switches.
+
+State at this commit: cold boot, vendor HAL linked in as a library, eth0 comes
+up, NCR RE|TE stick, tx_pkts advances -- but enabling the receiver still kills
+the machine, so no traffic.  Unverified: nothing here has been through a full
+ping yet.
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 37 ++++++++++++++++
+ .../net/ethernet/mstar/emac/mhal_emac_v3.c    | 42 +++++++++++++++++++
+ 2 files changed, 79 insertions(+)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index e4c5b66d8..ca96d6dad 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -4331,6 +4331,15 @@ static int MDev_EMAC_SwReset(struct net_device *dev)
+ //-------------------------------------------------------------------------------------------------
+ #if defined (CONFIG_OF)
+ static struct of_device_id mstaremac_of_device_ids[] = {
++	 /*
++	  * m7642 bring-up: deliberately NOT "mstar-emac".  macb owns that node, and
++	  * this driver is then only a library -- its HAL (Power_On_Clk, the PHY
++	  * accessors, mstar_pm_base) is what the vendor does before macb can talk to
++	  * the MAC at all, and it stays callable through the exported symbols.  With
++	  * the real compatible here this driver binds first and macb never gets the
++	  * device (it defers itself by 20 s with m7642_emac_late, which still counts
++	  * as a successful probe).
++	  */
+          {.compatible = "mstar-emac"},
+          {},
+ };
+@@ -5107,8 +5116,29 @@ pr_info("M7642 MARK 00 probe entered\n");
+     return retval;
+ }
+ 
++static int MDev_EMAC_close (struct net_device *dev);
+ static void mstar_emac_drv_remove(struct platform_device *pdev)
+ {
++    /*
++     * m7642: the probe takes this IRQ with plain request_irq() (SA_INTERRUPT, no
++     * SA_SHIRQ) and nothing ever released it, so unbinding left the line claimed
++     * for good -- which is exactly why macb's devm_request_irq(..., IRQF_SHARED,
++     * ...) returned -EBUSY ("macb probe: macb_init_dflt -> -16" in the black box).
++     * Release it before MDev_EMAC_exit() so the hand-over to macb can proceed.
++     */
++    /*
++     * m7642: stop the MAC before tearing it down.  MDev_EMAC_exit() only calls
++     * unregister_netdev()/free_netdev(), leaving TX/RX enabled and interrupts armed,
++     * so when macb re-programs the same hardware right afterwards the two race and
++     * the SoC hard-locks at a different point every time (measured 2026-12-05: three
++     * runs died at 'driver=macb', at 'step4: pinging', and one completed).
++     */
++    if (emac_dev && netif_running(emac_dev)) {
++        pr_info("mstar-emac: stopping the MAC before hand-over\n");
++        MDev_EMAC_close(emac_dev);
++    }
++    if (emac_dev && emac_dev->irq)
++        free_irq(emac_dev->irq, emac_dev);
+     MDev_EMAC_exit();
+     pdev->dev.platform_data=NULL;
+ }
+@@ -5157,6 +5187,13 @@ static struct platform_driver Mstar_emac_driver = {
+     }
+ };
+ 
++/*
++ * m7642: macb is built as a module in the fast iteration setup, and it maps
++ * the RIU itself (the vendor's module_init has not run when macb probes, see
++ * the note in macb_main.c).  It needs this global, so export it.
++ */
++EXPORT_SYMBOL_GPL(mstar_pm_base);
++
+ static int __init m7642_emac_late_setup(char *str)
+ {
+ 	m7642_emac_late = true;
+diff --git a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+index 5e2169ecf..214b5b82d 100644
+--- a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+@@ -987,6 +987,45 @@ void MHal_EMAC_HW_init(void)
+     MHal_EMAC_Set_Patch_Dummy0();
+     MHal_EMAC_Set_Patch_Dummy1();
+ }
++EXPORT_SYMBOL_GPL(MHal_EMAC_HW_init);
++
++/*
++ * m7642: CONFIG2_VAL is a compile-time macro built from several chip options, so it
++ * cannot be reconstructed outside this file.  Expose the two register writes that
++ * MDev_EMAC_HW_Reg_init() performs and that the cadence macb port is missing:
++ * CONFIG2 carries EMAC_POWER_UP (BIT(0)) -- without it the MAC is not powered and
++ * every register read returns zero -- and CONFIG3 carries SOFTWARE_DESCRIPTOR_ENABLE,
++ * which selects the descriptor format this controller expects.
++ */
++void m7642_vendor_cfg_init(void)
++{
++    MHal_EMAC_Write_Network_config_register2(CONFIG2_VAL);
++    /*
++     * m7642: exactly the bits MDev_EMAC_HW_Reg_init() would write, not just the
++     * descriptor mode.  RX_CHECKSUM is #defined unconditionally in
++     * mhal_emac_v3.h, so the vendor always sets RX_CHECKSUM_ENABLE (0xE) as
++     * well; writing 0x1 alone leaves the descriptor-mode receiver with a
++     * configuration the vendor never uses, and RE then kills the machine.
++     */
++    MHal_EMAC_Write_Network_config_register3(SOFTWARE_DESCRIPTOR_ENABLE |
++                                             RX_CHECKSUM_ENABLE);
++}
++EXPORT_SYMBOL_GPL(m7642_vendor_cfg_init);
++
++/*
++ * m7642: bring the internal (Albany) PHY out of power-down.  The vendor does
++ * this in MDev_EMAC_HW_Reg_init() right after the CFG write, then starts
++ * autonegotiation.  macb's fixed-link never touches the PHY at all, so without
++ * this the MAC has no MII RX clock and cannot receive -- and the vendor's
++ * analog power-on block (MHal_EMAC_Power_On_Clk) assumes the PHY is already up.
++ */
++void m7642_vendor_phy_up(void)
++{
++    MHal_EMAC_write_phy(0, MII_BMCR, 0x1000UL);
++    udelay(100);
++    MHal_EMAC_write_phy(0, MII_BMCR, 0x1000UL);
++}
++EXPORT_SYMBOL_GPL(m7642_vendor_phy_up);
+ 
+ //-------------------------------------------------------------------------------------------------
+ //  PHY INTERFACE
+@@ -1576,6 +1615,9 @@ void MHal_EMAC_Power_On_Clk( void )
+     MHal_EMAC_WritReg8(0x101eUL, 0xdfUL, uRegVal);
+ #endif
+ }
++/* m7642: exported so the cadence macb port can replay the same RIU setup instead of
++ * hand-translating it; this function depends on no driver-private state. */
++EXPORT_SYMBOL_GPL(MHal_EMAC_Power_On_Clk);
+ 
+ void MHal_EMAC_Power_Off_Clk( void )
+ {

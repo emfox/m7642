@@ -5,6 +5,9 @@
 
 ---
 
+> ⚠️ `linux-git` 的历史在 2026-12-05 16:1x **被拆分过**（每个提交只动一个子系统），
+> 所以本文里早些时候写下的 commit 哈希已不是原值；原历史保留在 tag `presplit-2026-12-05` ✓
+
 ## 0. 一句话状态（2026-12-05 15:4x）
 
 **基线 = `base003`** ✓：Debian 13.8 以 **sysvinit** 起来、`/` **可读写**、eth0 `LOWER_UP`、
@@ -44,7 +47,7 @@
 
 ### 3.3 收敛之后
 
-* 把 macb 的 WIP（`linux-git` `8ef32ce7b`）squash 成正式提交 ✓（HANDOFF §10.1）
+* 把 macb 的 WIP（`linux-git` ``4c0f2edb3`+`272a60b8e`+`b9b53139e`（拆分后三段）`）squash 成正式提交 ✓（HANDOFF §10.1）
 * 再回头做 WiFi 5G / 显示 / HDMI
 
 ## 4. 已知的坑（别再踩）

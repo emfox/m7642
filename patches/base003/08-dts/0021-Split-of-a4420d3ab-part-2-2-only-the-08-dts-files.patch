@@ -1,0 +1,70 @@
+From 4bd5a6a5fee2c576f32e8ab6f3d9ee9c666145b2 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:17 +0800
+Subject: [PATCH] Split of a4420d3ab (part 2/2): only the 08-dts files.
+
+Original subject: arm64: m7642: XIU bus-timeout detector, and a late retry for the SMP mailbox
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 21 +++++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index cc00d9bb1..3da43b822 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -27,7 +27,7 @@ cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x0>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 
+@@ -35,7 +35,7 @@ cpu1: cpu@1 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x1>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 
+@@ -43,7 +43,7 @@ cpu2: cpu@2 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x2>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 
+@@ -51,7 +51,7 @@ cpu3: cpu@3 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x3>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 	};
+@@ -76,6 +76,19 @@ cpu3: cpu@3 {
+ 	 * arch/arm64/kernel/smp_mstar_spin_table.c for the mailbox variant.
+ 	 */
+ 
++	/*
++	 * XIU (bus) timeout detector.  Interrupt number and behaviour from the
++	 * vendor DT (xiu_timeout_int = <0 0x53 4>) and the vendor driver
++	 * drivers/mstar2/drv/xiu/mdrv_xiu.c; Android leaves it disabled.  Used
++	 * by arch/arm64/kernel/m7642-xiu.c to find out whether a stuck bus
++	 * transaction can be turned into something the kernel survives.
++	 */
++	xiu_timeout: xiu-timeout@1f200200 {
++		compatible = "mstar,m7642-xiu-timeout";
++		reg = <0x0 0x1f200200 0x0 0x100>;
++		interrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
++	};
++
+ 	gic: interrupt-controller@16001000 {
+ 		compatible = "arm,gic-400";
+ 		reg = <0x0 0x16001000 0x0 0x1000>,	/* GICD */

@@ -1,0 +1,43 @@
+From cc556b466e6e15917c9bcf397cc5ec85718b41b2 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:26 +0800
+Subject: [PATCH] Split of 773479188 (part 2/2): only the 08-dts files.
+
+Original subject: net: mstar: give the MAC a dma-ranges bus and use coherent memory
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 750dc04cf..eec84aa2d 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -192,6 +192,20 @@ usb_dma_pool: m7642-usb-dma@23400000 {
+ 	 * mstar_pm_base mapping), so only the IRQ needs to be described here.
+ 	 * SPI 9 = emac, SPI 105 = emac management (from the factory DTB).
+ 	 */
++	/*
++	 * The MAC has no view of the CPU physical address space: it addresses memory
++	 * as "physical - 0x20000000", which is exactly the vendor's MIU0_BUS_BASE.
++	 * Describing that as dma-ranges means dma_alloc_coherent() and dma_map_single()
++	 * hand back the addresses the MAC actually needs, instead of the driver
++	 * subtracting the offset by hand everywhere.
++	 */
++	emac_dma_window: emac-dma-window {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++
+ 	emac: ethernet@1f204000 {
+ 		compatible = "mstar-emac";
+ 		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+@@ -202,6 +216,7 @@ emac: ethernet@1f204000 {
+ 		local-mac-address = [2c e0 32 54 eb a8];
+ 		status = "okay";
+ 	};
++	};
+ 
+ };
+ 

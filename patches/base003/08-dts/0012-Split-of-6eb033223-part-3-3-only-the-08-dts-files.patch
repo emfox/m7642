@@ -1,0 +1,36 @@
+From 64fcfc831a394e70d23d675e6598ff231ec41e34 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:12 +0800
+Subject: [PATCH] Split of 6eb033223 (part 3/3): only the 08-dts files.
+
+Original subject: mmc: core: really disable the card write cache with CMD6, reverting the harmful cache_size hack
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 60f707c11..445ff95b5 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -122,8 +122,20 @@ reserved-memory {
+ 		 */
+ 		ramoops@41940000 {
+ 			compatible = "ramoops";
++			/*
++			 * record zone #1 of Android's own ramoops area.  Writes here are
++			 * proven to reach physical memory (the cc 1-bit test read a
++			 * non-zero size back through /dev/mem), and Android only writes
++			 * its record zones when it really dumps an oops, so our record
++			 * survives until its post_init picks it up.
++			 *
++			 * record-size (not console-size): Android's read path validates
++			 * the "====" kmsg header for record zones, and the only writer
++			 * that emits that header is the kernel's own pstore_dump on panic.
++			 */
+ 			reg = <0x0 0x41940000 0x0 0x40000>;
+-			console-size = <0x40000>;
++			record-size = <0x40000>;
++			no-map;
+ 		};
+ 
+ 		framebuffer: framebuffer@2d100000 {

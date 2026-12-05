@@ -1,0 +1,155 @@
+From 079f22d13c08655f85fd71fea3dc1c1792269bcd Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:33 +0800
+Subject: [PATCH] mt76: usb -- submit log (m7642_txlog) that names the frames
+ which never complete
+
+Each submission is recorded (length, qid, frame control, receiver address) and marked
+when its URB completes, so the frames that never come back can be listed instead of
+guessed at.  The 802.11 header is 68 bytes into skb->data on this USB path, not 64.
+
+Measured with it: association retires everything it sends (28-34 frames), then the first
+data frame after it is submitted and never completed, and clearing the PTK entry first
+does not change that.
+---
+ drivers/net/wireless/mediatek/mt76/mt76.h     |  1 +
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 30 +++++++++++++
+ drivers/net/wireless/mediatek/mt76/usb.c      | 44 +++++++++++++++++++
+ 3 files changed, 75 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76.h b/drivers/net/wireless/mediatek/mt76/mt76.h
+index ecbec3673..d4a520300 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76.h
++++ b/drivers/net/wireless/mediatek/mt76/mt76.h
+@@ -221,6 +221,7 @@ struct mt76_queue_entry {
+ 	u16 dma_len[2];
+ 	u16 wcid;
+ 	unsigned long jiffies;	/* m7642: submit time, for the stuck-URB unlink */
++	u32 m7642_rec;		/* m7642: index into the submit log (0 = none) */
+ 	bool skip_buf0:1;
+ 	bool skip_buf1:1;
+ 	bool done:1;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 935f8712b..7a5a2422a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -334,6 +334,34 @@ DEFINE_SHOW_ATTRIBUTE(m7642_wtbl_dump);
+ 
+ extern unsigned long m7642_tx_submit_cnt, m7642_tx_done_cnt;
+ 
++#define M7642_REC_N 64
++struct m7642_rec {
++	u16 len;
++	u8 qid;
++	u8 fc0, fc1;
++	u8 done;
++	u8 a1[6];
++};
++extern struct m7642_rec m7642_recs[M7642_REC_N];
++extern unsigned int m7642_rec_next;
++
++static int m7642_txlog_show(struct seq_file *m, void *v)
++{
++	unsigned int i, n = min_t(unsigned int, m7642_rec_next, M7642_REC_N);
++
++	for (i = 0; i < n; i++) {
++		struct m7642_rec *r = &m7642_recs[i];
++
++		if (r->done)
++			continue;
++		seq_printf(m, "STUCK len=%u qid=%u fc=%02x%02x a1=%pM\n",
++			   r->len, r->qid, r->fc0, r->fc1, r->a1);
++	}
++	seq_printf(m, "records=%u\n", m7642_rec_next);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(m7642_txlog);
++
+ static int m7642_txstat_show(struct seq_file *m, void *v)
+ {
+ 	struct mt7615_dev *dev = m->private;
+@@ -730,6 +758,8 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 			    &m7642_wtbl_dump_fops);
+ 	debugfs_create_file("m7642_txstat", 0400, dir, dev,
+ 			    &m7642_txstat_fops);
++	debugfs_create_file("m7642_txlog", 0400, dir, dev,
++			    &m7642_txlog_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,
+ 			    &m7642_fw_dump_fops);
+ 	debugfs_create_file("runtime-pm", 0600, dir, dev, &fops_pm);
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index 1e380ee8b..bec008d66 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -1182,6 +1182,22 @@ static int m7642_data_tx_sub, m7642_data_tx_done;
+ 
+ /* precise submit/completion counters (exported for the debugfs readout) */
+ unsigned long m7642_tx_submit_cnt, m7642_tx_done_cnt;
++
++/* m7642: a small log of submissions, so the first frame whose URB never comes back
++ * can be named instead of guessed at.  The queue is in order, so that one frame is
++ * what blocks every later frame, whatever class it belongs to. */
++#define M7642_REC_N 64
++struct m7642_rec {
++	u16 len;
++	u8 qid;
++	u8 fc0, fc1;
++	u8 done;
++	u8 a1[6];
++};
++struct m7642_rec m7642_recs[M7642_REC_N];
++unsigned int m7642_rec_next;
++EXPORT_SYMBOL_GPL(m7642_recs);
++EXPORT_SYMBOL_GPL(m7642_rec_next);
+ EXPORT_SYMBOL_GPL(m7642_tx_submit_cnt);
+ EXPORT_SYMBOL_GPL(m7642_tx_done_cnt);
+ 
+@@ -1200,6 +1216,10 @@ static void mt76u_complete_tx(struct urb *urb)
+ 				   urb->status, urb->actual_length);
+ 	e->done = true;
+ 	m7642_tx_done_cnt++;
++	if (e->m7642_rec) {
++		m7642_recs[e->m7642_rec - 1].done = 1;
++		e->m7642_rec = 0;
++	}
+ 
+ 	mt76_worker_schedule(&dev->usb.status_worker);
+ }
+@@ -1265,6 +1285,27 @@ mt76u_tx_queue_skb(struct mt76_phy *phy, struct mt76_queue *q,
+ 			    q->entry[idx].urb, mt76u_complete_tx, &q->entry[idx]);
+ 
+ 	q->entry[idx].jiffies = jiffies;
++	{
++		struct m7642_rec *r = &m7642_recs[m7642_rec_next % M7642_REC_N];
++		struct sk_buff *s2 = tx_info.skb;
++
++		memset(r, 0, sizeof(*r));
++		r->len = s2 ? s2->len : 0;
++		r->qid = qid;
++		/* skb->data points at the TXWI here (the driver has already pushed
++		 * it).  Measured: the 802.11 frame control lands 68 bytes in, not 64,
++		 * so the header is at +68 for this USB path. */
++		if (s2 && s2->len > 68 + 24) {
++			const u8 *h = s2->data + 68;
++
++			r->fc0 = h[0];
++			r->fc1 = h[1];
++			memcpy(r->a1, h + 4, 6);
++			r->len = s2->len - 68;
++		}
++		q->entry[idx].m7642_rec = (m7642_rec_next % M7642_REC_N) + 1;
++		m7642_rec_next++;
++	}
+ 	q->head = (q->head + 1) % q->ndesc;
+ 	q->entry[idx].skb = tx_info.skb;
+ 	q->entry[idx].wcid = 0xffff;
+@@ -1340,6 +1381,9 @@ static void mt76u_tx_kick(struct mt76_dev *dev, struct mt76_queue *q)
+ 			break;
+ 		}
+ 		m7642_tx_submit_cnt++;
++	{
++		/* the record is filled where the skb is still known */
++	}
+ 		q->first = (q->first + 1) % q->ndesc;
+ 		if (m7642_tx_one)
+ 			break;		/* one in flight; the completion re-kicks */

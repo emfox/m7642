@@ -5,6 +5,11 @@ boot: boots
 kernel_base: 988117cc1 (Linux 7.3.5)
 kernel_branch: 5g-attempts
 commits: 198（含 bblog 的三条黑匣子通道修复：直接走 printk、只取叙述、丢掉 dmesg 镜像洪泛）
+> ⚠️ **这份 198 条序列是在 2026-12-05 16:1x 的历史拆分之前导出的**。它仍然有效：按文件名顺序
+> `git am` 到 `988117cc1` 上，得到的正是当时上机验过的那棵树 ✓ —— 只是它与现在的 `linux-git`
+> commit 哈希不再 1:1 对应（现历史为 243 条，每条只动一个子系统；原历史在 tag
+> `presplit-2026-12-05`）✓
+
 init: 由 initramfs/init.c 编译（reproduce.sh 强制，不许用预编译副本）
 repro_verified: 待验（构建与上机见 verify.md）
 supersedes: base001

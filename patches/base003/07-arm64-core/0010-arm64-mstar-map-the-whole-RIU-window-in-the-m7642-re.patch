@@ -1,6 +1,6 @@
-From eb376aef591ad0875021021b2248c7826e2fd0b2 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 19:50:57 +0800
+From b5c470ddca3b4e36aaaa9a812300977f97b48532 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:11 +0800
 Subject: [PATCH] arm64: mstar: map the whole RIU window in the m7642 restart
  handler
 

@@ -1,0 +1,59 @@
+From 316dcb602609cefcc75fa566ed08d773a77a4592 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:34 +0800
+Subject: [PATCH] mt76: mt7663 usb -- vendor HIF descriptor layout for data
+ frames (hif4)
+
+The vendor's USB frame is [4-byte USB HIF TXD with u2TxByteCount][TXD 32][payload]
+(USB_HIF_TXD_LEN = 4), per our own reverse-engineering report, while mt76 writes the TXWI at
+offset 0 of a 64-byte descriptor.  hif4 implements the vendor layout for data frames.
+
+Measured: +4 submitted and none completed, against +6/+2 for the old layout, so the
+descriptor layout is not what the firmware objects to.
+---
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  | 25 +++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 544dd75da..0e8ff6b57 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -40,6 +40,13 @@ const u32 mt7663_usb_sdio_reg_map[] = {
+ };
+ EXPORT_SYMBOL_GPL(mt7663_usb_sdio_reg_map);
+ 
++/* m7642: use the vendor USB HIF layout (4-byte header + TXD at offset 4) for
++ * data frames, instead of mt76's 64-byte descriptor with the TXWI at offset 0. */
++bool m7642_hif4;
++EXPORT_SYMBOL_GPL(m7642_hif4);
++module_param_named(hif4, m7642_hif4, bool, 0644);
++MODULE_PARM_DESC(hif4, "m7642: vendor USB HIF layout for data frames (4-byte header)");
++
+ static void
+ mt7663_usb_sdio_write_txwi(struct mt7615_dev *dev, struct mt76_wcid *wcid,
+ 			   enum mt76_txq_id qid, struct ieee80211_sta *sta,
+@@ -48,6 +55,24 @@ mt7663_usb_sdio_write_txwi(struct mt7615_dev *dev, struct mt76_wcid *wcid,
+ {
+ 	__le32 *txwi = (__le32 *)(skb->data - MT_USB_TXD_SIZE);
+ 
++	/* m7642: the vendor's USB frame layout is
++	 *   [4-byte USB HIF TXD: u2TxByteCount, rest zero][TXD 32][payload]
++	 * (USB_HIF_TXD_LEN = 4, halTxUSBSendData), while mt76 writes the TXWI at
++	 * offset 0 of a 64-byte descriptor.  For data frames try the vendor layout:
++	 * a 4-byte byte-count header, then the same TXWI at offset 4. */
++	if (m7642_hif4 && (skb->data[0] & 0x0c) == 0x08) {
++		u8 *base = skb->data - (4 + 32);
++		u16 count = skb->len + 4;
++
++		memset(base, 0, 4 + 32);
++		base[0] = count & 0xff;
++		base[1] = count >> 8;
++		mt7615_mac_write_txwi(dev, (__le32 *)(base + 4), skb, wcid, sta,
++				      pid, key, qid, false);
++		skb_push(skb, 4 + 32);
++		return;
++	}
++
+ 	memset(txwi, 0, MT_USB_TXD_SIZE);
+ 	mt7615_mac_write_txwi(dev, txwi, skb, wcid, sta, pid, key, qid, false);
+ 	skb_push(skb, MT_USB_TXD_SIZE);

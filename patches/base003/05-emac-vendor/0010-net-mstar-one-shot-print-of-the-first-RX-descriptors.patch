@@ -1,0 +1,36 @@
+From f8b6b40f414989e8ba0f3f546c9c83482d9a8245 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:24 +0800
+Subject: [PATCH] net: mstar: one-shot print of the first RX descriptors
+
+Shows whether the MAC ever marks a descriptor done (DMA pointed at our ring) or the
+ring stays untouched.  Measured on net16: the print never fires, while rx_packets
+(which comes from the MAC's good-frame counter) keeps rising -- i.e. the wire and the
+MAC receive path work and the driver's descriptor/interrupt path does not.
+---
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index c91bc81f7..32fa1b852 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -2385,6 +2385,18 @@ static int MDev_EMAC_rx (struct net_device *dev)
+         pktlen = LocPtr->rx_desc_list[LocPtr->rx_desc_read_index].size & 0x7ffUL;    /* Length of frame including FCS */
+ #endif
+ 
++        {
++            static int m7642_rx_dbg;
++            struct rx_descriptor *d = &LocPtr->rx_desc_list[LocPtr->rx_desc_read_index];
++
++            if (m7642_rx_dbg < 6) {
++                m7642_rx_dbg++;
++                pr_info("m7642: rx desc[%u] addr=%#x size=%#x pktlen=%u p_recv=%p\n",
++                        LocPtr->rx_desc_read_index, d->addr, d->size, pktlen,
++                        p_recv);
++            }
++        }
++
+         if (pktlen > EMAC_RX_MAX_LEN)
+         {
+             EMAC_DBG("Warning: RX large packet (pktlen = %d)", pktlen);

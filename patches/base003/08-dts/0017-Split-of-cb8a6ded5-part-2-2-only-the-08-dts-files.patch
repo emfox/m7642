@@ -1,0 +1,41 @@
+From fede7c32f703e0ac8659602b2180556affbbd9e3 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:14 +0800
+Subject: [PATCH] Split of cb8a6ded5 (part 2/2): only the 08-dts files.
+
+Original subject: phy: mstar m7642 usb2: three controllers up, PHY sequence done, port still silent
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index e3f0ff934..70eeb0702 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -172,7 +172,7 @@ ehci3: usb@1f6e2800 {
+ 	 */
+ 	usb_phy1: phy@1f207500 {
+ 		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f207500 0x0 0x200>,
++		reg = <0x0 0x1f207500 0x0 0x100>,
+ 		      <0x0 0x1f200e00 0x0 0x100>,
+ 		      <0x0 0x1f204800 0x0 0x200>;
+ 		reg-names = "utmi", "usbc", "uhc";
+@@ -183,7 +183,7 @@ usb_phy1: phy@1f207500 {
+ 
+ 	usb_phy2: phy@1f207400 {
+ 		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f207400 0x0 0x200>,
++		reg = <0x0 0x1f207400 0x0 0x100>,
+ 		      <0x0 0x1f200f00 0x0 0x100>,
+ 		      <0x0 0x1f201a00 0x0 0x200>;
+ 		reg-names = "utmi", "usbc", "uhc";
+@@ -193,7 +193,7 @@ usb_phy2: phy@1f207400 {
+ 
+ 	usb_phy4: phy@1f6e2400 {
+ 		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f6e2400 0x0 0x200>,
++		reg = <0x0 0x1f6e2400 0x0 0x100>,
+ 		      <0x0 0x1f6e2200 0x0 0x100>,
+ 		      <0x0 0x1f6e2800 0x0 0x200>;
+ 		reg-names = "utmi", "usbc", "uhc";

@@ -1,6 +1,6 @@
-From 0778ab51a9e2f25e1b0bf66cf81dba99a19fe125 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 13:36:13 +0800
+From 2452ab4ed98b843de82828a70ef3576bf510c715 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:07 +0800
 Subject: [PATCH] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FNO=5FPAD?=
  =?UTF-8?q?=5FSWITCH=20=E2=80=94=E2=80=94=20CMD6=20=E5=85=A8=E9=83=A8?=
  =?UTF-8?q?=E8=B7=91=E9=80=9A=EF=BC=8C=E5=8D=A1=E8=BF=9B=E5=85=A5=20high?=

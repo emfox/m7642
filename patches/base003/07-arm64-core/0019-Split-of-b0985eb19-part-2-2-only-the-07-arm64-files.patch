@@ -1,0 +1,60 @@
+From 0ae72d9789c2f10740e994d2c0e90607ea689c23 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:17 +0800
+Subject: [PATCH] Split of b0985eb19 (part 2/2): only the 07-arm64 files.
+
+Original subject: arm64: m7642: beacon keeps a reset-surviving copy; has_tt behind a switch
+---
+ arch/arm64/kernel/m7642-logdump.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/arch/arm64/kernel/m7642-logdump.c b/arch/arm64/kernel/m7642-logdump.c
+index aa8cd405a..3b83fa05a 100644
+--- a/arch/arm64/kernel/m7642-logdump.c
++++ b/arch/arm64/kernel/m7642-logdump.c
+@@ -32,11 +32,23 @@
+ #include <linux/string.h>
+ #include <linux/timer.h>
+ #include <linux/workqueue.h>
++#include <asm/cacheflush.h>
+ 
+ #define M7642_REPORT_PA	0x23081000UL
+ #define M7642_LOG_PA	0x23082000UL
+ #define M7642_LOG_MAX	0x10000UL
+ 
++/*
++ * The two pages above only survive the *panic trampoline*, not a reset: an
++ * AEON software reset keeps DRAM (measured, CHANNEL.md), but this page pair
++ * sits where the beacon itself rewrites every second.  So the beacon also keeps
++ * a compact copy -- header plus the last 8 KiB of dmesg -- in the first
++ * documented reset-surviving page, 0x23090000 (2/2 runs survived), which is
++ * what a reset-based round reads back.
++ */
++#define M7642_KEEP_PA	0x23090000UL
++#define M7642_KEEP_MAX	0x1f00UL	/* after the 64-byte header */
++
+ /* "M764": the magic run-image.sh looks for.  ver=4 marks a kernel-side dump
+  * (the /init one writes ver=3), so the two writers stay distinguishable. */
+ #define M7642_MAGIC	0x4d373634U
+@@ -63,6 +75,21 @@ static void m7642_logdump_flush(void)
+ 	rep[1] = M7642_VER;
+ 	rep[8] = len;			/* +0x20: log length, same as /init */
+ 	rep[9] = (u32)jiffies;		/* +0x24: freshness marker (debug only) */
++
++	/* Compact copy in the reset-surviving page: header, then the tail. */
++	{
++		u32 *keep = __va(M7642_KEEP_PA);
++		size_t n = len > M7642_KEEP_MAX ? M7642_KEEP_MAX : len;
++
++		if (n)
++			memcpy((char *)keep + 64, m7642_log + (len - n), n);
++		keep[0] = M7642_MAGIC;
++		keep[1] = 6;		/* ver=6: kernel beacon, reset-surviving */
++		keep[8] = n;
++		keep[9] = (u32)jiffies;
++		dcache_clean_poc((unsigned long)keep,
++				 (unsigned long)keep + 64 + n);
++	}
+ }
+ 
+ static void m7642_logdump_tick(struct timer_list *t)

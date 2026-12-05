@@ -1,0 +1,107 @@
+From 0112771f3a415e5d60b948cd4a4451dd25637a99 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:36 +0800
+Subject: [PATCH] mt76: mt7615 -- switch to skip only the BSS activate command
+ (0x11)
+
+The vendor builds ucBMCWlanIndex for CMD_ID_BSS_ACTIVATE_CTRL from
+secPrivacySeekForBcEntry(), i.e. the WTBL entry that owns the group key; we write 0xff (or a
+value chosen by hand).  Sending 0x11 has wedged the firmware three times, so no_bss11 lets
+0x12/0x13 be sent on their own.
+---
+ .../net/wireless/mediatek/mt76/mt7615/main.c   |  8 ++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c    | 12 ++++++++----
+ .../net/wireless/mediatek/mt76/mt7615/mt7615.h |  1 +
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c   | 18 ++++++++++++++++++
+ 4 files changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 0e9ab6441..7da07af3f 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -155,6 +155,14 @@ bool m7642_no_rcfr0;
+  * merely probing there makes the AP treat us as a dual-band client, which is what its band
+  * steering uses to refuse the 2.4 GHz association. */
+ bool m7642_no_5g;
++
++/* m7642: skip only CMD_ID_BSS_ACTIVATE_CTRL (0x11) while still sending 0x12/0x13.
++ * Sending 0x11 has wedged the firmware three times; its payload comes from the vendor's
++ * secPrivacySeekForBcEntry() and we do not know which entry it picks. */
++bool m7642_no_bss11;
++EXPORT_SYMBOL_GPL(m7642_no_bss11);
++module_param_named(no_bss11, m7642_no_bss11, bool, 0644);
++MODULE_PARM_DESC(no_bss11, "m7642: do not send CMD_ID_BSS_ACTIVATE_CTRL (0x11)");
+ EXPORT_SYMBOL_GPL(m7642_no_5g);
+ module_param_named(no_5g, m7642_no_5g, bool, 0644);
+ MODULE_PARM_DESC(no_5g, "m7642: advertise 2.4 GHz only");
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index bd1163591..479936ebe 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -1052,6 +1052,7 @@ EXPORT_SYMBOL_GPL(m7642_mcu_wmm_parms);
+ 
+ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ {
++	const bool send11 = !m7642_no_bss11;
+ 	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
+ 	struct {
+ 		u8 bss_idx;
+@@ -1128,10 +1129,13 @@ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 	BUILD_BUG_ON(sizeof(info) != 116);
+ 
+ 	memcpy(act.mac, vif->addr, ETH_ALEN);
+-	ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_BSS_ACTIVATE, &act,
+-				sizeof(act), false);
+-	pr_info("mstar: bss_activate bss=%u own=%u mac=%pM -> %d\n",
+-		act.bss_idx, act.own_mac_idx, act.mac, ret);
++	if (send11) {
++		ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_BSS_ACTIVATE, &act,
++					sizeof(act), false);
++		pr_info("mstar: bss_activate bss=%u own=%u bmc=%u mac=%pM -> %d\n",
++			act.bss_idx, act.own_mac_idx, act.bmc_wlan_idx,
++			act.mac, ret);
++	}
+ 
+ 	memset(&info, 0, sizeof(info));
+ 	info.bss_idx = mvif->mt76.idx;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 204c00d6a..db41280d7 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -384,6 +384,7 @@ extern bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+ extern bool m7642_q0;
+ extern bool m7642_no_rcfr0;
+ extern bool m7642_no_5g;
++extern bool m7642_no_bss11;
+ extern bool m7642_rcfr0_zero;
+ extern bool m7642_dbg;
+ extern bool m7642_qidx_alt;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index d9d5e298b..8235015e8 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -247,6 +247,24 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 	/* Does a data frame get here at all?  The header dump below never fired,
+ 	 * which could mean either "not queued" or "condition wrong", so say it
+ 	 * plainly at entry: skb->data is still the 802.11 header here. */
++	/* m7642: dump the association request (mgmt subtype 0) so its information
++	 * elements can be compared with what a client the AP *does* accept sends.
++	 * The AP rejects our association with status 1 while the vendor driver on the
++	 * same card and AP works, so the request itself is the remaining suspect. */
++	if (skb->len >= 28 && (skb->data[0] & 0xfc) == 0x00 && skb->data[1] == 0x00) {
++		const u8 *ie = skb->data + 24 + 4;	/* hdr + cap/interval */
++		int left = skb->len - 24 - 4;
++
++		pr_info("mstar: assoc-req len=%u capab=%02x%02x\n",
++			skb->len, skb->data[24], skb->data[25]);
++		while (left >= 2 && ie[1] + 2 <= left) {
++			pr_info("mstar:   ie %02x len %u %*phN\n", ie[0], ie[1],
++				min_t(int, ie[1], 24), ie + 2);
++			left -= ie[1] + 2;
++			ie += ie[1] + 2;
++		}
++	}
++
+ 	if (m7642_dbg && skb->len >= 24 && (skb->data[0] & 0x0c) == 0x08) {
+ 		static unsigned int n;
+ 

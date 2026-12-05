@@ -1,0 +1,232 @@
+From 22c3eb4270db3f1bf3aefe2f73cc0b62605c1554 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:27 +0800
+Subject: [PATCH] wip(mt76): listen for MCU replies on the packet-RX endpoint
+
+The vendor driver logs "asicUsbEventEpDetected: Get ucEp5Disable = 1" for this module
+and reads its MCU replies from the packet-RX endpoint, while mt76 assigns the second
+bulk-IN endpoint (0x85) to MT_EP_IN_CMD_RESP.  If the chip really keeps EP5 disabled,
+every MCU command times out even though the firmware is running and prints its version
+-- which is exactly the symptom we have had for many rounds.
+
+So mt76u_set_endpoints() now points MT_EP_IN_CMD_RESP at the same endpoint as
+MT_EP_IN_PKT_RX and logs the three endpoint numbers it settled on.
+
+Not verified yet: the board was being reflashed when this was written.
+---
+ .../wireless/mediatek/mt76/mt7615/eeprom.c    |  2 ++
+ .../net/wireless/mediatek/mt76/mt7615/init.c  |  4 +++
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |  7 +++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 14 +++++++++
+ drivers/net/wireless/mediatek/mt76/usb.c      | 31 ++++++++++++++++++-
+ 5 files changed, 57 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c b/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
+index 6e09137fc..15740ed7b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
+@@ -346,7 +346,9 @@ static int __init m7642_no_vendor_eeprom_setup(char *str)
+ 	m7642_no_vendor_eeprom = true;
+ 	return 1;
+ }
++#ifndef MODULE
+ early_param("m7642_no_vendor_eeprom", m7642_no_vendor_eeprom_setup);
++#endif
+ 
+ static int m7642_eeprom_from_file(struct mt7615_dev *dev)
+ {
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index c650f900c..2ab377272 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -322,7 +322,9 @@ static int __init m7642_skip_del_wtbl_setup(char *str)
+ 	m7642_skip_del_wtbl = false;
+ 	return 1;
+ }
++#ifndef MODULE
+ early_param("m7642_keep_del_wtbl", m7642_skip_del_wtbl_setup);
++#endif
+ 
+ /*
+  * LOCAL BRING-UP AID (m7642) -- measured 2026-11-28: the firmware answers this
+@@ -338,7 +340,9 @@ static int __init m7642_skip_set_eeprom_setup(char *str)
+ 	m7642_skip_set_eeprom = false;
+ 	return 1;
+ }
++#ifndef MODULE
+ early_param("m7642_do_set_eeprom", m7642_skip_set_eeprom_setup);
++#endif
+ 
+ void mt7615_init_work(struct mt7615_dev *dev)
+ {
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 5f843685f..6c8e5b8b9 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -29,12 +29,19 @@ static bool mt7615_dev_running(struct mt7615_dev *dev)
+  * command skippable to bisect the pair. */
+ static bool m7642_skip_sku_en = true;
+ 
++#ifndef MODULE
+ static int __init m7642_skip_sku_en_setup(char *str)
+ {
+ 	m7642_skip_sku_en = false;
+ 	return 1;
+ }
++#ifndef MODULE
+ early_param("m7642_do_sku_en", m7642_skip_sku_en_setup);
++#endif
++#else
++/* early_param/__setup only exist for built-in code; a module cannot use them. */
++module_param_named(m7642_do_sku_en, m7642_skip_sku_en, bool, 0644);
++#endif
+ 
+ static int mt7615_start(struct ieee80211_hw *hw)
+ {
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 0435ca153..ad0f3db26 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -776,7 +776,9 @@ static int __init m7642_skip_set_pm_setup(char *str)
+ 	m7642_skip_set_pm = true;
+ 	return 1;
+ }
++#ifndef MODULE
+ early_param("m7642_skip_set_pm", m7642_skip_set_pm_setup);
++#endif
+ 
+ static int
+ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+@@ -1505,20 +1507,28 @@ static int mt7615_load_firmware(struct mt7615_dev *dev)
+ 		return -EIO;
+ 	}
+ 
++	pr_err("mstar: fw load start, MISC2 state=%u (download=%u)\n",
++	       val, FW_STATE_FW_DOWNLOAD);
++
+ 	ret = mt7615_load_patch(dev, MT7615_PATCH_ADDRESS, MT7615_ROM_PATCH);
++	pr_err("mstar: load_patch -> %d\n", ret);
+ 	if (ret)
+ 		return ret;
+ 
+ 	ret = mt7615_load_ram(dev);
++	pr_err("mstar: load_ram -> %d\n", ret);
+ 	if (ret)
+ 		return ret;
+ 
+ 	if (!mt76_poll_msec(dev, MT_TOP_MISC2, MT_TOP_MISC2_FW_STATE,
+ 			    FIELD_PREP(MT_TOP_MISC2_FW_STATE,
+ 				       FW_STATE_RDY), 500)) {
++		pr_err("mstar: FW_STATE_RDY poll failed, MISC2=%#x\n",
++		       mt76_rr(dev, MT_TOP_MISC2));
+ 		dev_err(dev->mt76.dev, "Timeout for initializing firmware\n");
+ 		return -EIO;
+ 	}
++	pr_err("mstar: FW_STATE_RDY ok, MISC2=%#x\n", mt76_rr(dev, MT_TOP_MISC2));
+ 
+ 	return 0;
+ }
+@@ -2565,7 +2575,9 @@ static int __init m7642_skip_rx_hdr_trans_setup(char *str)
+ 	m7642_skip_rx_hdr_trans = true;
+ 	return 1;
+ }
++#ifndef MODULE
+ early_param("m7642_skip_rx_hdr_trans", m7642_skip_rx_hdr_trans_setup);
++#endif
+ 
+ int mt7615_mcu_set_rx_hdr_trans_blacklist(struct mt7615_dev *dev)
+ {
+@@ -2597,7 +2609,9 @@ static int __init m7642_mcu_dbg_setup(char *str)
+ 	m7642_mcu_dbg = true;
+ 	return 1;
+ }
++#ifndef MODULE
+ early_param("m7642_mcu_dbg", m7642_mcu_dbg_setup);
++#endif
+ 
+ int mt7615_mcu_set_bss_pm(struct mt7615_dev *dev, struct ieee80211_vif *vif,
+ 			  bool enable)
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index dc215a22b..f47dfd8b1 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -245,6 +245,9 @@ EXPORT_SYMBOL_GPL(mt76u_single_wr);
+ 
+ /* m7642: per-command tracing floods the ring and evicts wpa's own output. */
+ bool m7642_mcu_dbg;
++/* Runtime switch: echo 1 > /sys/module/mt76/parameters/m7642_mcu_dbg  */
++module_param_named(m7642_mcu_dbg, m7642_mcu_dbg, bool, 0644);
++MODULE_PARM_DESC(m7642_mcu_dbg, "m7642: trace USB RX URB completion (status/len)");
+ 
+ static int
+ mt76u_req_wr_rp(struct mt76_dev *dev, u32 base,
+@@ -333,6 +336,15 @@ mt76u_set_endpoints(struct usb_interface *intf,
+ 
+ 	if (in_ep != __MT_EP_IN_MAX || out_ep != __MT_EP_OUT_MAX)
+ 		return -EINVAL;
++
++	/* m7642: the vendor driver reports "ucEp5Disable = 1" for this module and reads
++	 * its MCU replies from the packet-RX endpoint; if we keep listening on the second
++	 * IN endpoint (0x85) every MCU command times out even though the firmware runs.
++	 * Point the command-response queue at the same endpoint as packet RX. */
++	usb->in_ep[MT_EP_IN_CMD_RESP] = usb->in_ep[MT_EP_IN_PKT_RX];
++	pr_err("mstar: usb eps in0=%#x in1=%#x (forced) out0=%#x\n",
++	       usb->in_ep[MT_EP_IN_PKT_RX], usb->in_ep[MT_EP_IN_CMD_RESP],
++	       usb->out_ep[MT_EP_OUT_INBAND_CMD]);
+ 	return 0;
+ }
+ 
+@@ -639,6 +651,10 @@ mt76u_process_rx_queue(struct mt76_dev *dev, struct mt76_queue *q)
+ 	struct urb *urb;
+ 	int err, count;
+ 
++	if (m7642_mcu_dbg)
++		pr_info("m7642: rxq%d worker run, queued=%d head=%d tail=%d\n",
++			qid, q->queued, q->head, q->tail);
++
+ 	while (true) {
+ 		urb = mt76u_get_next_rx_entry(q);
+ 		if (!urb)
+@@ -650,7 +666,9 @@ mt76u_process_rx_queue(struct mt76_dev *dev, struct mt76_queue *q)
+ 			if (err < 0)
+ 				break;
+ 		}
+-		mt76u_submit_rx_buf(dev, qid, urb);
++		err = mt76u_submit_rx_buf(dev, qid, urb);
++		if (err && m7642_mcu_dbg)
++			pr_err("m7642: rxq%d resubmit failed: %d\n", qid, err);
+ 	}
+ }
+ 
+@@ -705,6 +723,9 @@ mt76u_submit_rx_buffers(struct mt76_dev *dev, enum mt76_rxq_id qid)
+ 	q->queued = 0;
+ 	spin_unlock_irqrestore(&q->lock, flags);
+ 
++	if (m7642_mcu_dbg)
++		pr_info("m7642: rx submit q%d: %d urbs, err %d\n", qid, i, err);
++
+ 	return err;
+ }
+ 
+@@ -714,6 +735,10 @@ mt76u_alloc_rx_queue(struct mt76_dev *dev, enum mt76_rxq_id qid)
+ 	struct mt76_queue *q = &dev->q_rx[qid];
+ 	int i, err;
+ 
++	if (m7642_mcu_dbg)
++		pr_info("m7642: rx queue %d: %d entries, buf %d\n",
++			qid, MT_NUM_RX_ENTRIES, PAGE_SIZE);
++
+ 	err = mt76_create_page_pool(dev, q);
+ 	if (err)
+ 		return err;
+@@ -962,6 +987,10 @@ mt76u_tx_queue_skb(struct mt76_phy *phy, struct mt76_queue *q,
+ 	q->entry[idx].wcid = 0xffff;
+ 	q->queued++;
+ 
++	if (m7642_mcu_dbg)
++		pr_info("m7642: txq%d submit len %u\n",
++			qid, tx_info.skb ? tx_info.skb->len : 0);
++
+ 	return idx;
+ 
+ err_free_skb:

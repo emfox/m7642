@@ -1,0 +1,193 @@
+From d35dfc5641193d2408a0c0b0c3f48891fb5b701e Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:31 +0800
+Subject: [PATCH] mt76: mt7615 -- m7642_wtbl_w0_mask, so the guessed w0 bits
+ can be A/B'd
+
+BIT(25)/BIT(28) were adopted from the vendor dump's field order without a bit
+definition and never removed.  WPI is the Chinese WAPI privacy interface, so if
+BIT(28) really is WPI_FLAG, setting it on a CCMP entry would make the MAC encrypt
+with the wrong engine.  The mask is now a module parameter (default
+0x12000000 = the behaviour since wifi226); 0 leaves only mt76's own
+MT_WTBL_W0_RX_KEY_VALID.
+
+Measured with the new poke interface (poking one entry word, no re-keying):
+BSS entry w0 = 0x16800000 / 0x14800000 / 0x04800000 and STA entry w0 =
+0x16000000 / 0x14000000 / 0x04000000 all still give zero ARP frames from our MAC
+on the AP's bridge, and zero ping replies for the STA variants.  So BIT(25) and
+BIT(28) are neither the gate nor what breaks the frames.
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 74 +++++++++++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   | 28 +++++--
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |  7 ++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  1 +
+ 4 files changed, 103 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 6a1475e3c..b175dcd06 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: BSD-3-Clause-Clear
+ 
+ #include "mt7615.h"
++#include "mac.h"
+ 
+ static int
+ mt7615_reg_set(void *data, u64 val)
+@@ -247,6 +248,77 @@ mt7615_fw_debug_get(void *data, u64 *val)
+ DEFINE_DEBUGFS_ATTRIBUTE(fops_fw_debug, mt7615_fw_debug_get,
+ 			 mt7615_fw_debug_set, "%lld\n");
+ 
++/* m7642: poke one WTBL word of one entry, then commit it.
++ *
++ * The vendor firmware decodes the WTBL into its MCU reply (CMD_ID_WLAN_INFO) and
++ * the raw words are not reachable from userspace (iwpriv get_mcr returns 0 for
++ * every candidate window), so the only way left to find out which bits gate TX
++ * is to set them and look at the air.  Written as "<idx> <word> <value>", all in
++ * decimal or 0x-prefixed hex; a value of -1 only reads (the read side is
++ * unreliable: mt76_rr and mt76_rr_copy disagree for this window).
++ *
++ *   echo "1 0 0x3e000000" > .../mt76/m7642_wtbl_poke
++ *   cat .../mt76/m7642_wtbl_poke     -> last "<idx> <word> <value>"
++ */
++static u32 m7642_poke_log[3] = { ~0, ~0, ~0 };
++
++static ssize_t m7642_wtbl_poke_write(struct file *f, const char __user *ubuf,
++				     size_t len, loff_t *off)
++{
++	struct seq_file *m = f->private_data;
++	struct mt7615_dev *dev = m->private;
++	unsigned int idx = UINT_MAX, word = UINT_MAX;
++	unsigned long long val = 0;
++	char buf[64];
++	u32 addr;
++
++	if (len >= sizeof(buf))
++		return -EINVAL;
++	if (copy_from_user(buf, ubuf, len))
++		return -EFAULT;
++	buf[len] = 0;
++
++	if (sscanf(buf, "%i %i %lli", &idx, &word, &val) != 3)
++		return -EINVAL;
++	if (idx >= mt7615_wtbl_size(dev) || word >= 32)
++		return -EINVAL;
++
++	mt7615_mutex_acquire(dev);
++	addr = mt7615_mac_wtbl_addr(dev, idx);
++	mt76_wr(dev, addr + word * 4, (u32)val);
++	if (idx < MT7615_WTBL_STA)
++		mt7615_mac_wtbl_update(dev, idx, MT_WTBL_UPDATE_ADM_COUNT_CLEAR);
++	mt7615_mutex_release(dev);
++
++	m7642_poke_log[0] = idx;
++	m7642_poke_log[1] = word;
++	m7642_poke_log[2] = (u32)val;
++	pr_info("mstar: poke wtbl[%u] w%u = %#x\n", idx, word, (u32)val);
++
++	return len;
++}
++
++static int m7642_wtbl_poke_show(struct seq_file *m, void *v)
++{
++	seq_printf(m, "%u %u %#x\n", m7642_poke_log[0], m7642_poke_log[1],
++		   m7642_poke_log[2]);
++	return 0;
++}
++
++static int m7642_wtbl_poke_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, m7642_wtbl_poke_show, inode->i_private);
++}
++
++static const struct file_operations m7642_wtbl_poke_fops = {
++	.owner = THIS_MODULE,
++	.open = m7642_wtbl_poke_open,
++	.read = seq_read,
++	.write = m7642_wtbl_poke_write,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
+ static int
+ mt7615_reset_test_set(void *data, u64 val)
+ {
+@@ -563,6 +635,8 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 	debugfs_create_file("scs", 0600, dir, dev, &fops_scs);
+ 	debugfs_create_file("dbdc", 0600, dir, dev, &fops_dbdc);
+ 	debugfs_create_file("fw_debug", 0600, dir, dev, &fops_fw_debug);
++	debugfs_create_file("m7642_wtbl_poke", 0600, dir, dev,
++			    &m7642_wtbl_poke_fops);
+ 	debugfs_create_file("runtime-pm", 0600, dir, dev, &fops_pm);
+ 	debugfs_create_file("idle-timeout", 0600, dir, dev,
+ 			    &fops_pm_idle_timeout);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index 2e033c0da..7ec6a8c5a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -1331,13 +1331,27 @@ mt7615_mac_wtbl_update_pk(struct mt7615_dev *dev, struct mt76_wcid *wcid,
+ 	 * station entry as KID:0 RCID:1 RKV:1 RV:1 IKV:0 WPI_FLAG:1 -- i.e. two bits
+ 	 * beyond mt76's RX_KEY_VALID/RX_IK_VALID/KEY_IDX.  Field order suggests
+ 	 * RV = BIT(25) and WPI_FLAG = BIT(28). */
+-	if (m7642_wtbl_valid_bits) {
+-		static bool once;
+-
+-		w0 |= BIT(25) | BIT(28);
+-		if (!once) {
+-			once = true;
+-			pr_info("mstar: wtbl w0 |= BIT(25)|BIT(28) -> %08x\n", w0);
++	/* Arbitrary extra bits in w0, so the guess can be A/B'd properly.
++	 *
++	 * BIT(25)/BIT(28) were adopted on 2026-12-01 from the vendor's dump field
++	 * order ("RV:1 ... WPI_FLAG:1") without a bit definition.  WPI is the
++	 * Chinese WAPI privacy interface: if BIT(28) really is WPI_FLAG, setting it
++	 * on a CCMP entry would make the MAC encrypt with the wrong engine and every
++	 * data frame would be garbage on the air -- exactly our symptom.  It has
++	 * never been *removed* since it was added, only kept.
++	 *   wtbl_w0_mask=0            -> only RX_KEY_VALID (mt76's own bit)
++	 *   wtbl_w0_mask=0x02000000   -> +BIT(25)
++	 *   wtbl_w0_mask=0x10000000   -> +BIT(28)
++	 *   wtbl_w0_mask=0x12000000   -> both (the old m7642_wtbl_valid_bits=1)
++	 */
++	if (m7642_wtbl_w0_mask) {
++		static u32 last;
++
++		w0 |= m7642_wtbl_w0_mask;
++		if (last != m7642_wtbl_w0_mask) {
++			last = m7642_wtbl_w0_mask;
++			pr_info("mstar: wtbl w0 |= %#x -> %08x\n",
++				m7642_wtbl_w0_mask, w0);
+ 		}
+ 	}
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index de26cd476..2d3b8910b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -82,6 +82,13 @@ MODULE_PARM_DESC(chfreq_from_reg, "m7642: take phy->chfreq from MT_CHFREQ instea
+ bool m7642_chan_switch = true;
+ 
+ bool m7642_wtbl_valid_bits;
++
++/* Bit 25/28 guess, switchable with any mask (see mac.c).  Default is the value
++ * every image since wifi226 ran with, so behaviour is unchanged until it is
++ * flipped on purpose. */
++u32 m7642_wtbl_w0_mask = BIT(25) | BIT(28);
++module_param_named(wtbl_w0_mask, m7642_wtbl_w0_mask, uint, 0644);
++MODULE_PARM_DESC(wtbl_w0_mask, "m7642: extra WTBL w0 bits (0x12000000 = BIT25|BIT28, 0 = mt76 only)");
+ module_param_named(wtbl_valid_bits, m7642_wtbl_valid_bits, bool, 0644);
+ MODULE_PARM_DESC(wtbl_valid_bits, "m7642: set WTBL w0 bits 25/28 (RV/WPI per the vendor dump)");
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index dcc3347b0..23f6f0291 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -359,6 +359,7 @@ extern bool m7642_wtbl32;
+ extern bool m7642_sta_stats;
+ extern bool m7642_no_qos;
+ extern bool m7642_wtbl_valid_bits;
++extern u32 m7642_wtbl_w0_mask;
+ extern bool m7642_skip_set_pm;
+ extern bool m7642_start_scan;
+ extern const u32 mt7615e_reg_map[__MT_BASE_MAX];

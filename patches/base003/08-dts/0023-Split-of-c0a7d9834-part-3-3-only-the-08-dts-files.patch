@@ -1,0 +1,23 @@
+From d67d2d4fe4eb6f9df0f00859831195f518011ef7 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:18 +0800
+Subject: [PATCH] Split of c0a7d9834 (part 3/3): only the 08-dts files.
+
+Original subject: arm64: m7642: eMMC write works -- wait for the card, then prove it on the medium
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index ac2b90d36..d8b651f20 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 m7642_emmc_wtest panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*

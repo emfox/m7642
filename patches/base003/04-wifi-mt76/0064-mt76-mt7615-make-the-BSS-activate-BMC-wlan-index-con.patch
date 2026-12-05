@@ -1,0 +1,57 @@
+From 581e977901c7e19b0cc2255ec657a5d35c155136 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:36 +0800
+Subject: [PATCH] mt76: mt7615 -- make the BSS-activate BMC wlan index
+ configurable (0x11)
+
+CMD_BSS_ACTIVATE_CTRL carries ucBMCWlanIndex, the entry the firmware uses for
+broadcast/multicast, i.e. the BSS's own WTBL entry where the group key lives.  mt76 wrote
+0xff there, which is not a valid entry, so every group-addressed frame would be looked up
+in a nonexistent key slot and dropped -- the exact RX signature we see.  activate_bmc=-1
+keeps the old value, 127 selects the BSS entry.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c    | 11 ++++++++++-
+ drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h |  1 +
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index cf7da580e..bd1163591 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -823,6 +823,11 @@ unsigned int m7642_rx_filter_mask = 0xffffffff;
+ 
+ /* 0 = vendor header layout, 1 = mainline connac (mt7921) layout */
+ int m7642_rx_filter_fmt;
++
++/* -1 = 0xff as before, otherwise the wlan index written into 0x11 ucBMCWlanIndex */
++int m7642_activate_bmc = -1;
++module_param_named(activate_bmc, m7642_activate_bmc, int, 0644);
++MODULE_PARM_DESC(activate_bmc, "m7642: ucBMCWlanIndex for CMD_ID_BSS_ACTIVATE_CTRL (-1 = 0xff)");
+ module_param_named(rx_filter_fmt, m7642_rx_filter_fmt, int, 0644);
+ MODULE_PARM_DESC(rx_filter_fmt, "m7642: RX filter payload layout (0=vendor, 1=connac)");
+ module_param_named(rx_filter_mask, m7642_rx_filter_mask, uint, 0644);
+@@ -1061,7 +1066,11 @@ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 		.active = 1,
+ 		.net_type = 0,			/* NETWORK_TYPE_AIS */
+ 		.own_mac_idx = mvif->mt76.omac_idx,
+-		.bmc_wlan_idx = 0xff,
++		/* m7642: the firmware looks the broadcast/multicast key up through this
++		 * index, i.e. at the BSS's own WTBL entry -- which is exactly where the
++		 * group key lives.  0xff (the value mt76 used) is not a valid entry, so
++		 * everything group-addressed would be dropped for want of a key. */
++		.bmc_wlan_idx = m7642_activate_bmc < 0 ? 0xff : m7642_activate_bmc,
+ 	};
+ 	struct cmd_set_bss_info {
+ 		u8 bss_idx;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index bc229e069..204c00d6a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -371,6 +371,7 @@ extern bool m7642_ch_priv;
+ int m7642_mcu_ch_privilege(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern unsigned int m7642_rx_filter_mask;
+ extern int m7642_rx_filter_fmt;
++extern int m7642_activate_bmc;
+ int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_infrastructure(struct mt7615_dev *dev);
+ int m7642_mcu_add_remove_key(struct mt7615_dev *dev, struct ieee80211_vif *vif,

@@ -1,6 +1,6 @@
-From eb5a6796a3059f9c5b355829ecd43e86fd35dff1 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 18:45:04 +0800
+From 73ae17201c1dc19a86ef32cd159976a115d01373 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:09 +0800
 Subject: [PATCH] net: mstar: scaffold the mstar-emac port from the vendor 4.9
  tree
 

@@ -1,0 +1,37 @@
+From 99ee7b8ea60877031410c7ba178940f35fefefae Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:39 +0800
+Subject: [PATCH] arm64: m7642 -- bblog: drop the 't: ' dmesg mirror from the
+ kmsg path too
+
+The dmesg mirror is logged as BB_TAG_RESULT with a 't: ' prefix, so filtering on
+the tag alone still let the WiFi firmware download flood the ring -- boot 650
+showed nothing but 'mt76 fwdl ...' again.  Drop that shape as well.
+
+With this, boot 651's ring carries /init's actual narrative:
+  net: eth0 flags / stage: no breadcrumb / dmesg: 164 chunks /
+  eth0: absent (errno=19) / handover: sw_reset now /
+  shell: starting two supervisors / step8: switch_root into /data/local/root
+---
+ arch/arm64/kernel/m7642-bblog.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm64/kernel/m7642-bblog.c b/arch/arm64/kernel/m7642-bblog.c
+index 555c04be1..26d8a54b6 100644
+--- a/arch/arm64/kernel/m7642-bblog.c
++++ b/arch/arm64/kernel/m7642-bblog.c
+@@ -254,6 +254,14 @@ static void bb_dumper_dump(struct kmsg_dumper *dumper,
+ 			p = strchr(p, ']');
+ 			if (!p || p[1] == 'T')
+ 				continue;
++			/*
++			 * The dmesg mirror is logged as a *result* with a "t: " prefix
++			 * (bb_log(BB_TAG_RESULT, "t: %s", line)), so the tag alone does
++			 * not separate it: during the WiFi firmware download these arrive
++			 * by the hundred and would still crowd the ring out.
++			 */
++			if (p[3] == ' ' && p[4] == 't' && p[5] == ':')
++				continue;
+ 		}
+ 		while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r'))
+ 			line[--l] = 0;

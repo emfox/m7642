@@ -7,6 +7,11 @@
 | 提交数 | **198**（`kernel/patches/0001..0198`，`git am` 顺序即文件名顺序） |
 | 配置 | `kernel/config.raw`（人写）→ `olddefconfig` → `kernel/config.used`（实际构建） |
 | initramfs | `initramfs/` 整棵树；**`lib/modules/` 已整目录删除**（base001 那 19 个 `.ko` 在 `CONFIG_MODULES` 关闭下一颗都加载不了，白占 2.3 MB，正对 L4 的 initramfs 尺寸悬崖）|
+> ⚠️ **这份 198 条序列是在 2026-12-05 16:1x 的历史拆分之前导出的**。它仍然有效：按文件名顺序
+> `git am` 到 `988117cc1` 上，得到的正是当时上机验过的那棵树 ✓ —— 只是它与现在的 `linux-git`
+> commit 哈希不再 1:1 对应（现历史为 243 条，每条只动一个子系统；原历史在 tag
+> `presplit-2026-12-05`）✓
+
 | DTS | `dts/`（`.dtb` 由 `make dtbs` 派生，不入库） |
 | 交接脚本 | 仓库 `probes/handoff/`（`mk-multi.sh` 现场从 `System.map` 算偏移） |
 

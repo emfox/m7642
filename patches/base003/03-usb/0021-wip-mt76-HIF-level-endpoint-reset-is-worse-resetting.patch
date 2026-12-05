@@ -1,0 +1,135 @@
+From bb9a41c73e4fcb20bcf22f2309b766b9ec17162b Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:27 +0800
+Subject: [PATCH] wip(mt76): HIF-level endpoint reset is worse -- resetting IN
+ endpoints kills pending RX URBs
+
+---
+ drivers/usb/host/ehci-mstar.c | 93 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 92 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/usb/host/ehci-mstar.c b/drivers/usb/host/ehci-mstar.c
+index b329a7c39..26ab42cb7 100644
+--- a/drivers/usb/host/ehci-mstar.c
++++ b/drivers/usb/host/ehci-mstar.c
+@@ -70,6 +70,7 @@ struct mstar_priv {
+ 
+ static int ehci_mstar_reset(struct usb_hcd *hcd)
+ {
++	int ret;
+ 	struct ehci_hcd *ehci = hcd_to_ehci(hcd);
+ 
+ 	/*
+@@ -81,7 +82,11 @@ static int ehci_mstar_reset(struct usb_hcd *hcd)
+ 	ehci->split_regs = 1;
+ 	ehci->mstar_uhc = 1;
+ 
+-	return ehci_setup(hcd);
++	ret = ehci_setup(hcd);
++	if (ret)
++		return ret;
++
++	return 0;
+ }
+ 
+ static void ehci_mstar_unmask_line(struct device *dev, int irq)
+@@ -125,6 +130,90 @@ static int __init m7642_ehci_dbg_setup(char *str)
+ }
+ early_param("m7642_ehci_dbg", m7642_ehci_dbg_setup);
+ 
++/* Port power and device detection happen asynchronously after usb_add_hcd(), so a
++ * snapshot taken in probe is always too early.  Take one a few seconds later, when
++ * the dongle is bound and traffic has started -- that is the state worth comparing
++ * with what the vendor kernel leaves behind. */
++static struct usb_hcd *m7642_dump_hcd;
++static struct delayed_work m7642_dump_work;
++
++static void m7642_ehci_dump_work(struct work_struct *work)
++{
++	struct usb_hcd *hcd = m7642_dump_hcd;
++	struct ehci_hcd *ehci;
++	int i, n;
++
++	if (!hcd)
++		return;
++	ehci = hcd_to_ehci(hcd);
++	n = HCS_N_PORTS(ehci->hcs_params);
++
++	pr_err("mstar: EHCI late cmd=%#x sts=%#x intr=%#x fr=%#x cfg=%#x ports=%d\n",
++	       ehci_readl(ehci, &ehci->regs->command),
++	       ehci_readl(ehci, &ehci->regs->status),
++	       ehci_readl(ehci, &ehci->regs->intr_enable),
++	       ehci_readl(ehci, &ehci->regs->frame_index),
++	       ehci_readl(ehci, &ehci->regs->configured_flag), n);
++	for (i = 0; i < n && i < 4; i++)
++		pr_err("mstar: EHCI late PORTSC%d=%#x\n", i,
++		       ehci_readl(ehci, &ehci->regs->port_status[i]));
++
++	/* ehci_readl() doubles the offset on this part; read both candidates raw so the
++	 * mapping can be established instead of guessed. */
++	pr_err("mstar: raw CAPLEN=%#x HCIV=%#x\n",
++	       readb(hcd->regs), readw(hcd->regs + 2));
++	/* Discriminating test: can a raw write to 0x20 set ASE and read it back?
++	 * - yes  -> the raw offset is right, so ehci_writel()'s x2 mapping is wrong
++	 * - no   -> 0x20 is not USBCMD and the mapping guess is wrong */
++	{
++		u32 b = readl(hcd->regs + 0x20);
++
++		writel(b | 0x20, hcd->regs + 0x20);
++		pr_err("mstar: ase test before=%#x after=%#x\n", b,
++		       readl(hcd->regs + 0x20));
++
++		/* Keep PSE|ASE enabled, like the vendor kernel does.  mainline enables
++		 * them on demand, but on this part the async schedule never seems to get
++		 * switched on, which would explain bulk endpoints halting. */
++		writel(readl(hcd->regs + 0x20) | 0x30, hcd->regs + 0x20);
++		pr_err("mstar: usbcmd forced to %#x\n", readl(hcd->regs + 0x20));
++	}
++
++	/* USB2 PHY window, for the same-offset comparison against the vendor kernel. */
++	{
++		void __iomem *phy = ioremap(0x1f022900, 0x100);
++
++		if (phy) {
++			for (i = 0; i < 0x40; i += 16)
++				pr_err("mstar: phy %#04x: %#010x %#010x %#010x %#010x\n",
++				       i, readl(phy + i), readl(phy + i + 4),
++				       readl(phy + i + 8), readl(phy + i + 12));
++			iounmap(phy);
++		} else {
++			pr_err("mstar: phy ioremap failed\n");
++		}
++	}
++
++	/* The layout is custom, so find the real registers by dumping the window. */
++	for (i = 0; i < 0x200; i += 16) {
++		u32 v0 = readl(hcd->regs + i);
++		u32 v1 = readl(hcd->regs + i + 4);
++		u32 v2 = readl(hcd->regs + i + 8);
++		u32 v3 = readl(hcd->regs + i + 12);
++
++		if (v0 | v1 | v2 | v3)
++			pr_err("mstar: reg %#04x: %#010x %#010x %#010x %#010x\n",
++			       i, v0, v1, v2, v3);
++	}
++}
++
++static void m7642_schedule_ehci_dump(struct usb_hcd *hcd)
++{
++	m7642_dump_hcd = hcd;
++	INIT_DELAYED_WORK(&m7642_dump_work, m7642_ehci_dump_work);
++	schedule_delayed_work(&m7642_dump_work, 3 * HZ);
++}
++
+ static int ehci_mstar_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -233,6 +322,8 @@ static int ehci_mstar_probe(struct platform_device *pdev)
+ 	pr_info("m7642: has_tt=%d\n", hcd->has_tt);
+ 
+ 	ret = usb_add_hcd(hcd, irq, IRQF_SHARED);
++	if (!ret)
++		m7642_schedule_ehci_dump(hcd);
+ 	if (ret)
+ 		goto err_unmap_pool;
+ 

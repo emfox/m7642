@@ -1,0 +1,51 @@
+From 5ba832bf2aa3f6a98d4e0f8c6ff661cefd26577d Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:12 +0800
+Subject: [PATCH] Split of 6eb033223 (part 2/3): only the 07-arm64 files.
+
+Original subject: mmc: core: really disable the card write cache with CMD6, reverting the harmful cache_size hack
+---
+ fs/pstore/ram.c | 23 ++++++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/fs/pstore/ram.c b/fs/pstore/ram.c
+index 2eb0d4fa2..f6ffdb918 100644
+--- a/fs/pstore/ram.c
++++ b/fs/pstore/ram.c
+@@ -856,7 +856,21 @@ static int ramoops_probe(struct platform_device *pdev)
+ 	 * Update the module parameter variables as well so they are visible
+ 	 * through /sys/module/ramoops/parameters/
+ 	 */
+-	mem_size = pdata->mem_size;
++	{
++		/*
++		 * Self-report: /dev/mem works within a boot (memtest proved it),
++		 * so /init can read this marker in the SAME boot and decide whether
++		 * to reboot or hang - a 1-bit answer to "did ramoops probe?".
++		 */
++		u32 *rp = (u32 *)__va(0x23081000UL);
++
++		rp[0] = 0x4d524f50;              /* "PORM" */
++		rp[1] = (u32)cxt->console_size;
++		rp[2] = cxt->cprz ? (u32)cxt->cprz->buffer_size : 0xffffffff;
++		rp[3] = (u32)cxt->phys_addr;
++		dsb(sy);
++	}
++		mem_size = pdata->mem_size;
+ 	mem_address = pdata->mem_address;
+ 	record_size = pdata->record_size;
+ 	ramoops_max_reason = pdata->max_reason;
+@@ -879,6 +893,13 @@ static int ramoops_probe(struct platform_device *pdev)
+ fail_init:
+ 	ramoops_free_przs(cxt);
+ fail_out:
++	{
++		u32 *rp = (u32 *)__va(0x23081000UL);
++
++		rp[0] = 0x49414c46;              /* "FAIL" */
++		rp[1] = (u32)err;
++		dsb(sy);
++	}
+ 	return err;
+ }
+ 

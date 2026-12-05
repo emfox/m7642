@@ -1,0 +1,76 @@
+From 04407265d007e9c98e52b78beed10142761a4a7e Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:33 +0800
+Subject: [PATCH] mt76: mt7615 -- build CMD_UPDATE_WMM_PARMS from the layout in
+ the vendor binary
+
+mqmFillAcQueParam (0x38ce4) writes one ten-byte record per AC at
+BSS_INFO+0xfc+ac*10 as {cwmax, cwmin, txop, aifsn, rsv, acm}, and
+mqmUpdateEdcaParameters (0x38d70) walks ac = 0..3 in WMM ACI order (BE, BK, VI, VO);
+byte 40 of the command is the BSS index.  With that payload the firmware accepts 0x1d
+(ret 0) and, for the first time, one of the frames submitted afterwards completes:
+submit 33/done 33 -> submit 39/done 34.  The remainder still stays queued, and the
+submit log shows a Null data frame (fc=d000) among them.
+---
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 41 +++++++++++++------
+ 1 file changed, 28 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 32b568dab..cf5bdd6a9 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -752,26 +752,41 @@ struct m7642_sta_rec {
+ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ {
+ 	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
+-	/* BK, BE, VI, VO -- 802.11-2016 default EDCA parameter set */
+-	static const u8 aifsn[4] = { 7, 3, 2, 2 };
+-	static const u8 cwmin[4] = { 4, 4, 3, 2 };
+-	static const u8 cwmax[4] = { 10, 10, 4, 3 };
+-	static const u16 txop[4] = { 0, 0, 94, 47 };
++	/* Layout taken from the vendor's mqmFillAcQueParam() (0x38ce4), which fills
++	 * one 10-byte record per access category into BSS_INFO+0xfc + ac*10:
++	 *
++	 *   +0 u16 cwmax   +2 u16 cwmin   +4 u16 txop
++	 *   +6 u16 aifsn   +8 u8 rsv      +9 u8 acm
++	 *
++	 * and mqmUpdateEdcaParameters() loops ac = 0..3 (WMM ACI order: BE, BK, VI,
++	 * VO).  Values below are the 802.11 default EDCA parameter set. */
++	static const struct {
++		u16 cwmax, cwmin, txop, aifsn;
++	} ac[4] = {
++		{ 1023, 15,  0, 3 },	/* ACI 0 = BE */
++		{ 1023, 15,  0, 7 },	/* ACI 1 = BK */
++		{   15,  7, 94, 2 },	/* ACI 2 = VI */
++		{    7,  3, 47, 2 },	/* ACI 3 = VO */
++	};
+ 	u8 buf[44];
+ 	int i;
+ 
+ 	memset(buf, 0, sizeof(buf));
+ 	for (i = 0; i < 4; i++) {
+-		u8 *ac = &buf[i * 10];
+-
+-		ac[0] = aifsn[i];
+-		ac[1] = cwmin[i];
+-		ac[2] = cwmax[i];
+-		ac[4] = txop[i] & 0xff;
+-		ac[5] = txop[i] >> 8;
++		u8 *r = &buf[i * 10];
++
++		r[0] = ac[i].cwmax & 0xff;
++		r[1] = ac[i].cwmax >> 8;
++		r[2] = ac[i].cwmin & 0xff;
++		r[3] = ac[i].cwmin >> 8;
++		r[4] = ac[i].txop & 0xff;
++		r[5] = ac[i].txop >> 8;
++		r[6] = ac[i].aifsn & 0xff;
++		r[7] = ac[i].aifsn >> 8;
++		r[8] = 0;		/* rsv */
++		r[9] = 0;		/* acm */
+ 	}
+ 	buf[40] = mvif->mt76.idx;	/* ucBssIndex */
+-	buf[41] = 1;			/* ucWmmIndex / enable */
+ 
+ 	return mt76_mcu_send_msg(&dev->mt76, M7642_CMD_UPDATE_WMM_PARMS, buf,
+ 				 sizeof(buf), false);

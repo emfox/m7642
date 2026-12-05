@@ -1,0 +1,26 @@
+From 2ffdb393e6ed7b35073ef5bd47c7b50478c50515 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:38 +0800
+Subject: [PATCH] mmc: mstar-mci: fix the macro continuation in the re-removal
+
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index ce0f7a60f..0701b5d9b 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -134,10 +134,8 @@ static u32 g_m7642_wr_errseen;
+ #define M7642_WDIAG_OR()                                                  \
+ 	do {                                                              \
+ 		g_m7642_wr_errseen |= (u32)(REG_FCIE_U16(FCIE_SD_STATUS) & 0x3F); \
+-		/* Do NOT publish through absolute addresses: 0x23081000 is the */
+-		/* hand-over report page, and /init writes its boot marker there. */
+-		/* Every eMMC write used to stomp it (reverted from 37a2e1f4f by */
+-		/* f99eb73ef, restored 2026-12-04). */                        \
++		/* Do NOT publish through absolute addresses: 0x23081000 is the hand-over */ \
++		/* report page and /init writes its boot marker there (37a2e1f4f). */   \
+ 	} while (0)
+ 
+ struct _AdmaDescriptor eMMC_ALIGN0 gAdmaDesc_st[FCIE_ADMA_DESC_COUNT] eMMC_ALIGN1;

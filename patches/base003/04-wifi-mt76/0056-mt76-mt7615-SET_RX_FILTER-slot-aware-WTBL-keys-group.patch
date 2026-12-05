@@ -1,0 +1,227 @@
+From ba36ce39c98cd674d55f63d239c3c19f1de8fc1b Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:34 +0800
+Subject: [PATCH] mt76: mt7615 -- SET_RX_FILTER, slot-aware WTBL keys, group
+ key in the station entry
+
+o CMD_ID_SET_RX_FILTER (0x0A) with the 68-byte CMD_RX_PACKET_FILTER: mt76 never sent it,
+  and with it every data URB now completes (43/43 where before they always stuck) and the
+  router learns our MAC, i.e. our broadcast frames really reach the wired LAN.
+o mt7615_mac_wtbl_update_key() wrote slot 0 unconditionally; the key area has two 16-byte
+  slots selected by the entry's KEY_IDX, so a second key clobbered the first (measured: the
+  pairwise key was destroyed and TX died with 'timed out waiting for pending tx').  The slot
+  is now chosen by key->keyidx & 1.
+o The group key is also written into the station entries (gtk_in_sta): the hardware looks the
+  RX key up by the transmitter's entry, which for a broadcast from the AP is its station
+  entry -- the vendor does the same ('Always install gtk in same wtbl').
+---
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   | 13 +++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 40 +++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 69 ++++++++++++++++++-
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  5 ++
+ 4 files changed, 124 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index 1e5d461fd..a2192156a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -1295,10 +1295,19 @@ mt7615_mac_wtbl_update_key(struct mt7615_dev *dev, struct mt76_wcid *wcid,
+ 		memcpy(data + 16, key->key + 24, 8);
+ 		memcpy(data + 24, key->key + 16, 8);
+ 	} else {
++		/* m7642: the WTBL key area is eight words = two 16-byte slots
++		 * (w30..w33 and w34..w37), and the hardware picks the slot by the entry's
++		 * KEY_IDX.  mt76 always wrote slot 0, so installing a second key on the
++		 * same entry (the group key, which the vendor also puts in the station
++		 * entry so RX can decrypt broadcasts from the AP) silently destroyed the
++		 * pairwise key -- measured: TX then dies with "timed out waiting for
++		 * pending tx". */
++		u8 *slot = data + (key->keyidx & 1 ? 16 : 0);
++
+ 		if (cipher_mask == BIT(cipher))
+-			memcpy(data, key->key, key->keylen);
++			memcpy(slot, key->key, key->keylen);
+ 		else if (cipher != MT_CIPHER_BIP_CMAC_128)
+-			memcpy(data, key->key, 16);
++			memcpy(slot, key->key, 16);
+ 		if (cipher == MT_CIPHER_BIP_CMAC_128)
+ 			memcpy(data + 16, key->key, 16);
+ 	}
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 550625c40..740f0cc9f 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -148,6 +148,18 @@ bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+  * the PSD queue) do. */
+ bool m7642_q0;
+ 
++/* m7642: install a group key in the station entries as well.
++ *
++ * The vendor driver says so itself ("secPrivacySeekForBcEntry: Always install gtk in
++ * same wtbl"): the hardware looks the RX key up by the *transmitter's* WTBL entry, and for
++ * a broadcast from the AP that is the AP's station entry, not the BSS entry.  mt76 keeps
++ * the group key only in the vif/BSS entry, so every broadcast and multicast frame we
++ * receive -- including the ARP replies and the reply to our own pings -- is dropped at
++ * decryption. */
++bool m7642_gtk_in_sta = true;
++module_param_named(gtk_in_sta, m7642_gtk_in_sta, bool, 0644);
++MODULE_PARM_DESC(gtk_in_sta, "m7642: also install group keys in the station entries");
++
+ /* put the LMAC queue index of data frames at the ALT queue (16), the one
+  * management frames use and which the firmware services reliably */
+ bool m7642_qidx_alt;
+@@ -728,6 +740,21 @@ static int mt7615_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 	else
+ 		err = __mt7615_mac_wtbl_set_key(dev, wcid, key);
+ 
++	/* group key: mirror it into every station entry so RX decryption finds it */
++	if (!err && m7642_gtk_in_sta &&
++	    !(key->flags & IEEE80211_KEY_FLAG_PAIRWISE)) {
++		int i;
++
++		for (i = 0; i < MT7615_WTBL_STA; i++) {
++			struct mt76_wcid *w = mt76_wcid_ptr(dev, i);
++
++			if (!w || w == wcid || !w->sta)
++				continue;
++			mt7615_mac_wtbl_set_key(dev, w, key);
++			pr_info("mstar: gtk mirrored into sta wcid %d\n", i);
++		}
++	}
++
+ 	if (m7642_mcu_key && !err) {
+ 		int r = m7642_mcu_add_remove_key(dev, vif, sta, key, true, wcid->idx);
+ 
+@@ -996,6 +1023,19 @@ int mt7615_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 	if (err)
+ 		return err;
+ 
++	if (m7642_infra_cmd) {
++		int r = m7642_mcu_infrastructure(dev);
++
++		pr_info("mstar: infrastructure (0x09) -> %d\n", r);
++	}
++
++	if (m7642_rx_filter) {
++		int r = m7642_mcu_set_rx_filter(dev, vif);
++
++		pr_info("mstar: rx_filter (0x0a) mask=%#x -> %d\n",
++			m7642_rx_filter_mask, r);
++	}
++
+ 	if (m7642_wmm_early) {
+ 		err = m7642_mcu_wmm_parms(dev, vif);
+ 		pr_info("mstar: wmm_parms early (0x1d) -> %d\n", err);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 785f5f156..898bf4598 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -753,6 +753,61 @@ int m7642_wmm_set = -1;
+ module_param_named(wmm_set, m7642_wmm_set, int, 0644);
+ MODULE_PARM_DESC(wmm_set, "m7642: WMM set index for 0x1d (-1 = vif wmm_idx)");
+ 
++/* m7642: CMD_ID_SET_RX_FILTER (0x0A), payload struct CMD_RX_PACKET_FILTER (68 bytes).
++ *
++ * The vendor sends this at association (wlanoidSetPacketFilter, len 68; the Android trace
++ * shows LEN 100 = 68 + the 32-byte MCU prefix).  mt76 never sends it at all, and with the
++ * vendor firmware we receive almost no data frames (2 packets, against thousands on the
++ * vendor driver), so the firmware's default filter is the obvious suspect.
++ *
++ *   u32 u4RxPacketFilter; u8 ucIsPerBssFilter; u8 ucBssIndex; u8 rsv[2];
++ *   u32 u4BssMgmtFilter; u8 rsv2[56];
++ */
++bool m7642_rx_filter = true;
++unsigned int m7642_rx_filter_mask = 0xffffffff;
++module_param_named(rx_filter_mask, m7642_rx_filter_mask, uint, 0644);
++module_param_named(rx_filter, m7642_rx_filter, bool, 0644);
++MODULE_PARM_DESC(rx_filter, "m7642: send CMD_ID_SET_RX_FILTER (0x0A) at association");
++
++int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif)
++{
++	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
++	struct {
++		__le32 filter;
++		u8 is_per_bss;
++		u8 bss_idx;
++		u8 rsv[2];
++		__le32 bss_mgmt_filter;
++		u8 rsv2[56];
++	} __packed req;
++
++	BUILD_BUG_ON(sizeof(req) != 68);
++	memset(&req, 0, sizeof(req));
++	req.filter = cpu_to_le32(m7642_rx_filter_mask);
++	req.is_per_bss = 0;
++	req.bss_idx = mvif->mt76.idx;
++
++	return mt76_mcu_send_msg(&dev->mt76, 0x0a, &req, sizeof(req), false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_set_rx_filter);
++
++/* m7642: CMD_ID_INFRASTRUCTURE (0x09) with an empty payload.
++ *
++ * The vendor's own OID handler (wlanoidSetInfrastructureMode) sends exactly that, and the
++ * Android trace shows it at association time with LEN 32 -- i.e. the 32-byte MCU frame
++ * prefix and no payload at all.  mt76 never sends it; it tells the firmware which port mode
++ * the interface runs in.
++ */
++bool m7642_infra_cmd = true;
++module_param_named(infra_cmd, m7642_infra_cmd, bool, 0644);
++MODULE_PARM_DESC(infra_cmd, "m7642: send CMD_ID_INFRASTRUCTURE (0x09) with no payload");
++
++int m7642_mcu_infrastructure(struct mt7615_dev *dev)
++{
++	return mt76_mcu_send_msg(&dev->mt76, 0x09, NULL, 0, false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_infrastructure);
++
+ /* m7642: CMD_ID_ADD_REMOVE_KEY (0x07), payload struct CMD_802_11_KEY (64 bytes).
+  *
+  * The vendor driver tells the firmware about every key through this command -- the
+@@ -766,6 +821,14 @@ MODULE_PARM_DESC(wmm_set, "m7642: WMM set index for 0x1d (-1 = vif wmm_idx)");
+  *   u8 key_material[32]; u8 key_rsc[16];
+  */
+ bool m7642_mcu_key = true;
++
++/* The vendor derives ucTxKey from its key flags' bit 31 and ucKeyType from bit 30;
++ * for a group key it has no peer address at all.  These two knobs let the group-key
++ * fields be A/B'd: what a GTK's aucPeerAddr should hold is not documented anywhere. */
++bool m7642_key_txkey_gtk = true;	/* ucTxKey for the group key */
++int m7642_key_gtk_peer;			/* 0 = BSSID, 1 = broadcast, 2 = zeroes */
++module_param_named(key_txkey_gtk, m7642_key_txkey_gtk, bool, 0644);
++module_param_named(key_gtk_peer, m7642_key_gtk_peer, int, 0644);
+ module_param_named(mcu_key, m7642_mcu_key, bool, 0644);
+ MODULE_PARM_DESC(mcu_key, "m7642: also send CMD_ID_ADD_REMOVE_KEY (0x07) with each key");
+ 
+@@ -795,10 +858,14 @@ int m7642_mcu_add_remove_key(struct mt7615_dev *dev, struct ieee80211_vif *vif,
+ 	memset(&req, 0, sizeof(req));
+ 
+ 	req.add_remove = add ? 1 : 0;
+-	req.tx_key = 1;
++	req.tx_key = pairwise ? 1 : (m7642_key_txkey_gtk ? 1 : 0);
+ 	req.key_type = pairwise ? 1 : 0;
+ 	if (pairwise && sta)
+ 		memcpy(req.peer, sta->addr, ETH_ALEN);
++	else if (m7642_key_gtk_peer == 1)
++		memset(req.peer, 0xff, ETH_ALEN);
++	else if (m7642_key_gtk_peer == 2)
++		memset(req.peer, 0, ETH_ALEN);
+ 	else if (vif->bss_conf.bssid)
+ 		memcpy(req.peer, vif->bss_conf.bssid, ETH_ALEN);
+ 	else
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 885d60ea4..c80d5e203 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -365,6 +365,11 @@ extern bool m7642_flat_sta_rec;
+ extern bool m7642_vendor_bss;
+ extern bool m7642_wmm_parms;
+ extern bool m7642_mcu_key;
++extern bool m7642_infra_cmd;
++extern bool m7642_rx_filter;
++extern unsigned int m7642_rx_filter_mask;
++int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif);
++int m7642_mcu_infrastructure(struct mt7615_dev *dev);
+ int m7642_mcu_add_remove_key(struct mt7615_dev *dev, struct ieee80211_vif *vif,
+ 			     struct ieee80211_sta *sta, struct ieee80211_key_conf *key,
+ 			     bool add, u8 wlan_idx);

@@ -1,0 +1,43 @@
+From a3b00ddddfaa9785eae2a3d6ccd816d4df94ea91 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:12 +0800
+Subject: [PATCH] arm64: mstar: give ramoops a DT node at 0x41940000
+
+This is why the ramoops channel never wrote anything: 7.3 ramoops is DT-only.
+fs/pstore/ram.c has no module_param left, ramoops_probe() only calls
+ramoops_parse_dt() when dev_of_node(dev) is true, so every
+ramoops.mem_address=... we put on the command line was silently ignored and
+our kernel never probed a single ramoops zone.  Adding the reserved-memory
+child node with compatible = ramoops, reg = 0x41940000/0x40000 and
+console-size = 0x40000 makes the kernel itself own record zone 1, which
+Android only writes on a real oops and whose post_init only validates sig and
+size, so a console record left there should survive.
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 690256572..60f707c11 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -112,6 +112,20 @@ reserved-memory {
+ 		 * code maps it first and simplefb's ioremap_wc() fails with
+ 		 * -ENOMEM ("cannot reserve video memory").
+ 		 */
++		/*
++		 * ramoops: 7.3 的 ramoops 是 DT-only（module_param 已被移除），
++		 * cmdline 的 ramoops.mem_address=... 完全无效。必须写 DT 节点。
++		 *
++		 * 落点选 record zone #1（0x41940000）：它属于 Android 的 ramoops
++		 * 保留区（Android 不会清零这块内存），而 Android 平时只在真崩机时
++		 * 才写 record zone，所以我们的 console 记录不会被它覆盖。
++		 */
++		ramoops@41940000 {
++			compatible = "ramoops";
++			reg = <0x0 0x41940000 0x0 0x40000>;
++			console-size = <0x40000>;
++		};
++
+ 		framebuffer: framebuffer@2d100000 {
+ 			reg = <0x0 0x2d100000 0x0 0x7e9000>;
+ 			no-map;

@@ -1,0 +1,43 @@
+From fb4c3b211de1a53810c37f6ee93a27020f361802 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:18 +0800
+Subject: [PATCH] arm64: m7642: eMMC write works -- wait for the card, then
+ prove it on the medium
+
+The write test now waits (up to 15 s) for mmcblk0p7 to appear.  late_initcall
+runs at 0.88 s but the card is not probed until 2.02 s, so the first version
+opened the device far too early and reported -ENXIO -- which is what made "the
+eMMC write path does not land" look true.
+
+Result, with CONFIG_MSTAR_M7642_PARTITION giving the 26 mboot partitions:
+
+  m7642: wtest: opened 179:7, writing block 63488
+  m7642: wtest: kernel_write -> 4096
+  m7642: wtest: fsync -> 0
+  m7642: wtest: kernel_read -> 4096
+  m7642: wtest: RESULT nw=4096 nr=4096 diff=1        (1 = identical)
+
+and, read back through the *vendor* kernel (so not a page-cache artefact):
+
+  # dd if=/dev/block/by-name/recovery bs=512 skip=63488 count=1
+  40 41 42 43 ... 7f          <- the exact 0x40+(i&0x3f) pattern we wrote
+
+Also drops the temporary WDTEST kref prints and puts the add_disk readout behind
+the m7642_emmc_wtest switch.
+---
+ drivers/mmc/core/block.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index 312886ead..92fe7ab36 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2582,7 +2582,7 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
+ 	disk_fwnode = mmc_blk_get_partitions_node(parent, subname);
+ 	ret = add_disk_fwnode(md->parent, md->disk, mmc_disk_attr_groups,
+ 			      disk_fwnode);
+-	{
++	if (strstr(saved_command_line, "m7642_emmc_wtest")) {
+ 		struct device *ddev = disk_to_dev(md->disk);
+ 
+ 		pr_info("mmc_blk: %s ret=%d major=%d first_minor=%d minors=%d cap=%llu devt=%u:%u reg=%d class=%px\n",

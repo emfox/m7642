@@ -1,6 +1,6 @@
-From 17529f33116d0b07d5afe3dbcc41b048d3410c95 Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 20:59:20 +0800
+From 7bba6394d5727c68ff1381cde3a24e5628a4c608 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:11 +0800
 Subject: [PATCH] mmc: mstar-mci: keep the eMMC write cache disabled
  (CONFIG_M7642_DISABLE_CACHE)
 

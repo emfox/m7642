@@ -1,6 +1,6 @@
-From 7288c4cb3c1a431a51960a09bc8b20c1bcea779e Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 12:20:06 +0800
+From 5a81be511ddd944bd69c4d22d4341f86c9a4919e Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:06 +0800
 Subject: [PATCH] =?UTF-8?q?mmc:=20mstar-mci:=20=E4=B8=A4=E4=B8=AA=E6=9C=80?=
  =?UTF-8?q?=E5=B0=8F=E5=8D=95=E7=82=B9=E5=BC=80=E5=85=B3=EF=BC=88FORCE=5FF?=
  =?UTF-8?q?CIE=5FSYN=20/=20FORCE=5FCKG=5FFCIE=EF=BC=89=EF=BC=8C=E5=AE=9E?=

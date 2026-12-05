@@ -1,0 +1,60 @@
+From 4fcf543a07b3a7e271a5f488caed7d995c21a3c5 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:20 +0800
+Subject: [PATCH] arm64: dts: m7642: 200 ms beacon by default while the early
+ death is open
+
+Bootargs back to the 08:22 set (4 CPUs, sleep 45 s, wdg 60 s) plus the two
+diagnostic switches: m7642_bblog=5000 (kernel black box on the medium) and
+m7642_beacon_ms=200 (DRAM beacon interval).  maxcpus=1 / initcall_debug were
+only ever per-experiment overrides and are not defaults.
+---
+ arch/arm64/kernel/m7642-logdump.c | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/kernel/m7642-logdump.c b/arch/arm64/kernel/m7642-logdump.c
+index 3b83fa05a..0fcdf7e01 100644
+--- a/arch/arm64/kernel/m7642-logdump.c
++++ b/arch/arm64/kernel/m7642-logdump.c
+@@ -92,20 +92,40 @@ static void m7642_logdump_flush(void)
+ 	}
+ }
+ 
++static unsigned int m7642_beacon_ms = 1000;
++
++static int __init m7642_beacon_setup(char *str)
++{
++	unsigned int v;
++
++	if (!kstrtouint(str, 0, &v) && v >= 20)
++		m7642_beacon_ms = v;
++	return 1;
++}
++early_param("m7642_beacon_ms", m7642_beacon_setup);
++
+ static void m7642_logdump_tick(struct timer_list *t)
+ {
+ 	m7642_logdump_flush();
+-	mod_timer(t, jiffies + HZ);
++	mod_timer(t, jiffies + msecs_to_jiffies(m7642_beacon_ms));
+ }
+ 
+ /*
+  * postcore: must be armed before any device_initcall, because the thing we are
+  * trying to observe is an initcall that stops.
++ *
++ * The interval is the resolution of every "where did it die" answer: at 1 s the
++ * log ends anywhere in a one-second window, and since the failure moves between
++ * runs (measured 2026-11-28: the same image died between 0.15 s and 1.1 s on
++ * one run and between 2.06 s and 3.06 s on the next) a one-second window cannot
++ * name an initcall.  m7642_beacon_ms=200 narrows it.  Keep 1 s as the default:
++ * a shorter interval writes DRAM and cleans the cache more often.
+  */
+ static int __init m7642_logdump_init(void)
+ {
+ 	timer_setup(&m7642_timer, m7642_logdump_tick, 0);
+ 	mod_timer(&m7642_timer, jiffies + 1);
++	pr_info("m7642: beacon every %u ms\n", m7642_beacon_ms);
+ 	return 0;
+ }
+ postcore_initcall(m7642_logdump_init);

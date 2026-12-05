@@ -1,0 +1,49 @@
+From 8af946b47030cbd739a37b2abb3d3d420a4715ae Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:13 +0800
+Subject: [PATCH] mmc: mstar-mci: back to SGDMA, ADMA is worse in the 64-bit
+ port. Switching to the vendor ADMA branch - the one they actually shipped and
+ ran - made it fail earlier: the O_DIRECT readback no longer matched, so the
+ data did not even reach the card buffer, whereas SGDMA at least gets it that
+ far. The ADMA descriptor chain does not work correctly in this port, which is
+ plausible since the vendor ran it in a 32-bit environment. Not established
+ conclusively: the job was aborted before its flash verification output, so
+ ADMA-actually-ran is an inference, not a measurement.
+
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 22 ++++------------------
+ 1 file changed, 4 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index b4593c700..f3743c623 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -1037,24 +1037,10 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+     REG_FCIE_SETBIT(FCIE_MIE_INT_EN, (BIT_DMA_END|BIT_ERR_STS));
+     #endif
+ 
+-#if IS_ENABLED(CONFIG_M7642_WRITE_NO_ADMA)
+-    /*
+-     * m7642: ENABLE_FCIE_ADMA is 0, so no ADMA descriptors were prepared.
+-     * Enabling BIT_ADMA_EN here makes the controller wait for a DMA that can
+-     * never complete (reads work because their path does not set the bit).
+-     * The MIU DMA address/length above are already programmed, so use those.
+-     */
+-    REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ERR_DET_ON);
+-    pr_info("M7642 write: drop BIT_ADMA_EN (direct MIU DMA), ctrl=%#x\n",
+-            REG_FCIE_U16(FCIE_SD_CTRL));
+-#else
+-	/*
+-	 * m7642: ENABLE_FCIE_ADMA is 0, so no ADMA descriptors are prepared --
+-	 * never enable ADMA on the non-ADMA write branch.  The vendor only ran this
+-	 * branch with ADMA compiled in, so it is vendor-untested code.
+-	 */
+-	REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ERR_DET_ON);
+-#endif
++/* m7642: restored to the vendor's exact ADMA write path.  The
++ * vendor shipped and ran this branch in production; the
++ * non-ADMA branch below was never compiled by them. */
++    REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ADMA_EN|BIT_ERR_DET_ON);
+     REG_FCIE_SETBIT(FCIE_SD_CTRL, BIT_JOB_START);
+ 
+     if((eMMC_FCIE_WaitEvents(FCIE_MIE_EVENT, (BIT_DMA_END|BIT_ERR_STS), eMMC_GENERIC_WAIT_TIME) != eMMC_ST_SUCCESS)||

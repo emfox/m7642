@@ -1,0 +1,21 @@
+From 1be85a5956efc366c917b59ee0849cda59e356da Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:14 +0800
+Subject: [PATCH] Split of 2608445da (part 2/2): only the 08-dts files.
+
+Original subject: phy: mstar m7642 usb2: stop claiming the EHCI window, and instrument the sequence
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 610812a50..d26103c2f 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -168,5 +168,5 @@ &usb_phy3 {
+ };
+ 
+ &ehci3 {
+-	status = "okay";
++	status = "disabled";
+ };

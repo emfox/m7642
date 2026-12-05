@@ -1,0 +1,145 @@
+From 17abebb31d9655790a7cc3dc520351bef2c11ca4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:18 +0800
+Subject: [PATCH] arm64: m7642: arm the watchdog from the kernel, not from
+ /init
+
+Twice today an experiment image hung in a way that left the box unrecoverable:
+the recovery slot held the hanging image, the BCB still said "boot-recovery",
+and the watchdog had been armed by /init -- too late for anything that dies
+before userspace or that locks the interconnect hard enough to stop /init from
+ever running.
+
+Arm it from early_initcall instead ("m7642_kwdt_ms=N", off by default) and let
+/init disarm it immediately before it hands over to the vendor kernel, so a
+healthy round still ends with Android running.  With the deadline armed, a hang
+costs at most two watchdog periods: the first reset boots the recovery slot
+again (mboot erases misc on the way, per its recoverycmd), the second one finds
+the BCB cleared and boots Android.
+
+Same register block as the /init path; see Documentation/mstar/m7642/
+vendor-wdt-xiu.md for where it came from.
+---
+ arch/arm64/kernel/Makefile    |   1 +
+ arch/arm64/kernel/m7642-wdt.c | 100 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 101 insertions(+)
+ create mode 100644 arch/arm64/kernel/m7642-wdt.c
+
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index d9a4c7fa9..ff04641c1 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -91,6 +91,7 @@ endif
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-restart.o
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-logdump.o
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-xiu.o
++obj-$(CONFIG_ARCH_MSTAR)		+= m7642-wdt.o
+ obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
+ 
+ # m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
+diff --git a/arch/arm64/kernel/m7642-wdt.c b/arch/arm64/kernel/m7642-wdt.c
+new file mode 100644
+index 000000000..de8b25208
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-wdt.c
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- not intended for upstream.
++ *
++ * Kernel-side watchdog deadline.
++ *
++ * The watchdog is the only thing that can bring this box back from a hang, but
++ * arming it from /init is too late: an experiment that dies before userspace
++ * (or that locks the interconnect so hard the chip never reaches /init) leaves
++ * a kernel that can never reset itself, and because mboot keeps booting the
++ * recovery slot while the BCB still says "boot-recovery", every power cycle
++ * lands in the same dead image.  Twice on 2026-11-27 that cost a physical U-disk
++ * rescue.
++ *
++ * So arm the thing as early as the kernel can: early_initcall, long before any
++ * driver, any probe, any userspace.  /init disarms it just before it hands over
++ * (dump + panic), and m7642_kwdt_keep keeps it armed on purpose for testing.
++ *
++ * "m7642_kwdt_ms=N"        deadline in milliseconds (0 = off, the default)
++ * "m7642_kwdt_keep"        never disarm automatically (self-test)
++ *
++ * Register map (from the vendor's utpa2k.ko, see vendor-wdt-xiu.md):
++ *	RIU+0x6000 byte kick, +0x6008 byte "last reset was the watchdog",
++ *	+0x6010 u16 timeout low, +0x6014 u16 timeout high, 12 MHz (12000/ms).
++ */
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/spinlock.h>
++#include <linux/types.h>
++
++#define MSTAR_RIU_PHYS		0x1f000000UL
++#define MSTAR_WDT_OFF		0x6000UL
++#define WDT_TICKS_PER_MS	12000u
++
++static void __iomem *wdt;
++static bool kwdt_keep;
++static u32 kwdt_ms;
++
++static int __init kwdt_setup(char *str)
++{
++	return kstrtou32(str, 0, &kwdt_ms) ? 1 : 0;
++}
++early_param("m7642_kwdt_ms", kwdt_setup);
++
++static int __init kwdt_keep_setup(char *str)
++{
++	kwdt_keep = true;
++	return 0;
++}
++early_param("m7642_kwdt_keep", kwdt_keep_setup);
++
++/* Arm (timeout_ms != 0) or disarm (timeout_ms == 0) the hardware watchdog. */
++void m7642_kwdt_set(u32 timeout_ms)
++{
++	u32 ticks = timeout_ms * WDT_TICKS_PER_MS;
++
++	if (!wdt)
++		return;
++	if (!timeout_ms) {
++		writew(0, wdt + 0x10);
++		writew(0, wdt + 0x14);
++		pr_info("m7642: kernel watchdog disarmed\n");
++		return;
++	}
++	writew(1, wdt + 0x8);			/* clear "was a watchdog reset" */
++	writew((u16)(ticks & 0xffff), wdt + 0x10);
++	writew((u16)(ticks >> 16), wdt + 0x14);
++	writew(1, wdt);				/* load the counter, never kick again */
++	pr_emerg("m7642: kernel watchdog armed for %u ms -- nobody will kick it\n",
++		 timeout_ms);
++}
++
++static int __init m7642_kwdt_init(void)
++{
++	if (!kwdt_ms)
++		return 0;
++
++	wdt = ioremap(MSTAR_RIU_PHYS + MSTAR_WDT_OFF, 0x40);
++	if (!wdt) {
++		pr_err("m7642: kernel watchdog: cannot map the register block\n");
++		return -ENOMEM;
++	}
++	m7642_kwdt_set(kwdt_ms);
++	return 0;
++}
++/* early: before the MMU-less entry work is over, so a crash in any probe is
++ * covered.  ioremap works from early_initcall on. */
++early_initcall(m7642_kwdt_init);
++
++static int __init m7642_kwdt_disarm_late(void)
++{
++	if (kwdt_ms && !kwdt_keep) {
++		/* /init disarms before handing over; this only catches the case
++		 * where /init never ran and the deadline is about to expire. */
++		pr_warn("m7642: kernel watchdog still armed at late_initcall\n");
++	}
++	return 0;
++}
++late_initcall(m7642_kwdt_disarm_late);

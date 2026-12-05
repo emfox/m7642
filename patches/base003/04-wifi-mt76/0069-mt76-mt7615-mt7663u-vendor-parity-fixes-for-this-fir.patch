@@ -1,0 +1,689 @@
+From d64f097cbb33e4ee4e6bf2739b39641819063261 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:37 +0800
+Subject: [PATCH] mt76: mt7615/mt7663u -- vendor-parity fixes for this firmware
+
+* CMD_ID_STA_REC (0x13) is sent without waiting for a reply: the firmware never
+  answers it and the 20 s timeout held the MCU mutex, which made the whole box
+  unresponsive (measured: 'flat sta_rec send -> -110').
+* No direct WTBL register access: every WTBL read-modify-write goes over a USB
+  control transfer that times out on this build (stack: usb_control_msg ->
+  ___mt76u_rr -> mt7663u_rmw -> __mt7615_mac_wtbl_set_key), and the WTBL_UPDATE
+  busy poll adds a 5 s stall.  The vendor driver never touches the WTBL.
+* Data frames use out_ep[5] (endpoint 9): on the default out_ep[2] (endpoint 6)
+  their URBs never complete, on endpoint 9 three of three completed.
+* CMD_ID_BASIC_CONFIG (0x02) is sent at init like the vendor does.
+* The SSID length in CMD_ID_UPDATE_WMM_PARMS (byte 41) and in the legacy BSS info
+  now comes from the association request (reassociations included) instead of a
+  32-byte fallback.
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   |  89 +++++++++
+ .../net/wireless/mediatek/mt76/mt7615/init.c  |  14 ++
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   |  33 +++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |  53 +++++-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 171 ++++++++++++++++--
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |   8 +
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  |  47 ++++-
+ drivers/net/wireless/mediatek/mt76/usb.c      |  25 ++-
+ 8 files changed, 413 insertions(+), 27 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 71a3647ea..ad625d6a9 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -398,6 +398,94 @@ static const struct file_operations m7642_mib_fops = {
+ 	.owner = THIS_MODULE,
+ };
+ 
++/* m7642: endpoint probe.  The device offers four IN endpoints (0x81 interrupt,
++ * 0x82 bulk, 0x84 and 0x85 bulk) but mt76 only ever reads 0x84 (RX) and 0x85 (MCU).
++ * The vendor HAL submits its data RX URBs on "pipe 3", so if this firmware delivers
++ * frames on 0x82 after association, nothing in mt76 would ever see them -- the URBs we
++ * do read would simply stay empty, exactly what we measured.  Write "<ep-hex> <len>"
++ * to submit 8 URBs on any endpoint and log what comes back. */
++struct m7642_ep_probe_ctx {
++	struct mt76_dev *dev;
++	u8 ep;
++	u8 *buf;
++	int len;
++};
++
++static void m7642_ep_probe_cb(struct urb *urb)
++{
++	struct m7642_ep_probe_ctx *ctx = urb->context;
++
++	pr_info("mstar: ep%02x urb status=%d actual=%d head=%*phN\n",
++		ctx->ep, urb->status, urb->actual_length,
++		min_t(int, urb->actual_length, 32), ctx->buf);
++	kfree(ctx->buf);
++	usb_free_urb(urb);
++	kfree(ctx);
++}
++
++static ssize_t m7642_ep_probe_write(struct file *f, const char __user *ubuf,
++				    size_t len, loff_t *off)
++{
++	struct mt7615_dev *dev = f->private_data;
++	struct usb_device *udev;
++	unsigned long long ep = 0, sz = 0;
++	char buf[64];
++	int i;
++
++	if (len >= sizeof(buf))
++		return -EINVAL;
++	if (copy_from_user(buf, ubuf, len))
++		return -EFAULT;
++	buf[len] = 0;
++	if (sscanf(buf, "%lli %lli", &ep, &sz) != 2 || !sz || sz > 8192)
++		return -EINVAL;
++	udev = interface_to_usbdev(to_usb_interface(dev->mt76.dev));
++	if (!udev)
++		return -ENODEV;
++
++	for (i = 0; i < 8; i++) {
++		struct m7642_ep_probe_ctx *ctx;
++		struct urb *urb;
++
++		ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
++		urb = usb_alloc_urb(0, GFP_KERNEL);
++		if (!ctx || !urb) {
++			kfree(ctx);
++			usb_free_urb(urb);
++			return -ENOMEM;
++		}
++		ctx->dev = &dev->mt76;
++		ctx->ep = (u8)ep;
++		ctx->len = (int)sz;
++		ctx->buf = kmalloc(sz, GFP_KERNEL);
++		if (!ctx->buf) {
++			kfree(ctx);
++			usb_free_urb(urb);
++			return -ENOMEM;
++		}
++		usb_fill_bulk_urb(urb, udev,
++				  usb_rcvbulkpipe(udev, (u8)ep),
++				  ctx->buf, (int)sz, m7642_ep_probe_cb, ctx);
++		if (usb_submit_urb(urb, GFP_KERNEL))
++			pr_info("mstar: ep%02x submit failed\n", (u8)ep);
++	}
++	pr_info("mstar: ep%02x probe submitted 8 URBs of %d bytes\n", (u8)ep, (int)sz);
++
++	return len;
++}
++
++static int m7642_ep_probe_open(struct inode *inode, struct file *file)
++{
++	file->private_data = inode->i_private;
++	return 0;
++}
++
++static const struct file_operations m7642_ep_probe_fops = {
++	.open = m7642_ep_probe_open,
++	.write = m7642_ep_probe_write,
++	.owner = THIS_MODULE,
++};
++
+ /* m7642: send CMD_ID_WLAN_INFO (0xCD) and dump whatever the firmware answers.  The
+  * firmware keeps per-wlan-index state (type, in-use, connection), and this is the only way
+  * to see what it thinks of our station without the vendor driver. */
+@@ -877,6 +965,7 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 			    &m7642_rxfilter_fops);
+ 	debugfs_create_file("m7642_mib", 0400, dir, dev, &m7642_mib_fops);
+ 	debugfs_create_file("m7642_wlaninfo", 0400, dir, dev, &m7642_wlaninfo_fops);
++	debugfs_create_file("m7642_ep_probe", 0200, dir, dev, &m7642_ep_probe_fops);
+ 	debugfs_create_file("m7642_txlog", 0400, dir, dev,
+ 			    &m7642_txlog_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index 90c42f165..b12daf27f 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -439,6 +439,20 @@ void mt7615_init_work(struct mt7615_dev *dev)
+ 		pr_info("m7642: skipping mt7615_mcu_set_eeprom (firmware stops answering after it)\n");
+ 	else
+ 		mt7615_mcu_set_eeprom(dev);
++
++	if (m7642_basic_config) {
++		int r = m7642_mcu_basic_config(dev);
++
++		pr_info("mstar: basic_config (0x02) -> %d\n", r);
++	}
++
++	/* the vendor's way of giving the firmware its calibration: the raw efuse */
++	if (m7642_set_phy_param) {
++		int r = m7642_mcu_set_phy_param(dev);
++
++		pr_info("mstar: set_phy_param (0x31) -> %d (eeprom %zu bytes)\n",
++			r, dev->mt76.eeprom.size);
++	}
+ 	mt7615_mac_init(dev);
+ 	mt7615_phy_init(dev);
+ 	/*
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index e07eb47cb..d8274d648 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -14,6 +14,14 @@
+ #include "mt7615.h"
+ #include "../trace.h"
+ #include "../dma.h"
++/* The vendor's TX descriptor uses HEADER_FORMAT = 2 (802_11_NORMAL_MODE) for data
++ * frames, while this driver's MT_HDR_FORMAT_802_11 enumerates to 1.  -1 leaves the
++ * upstream value in place; 0..3 force one so the difference can be measured. */
++int m7642_hdr_fmt = -1;
++EXPORT_SYMBOL_GPL(m7642_hdr_fmt);
++module_param_named(hdr_fmt, m7642_hdr_fmt, int, 0644);
++MODULE_PARM_DESC(hdr_fmt, "m7642: force TX_DESC_HEADER_FORMAT (-1 = upstream)");
++
+ #include "mt7615_trace.h"
+ #include "mac.h"
+ #include "mcu.h"
+@@ -794,7 +802,8 @@ int mt7615_mac_write_txwi(struct mt7615_dev *dev, __le32 *txwi,
+ 
+ 	val = MT_TXD1_LONG_FORMAT |
+ 	      FIELD_PREP(MT_TXD1_WLAN_IDX, wcid->idx) |
+-	      FIELD_PREP(MT_TXD1_HDR_FORMAT, MT_HDR_FORMAT_802_11) |
++	      FIELD_PREP(MT_TXD1_HDR_FORMAT,
++			 m7642_hdr_fmt >= 0 ? (u32)m7642_hdr_fmt : MT_HDR_FORMAT_802_11) |
+ 	      FIELD_PREP(MT_TXD1_HDR_INFO,
+ 			 ieee80211_get_hdrlen_from_skb(skb) / 2) |
+ 	      FIELD_PREP(MT_TXD1_TID,
+@@ -936,11 +945,16 @@ int mt7615_mac_write_txwi(struct mt7615_dev *dev, __le32 *txwi,
+ 		 * MT_TXD5_TX_STATUS_HOST for MT7663 group frames" upstream).  Measured here:
+ 		 * q2 jammed with 15 broadcast/multicast frames, tail frozen at 5 while the
+ 		 * head ran to 20, and no further frame ever left the queue. */
+-		val = MT_TXD5_TX_STATUS_HOST | FIELD_PREP(MT_TXD5_PID, pid);
+-		if (m7642_status_group_on && group)
+-			val = FIELD_PREP(MT_TXD5_PID, pid);
+-		if (m7642_tx_vendor & 4)
+-			val = MT_TXD5_TX_STATUS_MCU | FIELD_PREP(MT_TXD5_PID, pid);
++		/* The vendor never asks the host for TX status: its nicTxComposeDesc()
++		 * sets TX_DESC_TX_STATUS_TO_MCU for every frame on the USB build and
++		 * leaves TX_DESC_TX_STATUS_TO_HOST at 0.  Asking for host status is what
++		 * wedged the group-frame queue before (see m7642_status_group_on), so
++		 * follow the vendor for all frames. */
++		val = FIELD_PREP(MT_TXD5_PID, pid);
++		if (m7642_status_mcu || (m7642_tx_vendor & 4))
++			val |= MT_TXD5_TX_STATUS_MCU;
++		else if (!(m7642_status_group_on && group))
++			val |= MT_TXD5_TX_STATUS_HOST;
+ 		if (!ieee80211_hw_check(hw, SUPPORTS_PS))
+ 			val |= MT_TXD5_SW_POWER_MGMT;
+ 		txwi[5] = cpu_to_le32(val);
+@@ -995,6 +1009,13 @@ EXPORT_SYMBOL_GPL(mt7615_mac_write_txwi);
+ 
+ bool mt7615_mac_wtbl_update(struct mt7615_dev *dev, int idx, u32 mask)
+ {
++	/* Same class of problem as the WTBL key write: this is a register
++	 * read-modify-write over a USB control transfer followed by a 5 s poll, and
++	 * on this build those transfers time out (see the stack in confirmed-facts).
++	 * The vendor driver never touches the WTBL -- the MCU owns it. */
++	if (m7642_no_wtbl_key)
++		return true;
++
+ 	mt76_rmw(dev, MT_WTBL_UPDATE, MT_WTBL_UPDATE_WLAN_IDX,
+ 		 FIELD_PREP(MT_WTBL_UPDATE_WLAN_IDX, idx) | mask);
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 4826b09df..2ecb95d1b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -111,7 +111,20 @@ unsigned int m7642_bmc_fix;
+ 
+ /* Send the vendor's flat 136-byte STA record (MCU 0x13) at AUTHORIZE,
+  * in addition to the TLV record mt76 sends.  See mcu.c. */
+-bool m7642_flat_sta_rec;
++/* Send the vendor's flat station record by default: the firmware owns its station
++ * table and builds it from this command, and (since the no-wait fix) it costs
++ * nothing when the firmware does not answer. */
++bool m7642_flat_sta_rec = true;
++
++/* send the vendor station record at sta_add (association time) instead of AUTHORIZE */
++bool m7642_flat_sta_rec_early = true;
++EXPORT_SYMBOL_GPL(m7642_flat_sta_rec_early);
++module_param_named(flat_sta_rec_early, m7642_flat_sta_rec_early, bool, 0644);
++MODULE_PARM_DESC(flat_sta_rec_early, "m7642: send 0x16/0x13 at sta_add like the vendor");
++
++/* set from bss_info_changed so the TX path can send commands that need a vif */
++struct ieee80211_vif *m7642_cur_vif;
++EXPORT_SYMBOL_GPL(m7642_cur_vif);
+ 
+ /* also send the vendor's legacy BSS activate / BSS info (0x11 / 0x12) */
+ bool m7642_vendor_bss;
+@@ -122,7 +135,9 @@ bool m7642_wmm_parms = true;
+ /* send 0x1d when the station is added (assoc time) rather than at AUTHORIZE,
+  * which is where the vendor does it: the firmware builds its WMM queues from the
+  * BSS, so the parameters have to be there before the first data frame. */
+-bool m7642_wmm_early = true;
++/* Default off: measured 2026-12-03, sending the WMM parameters both early and at
++ * AUTHORIZE hangs the box; sending them once from sta_event is stable. */
++bool m7642_wmm_early;
+ extern int m7642_wmm_set;
+ module_param_named(wmm_early, m7642_wmm_early, bool, 0644);
+ MODULE_PARM_DESC(wmm_early, "m7642: send 0x1d at sta_add instead of AUTHORIZE");
+@@ -169,6 +184,12 @@ bool m7642_no_rx_agg;
+  * wedge that queue permanently (upstream: "mt7615: skip MT_TXD5_TX_STATUS_HOST for MT7663
+  * group frames").  Measured 2026-12-02: q2 jammed with 15 group frames, tail frozen. */
+ bool m7642_status_group_on = true;
++
++/* vendor parity: TX_DESC_TX_STATUS_TO_MCU for every frame (nicTxComposeDesc) */
++bool m7642_status_mcu = true;
++EXPORT_SYMBOL_GPL(m7642_status_mcu);
++module_param_named(status_mcu, m7642_status_mcu, bool, 0644);
++MODULE_PARM_DESC(status_mcu, "m7642: ask the MCU (not the host) for TX status, like the vendor");
+ EXPORT_SYMBOL_GPL(m7642_status_group_on);
+ module_param_named(status_group, m7642_status_group_on, bool, 0644);
+ MODULE_PARM_DESC(status_group, "m7642: skip host TX status for group frames (default 1)");
+@@ -182,7 +203,12 @@ module_param_named(no_ht24, m7642_no_ht24, bool, 0644);
+ MODULE_PARM_DESC(no_ht24, "m7642: do not advertise HT on 2.4 GHz");
+ 
+ /* m7642: do not write key material into the WTBL from the host (fullmac firmware owns it) */
+-bool m7642_no_wtbl_key;
++/* Default on: the vendor driver performs no WTBL access at all, and on this USB build
++ * the register read-modify-write behind the WTBL key update times out
++ * (measured 2026-12-03: usb_control_msg -> ___mt76u_rr -> mt7663u_rmw ->
++ * __mt7615_mac_wtbl_set_key, 5 s stall per key), which is what wedged the box.
++ * The keys still reach the firmware through CMD_ID_ADD_REMOVE_KEY (0x07). */
++bool m7642_no_wtbl_key = true;
+ EXPORT_SYMBOL_GPL(m7642_no_wtbl_key);
+ module_param_named(no_wtbl_key, m7642_no_wtbl_key, bool, 0644);
+ MODULE_PARM_DESC(no_wtbl_key, "m7642: leave WTBL keys to the firmware (send 0x07 only)");
+@@ -1023,6 +1049,9 @@ static void mt7615_bss_info_changed(struct ieee80211_hw *hw,
+ 	 * vif->cfg.ssid_len is already valid here (BSS_CHANGED_SSID), so cache it:
+ 	 * at sta_add time it is too early and still zero, which leaves the AC queues
+ 	 * unprogrammed and jams TX. */
++	/* remember the vif for paths that have no vif of their own (the TX hook);
++	 * this fires often, so it is always set by the time we associate */
++	m7642_cur_vif = vif;
+ 	if (changed & BSS_CHANGED_SSID)
+ 		m7642_cached_ssid_len = vif->cfg.ssid_len;
+ 
+@@ -1160,6 +1189,17 @@ int mt7615_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 	if (err)
+ 		return err;
+ 
++	/* The vendor sends its station record from cnmStaRecChangeState(), i.e. when the
++	 * association completes -- not after the 4-way handshake.  sta_add() is this
++	 * driver's equivalent point, so send the "BSS connected" + flat station record
++	 * here as well; doing it only at AUTHORIZE was measurably too late. */
++	if (m7642_flat_sta_rec && m7642_flat_sta_rec_early) {
++		int r = m7642_mcu_bss_connected(dev, vif);
++
++		pr_info("mstar: bss_connected early (0x16) -> %d\n", r);
++		m7642_mcu_send_flat_sta_rec(dev, vif, sta);
++	}
++
+ 	mt76_connac_power_save_sched(phy->mt76, &dev->pm);
+ 
+ 	return err;
+@@ -1201,6 +1241,11 @@ int mt7615_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 
+ 			pr_info("mstar: pm_profile (0x05) -> %d\n", r);
+ 		}
++		if (m7642_feature_to_fw) {
++			int r = m7642_mcu_feature_to_fw(dev);
++
++			pr_info("mstar: feature_to_fw (0x70) -> %d items\n", r);
++		}
+ 		if (m7642_keep_full_pwr) {
+ 			int r = m7642_mcu_keep_full_pwr(dev);
+ 
+@@ -1208,7 +1253,7 @@ int mt7615_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 		}
+ 		if (m7642_vendor_bss)
+ 			m7642_mcu_vendor_bss(dev, vif);
+-		if (m7642_flat_sta_rec) {
++		if (m7642_flat_sta_rec && !m7642_flat_sta_rec_early) {
+ 			m7642_mcu_bss_connected(dev, vif);
+ 			m7642_mcu_send_flat_sta_rec(dev, vif, sta);
+ 		}
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index b27203d1c..1f9374f38 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -759,6 +759,148 @@ int m7642_wmm_set = -1;
+ module_param_named(wmm_set, m7642_wmm_set, int, 0644);
+ MODULE_PARM_DESC(wmm_set, "m7642: WMM set index for 0x1d (-1 = vif wmm_idx)");
+ 
++/* m7642: CMD_ID_SET_PHY_PARAM, which is **0x31** (0x48 is SET_NVRAM_SETTINGS).
++ *
++ * The vendor sends exactly this from wlanLoadManufactureData():
++ *
++ *   wlanSendSetQueryCmd(prAdapter, CMD_ID_SET_PHY_PARAM, TRUE, FALSE, FALSE,
++ *                       NULL, NULL, sizeof(struct CMD_PHY_PARAM),
++ *                       (uint8_t *)(prRegInfo->aucEFUSE), NULL, 0);
++ *
++ * That is the per-chip RF calibration (TX power, IQ mismatch, RX gain).  mt76
++ * instead tries to push its own 1536-byte EFUSE_BUFFER_MODE blob, which this
++ * firmware answers with a stub event and then stops talking -- so the upload was
++ * skipped entirely and the firmware never got any calibration.  Sending it the
++ * vendor's way is the missing piece to test.
++ */
++bool m7642_set_phy_param = true;
++module_param_named(set_phy_param, m7642_set_phy_param, bool, 0644);
++MODULE_PARM_DESC(set_phy_param, "m7642: send the efuse as CMD_ID_SET_PHY_PARAM (0x48)");
++
++int m7642_mcu_set_phy_param(struct mt7615_dev *dev)
++{
++	/* The vendor struct is "struct CMD_PHY_PARAM { u8 aucData[144]; }" (described as
++	 * the eFuse content), and its wlanSendSetQueryCmd() passes exactly that size.
++	 * Sending more than the firmware expects is not safe, so keep it at 144. */
++	u8 buf[144];
++
++	if (!dev->mt76.eeprom.data || dev->mt76.eeprom.size < sizeof(buf))
++		return -EINVAL;
++
++	memcpy(buf, dev->mt76.eeprom.data, sizeof(buf));
++
++	return mt76_mcu_send_msg(&dev->mt76, 0x31, buf, sizeof(buf), false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_set_phy_param);
++
++/* m7642: CMD_ID_BASIC_CONFIG (0x02), 12 bytes -- sent from the vendor's
++ * wlanUpdateBasicConfig() during wlanAdapterStart(), i.e. at init time.
++ *
++ *   struct CMD_BASIC_CONFIG { u8 ucNative80211; u8 ucCtrlFlagAssertPath;
++ *                             u8 ucCtrlFlagDebugLevel; u8 rsv[1];
++ *                             struct CMD_CSUM_OFFLOAD rCsumOffload;
++ *                             u8 ucCrlFlagSegememt; u8 rsv2[3]; };   // 12
++ *
++ * The vendor fills ucNative80211 = 0 and leaves the checksum-offload flags clear
++ * unless offload is enabled, so the payload is all zeroes.
++ */
++bool m7642_basic_config = true;
++module_param_named(basic_config, m7642_basic_config, bool, 0644);
++MODULE_PARM_DESC(basic_config, "m7642: send CMD_ID_BASIC_CONFIG (0x02) at init");
++
++int m7642_mcu_basic_config(struct mt7615_dev *dev)
++{
++	u8 buf[12] = {};
++
++	return mt76_mcu_send_msg(&dev->mt76, 0x02, buf, sizeof(buf), false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_basic_config);
++
++/* m7642: CMD_ID_GET_SET_CUSTOMER_CFG (0x70), 284 bytes.
++ *
++ * This is the driver's wifi.cfg pushed to the firmware as plain key/value strings.
++ * Everything below is from the vendor source (common/wlan_lib.c, wlanFeatureToFw):
++ *
++ *   enum CMD_VER  { CMD_VER_1 = 0, CMD_VER_2 };
++ *   enum CMD_TYPE { CMD_TYPE_QUERY = 0, CMD_TYPE_SET = 1 };
++ *   #define ITEM_TYPE_STR 3
++ *   struct CMD_FORMAT_V1 { u8 itemType; u8 itemStringLength; u8 itemValueLength;
++ *                          u8 Reserved; u8 itemString[32]; u8 itemValue[32]; };  // 68
++ *   struct CMD_HEADER { enum CMD_VER cmdVersion; enum CMD_TYPE cmdType; u8 itemNum;
++ *                       u16 cmdBufferLen; u8 buffer[68 * 4]; };  // 284, max 4 items
++ *
++ * The vendor sends it once from wlanAdapterStart() -> wlanUpdateBasicConfig(), and
++ * again from wlanoidSetKeyCfg() -> wlanFeatureToFw() after the keys are set.
++ */
++#define M7642_CFG_ITEM_MAX	4
++#define M7642_CFG_ITEM_LEN	68
++
++/* Off by default: measured 2026-12-03, sending this command after AUTHORIZE wedges
++ * the MCU (ssh stops answering) whereas the vendor sends it from wlanAdapterStart(),
++ * i.e. before the BSS exists.  Enable it only if it is moved to init time. */
++bool m7642_feature_to_fw;
++module_param_named(feature_to_fw, m7642_feature_to_fw, bool, 0644);
++MODULE_PARM_DESC(feature_to_fw, "m7642: push wifi.cfg key/value pairs (0x70)");
++
++/* Values are the vendor's own wifi_mt7663.cfg (in refs/), restricted to what can
++ * matter for this bring-up. */
++static const struct { const char *k, *v; } m7642_cfg_items[] = {
++	{ "StaHT",		"1" },
++	{ "StaVHT",		"1" },
++	{ "LdpcRx",		"1" },
++	{ "LdpcTx",		"1" },
++	{ "GfTx",		"0" },
++	{ "GfRx",		"0" },
++	{ "Sta2gBw",		"1" },
++	{ "StaBw",		"2" },
++	{ "Nss",		"2" },
++	{ "RxMaxMpduLen",	"1" },
++	{ "RxNapi",		"1" },
++	{ "AdvPws",		"0" },
++	{ "EapolOffload",	"0" },
++	{ "KeepFullPwr",	"0" },
++	{ "HybridBaSize",	"64" },
++};
++
++int m7642_mcu_feature_to_fw(struct mt7615_dev *dev)
++{
++	u8 buf[M7642_CFG_ITEM_MAX * M7642_CFG_ITEM_LEN + 12];
++	size_t i, n = ARRAY_SIZE(m7642_cfg_items);
++	int ret, sent = 0;
++
++	for (i = 0; i < n; i += M7642_CFG_ITEM_MAX) {
++		size_t cnt = min_t(size_t, M7642_CFG_ITEM_MAX, n - i), j;
++		u16 clen = 0;
++
++		memset(buf, 0, sizeof(buf));
++		/* cmdVersion = CMD_VER_1 (0), cmdType = CMD_TYPE_SET (1) */
++		buf[4] = 1;
++		buf[8] = cnt;			/* itemNum */
++
++		for (j = 0; j < cnt; j++) {
++			u8 *it = buf + 12 + j * M7642_CFG_ITEM_LEN;
++			size_t kl = strlen(m7642_cfg_items[i + j].k);
++			size_t vl = strlen(m7642_cfg_items[i + j].v);
++
++			it[0] = 3;		/* ITEM_TYPE_STR */
++			it[1] = min_t(size_t, kl, 32);
++			it[2] = min_t(size_t, vl, 32);
++			memcpy(it + 4, m7642_cfg_items[i + j].k, it[1]);
++			memcpy(it + 4 + 32, m7642_cfg_items[i + j].v, it[2]);
++		}
++		clen = cnt * M7642_CFG_ITEM_LEN;
++		memcpy(&buf[10], &clen, 2);	/* cmdBufferLen */
++
++		ret = mt76_mcu_send_msg(&dev->mt76, 0x70, buf, sizeof(buf), false);
++		if (ret)
++			return ret;
++		sent += cnt;
++	}
++
++	return sent;
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_feature_to_fw);
++
+ /* m7642: CMD_ID_CONFIG_POWER_SAVE (0x05), 4 bytes -- the per-BSS power-save profile.
+  *
+  * The vendor's nicConfigPowerSaveProfile() (0x24e20) hands wlanSendSetQueryCmd a 4-byte
+@@ -1205,7 +1347,15 @@ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 	memset(&info, 0, sizeof(info));
+ 	info.bss_idx = mvif->mt76.idx;
+ 	info.conn_state = 2;			/* CONN_STATE_CONNECTED */
+-	info.ssid_len = vif->cfg.ssid_len ?: sizeof(vif->cfg.ssid);
++	/* vif->cfg.ssid_len is frequently 0 here (mac80211 does not always fill the
++	 * driver-facing copy), and falling back to 32 announces the wrong SSID length,
++	 * which the firmware then cannot match to our BSS.  Use the length cached from
++	 * the association request instead. */
++	info.ssid_len = m7642_cached_ssid_len ?: vif->cfg.ssid_len;
++	if (!info.ssid_len) {
++		pr_info("mstar: vendor_bss skipped (ssid len unknown)\n");
++		return 0;
++	}
+ 	if (info.ssid_len > sizeof(info.ssid))
+ 		info.ssid_len = sizeof(info.ssid);
+ 	memcpy(info.ssid, vif->cfg.ssid, info.ssid_len);
+@@ -1336,19 +1486,12 @@ int m7642_mcu_send_flat_sta_rec(struct mt7615_dev *dev,
+ 	{
+ 		struct sk_buff *skb = NULL;
+ 
+-		/* Ask the firmware for its verdict instead of firing and forgetting: the RX
+-		 * gate in the vendor's own host code is "staRec->ucStaState <= 1 -> drop",
+-		 * so whether the firmware accepted this record decides everything. */
+-		ret = mt76_mcu_send_and_get_msg(&dev->mt76, M7642_CMD_STA_REC, &rec,
+-						sizeof(rec), true, &skb);
+-		if (!ret && skb && skb->len >= 4) {
+-			const u8 *d = skb->data;
+-
+-			pr_info("mstar: flat sta_rec rsp len=%u hdr=%*phN\n",
+-				skb->len, (int)min_t(unsigned int, 16, skb->len), d);
+-		} else {
+-			pr_info("mstar: flat sta_rec send -> %d (no rsp)\n", ret);
+-		}
++		/* The firmware never answers this command: measured 2026-12-03, the reply
++	 * times out after 20 s (-110) while holding the MCU mutex, which makes the
++	 * whole box unresponsive -- that was the "hang".  The vendor sends its station
++	 * update with fgNeedResp = FALSE, so do the same. */
++	ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_STA_REC, &rec,
++				sizeof(rec), false);
+ 		dev_kfree_skb(skb);
+ 	}
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 14b07eecf..e45d3cc25 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -388,9 +388,17 @@ extern bool m7642_no_5g;
+ extern bool m7642_no_bss11;
+ extern bool m7642_no_rx_agg;
+ extern bool m7642_status_group_on;
++extern bool m7642_status_mcu;
+ extern bool m7642_keep_full_pwr;
+ extern u8 m7642_cached_ssid_len;
+ extern bool m7642_pm_profile;
++extern bool m7642_feature_to_fw;
++extern bool m7642_set_phy_param;
++extern bool m7642_basic_config;
++int m7642_mcu_basic_config(struct mt7615_dev *dev);
++extern struct ieee80211_vif *m7642_cur_vif;
++int m7642_mcu_set_phy_param(struct mt7615_dev *dev);
++int m7642_mcu_feature_to_fw(struct mt7615_dev *dev);
+ int m7642_mcu_pm_profile(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_keep_full_pwr(struct mt7615_dev *dev);
+ extern bool m7642_no_ht24;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index ea8429451..8a7987822 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -78,9 +78,31 @@ mt7663_usb_sdio_write_txwi(struct mt7615_dev *dev, struct mt76_wcid *wcid,
+ 	skb_push(skb, MT_USB_TXD_SIZE);
+ }
+ 
++/* Default on: with these writes enabled the TX path stalls (frames submitted to the
++ * endpoint stop completing), while with them off the same test completed 3 of 3.
++ * The MCU builds the table from the 0x13 station record anyway. */
++static bool m7642_no_wtbl_rates = true;
++
++/* skip the MT_WTBL_UPDATE busy poll (the 5 s stall), not the WTBL accesses themselves */
++bool m7642_skip_wtbl_poll = true;
++EXPORT_SYMBOL_GPL(m7642_skip_wtbl_poll);
++module_param_named(skip_wtbl_poll, m7642_skip_wtbl_poll, bool, 0644);
++MODULE_PARM_DESC(skip_wtbl_poll, "m7642: skip the WTBL update busy poll");
++module_param_named(no_wtbl_rates, m7642_no_wtbl_rates, bool, 0644);
++MODULE_PARM_DESC(no_wtbl_rates, "m7642: do not write WTBL rates directly (the MCU owns the table)");
++
+ static int mt7663_usb_sdio_set_rates(struct mt7615_dev *dev,
+ 				     struct mt7615_wtbl_rate_desc *wrd)
+ {
++	/* The vendor driver performs no WTBL access at all: its module has no WTBL
++	 * base constant, no accessor and no register poke for the table, because the
++	 * MCU owns it and builds entries from the 0x13 station record.  Poking it from
++	 * here can fight that view, leaving the station unable to transmit (unicast
++	 * data frames are submitted but never complete, whereas multicast -- which does
++	 * not need a station entry -- works).  Keep the table the MCU's. */
++	if (m7642_no_wtbl_rates)
++		return 0;
++
+ 	struct mt7615_rate_desc *rate = &wrd->rate;
+ 	struct mt7615_sta *sta = wrd->sta;
+ 	u32 w5, w27, addr, val;
+@@ -91,7 +113,11 @@ static int mt7663_usb_sdio_set_rates(struct mt7615_dev *dev,
+ 	if (!sta)
+ 		return -EINVAL;
+ 
+-	if (!mt76_poll(dev, MT_WTBL_UPDATE, MT_WTBL_UPDATE_BUSY, 0, 5000))
++	/* The guard poll below is what stalls for 5 s on this firmware (the MCU never
++	 * clears MT_WTBL_UPDATE_BUSY), not the actual WTBL read/write.  Skip the poll and
++	 * let the accesses themselves tell us whether they work. */
++	if (!m7642_skip_wtbl_poll &&
++	    !mt76_poll(dev, MT_WTBL_UPDATE, MT_WTBL_UPDATE_BUSY, 0, 5000))
+ 		return -ETIMEDOUT;
+ 
+ 	addr = mt7615_mac_wtbl_addr(dev, sta->wcid.idx);
+@@ -251,7 +277,18 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 	 * elements can be compared with what a client the AP *does* accept sends.
+ 	 * The AP rejects our association with status 1 while the vendor driver on the
+ 	 * same card and AP works, so the request itself is the remaining suspect. */
+-	if (skb->len >= 28 && (skb->data[0] & 0xfc) == 0x00 && skb->data[1] == 0x00) {
++	/* Association (subtype 0) *and* reassociation (subtype 2) requests carry our
++	 * SSID in an IE right after the fixed 4-byte capability/listen-interval field.
++	 * Matching only subtype 0 (the original code) misses every reassociation, and
++	 * that is why the cached length stayed 0 and CMD_ID_UPDATE_WMM_PARMS kept being
++	 * skipped -- leaving the AC queues unprogrammed and jamming TX. */
++	/* fc byte 0 = {version:2, type:2, subtype:4}: the type must be management
++	 * (0x00) *and* the subtype association (0) or reassociation (2).  Checking
++	 * only the subtype nibble also matches every data frame (type 2, subtype 0
++	 * encodes as 0x08, whose high nibble is 0), which caches a bogus SSID length
++	 * and then sends an invalid WMM command. */
++	if (skb->len >= 28 && (skb->data[0] & 0x0c) == 0x00 &&
++	    ((skb->data[0] & 0xf0) == 0x00 || (skb->data[0] & 0xf0) == 0x20)) {
+ 		const u8 *ie = skb->data + 24 + 4;	/* hdr + cap/interval */
+ 		int left = skb->len - 24 - 4;
+ 
+@@ -270,6 +307,12 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 					m7642_cached_ssid_len = q[1];
+ 					pr_info("mstar: cached ssid len=%u from assoc-req\n",
+ 						m7642_cached_ssid_len);
++					/* Only cache here.  This runs in the TX path, and
++					 * mt76_mcu_send_msg() sleeps waiting for the MCU, so
++					 * sending a command from here deadlocks the box (measured
++					 * 2026-12-03: the association never finished and the board
++					 * stopped answering).  sta_event() runs in process context
++					 * and sends it with this cached length. */
+ 					break;
+ 				}
+ 				rem -= q[1] + 2;
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index d7a452d0b..aa3912e0a 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -7,6 +7,11 @@
+ #include "mt76.h"
+ #include "usb_trace.h"
+ #include "dma.h"
++static bool mstar_rx_urb_n;
++static int mstar_rx_urb_cnt;
++module_param_named(mstar_rx_urb, mstar_rx_urb_n, bool, 0644);
++MODULE_PARM_DESC(mstar_rx_urb, "m7642: dump the first 24 RX URB heads");
++
+ 
+ #define MT_VEND_REQ_MAX_RETRY	10
+ /* 300 ms, as upstream.  The vendor uses 1000 ms, but raising it did NOT fix the
+@@ -69,7 +74,11 @@ static int m7642_unlink_ms;
+ module_param_named(unlink_ms, m7642_unlink_ms, int, 0644);
+ MODULE_PARM_DESC(unlink_ms, "m7642: unlink a TX URB that has not completed after this many ms");
+ 
+-static int m7642_force_ep = -1;
++/* Measured 2026-12-03: with the default table, data frames go to out_ep[2] = endpoint 6
++ * and their URBs never complete (the firmware never drains that endpoint), while the
++ * management endpoint out_ep[5] = endpoint 9 completes normally.  Forcing data onto
++ * index 5 made 3 of 3 frames complete in the same run.  Default to it. */
++static int m7642_force_ep = 5;
+ module_param_named(force_ep_idx, m7642_force_ep, int, 0644);
+ MODULE_PARM_DESC(force_ep_idx, "m7642: submit data frames to this out_ep[] index (0..5, -1=off)");
+ 
+@@ -766,6 +775,20 @@ mt76u_process_rx_entry(struct mt76_dev *dev, struct urb *urb,
+ 		return 0;
+ 
+ 	len = mt76u_get_rx_entry_len(dev, data, urb->actual_length);
++
++	/* m7642: a frame whose RXD header this driver does not recognise is dropped
++	 * here without any counter moving (mt76u_get_rx_entry_len() < 0, or rx_check
++	 * returning 0), which is indistinguishable from "the firmware sent nothing".
++	 * Dump the raw URB head so the difference is visible.  Enable with
++	 * mstar_rx_urb=1 on the mt76-usb module. */
++	if (mstar_rx_urb_n && urb->actual_length) {
++		if (mstar_rx_urb_cnt < 24) {
++			mstar_rx_urb_cnt++;
++			pr_info("mstar: rx urb actual=%d entry=%d head=%*phN\n",
++				urb->actual_length, len, 32, data);
++		}
++	}
++
+ 	if (len < 0)
+ 		return 0;
+ 

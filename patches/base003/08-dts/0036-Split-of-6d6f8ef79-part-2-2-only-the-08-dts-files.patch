@@ -1,0 +1,26 @@
+From 99311fa66f6ff53df8e5093b7e357144c3e44d67 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:24 +0800
+Subject: [PATCH] Split of 6d6f8ef79 (part 2/2): only the 08-dts files.
+
+Original subject: net: mstar: take the MAC from DT and use the SoC's internal PHY
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 518dabb0d..5fdb82c3f 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -187,6 +187,11 @@ usb_dma_pool: m7642-usb-dma@23400000 {
+ 	emac: ethernet@1f204000 {
+ 		compatible = "mstar-emac";
+ 		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
++		/* The vendor kernel reads this MAC from the OTP
++		 * (2c:e0:32:54:eb:a8, /sys/class/net/eth0/address on Android).  The
++		 * ported driver's own read returns all zero on this board, so hand it
++		 * over from DT until the OTP path is understood. */
++		local-mac-address = [2c e0 32 54 eb a8];
+ 		status = "okay";
+ 	};
+ 

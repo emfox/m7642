@@ -1,6 +1,6 @@
-From 126e64dfefbb01308b7519ef77f6aa33767e577c Mon Sep 17 00:00:00 2001
+From d18b2caa20ca909ebb1b4acd4a4c6a8a905d448d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
-Date: Tue, 17 Nov 2026 17:07:50 +0800
+Date: Sat, 5 Dec 2026 16:09:03 +0800
 Subject: [PATCH] phy: mstar: add USB2 UTMI PHY driver for m7642
 
 MediaTek MT9652 (MStar m7642) has four EHCI ports, each with its own UTMI

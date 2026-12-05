@@ -1,0 +1,88 @@
+From 63f13e47ac641adb25fe171d82688b6dbd8e9cac Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:37 +0800
+Subject: [PATCH] mt76: mt7615 -- fill channel_band and band_idx in the channel
+ command; add no_calib for 5G diagnostics; dump management frames
+
+channel_band was never initialised, so every channel was announced to the firmware as
+band 0 (2.4 GHz).  With it set, the CHANNEL_SWITCH payload for 5180 carries control_chan=36
+and channel_band=1.  The 5 GHz channel was also never sent at all because apply_rx_dcoc /
+apply_tx_dpd aborted set_channel first; no_calib skips them so the command goes out.
+Remaining 5G blocker: the vif is never moved onto the 5G channel, so the (correct)
+authentication frame is transmitted while the radio still sits on channel 1.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/main.c     | 11 ++++++++++-
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c      | 10 ++++++++++
+ drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c |  9 +++++++++
+ 3 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 2ecb95d1b..3fd76f3b4 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -166,6 +166,12 @@ bool m7642_q0;
+ /* m7642: do not program MT_DMA_RCFR0 RX_DROPPED_UCAST/MCAST */
+ bool m7642_no_rcfr0;
+ 
++/* skip apply_rx_dcoc/apply_tx_dpd in set_channel (5G diagnostics) */
++bool m7642_no_calib;
++EXPORT_SYMBOL_GPL(m7642_no_calib);
++module_param_named(no_calib, m7642_no_calib, bool, 0644);
++MODULE_PARM_DESC(no_calib, "m7642: skip RX DCOC / TX DPD during set_channel");
++
+ /* m7642: do not advertise the 5 GHz band.  Our 5 GHz support is two channels at best, and
+  * merely probing there makes the AP treat us as a dual-band client, which is what its band
+  * steering uses to refuse the 2.4 GHz association. */
+@@ -671,7 +677,10 @@ int mt7615_set_channel(struct mt76_phy *mphy)
+ 		mphy->chandef.width == NL80211_CHAN_WIDTH_20 ? 20 : 40,
+ 		ext_phy);
+ 
+-	if (is_mt7615(&dev->mt76) && dev->flash_eeprom) {
++	/* m7642: the 5 GHz channel never reaches CHANNEL_SWITCH because these two
++	 * calibrations abort the sequence first (no 0x8ed is sent for 5180 at all).
++	 * Selectable so the channel command can be observed on its own. */
++	if (is_mt7615(&dev->mt76) && dev->flash_eeprom && !m7642_no_calib) {
+ 		ret = mt7615_mcu_apply_rx_dcoc(phy);
+ 		if (ret)
+ 			goto out;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 1f9374f38..8d09f9d82 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -3396,6 +3396,16 @@ int mt7615_mcu_set_chan_info(struct mt7615_phy *phy, int cmd)
+ 		.tx_streams = hweight8(phy->mt76->antenna_mask),
+ 		.rx_streams_mask = phy->mt76->chainmask,
+ 		.center_chan2 = ieee80211_frequency_to_channel(freq2),
++		/* m7642: channel_band was never filled in, so every channel was announced
++		 * to the firmware as band 0 (2.4 GHz).  That is right for 2.4 GHz by luck
++		 * and completely wrong for 5 GHz -- the firmware then tunes the 2.4 GHz
++		 * radio while the frame is built for 5180 MHz, so the AP never answers our
++		 * authentication (measured: "Trying to authenticate ... 5180 MHz" repeated
++		 * while set_channel logged "5180 MHz, band 0"). */
++		.channel_band = chandef->chan->band == NL80211_BAND_5GHZ ? 1 : 0,
++		/* and neither was band_idx: the ext phy (5 GHz) must tell the firmware
++		 * band 1, otherwise it keeps configuring the 2.4 GHz radio. */
++		.band_idx = phy->mt76->band_idx,
+ 	};
+ 
+ 	/* This firmware accepts CH_SWITCH_NORMAL (0) -- the value used during init --
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 17c59e0f3..4235eb3dd 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -368,6 +368,15 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 		 * condition required `key`.  Conversely, printing only key-less frames was
+ 		 * equally misleading (those are the pre-handshake ones), so now require a
+ 		 * hardware key: these are the frames that must be CCMP-protected. */
++		/* mgmt frames (auth/assoc) are what the AP answers or ignores on 5 GHz, so
++		 * dump the first few of those too, with their IEs. */
++		if (m7642_dbg && nd < 3 && hl >= 24 && (h[0] & 0x0c) == 0x00) {
++			nd++;
++			pr_info("mstar: mgmt[%u] fc=%02x%02x len=%u a1=%pM a2=%pM a3=%pM\n",
++				nd, h[0], h[1], hl, h + 4, h + 10, h + 16);
++			pr_info("mstar: mgmt[%u] body=%*phN\n", nd,
++				(int)min_t(unsigned int, hl - 24, 96), h + 24);
++		}
+ 		if (m7642_dbg && nd < 8 && hl >= 24 && (h[0] & 0x0c) == 0x08 && key) {
+ 			nd++;
+ 			pr_info("mstar: txwi[%u] %*phN\n", nd, (int)MT_USB_TXD_SIZE, p);

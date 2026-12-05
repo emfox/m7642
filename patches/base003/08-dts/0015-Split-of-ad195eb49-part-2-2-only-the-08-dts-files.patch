@@ -1,0 +1,71 @@
+From c8d166f9272278f77a816c6ccc0c0ab30c59c117 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:14 +0800
+Subject: [PATCH] Split of ad195eb49 (part 2/2): only the 08-dts files.
+
+Original subject: phy: mstar m7642 usb2: the vendor power-on sequence now completes on hardware
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  4 ++--
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 23 ++-----------------
+ 2 files changed, 4 insertions(+), 23 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index d26103c2f..53a23ab36 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -163,10 +163,10 @@ emac: ethernet@1f204000 {
+  * ehci3 (generic-ehci + split-registers).  They were left disabled until the
+  * PHY power-on sequence existed; phy-mstar-m7642-usb2 provides it now.
+  */
+-&usb_phy3 {
++&usb_phy4 {
+ 	status = "okay";
+ };
+ 
+ &ehci3 {
+-	status = "disabled";
++	status = "okay";
+ };
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 504f9e64c..e3f0ff934 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -155,19 +155,10 @@ ehci2: usb@1f201a00 {
+ 		status = "disabled";
+ 	};
+ 
+-	ehci3: usb@1f202600 {
+-		compatible = "mstar,m7642-ehci", "generic-ehci";
+-		reg = <0x0 0x1f202600 0x0 0x200>;
+-		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+-		phys = <&usb_phy3>;
+-		split-registers;
+-		status = "disabled";
+-	};
+-
+-	ehci4: usb@1f6e2800 {
++	ehci3: usb@1f6e2800 {
+ 		compatible = "mstar,m7642-ehci", "generic-ehci";
+ 		reg = <0x0 0x1f6e2800 0x0 0x200>;
+-		interrupts = <GIC_SPI 62 IRQ_TYPE_LEVEL_HIGH>;
++		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+ 		phys = <&usb_phy4>;
+ 		split-registers;
+ 		status = "disabled";
+@@ -200,16 +191,6 @@ usb_phy2: phy@1f207400 {
+ 		status = "disabled";
+ 	};
+ 
+-	usb_phy3: phy@1f202900 {
+-		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f202900 0x0 0x200>,
+-		      <0x0 0x1f202400 0x0 0x100>,
+-		      <0x0 0x1f202600 0x0 0x200>;
+-		reg-names = "utmi", "usbc", "uhc";
+-		#phy-cells = <0>;
+-		status = "disabled";
+-	};
+-
+ 	usb_phy4: phy@1f6e2400 {
+ 		compatible = "mstar,m7642-usb2-phy";
+ 		reg = <0x0 0x1f6e2400 0x0 0x200>,

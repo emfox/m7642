@@ -1,0 +1,43 @@
+From 93296682a90926e811daeea86c439221a985780c Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:17 +0800
+Subject: [PATCH] Split of 21138ff79 (part 2/2): only the 08-dts files.
+
+Original subject: arm64: m7642: try both known secondary-CPU release paths (neither wakes a CPU)
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 22 +++++++++++++++++-----
+ 1 file changed, 17 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 6bcf91196..cc00d9bb1 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -57,11 +57,23 @@ cpu3: cpu@3 {
+ 	};
+ 
+ 	/*
+-	 * The firmware has no PSCI.  The vendor release protocol is a three
+-	 * word mailbox at pm_base + (cpu-release-addr * 2) followed by an ack
+-	 * handshake, which does not match mainline spin-table.  Booting with
+-	 * maxcpus=1 is the only thing that works until a matching
+-	 * cpu_operations implementation exists (see smp.md).
++	 * The firmware has no PSCI, and neither of the two known secondary-CPU
++	 * release mechanisms works from our boot path (measured 2026-11-27,
++	 * see smp.md):
++	 *
++	 *  - plain spin-table on 0x100510  -> "CPU1: failed to come online",
++	 *    and the running vendor kernel leaves that SRAM at 0xdeadbeef;
++	 *  - the m7322-style three-word mailbox at riu_base + (release << 1)
++	 *    (low half of the pen address, high half, then the 0xbabe unlock)
++	 *    -> no ack, and a stub planted at the pen address never runs;
++	 *    the same registers read back as the DVFS CPU-power values
++	 *    (0x2454 ...) in the running vendor kernel, and stay untouched
++	 *    across its CPU hotplug.
++	 *
++	 * The vendor kernel does bring up all four cores and can hotplug them,
++	 * so a third mechanism exists (ATF/"mbx"?), still unidentified.  Both
++	 * candidate implementations are kept: the stock one here, and
++	 * arch/arm64/kernel/smp_mstar_spin_table.c for the mailbox variant.
+ 	 */
+ 
+ 	gic: interrupt-controller@16001000 {

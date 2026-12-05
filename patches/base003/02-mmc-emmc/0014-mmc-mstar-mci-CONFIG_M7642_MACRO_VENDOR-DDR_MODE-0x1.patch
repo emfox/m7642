@@ -1,6 +1,6 @@
-From eee092f510b444502107326eee37e7cb2d6fefad Mon Sep 17 00:00:00 2001
-From: Emfox Zhou <emfox@debian.org>
-Date: Wed, 25 Nov 2026 14:12:44 +0800
+From 6fa479b26bccf27ba680135cf123a7cbcb0dd4be Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:07 +0800
 Subject: [PATCH] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FMACRO=5FVE?=
  =?UTF-8?q?NDOR=EF=BC=88=E5=8E=82=E7=BC=96=E7=A0=81=20DDR=5FMODE=3D0x1100?=
  =?UTF-8?q?=20+=20pll68=3D0x03=EF=BC=89?=

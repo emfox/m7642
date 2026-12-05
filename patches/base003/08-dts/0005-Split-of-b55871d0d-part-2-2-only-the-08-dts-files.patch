@@ -1,0 +1,31 @@
+From 4ca92554dcf2f8894c12a67cbea9bc7b5419d9d7 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:10 +0800
+Subject: [PATCH] Split of b55871d0d (part 2/2): only the 08-dts files.
+
+Original subject: arm64: mstar: m7642 DTS gains an emac node; driver takes its IRQ from DT
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index a8da139ee..fc215bbc7 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -117,4 +117,16 @@ framebuffer: framebuffer@2d100000 {
+ 			no-map;
+ 		};
+ 	};
++
++	/* MStar/MTK EMAC ethernet.  The register window is hardcoded in the
++	 * vendor driver (RIU 0x1F204000 / XIU32 0x1F3A4200 relative to the
++	 * mstar_pm_base mapping), so only the IRQ needs to be described here.
++	 * SPI 9 = emac, SPI 105 = emac management (from the factory DTB).
++	 */
++	emac: ethernet@1f204000 {
++		compatible = "mstar-emac";
++		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
++		status = "okay";
++	};
++
+ };

@@ -1,0 +1,66 @@
+From 91ec411494d55b6e5e56474ac95d1dc39602362b Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:15 +0800
+Subject: [PATCH] usb: ehci: use 128-byte descriptor alignment on the MStar UHC
+
+This controller fetches and writes back qTDs and QHs in 128-byte lines,
+so a descriptor that shares a line with its neighbour gets its overlay
+written over the neighbour's contents.  Use the natural alignment the
+partition needs instead of the 32 bytes the EHCI spec requires.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/usb/host/ehci-mem.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/usb/host/ehci-mem.c b/drivers/usb/host/ehci-mem.c
+index a2d4499e6..da1345ea7 100644
+--- a/drivers/usb/host/ehci-mem.c
++++ b/drivers/usb/host/ehci-mem.c
+@@ -137,13 +137,18 @@ static void ehci_mem_cleanup (struct ehci_hcd *ehci)
+ /* remember to add cleanup code (above) if you add anything here */
+ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ {
++	/*
++	 * The MStar UHC fetches and writes back descriptors in 128-byte lines,
++	 * so a qTD or QH that shares a line with another one gets corrupted.
++	 */
++	const int align = ehci->mstar_uhc ? 128 : 32;
+ 	int i;
+ 
+ 	/* QTDs for control/bulk/intr transfers */
+ 	ehci->qtd_pool = dma_pool_create ("ehci_qtd",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof (struct ehci_qtd),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->qtd_pool) {
+ 		goto fail;
+@@ -153,7 +158,7 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ 	ehci->qh_pool = dma_pool_create ("ehci_qh",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof(struct ehci_qh_hw),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->qh_pool) {
+ 		goto fail;
+@@ -167,7 +172,7 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ 	ehci->itd_pool = dma_pool_create ("ehci_itd",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof (struct ehci_itd),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->itd_pool) {
+ 		goto fail;
+@@ -177,7 +182,7 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ 	ehci->sitd_pool = dma_pool_create ("ehci_sitd",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof (struct ehci_sitd),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->sitd_pool) {
+ 		goto fail;

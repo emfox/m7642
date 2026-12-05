@@ -1,0 +1,123 @@
+From 2a4647eac0499686a9142dbb0ed22a1036b7631c Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:20 +0800
+Subject: [PATCH] Split of c2ab6109c (part 5/5): only the 08-dts files.
+
+Original subject: arm64: m7642: freeze the bring-up tree state the 11-28 rounds were built from
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 63 ++++++++++++++++---
+ 2 files changed, 56 insertions(+), 9 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index ac2b90d36..fb8a0d517 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=45000 m7642_no_has_tt m7642_no_miu_wait m7642_wdg=60 m7642_xiu panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 3da43b822..844e8d042 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -19,6 +19,29 @@ / {
+ 	#size-cells = <2>;
+ 	interrupt-parent = <&gic>;
+ 
++	/*
++	 * PSCI probe (2026-11-28).
++	 *
++	 * The vendor's 4.9 kernel does not use the "mstar-spin-table" mailbox in
++	 * the device tree at all: with tee_mode=optee (which this box's factory
++	 * command line carries) cpu_read_ops() asks the TEE whether PSCI is
++	 * supported and, if it is, replaces the cpu_ops with psci.  ATF is
++	 * certainly present (armfw partition, mboot hands over with `smc #0`,
++	 * Security=OPTEE).
++	 *
++	 * psci_dt_init() runs unconditionally in setup_arch() whenever this node
++	 * exists, so adding it costs nothing: either dmesg reports the firmware's
++	 * PSCI version (and enable-method below can become "psci"), or it reports
++	 * that PSCI is unavailable and we stay on the mailbox path.  With
++	 * enable-method = "psci", cpu_psci_cpu_prepare() bails out with -ENODEV
++	 * when psci_ops.cpu_on is unset, so a wrong guess degrades to one CPU
++	 * instead of a crash.
++	 */
++	psci {
++		compatible = "arm,psci-1.0";
++		method = "smc";
++	};
++
+ 	cpus {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+@@ -27,32 +50,56 @@ cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x0>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 
+ 		cpu1: cpu@1 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x1>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 
+ 		cpu2: cpu@2 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x2>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 
+ 		cpu3: cpu@3 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x3>;
+-			enable-method = "mstar-spin-table";
+-			cpu-release-addr = <0x0 0x100510>;
++			/*
++			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
++			 * (tee_mode=optee), so try the standard path.  If the
++			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
++			 * -ENODEV and we simply stay single-core; the mailbox code
++			 * is still in the tree and this line is easy to revert.
++			 */
++			enable-method = "psci";
+ 		};
+ 	};
+ 

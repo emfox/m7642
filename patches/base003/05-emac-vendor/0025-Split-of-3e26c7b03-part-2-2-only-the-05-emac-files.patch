@@ -1,0 +1,89 @@
+From 5fe4e476568a209770c0976cebe318ee564f95d1 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:31 +0800
+Subject: [PATCH] Split of 3e26c7b03 (part 2/2): only the 05-emac files.
+
+Original subject: (Also includes the pre-existing, uncommitted instrumentation in drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c -- the wired-ethernet bring-up prints that every image since net75 has been built with.  No behaviour change from this session; it is committed here only so that "git status clean" can be used as the single-variable guarantee again.)
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 47 +++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index a013dc77b..e4c5b66d8 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -125,6 +125,28 @@ static struct device *m7642_emac_dmadev;
+  * interrupt handler, so the ring is drained by the interrupt and not by a timer. */
+ static unsigned int m7642_simple_rx(struct net_device *dev);
+ static unsigned int m7642_irq_rx_served;
++static void m7642_rx_restart(struct net_device *dev);
++static struct timer_list m7642_rx_poll;
++static struct net_device *m7642_emac_dev;
++static void m7642_rx_poll_fn(struct timer_list *t)
++{
++	struct net_device *dev = m7642_emac_dev;
++	static unsigned int idle;
++
++	if (!dev || !netif_running(dev))
++		return;
++	/* IER on this chip reads 0, i.e. the RX interrupt is never enabled, so the
++	 * ring is only drained from here.  Keep it at 10 ms for bring-up. */
++	if (m7642_simple_rx(dev) == 0) {
++		if (++idle >= 100) {
++			idle = 0;
++			m7642_rx_restart(dev);
++		}
++	} else {
++		idle = 0;
++	}
++	mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(10));
++}
+ static unsigned int m7642_timer_rx_served;
+ static unsigned int m7642_irq_entries;
+ static unsigned int m7642_ier_fixes;
+@@ -925,6 +947,10 @@ static int MDev_EMAC_open (struct net_device *dev)
+     u32 uRegVal;
+     int ret;
+ 
++    m7642_emac_dev = dev;
++    timer_setup(&m7642_rx_poll, m7642_rx_poll_fn, 0);
++    mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(10));
++
+ #ifdef RX_NAPI
+     EMAC_DBG("MDev_EMAC_open: stat=0x%x, stat_sch=0x%x\n", LocPtr->napi_rx.state, NAPI_STATE_SCHED);
+     if (!test_bit(NAPI_STATE_SCHED, &LocPtr->napi_rx.state)) {
+@@ -3226,6 +3252,7 @@ irqreturn_t MDev_EMAC_interrupt(int irq,void *dev_id)
+             //GmacThisUVE.flagRBNA = 1;
+             //write 1 clear
+             MHal_EMAC_Write_RSR(EMAC_BNA);
++            m7642_rx_restart(dev);
+         }
+ 
+         // Transmit complete //
+@@ -4500,6 +4527,26 @@ static unsigned int m7642_rx_arp, m7642_rx_ip, m7642_rx_other;
+  * Descriptors: PA 0x21100000, 32 * 8 bytes.  Buffers: 0x21100100 + i * 0x800.
+  * EMAC_DESC_DONE = bit 0 of .addr, EMAC_DESC_WRAP = bit 1 (last descriptor).
+  */
++static void m7642_rx_restart(struct net_device *dev)
++{
++	struct EMAC_private *lp = (struct EMAC_private *)netdev_priv(dev);
++	struct rx_descriptor *d = (struct rx_descriptor *)lp->RAM_VA_BASE;
++	int i;
++
++	if (!d)
++		return;
++	for (i = 0; i < RX_DESC_NUMBER; i++) {
++		d[i].addr &= ~EMAC_DESC_DONE;
++		d[i].size = 0;
++	}
++	dcache_clean_poc((unsigned long)d, (unsigned long)(d + RX_DESC_NUMBER));
++	MHal_EMAC_Write_RBQP(lp->RX_DESC_BASE - MIU0_BUS_BASE);
++	MHal_EMAC_Write_RSR(EMAC_BNA);
++	MHal_EMAC_Write_RSR(EMAC_DNA);
++	MHal_EMAC_Write_RSR(EMAC_RSROVR);
++	MHal_EMAC_Write_IER(EMAC_INT_RCOM | EMAC_INT_ENABLE);
++}
++
+ static unsigned int m7642_simple_rx(struct net_device *dev)
+ {
+ 	struct EMAC_private *lp = (struct EMAC_private *)netdev_priv(dev);
