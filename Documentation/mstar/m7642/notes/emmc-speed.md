@@ -473,3 +473,32 @@ after  power on  : 73f36f56de6ee328d7ab567dd4ac4eee   ✓ 完全一致
 
 ⟹ 目标里的 "接近 37 MB/s" 大概率要求 **更高一档总线（DDR52/HS200）**，
 而那一档依赖 §11.5 说的 M7642 自有 PLL/timing 值 —— 仍是同一个硬骨头。
+
+## 29. 02:0x —— 速率对不上：实测像 **1-bit × 50 MHz**
+
+`FCIE_DEFAULT_CLK = eMMC_PLL_CLK_200M`（200 MHz PLL，分频到 ~50 MHz）。若真是 8-bit，
+理论应 ~50 MB/s；实测读 6.6 MB/s ≈ **50 MHz × 1 bit = 6.25 MB/s** —— 数量级完全吻合。
+
+而 mmc core 认为自己已经切到 8-bit（`/sys/kernel/debug/mmc0/ios` 的 `bus width: 3 (8 bits)`）。
+⟹ 矛盾点在 **驱动是否真的把 8-bit 编进了 `FCIE_SD_MODE`**（或这颗控制器 8-bit 的编码与
+`BIT_SD_DATA_WIDTH_8` 不一致）。
+
+**验证手段受限**：按 `RIU_BASE + (0x8980<<2) = 0x1f226000` 读 FCIE 块，**空闲与传输中都读到全 0**
+⟹ 这个基址对 M7642 是错的（或该块不从 AP 侧直通）。要去 mboot 反汇编里找 M7642 的 FCIE 基址
+（mboot 读 eMMC 时会访问它），才能直接看 `SD_MODE` 的实际位宽。
+
+## 30. 本轮小结（可交付的成果）
+
+| 指标 | 起点 | 现在 |
+|---|---|---|
+| 写 16 MiB `conv=fsync` | ~96 s（≈150 kB/s）| **1.6–1.7 s（≈10 MB/s）** |
+| 写 64 MiB | — | 6.75 s（9.5 MB/s）|
+| 读 64 MiB | — | 10.2 s（6.3–6.6 MB/s）|
+| 完整性 | — | md5 一致；**断电重启后仍一致** ✓ |
+| 稳定性 | 写会整机卡死 | 不再卡死 ✓ |
+
+保留的改动（全部通用、无私有开关）：`blksz/blocks` 取自请求；删除 20 ms 盲等；`cond_resched`；
+`max_seg_size` 256 KiB（附实测依据）。
+
+**还差的**：速率（10 vs 厂方 37 MB/s），下一步先确认实际位宽/时钟，再谈 DDR52/HS200
+（后者仍需要 M7642 自有 PLL/timing 值）。
