@@ -68,42 +68,63 @@ static void kmsg(const char *fmt, ...)
 
 
 /*
- * Display bring-up capture (2026-12-05).  mboot lights the panel and paints the
- * boot logo on its bootcmd road, and the display engine's destination address
- * has to be somewhere in the RIU page mboot programs at 0x1f204000 (mboot's own
- * code writes 64-bit values there as four 16-bit halves; see
- * notes/display-init.md).  Reading that page minutes into userspace has shown
- * nothing useful so far, so this grabs it as early as userspace can run -- the
- * values in dmesg are therefore mboot's, not something a later writer left.
+ * Display bring-up capture (2026-12-05).
+ *
+ * mboot lights the panel and paints the boot logo on its bootcmd road, and the
+ * display engine's destination address has to be somewhere in the RIU page it
+ * programs at 0x1f204000 (mboot's own code writes 64-bit values there as four
+ * 16-bit halves; see notes/display-init.md).
+ *
+ * Landed in a page, not in dmesg: the printk ring only holds the last ~12 s here
+ * (measured 2026-12-05: `dmesg | head` started at 11.9 s), so anything printed
+ * at /init time is evicted long before ssh can read it.  The tail page of the
+ * DTS debug channel (PA 0x230b1000, inside m7642-channel's reserved range and
+ * reserved-but-mapped) is durable and readable later through /dev/mem.
  *
  * Userspace, not an early initcall on purpose: an early_initcall that touched
- * this page hung the box so hard that mboot powered it off 30 s later (measured
- * 2026-12-05 18:4x).
+ * this page hung the box hard enough that mboot powered it off 30 s later.
  */
+#define GOPSNAP_PA	0x230b1000UL
+#define GOPSNAP_SRC	0x1f204000UL
+#define GOPSNAP_LEN	0x1ff0UL
+
 static void gop_snapshot(void)
 {
-	unsigned long pa = 0x1f204000UL;
-	size_t len = 0x2000;
-	void *m = map_pa(pa, len);
-	uint32_t *w;
-	char line[200];
-	int i, j;
+	/*
+	 * Only run when this image was built for the bootcmd road: that build
+	 * carries m7642_gopsnap=1 in the DTB bootargs.  The earlier "is there a
+	 * DTB at 0x23000000" test is not usable -- that page keeps a stale DTB
+	 * from any previous bootcmd boot, so it reads true on the recovery road
+	 * too, and reading the RIU page there wedged the box (2026-12-05 19:0x:
+	 * /init never reached switch_root and mboot powered it off).
+	 */
+	{
+		int f = open("/proc/cmdline", O_RDONLY);
+		char cl[1024];
+		ssize_t n = f >= 0 ? read(f, cl, sizeof(cl) - 1) : -1;
 
-	if (!m) {
-		kmsg("m7642: gopsnap: map %#lx failed\n", pa);
+		if (f >= 0)
+			close(f);
+		if (n <= 0 || !memmem(cl, (size_t)n, "m7642_gopsnap=1", 15)) {
+			kmsg("m7642: gopsnap: not this build, skipped\n");
+			return;
+		}
+	}
+
+	void *src = map_pa(GOPSNAP_SRC, 0x2000);
+	void *dst = map_pa(GOPSNAP_PA, 0x1000);
+
+	if (!src || !dst) {
+		kmsg("m7642: gopsnap: map failed (src %p dst %p)\n", src, dst);
 		return;
 	}
-	w = m;
-	kmsg("m7642: gopsnap: %#lx +%#zx grabbed at /init\n", pa, len);
-	for (i = 0; i < (int)(len / 128); i++) {
-		int n = snprintf(line, sizeof(line), "m7642: gopsnap %03x:", i * 0x80);
-
-		for (j = 0; j < 32; j++)
-			n += snprintf(line + n, sizeof(line) - n, " %08x",
-				      w[i * 32 + j]);
-		kmsg("%s\n", line);
-	}
-	munmap(m, len);
+	((uint32_t *)dst)[0] = 0x31445047;	/* "GPD1" */
+	((uint32_t *)dst)[1] = GOPSNAP_LEN;
+	((uint32_t *)dst)[2] = (uint32_t)GOPSNAP_SRC;
+	((uint32_t *)dst)[3] = 0;
+	memcpy((char *)dst + 16, src, GOPSNAP_LEN);
+	msync(dst, 0x1000, MS_SYNC);
+	kmsg("m7642: gopsnap: %#lx -> %#lx ok\n", GOPSNAP_SRC, GOPSNAP_PA);
 }
 
 
@@ -2897,9 +2918,6 @@ int main(void)
 	load_mod("/lib/modules/7.3.5+/phylink.ko");
 	load_mod("/lib/modules/7.3.5+/macb.ko");
 
-	/* mboot's display registers, before anything else can touch them. */
-	gop_snapshot();
-
 	static struct report r;
 
 	/* Boot marker: prove /init started even if every medium write fails.
@@ -2923,6 +2941,11 @@ int main(void)
 
 	/* NOT a second mount: a stacked devtmpfs hides /dev/mmcblk0p12. */
 	ensure_pseudo_fs();
+
+	/* mboot's display registers, as soon as /dev exists and before anything
+	 * else can touch them (both /dev/mem and /dev/kmsg need /dev, which is
+	 * why this cannot sit any earlier than the mount above). */
+	gop_snapshot();
 
 	/*
 	 * STANDARD ORDER, and the reason for it being here rather than later.

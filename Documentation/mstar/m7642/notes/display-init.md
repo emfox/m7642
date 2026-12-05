@@ -118,3 +118,41 @@ static void gop_snapshot(void)
 它已经在用 `0x1f204000 + 0x130/0x140/0x150/0x160` 那四组"四半字"写法。
 M7332 的 `drvGOP.c` 只当**流程参照**（`_phy_to_miu_offset` → `SetDram_Addr` → `SetPitch`
 → `HVPixel` → `IsRegUpdated`），不当偏移依据。
+
+## 8. 抓取仪器的三次尝试（2026-12-05 18:4x–19:3x）
+
+| # | 做法 | 结果 |
+|---|---|---|
+| 1 | 内核 `early_initcall` 里 ioremap+读 | ✗ **整机读死**：上电 2 s 出 logo、30 s 断电（mboot 握手超时）|
+| 2 | `/init` 里读，写到 dmesg | ✗ 没输出：dmesg 环形缓冲只留最后 ~12 s（实测 `dmesg | head` 从 11.9 s 开始），/init 那 32 行早被挤掉 |
+| 3 | `/init` 里读，写进保留页 `0x230b1000`（+ 页头 `GPD1`）| ✗ 页里全是 0；而且**在 recovery 路读这个 RIU 页会把整机读死**（`/init` 走不到 switch_root，30 s 断电）|
+
+### 8.1 三条新事实
+
+1. **`dmesg` 只留最后 ~12 s** ⟹ 早期取证不能用 dmesg 当介质（这条对以后所有"早期日志"都适用）。
+2. **同一个 RIU 页，不同启动路的安全性不同**：
+   `0x1f204000` 在 **bootcmd 路**用 `/dev/mem` 读是安全的（从 shell 反复读过）；
+   在 **recovery 路**读会把整机读死（mboot 那时没初始化显示块，估计时钟/电源没开）。
+3. **`0x23000000` 上的 DTB 魔数不能当"我在 boot 路"的判据**：那是上一轮 bootcmd 留下的**陈旧数据**，
+   recovery 路也读到 `d00dfeed`（本次实测）⟹ 判据失效，会误在 recovery 路去读那个页。
+
+### 8.2 现在用的判据：编译期 token
+
+`/init` 改成读 `/proc/cmdline`，只有出现 `m7642_gopsnap=1` 才抓；
+token 由 DTS `bootargs` 提供，所以**只有专门为 boot 槽编译的那一份镜像**才带它：
+
+```
+build(带 token) → mk-bootslot.py → dd p8 → 上电（bootcmd 路）→ /init 抓取 → 读 0x230b1000
+build(去掉 token) → 留给 ws.sh verify 用的 recovery 镜像（不会抓）
+```
+
+⚠ 最近一次（19:3x）带 token 的镜像上电后**板子没起来**（无 ping/无 ssh/无 adb），
+还要用眼睛确认是"停在 logo（说明 /init 又挂在写页那一步）"还是"黑屏（只是待机）"。
+
+### 8.3 若确认是写页挂住，下一步就换介质
+
+`map_pa()` 是 `mmap(/dev/mem, PROT_READ|PROT_WRITE)`；对 `0x230b1000` 这种"保留但已映射"的 RAM 页
+理论上没问题，但**实测可能不是**。备选：
+1. 改成写 `/dev/kmsg` + 同时**提高 printk 环形缓冲**（`CONFIG_LOG_BUF_SHIFT=18`）再读 dmesg；
+2. 或者让 `/init` 抓完立刻把 4 KB 写进 **eMMC 黑匣子分区**（`bb_*` 已有现成通道）；
+3. 或者干脆把这 4 KB 放在**报告页**（`0x23081000`，`/init` 已经在写它）后面的空闲区。
