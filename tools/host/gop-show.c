@@ -43,12 +43,27 @@
 #define GOP_BASE 0x1f240000UL
 #define GOP_LEN  0x2000UL
 #define REG(off) (volatile uint32_t *)((char *)map + 0x400 + bankoff + (off) * 4)
+/* Global registers of the instance live one bank BELOW its window bank:
+ * GOP_REG(GOP_4G_OFST, ...) -- measured, and it is what turned the panel on. */
+#define GREG(off) (volatile uint32_t *)((char *)map + 0x400 + gbankoff + (off) * 4)
 
-#define WIN4 4
 #define W_OFF(w) ((w) * 0x20)
 
-/* _HAL_GOP_GetBnkOfstByGop(): GOP_4G_OFST 0, GOP_2G 3, GOP_1G 6, GOP_1GX 9, GOP_DW 12 */
-static const int gop_bank[5] = { 0, 3, 6, 9, 12 };
+/*
+ * _HAL_GOP_GetBnkOfstByGop(): GOP_4G_OFST 0, GOP_2G 3, GOP_1G 6, GOP_1GX 9,
+ * GOP_DW 12.  The window registers live one bank above the instance offset
+ * (GOP_4G_GWIN0_CTRL() is GOP_REG(GOP_4G_OFST+1, ...)), and scanning our
+ * 64 KiB dump for the address that is actually on screen (0x24e00000) puts it
+ * at bank 7, window 0 -- i.e. the 2G instance, not the 1G one.
+ */
+/*
+ * Window registers sit one bank above the instance offset (the vendor's
+ * GOP_4G_GWIN0_CTRL() is GOP_REG(GOP_4G_OFST+1, ...)), globals at OFST itself.
+ * Measured which commit bit actually moves the panel: bit14 (the GOP2
+ * instance) with the window block at bank 7 -- that is OFST=6 for GOP_1G, so
+ * the instance numbering here follows the vendor enum, not my first guess.
+ */
+static const int gop_bank[5] = { 1, 4, 7, 10, 13 };
 
 int main(int argc, char **argv)
 {
@@ -56,7 +71,7 @@ int main(int argc, char **argv)
 	uint32_t ctrl = 0x0091;
 	int dry = 0, latch = 1, i, fd;
 	int tog = -1, tgop = 0, twin = 0;
-	unsigned int bankoff = 0, gop = 2;
+	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	void *map;
 
 	for (i = 1; i < argc; i++) {
@@ -66,6 +81,7 @@ int main(int argc, char **argv)
 			tgop = atoi(argv[++i]); twin = atoi(argv[++i]);
 		}
 		else if (!strcmp(argv[i], "--gop") && i + 1 < argc) gop = strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--win") && i + 1 < argc) win = strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
@@ -77,7 +93,8 @@ int main(int argc, char **argv)
 	}
 
 	if (gop > 4) { fprintf(stderr, "gop must be 0..4\n"); return 2; }
-	bankoff = gop_bank[gop] * 0x200;	/* bank*0x200 bytes */
+	bankoff = gop_bank[gop] * 0x200;		/* window bank */
+	gbankoff = (gop_bank[gop] - 1) * 0x200;		/* global bank */
 
 	fd = open("/dev/mem", dry ? O_RDONLY : O_RDWR | O_SYNC);
 	if (fd < 0) { perror("/dev/mem"); return 1; }
@@ -97,12 +114,12 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
-	printf("before: WIN%d ctrl=%#x addr=%#x H=%u..%u V=%u..%u pitch=%u size=%#x\n", WIN4,
-	       *REG(W_OFF(WIN4) + 0), (*REG(W_OFF(WIN4) + 2) << 16) | *REG(W_OFF(WIN4) + 1),
-	       *REG(W_OFF(WIN4) + 4), *REG(W_OFF(WIN4) + 5),
-	       *REG(W_OFF(WIN4) + 6), *REG(W_OFF(WIN4) + 8),
-	       *REG(W_OFF(WIN4) + 9),
-	       (*REG(W_OFF(WIN4) + 0x11) << 16) | *REG(W_OFF(WIN4) + 0x10));
+	printf("before: WIN%d ctrl=%#x addr=%#x H=%u..%u V=%u..%u pitch=%u size=%#x\n", win,
+	       *REG(W_OFF(win) + 0), (*REG(W_OFF(win) + 2) << 16) | *REG(W_OFF(win) + 1),
+	       *REG(W_OFF(win) + 4), *REG(W_OFF(win) + 5),
+	       *REG(W_OFF(win) + 6), *REG(W_OFF(win) + 8),
+	       *REG(W_OFF(win) + 9),
+	       (*REG(W_OFF(win) + 0x11) << 16) | *REG(W_OFF(win) + 0x10));
 	printf("bank0: BANK_SEL=%#x STRCH_HSZ=%#x STRCH_VSZ=%#x\n",
 	       *REG(0x7f), *REG(0x30), *REG(0x31));
 
@@ -112,16 +129,16 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
-	*REG(W_OFF(WIN4) + 1) = addr & 0xffff;
-	*REG(W_OFF(WIN4) + 2) = (addr >> 16) & 0xffff;
-	*REG(W_OFF(WIN4) + 4) = 0;
-	*REG(W_OFF(WIN4) + 5) = w;
-	*REG(W_OFF(WIN4) + 6) = 0;
-	*REG(W_OFF(WIN4) + 8) = h;
-	*REG(W_OFF(WIN4) + 9) = pitch;
-	*REG(W_OFF(WIN4) + 0x10) = (w * h * 2) & 0xffff;
-	*REG(W_OFF(WIN4) + 0x11) = ((uint32_t)(w * h * 2) >> 16) & 0xffff;
-	*REG(W_OFF(WIN4) + 0) = ctrl;
+	*REG(W_OFF(win) + 1) = addr & 0xffff;
+	*REG(W_OFF(win) + 2) = (addr >> 16) & 0xffff;
+	*REG(W_OFF(win) + 4) = 0;
+	*REG(W_OFF(win) + 5) = w;
+	*REG(W_OFF(win) + 6) = 0;
+	*REG(W_OFF(win) + 8) = h;
+	*REG(W_OFF(win) + 9) = pitch;
+	*REG(W_OFF(win) + 0x10) = (w * h * 2) & 0xffff;
+	*REG(W_OFF(win) + 0x11) = ((uint32_t)(w * h * 2) >> 16) & 0xffff;
+	*REG(W_OFF(win) + 0) = ctrl;
 
 	if (latch) {
 		/*
@@ -133,21 +150,26 @@ int main(int argc, char **argv)
 		 * effect -- which is why the earlier "disable the window" test
 		 * changed nothing on screen.
 		 */
-		*REG(0) |= (1u << 11);		/* GOP_4G_CTRL0 transparent-colour enable */
-		*REG(0x7f) = (1u << 14);	/* commit for GOP2 */
+		static const unsigned int commit_bit[5] = { 12, 13, 14, 15, 4 };
+
+		/* Engine enable, per _HAL_GOP_Init(): bit10 = Enable RGB output,
+		 * bit14 = mask Hsync while VFDE is low.  Written to the GLOBAL bank. */
+		*GREG(0) |= (1u << 10) | (1u << 14);
+		*REG(0) |= (1u << 11);		/* window block: transparent-colour enable */
+		*GREG(0x7f) = (1u << commit_bit[gop]);	/* commit, one bit per instance */
 		usleep(2000);
 		*REG(0x7f) = 0;
 		usleep(2000);
 	}
 
-	printf("after : WIN%d ctrl=%#x addr=%#x H=%u..%u V=%u..%u pitch=%u size=%#x\n", WIN4,
-	       *REG(W_OFF(WIN4) + 0), (*REG(W_OFF(WIN4) + 2) << 16) | *REG(W_OFF(WIN4) + 1),
-	       *REG(W_OFF(WIN4) + 4), *REG(W_OFF(WIN4) + 5),
-	       *REG(W_OFF(WIN4) + 6), *REG(W_OFF(WIN4) + 8),
-	       *REG(W_OFF(WIN4) + 9),
-	       (*REG(W_OFF(WIN4) + 0x11) << 16) | *REG(W_OFF(WIN4) + 0x10));
+	printf("after : WIN%d ctrl=%#x addr=%#x H=%u..%u V=%u..%u pitch=%u size=%#x\n", win,
+	       *REG(W_OFF(win) + 0), (*REG(W_OFF(win) + 2) << 16) | *REG(W_OFF(win) + 1),
+	       *REG(W_OFF(win) + 4), *REG(W_OFF(win) + 5),
+	       *REG(W_OFF(win) + 6), *REG(W_OFF(win) + 8),
+	       *REG(W_OFF(win) + 9),
+	       (*REG(W_OFF(win) + 0x11) << 16) | *REG(W_OFF(win) + 0x10));
 	printf("bank0: BANK_SEL=%#x  (bit9 FWR=%u, ack bits 15..12=%u%u%u%u)\n",
-	       *REG(0x7f), (*REG(0x7f) >> 9) & 1,
+	       *GREG(0x7f), (*REG(0x7f) >> 9) & 1,
 	       (*REG(0x7f) >> 15) & 1, (*REG(0x7f) >> 14) & 1,
 	       (*REG(0x7f) >> 13) & 1, (*REG(0x7f) >> 12) & 1);
 	return 0;
