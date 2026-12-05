@@ -1,5 +1,15 @@
 # 08 · 硬件杂项：SoC、SMP、UART、看门狗、待机、ramoops、路径与源码出处
 
+## ★ 2026-12-05 受影响的几处（base003）
+
+* **黑匣子（§7 ramoops / eMMC 环）**：多了"用户态只发 `/dev/kmsg`、内核落盘"的通道
+  （`m7642-bblog.c` 的 `bb_drain_kmsg`）。**不要再走 `kmsg_dump_desc()`** —— 它会连带调用
+  pstore 的 dumper，每 5 s 重写 ramoops，真崩机时记录就没了 ✓
+* **`/dev`**：initramfs 的 devtmpfs 只挂**一次**（`ensure_pseudo_fs()`）；`switch_root` 后
+  新根的 `/dev` 由 `udev` 负责 —— 两个不同的 `/dev`，别混为一谈 ✓
+* **`/run`**：`base002` 起内核有 `CONFIG_TMPFS`，`/run` 是 tmpfs `mode=0755` ✓
+
+
 ## 现在是什么状态
 
 SoC 是 **4×Cortex-A73 + GIC-400**，机内 DT 本质是一张**中断号表**（303 个节点、162 个

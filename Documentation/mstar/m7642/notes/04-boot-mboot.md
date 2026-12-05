@@ -1,5 +1,13 @@
 # 04 · 启动链：mboot 环境、容器格式、阶梯设计
 
+## ★ 2026-12-05 受影响的两处（base003）
+
+* **`/init` 的顺序改了**：挂根分区 + `switch_root` 提到一切探测之前（11.9 s 挂根、12.5 s 交给
+  sysvinit）⟹ 本文里"探测 → dump → sw_reset → 再 switch_root"那套时序**已不再成立** ✓
+* **`sw_reset`/看门狗的兜底**只在**不进 Debian**（没有 `.m7642-switch-root` 标记）时才有意义；
+  进了 Debian 就由 `base003` 在 switch_root 前 `wdt_disarm()` ✓
+
+
 ## 现在是什么状态
 
 启动链**已经完全查清并且可控**：mboot 是 U-Boot 2011.06 派生，env 存在 `MPOOL`(p2) 的两份
