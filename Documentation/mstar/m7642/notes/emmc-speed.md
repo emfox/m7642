@@ -223,3 +223,20 @@ m7642: mmc state: speed=0x0 width=0x4 pad=0x1 clk=200000 kHz ddr=0
    → `SetBusWidth(8,0)` → `eMMC_clock_setting(gau8_FCIEClkSel[0])`，顺序按卡的 spec 来。
 3. DDR52/HS200 仍然需要 **M7642 自己的 eMMC PLL 值**（M7322 的常量会锁死控制器）——
    见 §11.5 的三条路。
+
+## 15. 22:2x —— 又排除一条：`eMMC_Init_Device_Ex()` **根本没被调用**
+
+加了两级探针（阶段号 + 返回码）后实测：
+
+```
+m7642: mmc state: speed=0x0 width=0x4 pad=0x1 clk=200000 kHz ddr=0
+m7642: mmc ex-init: stage=-1 err=0
+```
+
+`stage=-1` 是初值 ⟹ **`eMMC_Init_Device_Ex()` 一次都没进来**（它内部明明有
+`SetBusWidth(8)` / `SetBusSpeed(HS)`）。所以卡是**由别的路径**初始化起来的 ——
+即这个 port 在 `mstar_mci_v5.c` 里自己那套最小初始化。
+
+⟹ **下一步（很明确）**：找到 shim 自己那份初始化（谁调用 `eMMC_Initial`／谁给
+`g_eMMCDrv` 赋初值），在**那里**补 HS + 8-bit；继续改厂方那两个函数没有意义 ——
+它们不在执行路径上。
