@@ -77,3 +77,31 @@ KDrv_HW_GOP_SetDram_Addr(gop, win, ..., E_GOP_DRAMVstr)   @ 变体/第二地址
    确认它对应 GOP 的哪一路（OSD/视频/logo）。
 4. 写一个 `probes/` 里的小模块或直接写进内核：`iowrite32` 改四半字 + commit，
    看屏幕是否跟着变 —— **这是二值判据**，不依赖颜色解读。
+
+## 6. 2026-12-05 18:4x 的事故：**早期 initcall 读这个块会把整机读死**
+
+第一次尝试是在内核里加 `arch/arm64/kernel/m7642-gopsnap.c`，`early_initcall` 里
+`ioremap(0x1f204000, 0x1000)` + 读到保留页 `0x230B1000`。烧进 boot 槽后：
+
+> 上电 2 s 出 logo → **30 s 左右整机断电变黑**（用户现场观测）
+
+30 s 断电不是崩溃，是 **mboot 等不到内核握手就自己收电** ✓
+⟹ 那个 `early_initcall` **把总线读死了**，内核没走到握手点。
+
+**结论**：`0x1f204000` 这个 RIU 页**不能在内核早期读**（用户态起来之后读是完全安全的，
+我们已经反复读过）。**改法：把抓取放进 `/init`（用户态）第一步**：
+
+```c
+/* probes/initramfs-init.c（工作区 init.c 同步）*/
+static void gop_snapshot(void)
+{
+	void *m = map_pa(0x1f204000UL, 0x2000);   /* /dev/mem mmap */
+	...
+	for (each 128 bytes) kmsg("m7642: gopsnap %03x: %08x ... x32");
+}
+```
+调用点放在 `main()` 开头（`load_mod()` 之前），32 行、每行 32 个 32 位字，
+直接进 dmesg（`/dev/kmsg`），ssh 可读 ✓
+
+⚠ 由此还多知道一条硬件事实：**mboot 有"内核握手超时 ~30 s 就断电"的行为** ——
+以后任何"早期挂住"的实验都是这个症状，别误判成电源问题。

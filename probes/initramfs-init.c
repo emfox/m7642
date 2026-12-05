@@ -66,6 +66,47 @@ static void kmsg(const char *fmt, ...)
 	}
 }
 
+
+/*
+ * Display bring-up capture (2026-12-05).  mboot lights the panel and paints the
+ * boot logo on its bootcmd road, and the display engine's destination address
+ * has to be somewhere in the RIU page mboot programs at 0x1f204000 (mboot's own
+ * code writes 64-bit values there as four 16-bit halves; see
+ * notes/display-init.md).  Reading that page minutes into userspace has shown
+ * nothing useful so far, so this grabs it as early as userspace can run -- the
+ * values in dmesg are therefore mboot's, not something a later writer left.
+ *
+ * Userspace, not an early initcall on purpose: an early_initcall that touched
+ * this page hung the box so hard that mboot powered it off 30 s later (measured
+ * 2026-12-05 18:4x).
+ */
+static void gop_snapshot(void)
+{
+	unsigned long pa = 0x1f204000UL;
+	size_t len = 0x2000;
+	void *m = map_pa(pa, len);
+	uint32_t *w;
+	char line[200];
+	int i, j;
+
+	if (!m) {
+		kmsg("m7642: gopsnap: map %#lx failed\n", pa);
+		return;
+	}
+	w = m;
+	kmsg("m7642: gopsnap: %#lx +%#zx grabbed at /init\n", pa, len);
+	for (i = 0; i < (int)(len / 128); i++) {
+		int n = snprintf(line, sizeof(line), "m7642: gopsnap %03x:", i * 0x80);
+
+		for (j = 0; j < 32; j++)
+			n += snprintf(line + n, sizeof(line) - n, " %08x",
+				      w[i * 32 + j]);
+		kmsg("%s\n", line);
+	}
+	munmap(m, len);
+}
+
+
 /* Load one module with init_module(2); log the result to the kernel log. */
 static void load_mod_args(const char *path, const char *args);
 
@@ -2855,6 +2896,9 @@ int main(void)
 	load_mod("/lib/modules/7.3.5+/fixed_phy.ko");
 	load_mod("/lib/modules/7.3.5+/phylink.ko");
 	load_mod("/lib/modules/7.3.5+/macb.ko");
+
+	/* mboot's display registers, before anything else can touch them. */
+	gop_snapshot();
 
 	static struct report r;
 
