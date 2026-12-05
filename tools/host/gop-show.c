@@ -75,6 +75,7 @@ int main(int argc, char **argv)
 	int trigger = 0;
 	unsigned int tcon_off = 0, tcon_val = 0;
 	int ckg_sel = -1;
+	unsigned int pt_off = 0, pt_val = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -96,6 +97,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--init")) init = 1;
 		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
 		else if (!strcmp(argv[i], "--gopclk") && i + 1 < argc) ckg_sel = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--pt") && i + 2 < argc) {
+			pt_off = strtoul(argv[++i], NULL, 0);
+			pt_val = strtoul(argv[++i], NULL, 0);
+		}
 		else if (!strcmp(argv[i], "--tcon") && i + 2 < argc) {
 			tcon_off = strtoul(argv[++i], NULL, 0);
 			tcon_val = strtoul(argv[++i], NULL, 0);
@@ -142,6 +147,22 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (pt_off) {
+		/* Panel timing block at 0x1F262000 (XC bank 0x10): probe writability. */
+		void *pmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x1f262000UL);
+		volatile uint32_t *r;
+		unsigned int old;
+		if (pmap == MAP_FAILED) { perror("mmap pt"); return 1; }
+		r = (volatile uint32_t *)((char *)pmap + pt_off * 4);
+		old = *r;
+		printf("PT reg %#x: %#x -> ", pt_off, old);
+		fflush(stdout);
+		*r = pt_val;
+		usleep(2000);
+		printf("%#x\n", *r);
+		return 0;
+	}
+
 	if (ckg_sel >= 0) {
 		/*
 		 * GOP clock source: CKG block register 0x41 (GOP_GOP2CLK),
