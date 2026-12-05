@@ -517,3 +517,45 @@ gop4 -> 0x3000            (bit4 未置)
 | 引擎使能与提交 | ✅ | `CTRL0 bit10/14`、窗口 `bit11`、`BANK_SEL` 每实例一位 |
 | **屏幕是否在刷新** | ❌ **不刷新** | 填白 8 MB 无反应（§14）|
 | 面板/TCON 初始化 | ❌ 待启动 | **数据已入库**（`reference/tcon/TCON183.bin`），解析器需从 mboot 反推 |
+
+## 19. ★ 09:3x —— 拿到**可读的面板配置**：`ID183_UD_VB1_8LANE_CSOT_URSA.ini`
+
+tvconfig 里除了二进制 TCON 表，还有一份**文本面板配置**，而且正是本机面板：
+
+```
+/config/panel/ID183_UD_VB1_8LANE_CSOT_URSA.ini      967 行
+  TCON_FILE = "/vendor/tvconfig/config/tcon/TCON183.bin"   ← 与 tcon_183 对应
+  m_pPanelName = ST6451D02-5
+```
+
+已归档：`Documentation/mstar/m7642/reference/tcon/ID183_UD_VB1_8LANE_CSOT_URSA.ini`
+
+### 19.1 关键参数（这就是"屏幕为什么是 3840×2160、而我们的 fb 是 1920×1080"的答案）
+
+| 参数 | 值 | 含义 |
+|---|---|---|
+| `m_wPanelWidth` × `m_wPanelHeight` | **3840 × 2160** | 面板物理分辨率（UHD）|
+| `m_ePanelLinkType` / `ExtType` | 10 (LINK_LVDS) / 51 | **V-by-One 8 lane，双口** |
+| `m_bPanelDualPort` | 1 | 双口 |
+| `m_ucPanelHSyncWidth` / `BackPorch` | 30 / 80 | 行同步 |
+| `m_wPanelHStart` / `VStart` | 110 / 98 | |
+| `m_wPanelHTotal` / `VTotal` | **4400 / 2260** | |
+| `m_dwPanelDCLK` | **600 MHz** | |
+| `osdWidth` × `osdHeight` | **1920 × 1080** | 送进 GOP 的图层尺寸 |
+| `m_ucOutTimingMode` | 2 (E_PNL_CHG_VTOTAL) | |
+| `m_wPanelOnTiming1/2`、`OffTiming1/2` | 30/500、220/10 | 面板上电/断电时序（ms）|
+
+⟹ 整条链路是：**GOP 图层 1920×1080 → 缩放 → V-by-One 8 lane → 面板 3840×2160**。
+所以我们把 fb 做成 1920×1080 是对的（图层尺寸），而面板端是 4K。
+
+### 19.2 剩下的一步（现在有了全部输入）
+
+要做的事已经**完全明确**，只剩"写代码"：
+
+1. 用本 ini 的参数配 **TCON/tgen**（HTotal 4400、VTotal 2260、HSync 30、BackPorch 80、
+   HStart 110、VStart 98、DCLK 600 MHz、V-by-One 8 lane dual port）；
+2. 用 `TCON183.bin` 里的寄存器序列写面板端；
+3. 打开输出（引擎已通，见 §10），GOP 图层就能持续上屏。
+
+**注意**：600 MHz DCLK + V-by-One 8 lane 是"面板自己带 TCON"的类型（`_UD_VB1_..._URSA`），
+所以 M7642 侧主要做**V-by-One 输出 + 时序**，不需要逐条推面板源极/栅极时序 —— 这比想象中简单。
