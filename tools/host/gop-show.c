@@ -70,7 +70,7 @@ int main(int argc, char **argv)
 	uint32_t addr = 0x24e00000, w = 1920, h = 1080, pitch = 1920;
 	uint32_t ctrl = 0x0091;
 	int dry = 0, latch = 1, i, fd;
-	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0;
+	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0, commit_only = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -88,6 +88,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--stretch")) stretch = 1;
 		else if (!strcmp(argv[i], "--offall")) offall = 1;
 		else if (!strcmp(argv[i], "--onall")) onall = 1;
+		else if (!strcmp(argv[i], "--commit-only")) commit_only = 1;
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
@@ -128,6 +129,19 @@ int main(int argc, char **argv)
 			usleep(2000);
 		}
 		printf("onall done\n");
+		return 0;
+	}
+	if (commit_only) {
+		/* Pulse only the commit bit: no window register is touched, so the
+		 * picture can only change if the engine re-reads the plane. */
+		static const unsigned int cbit[5] = { 12, 13, 14, 15, 4 };
+		unsigned int go = (gop_bank[gop] - 1) * 0x200;
+		volatile uint32_t *sel = (volatile uint32_t *)((char *)map + 0x400 + go + 0x7f * 4);
+		printf("commit-only gop%u: before=%#x -> ", gop, *sel);
+		fflush(stdout);
+		*sel = 1u << cbit[gop];
+		usleep(3000);
+		printf("%#x\n", *sel);
 		return 0;
 	}
 	if (!strcmp(argv[0], "x")) { }
