@@ -434,3 +434,15 @@ if (sg_is_last(pSG_st))
    **自己遍历 sg、每段一条命令**（§23 的方案）；
 2. **读方向更慢**（6.3 vs 10 MB/s）⟹ 读路径 `post_dma_read()` 的逐段处理与
    `eMMC_FCIE_WaitEvents` 轮询粒度值得单独看。
+
+## 27. 去掉宽限期后的**断电持久性**验证 ✓
+
+怕的正是原注释说的"写进了卡缓冲但介质还是旧内容"。做法：写 8 MiB 随机文件 → `sync` →
+记 md5 → **断电重启** → 读回比对：
+
+```
+before power cut : 73f36f56de6ee328d7ab567dd4ac4eee
+after  power on  : 73f36f56de6ee328d7ab567dd4ac4eee   ✓ 完全一致
+```
+
+⟹ 去掉固定 20 ms 是安全的：真正的握手是 `mstar_mci_send_command()` 开头的 DAT0 等待。
