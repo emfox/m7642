@@ -73,6 +73,7 @@ int main(int argc, char **argv)
 	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
+	int stretch = 0;
 	void *map;
 
 	for (i = 1; i < argc; i++) {
@@ -84,6 +85,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--gop") && i + 1 < argc) gop = strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--win") && i + 1 < argc) win = strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--size") && i + 1 < argc) size = strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--stretch")) stretch = 1;
 		else if (!strcmp(argv[i], "--offall")) offall = 1;
 		else if (!strcmp(argv[i], "--onall")) onall = 1;
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
@@ -191,6 +193,19 @@ int main(int argc, char **argv)
 	*REG(W_OFF(win) + 0x10) = size & 0xffff;
 	*REG(W_OFF(win) + 0x11) = (size >> 16) & 0xffff;
 	*REG(W_OFF(win) + 0) = ctrl;
+
+	if (stretch) {
+		/* Values read off the Android runtime dump, where this panel works:
+		 * STRCH_HSZ 0x3c0, STRCH_VSZ 0x438, HSTR/VSTR 0, HSTRCH/VSTRCH 0x800. */
+		*GREG(0x30) = 0x3c0;
+		*GREG(0x31) = 0x438;
+		*GREG(0x32) = 0;
+		*GREG(0x34) = 0;
+		*GREG(0x35) = 0x800;
+		*GREG(0x36) = 0x800;
+		printf("stretch: HSZ=%#x VSZ=%#x HSTRCH=%#x VSTRCH=%#x\n",
+		       *GREG(0x30), *GREG(0x31), *GREG(0x35), *GREG(0x36));
+	}
 
 	if (latch) {
 		/*
