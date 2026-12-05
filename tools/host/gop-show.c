@@ -76,6 +76,7 @@ int main(int argc, char **argv)
 	unsigned int tcon_off = 0, tcon_val = 0;
 	int ckg_sel = -1;
 	unsigned int pt_off = 0, pt_val = 0;
+	int ckg2_sel = -1;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -97,6 +98,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--init")) init = 1;
 		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
 		else if (!strcmp(argv[i], "--gopclk") && i + 1 < argc) ckg_sel = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--ckg2") && i + 1 < argc) ckg2_sel = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--pt") && i + 2 < argc) {
 			pt_off = strtoul(argv[++i], NULL, 0);
 			pt_val = strtoul(argv[++i], NULL, 0);
@@ -147,6 +149,27 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (ckg2_sel >= 0) {
+		/*
+		 * The GOP clock-source registers are inside the GOP block, not in the
+		 * 0x1F201000 block: GOP_GOP2CLK = GOP_CKG_REG_BASE + (0x41 << 1) with
+		 * GOP_REG(off) = 0x1f240400 + off*2, i.e. 0x1F241B04.  Mask is bits
+		 * 4:2: 0 = ODCLK, 1 = IDCLK2, 2 = IDCLK1.
+		 */
+		void *gmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x1f241000UL);
+		volatile uint32_t *r;
+		unsigned int old;
+		if (gmap == MAP_FAILED) { perror("mmap ckg2"); return 1; }
+		r = (volatile uint32_t *)((char *)gmap + 0xb04);
+		old = *r;
+		printf("GOP2CLK(0x1F241B04): %#x -> ", old);
+		fflush(stdout);
+		*r = (old & ~0x1Cu) | ((unsigned int)ckg2_sel << 2);
+		usleep(2000);
+		printf("%#x\n", *r);
+		return 0;
+	}
+
 	if (pt_off) {
 		/* Panel timing block at 0x1F262000 (XC bank 0x10): probe writability. */
 		void *pmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x1f262000UL);
