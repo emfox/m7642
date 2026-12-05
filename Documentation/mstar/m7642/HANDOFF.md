@@ -206,3 +206,31 @@ initramfs 上（24 文件 / 0 `.ko`）✗ ⟹ 不可比 ✗
 
 **已知上游 bug**：[openwrt/mt76 #1015](https://github.com/openwrt/mt76/issues/1015) —— 固件级 TX 队列尾指针冻结 ✓
 **⟹ 2.4G 关联能成（`COMPLETED` ✓），但四次握手时好时坏（`4WAY_HANDSHAKE_TIMEOUT`）** ✗
+
+## 十二、2026-12-05 15:xx 之后的状态（接这份文档请先看这里）
+
+### 现在可用的东西（都已实测 ✓）
+
+| 项 | 状态 |
+|---|---|
+| **base003** | 新基线：`/init` 把挂根分区提到一切探测之前 ⟹ `sw_reset()` 走不到 ⟹ 不再 2 分钟自复位 ✓<br>上机判据：Debian 13.8、`/` = ext4 **rw**、PID 1 = sysvinit、eth0 `LOWER_UP`、在线 > 4 min ✓ |
+| Debian 启动 | **sysvinit + 标准 rc/startpar**：`sysvinit-core`/`sysv-rc`/`initscripts` 走 **apt**（不入库）✓<br>我们自己的只有 `Documentation/mstar/m7642/boot-sysvinit/{m7642-net,init.m7642}` ✓ |
+| 黑匣子 | `/init` 的叙事通过 `printk` → 内核落 eMMC（`bb_drain_kmsg`）；dmesg 也可直接 ssh 读 ✓ |
+| 观测 | base003 起来后 **可 ssh、可写、不再被复位** ⟹ 迭代条件比之前好得多 ✓ |
+
+### macb 仍然卡在 RX（精确状态 ✓）
+
+* 开 `RE` 就死；**不开 `RE` 能活 360 s 且 `tx_pkts=9`** ⟹ 死在"第一帧被 DMA 进缓冲区" ✓
+* 描述符布局/地址/几何（2048 B × 32）、`0x1c=BUFF=0`、`0x15e` TX 基址、`0x166=0x8020`、
+  描述符 cache 清理、`NCFGR` 值**都已对齐或已排除** ✗
+* **厂方的使能尾部已逐条照抄**（见 `notes/vendor-emac-regtrace.md`），**仍然死** ✗
+  ⟹ 差异在 **probe 阶段**（`MDev_EMAC_init` 的 `HW_Reg_init`+`MemInit`，含 probe 期
+  `CTL=0x1c` 自检），不在使能序列 ✓
+* **下一步**：把 trace 的采集窗口推到 probe 阶段（同一钩子，上限 2000，从 `MDev_EMAC_init` 起），
+  或者把 macb 的 ring 换成厂方的 `MemInit` 布局（厂方 `RBQP=0x01700000`，我们 `0x0169xxxx`）
+
+### 工作流（重要 ✓）
+
+* 迭代用 `ws.sh init base003 <ws>` + `ws.sh build/image`；`base003` 归档只读 ✓
+* 每轮上机 `ws.sh verify` ≈ 5 min；挂死则 `powercycle` → Android → （需要时 `bb-read.sh`）✓
+* adb 很不稳：**每次先 `adb kill-server && start-server && connect && sleep 2`** 再 push ✓
