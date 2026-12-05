@@ -1,0 +1,15 @@
+#!/bin/sh
+# Debian root, systemd-free: this is the thin shim between /init's switch_root
+# and sysvinit.  All the real work belongs to /etc/m7642/sysinit.sh and
+# runlevel2.sh, which /etc/inittab drives -- that is sysvinit's standard
+# mechanism, no sysv-rc package needed.
+#
+# /dev, /proc and /sys are mounted here only because sysvinit wants
+# /dev/console before it reads inittab; mountkernfs.sh and udev later find them
+# already mounted and report EBUSY, which is harmless.
+mkdir -p /dev /proc /sys /run /tmp
+/bin/mount -t devtmpfs dev  /dev  2>/dev/null
+/bin/mount -t proc     proc /proc 2>/dev/null
+/bin/mount -t sysfs    sys  /sys  2>/dev/null
+echo "m7642: bb[0/0]S: sysv: handing PID 1 to /sbin/init" > /dev/kmsg 2>/dev/null
+exec /sbin/init
