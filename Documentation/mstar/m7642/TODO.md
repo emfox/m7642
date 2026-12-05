@@ -91,3 +91,21 @@ tools/host/ws.sh verify <ws>                   # 装机+上电+等 Debian+记录
 tools/host/ws.sh status <ws>                   # 相对基线改了什么
 tools/host/ws.sh rm <ws>                       # 删工作区（基线不动）
 ```
+
+## 7. 下一份基线（`base004`）的硬性要求
+
+1. **补丁序列要用"拆分后"的新树导出** ✓ —— `linux-git` 现在的 `5g-attempts` 已经是**每个提交只动一个子系统**
+   （243 条，tag `presplit-2026-12-05` 保存着拆分前的 200 条原历史）。
+   `base004/kernel/patches/` 应来自
+   ```sh
+   git format-patch --no-signature -o baseline/base004/kernel/patches 988117cc1..HEAD
+   ```
+   （= **243** 条），**不要**再沿用 `base003` 那份 198 条 —— 它是历史拆分**之前**导出的，
+   只作为"base003 当时上机验过的树"的复现凭据保留 ✓
+2. **按驱动的送审包**继续用 `patches/base003/`（8 个桶，每桶都能独立 `git am` 到 `988117cc1`）；
+   新基线的 README 里要点明它与 `kernel/patches/`（时序序列）的分工 ✓
+3. `base004` 的 `META` / `source.md` 里写清：内核树 tip 是 `6d8520bcc`、序列 243 条、
+   以及"原 200 条历史在 tag `presplit-2026-12-05`" ✓
+4. 判据照 `base003` 那一套（Debian 13.8 / `/` rw / PID 1 = sysvinit / eth0 `LOWER_UP` /
+   在线 > 4 min 不自复位），另外**重新跑一遍 8 个桶的独立 `git am` 验证** ✓
+
