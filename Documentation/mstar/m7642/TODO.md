@@ -27,7 +27,9 @@
 
 ## 2. 现在卡在哪
 
-**macb 的 RX** ✓（详见 `notes/06-ethernet.md` 与 `notes/vendor-emac-regtrace.md`）：
+**下一步已切换到显示** ✓ —— 交接见 [`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)（macb 冻结，emac 可用）。
+
+**macb 的 RX（冻结，不再投入）** ✓（详见 `notes/06-ethernet.md` 与 `notes/vendor-emac-regtrace.md`）：
 
 * 不开 `RE`：活 360 s、`tx_pkts=9` ✓；开 `RE`：几秒内整机停 ✗ ⟹ 死在"**第一帧被 DMA 进缓冲区**" ✓
 * 描述符、地址、几何、`0x1c/0x15e/0x166`、cache 清理、`NCFGR=0x843`、**整个使能尾部**都已对齐 ✗
