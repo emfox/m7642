@@ -181,3 +181,45 @@ legacy 模式走的是另一条（FCIE 时钟源 12/20/24/32/36/40/43.2/48 MHz�
 
 * 写 ~2 MB/s、读 ~6.4 MB/s、**写不再卡死整机**
 * 关键指标对比：boot 槽 16 MB 镜像的烧写从 **96 s** 降到 **≈ 8 s**
+
+## 12. 2026-12-05 22:0x–22:3x：状态读出来了 —— 卡一直跑在 **default + 4-bit**
+
+加了一个"每 60 s 复读一次"的状态打印（probe 时那次早被 dmesg 环形缓冲挤掉了）：
+
+```
+m7642: mmc state: speed=0x0 width=0x4 pad=0x1 clk=200000 kHz ddr=0
+```
+
+| 字段 | 值 | 含义 |
+|---|---|---|
+| `speed=0x0` | `DRV_FLAG_SPEED_MASK` 为 0 | **default 速率**（连 HS 都没进）|
+| `width=0x4` | `BIT_SD_DATA_WIDTH_4` | **4-bit**（卡支持 8-bit，没用上）|
+| `pad=0x1` | `FCIE_eMMC_SDR` | pad 走 SDR 宏 |
+| `clk=200000` kHz | 源时钟 200 MHz | 时钟源本身很快，慢在速率档/位宽 |
+
+⟹ 2 MB/s = default 速率(≈26 MHz) × 4-bit 的合理结果。
+
+## 13. 结构性原因：`ChooseSpeedMode()` 里**没有 "只开 HS" 这一档**
+
+`eMMC_hal_speed.c: eMMC_FCIE_ChooseSpeedMode()` 只有三个分支 —— HS400、HS200、DDR，
+而且都被 `ENABLE_eMMC_HS400/HS200/ATOP = 0` 编掉了。**三个都关时它直接返回成功、什么都不做**，
+卡就停在 default。厂方代码里根本没有"普通 HS（SDR 52 MHz）"这一路。
+
+我按 DDR 分支的写法补了一条 SDR-HS（`eMMC_SetBusSpeed(HS)` → `SetBusWidth(8,0)` →
+`FCIE_EnableFastMode(FCIE_eMMC_SDR)`，全程不碰 PLL），**但它在运行时没有执行**：
+
+* 编进 `.o` 了（`strings eMMC_hal_speed.o` 有），Kconfig 也是 `=y`；
+* 可是没有任何 `m7642: mmc SDR-HS ...` 打印 ⟹ `ChooseSpeedMode()` **不在这个 port 实际走的路径上**：
+  probe 走的是 `eMMC_Init_Device_Ex()`（`eMMC_platform.c:1205/1257`），
+  而 `ChooseSpeedMode()` 的调用点在 `eMMC_Init_Device()`（`eMMC_prg.c:1422`）里。
+* 从 Linux 侧（probe 里 `mmc_add_host` 之前）强行调这个序列 ⟹ **启动直接挂住**（无网络），
+  说明切速率必须按卡的状态机来（CMD6 切 HS_TIMING、再设时钟/pad），不能事后硬切。
+
+## 14. 下一步（已经很具体）
+
+1. **把 `eMMC_FCIE_ChooseSpeedMode()` 接到实际路径上**：在 `eMMC_Init_Device_Ex()` 里
+   与 `eMMC_Init_Device()` 相同的位置调用一次（这是最可能的正解 —— 厂方在 Ex 路径里应该另有调用点）。
+2. 若仍不生效，再补一条 **真正的 HS 档**：`CMD6(HS_TIMING=1)` → `eMMC_FCIE_EnableFastMode(FCIE_eMMC_SDR)`
+   → `SetBusWidth(8,0)` → `eMMC_clock_setting(gau8_FCIEClkSel[0])`，顺序按卡的 spec 来。
+3. DDR52/HS200 仍然需要 **M7642 自己的 eMMC PLL 值**（M7322 的常量会锁死控制器）——
+   见 §11.5 的三条路。
