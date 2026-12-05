@@ -502,3 +502,22 @@ after  power on  : 73f36f56de6ee328d7ab567dd4ac4eee   ✓ 完全一致
 
 **还差的**：速率（10 vs 厂方 37 MB/s），下一步先确认实际位宽/时钟，再谈 DDR52/HS200
 （后者仍需要 M7642 自有 PLL/timing 值）。
+
+## 31. 02:1x —— 两个观察手段的教训 + 定稿数字
+
+**① `CONFIG_LOG_BUF_SHIFT=19`（+512 KB 静态缓冲）会让镜像起不来** —— 连续三次"上电后无网络"，
+回退到 17 立刻恢复 ⟹ 撞上了本仓 `TODO.md` L4 记过的**尺寸悬崖**。
+⟹ 想保留早期日志请用**别的介质**（黑匣子/保留页），不要把 log ring 调大。
+
+**② 这个内核没有 `ext_csd` sysfs 属性**（7.3 的 `drivers/mmc/core/mmc.c` 里没有），
+所以"读卡的 EXT_CSD[183] 看实际位宽"这条路不通；`CONFIG_MMC_DEBUG=y` 也变不出来。
+
+**③ 定稿数字（干净配置：`LOG_BUF_SHIFT=17`、无 `DEBUG_FS`/`MMC_DEBUG`）**
+
+| 操作 | 结果 |
+|---|---|
+| 写 16 MiB `conv=fsync` | **1.60 s（10.5 MB/s）** |
+| 写 64 MiB | 6.75 s（9.5 MB/s）|
+| 读 32 MiB `iflag=direct` | 5.11 s（6.6 MB/s）|
+| 断电持久性 | ✓ md5 一致 |
+| 整机稳定性 | ✓ 不卡死 |
