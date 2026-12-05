@@ -1270,3 +1270,31 @@ ioctl 名为 `MDRV_GFLIP_IOC_SETFLIPINFO`（`mdrv_gflip_io.c:445` 的 handler �
 1. 找出 logo 文件所在分区与格式（`strings` 搜 mboot 里的分区名/文件名，或扫各分区找图片头）；
 2. 用 `tools/host` 里现成的"写分区 + 断电"流程验证（风险低：只改 logo，不改启动）；
 3. 这条通了之后，再回来看能否做成**动态**（每次 flip 更新），那才是真正的 Linux 显示驱动。
+
+## 41. 14:5x —— 分区盘点：logo 不在这些分区里
+
+| 分区 | 内容 |
+|---|---|
+| p1 | **mboot 配置**（`MBOT-1106.0.10.1426731`、`Board=MT167B_10AT_MT5888_M7642_CUS19`、`MBoot_IN=MMC_FLASH`、`Kernel=64BIT`、`Security=OPTEE`）|
+| p2 | 头部像镜像容器（size 字段 ≈ `0x11C098` ≈ 1.1 MB），无 JPEG/PNG/BMP 魔数 |
+| p3 | tvcertificate（`/vendor/tvcertificate selinux`）|
+| p5 | tvconfig（面板 ini + TCON bin，**已归档**）|
+| p7 / p8 | 两个 Android boot 槽（`ANDROID!` 头）|
+| p9 | OPTEE 配置 |
+
+前 3 MB 内**没有** JPEG/PNG/BMP 魔数 ⟹ mboot 显示的 logo 是**自有格式**（很可能内嵌在 mboot.bin 里，
+或 p2 那种容器里）。
+
+### 41.1 结论
+
+显示线到这一轮为止：**控制面全清、数据面卡在"面板读哪块内存"**。
+要再往前走，只有两条真正可行的路，且都需要较大投入：
+
+1. **反汇编 mboot 的显示路径**（无符号表，但可以用"写 16 位寄存器 + 指针步进"的模式定位）；
+2. **自己做 V-by-One/TCON 初始化**（`TCON183.bin` + `ID183` ini 已有；缺 M7642 的 TCON 语义）。
+
+### 41.2 已交付的东西（不受影响）
+
+* eMMC 高速化：**完成并发布**（写 36.5 MB/s ≈ 厂方 37 MB/s，4 条补丁 + 复验步骤）；
+* 显示：寄存器地图、格式枚举、提交位、出屏闸门、TCON 块位置、面板参数、全部工具与全部实验记录；
+* 方法论：基线/单变量/启动路的记录规范（§38）。
