@@ -414,3 +414,36 @@ gop4 -> 0x3000            (bit4 未置)
 
 **当前状态（本轮到此为止是自然边界）**：GOP 侧全部打通并有实物证据（一帧真实画面变化）；
 面板/输出侧缺一份 M7642 的 TCON 初始化，数据源已定位到 tvconfig 的 tcon bin。
+
+## 16. 08:5x —— ★ 拿到本机面板/TCON 的**初始化数据本体**
+
+从 Debian 侧挂载 `tvconfig`（`/dev/mmcblk0p5`，即 Android 的 `/vendor/tvconfig`）后：
+
+| 文件 | 大小 | 说明 |
+|---|---|---|
+| `/config/tcon/TCON183.bin` | **13,799 B** | **本面板的 TCON 初始化表**（表头 `03 04 00 86 6a 57 c7 35`，偏移 `0x40` 处有 `"TCL"`，`0x80` 起是 8 字节记录表）|
+| `/config/tcon/tcon_183/tcon_pmu.bin` | 90 B | 面板 PMU 参数（env 的 `pmu_path`）|
+| `/config/tcon/tcon_183/tcon_p_gamma.bin` | 90 B | 面板 gamma 参数（env 的 `gamma_path`）；**与 PMU 那份逐字节相同** |
+
+两份 90 字节文件开头是 `48 1a a4 00 2b 23 fc 66 7b 34 32 00 14 14 0b 0b 3f 93 f3 36 …`，
+像**面板时序/电源结构体**而不是寄存器脚本；真正的大表是 `TCON183.bin`。
+
+已归档到仓库：`Documentation/mstar/m7642/reference/tcon/`（`TCON183.bin` +
+`tcon_183_pmu_and_gamma.bin`）。
+
+### 16.1 这解决了什么
+
+之前卡在"面板初始化序列从哪来"——现在答案很明确：**数据在设备上，而且我们取到了**。
+`mboot` 里的 `MDrv_PNL_Update_Ini_Para` 就是这份 8 字节记录表的解析器：
+它把每条记录写进 TCON 寄存器。所以剩下的工作变成两件**可做**的事：
+
+1. **解码记录格式**（8 字节/条，从 `0x80` 起）：需要从 mboot 反汇编里定位
+   `MDrv_PNL_Update_Ini_Para` 的循环体（它一定读一个 base + 每条 8 字节）；
+2. **定位 TCON 寄存器基址**：记录里的第一个字段很像**寄存器偏移**，
+   一旦解析出几条（例如与 1920/1080 相关的），就能反推 base（与已知值对照）。
+
+### 16.2 下一步
+
+* 用 `objdump` 找 mboot 里解析这块数据的循环（搜索"每次读 8 字节、写 16 位寄存器"的模式）；
+* 与 `TCON183.bin` 的记录逐条对表，得到 (offset → value) 序列；
+* 有了序列 + 基址，就能按 mt9653 的 `_mtk_tgen_init` 顺序真正启动 TCON。
