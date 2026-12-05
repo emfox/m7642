@@ -2170,3 +2170,52 @@ open: complete ✓               之后又活了 100 s，没有锁死 ✓
 
 **⟹ 下一步唯一有信息量的实验**：`rwquota` 的 initramfs + `MSTAR_EMAC=y` + replay ✓ ——
 只要黑匣子里出现 `probe: vendor replay done` 与 `open: complete`，就能知道 replay 到底做没有、以及之后有没有流量 ✓
+
+## 2026-12-05 10:1x-10:2x：replay 确实执行了 ✓ —— 现在卡在 `/init`，不在驱动
+
+工作区 `macb-phy2` = **`rwquota` 那份裁剪过的 initramfs**（24 文件 / 0 `.ko` / 同一份 `init.c`）
++ `CONFIG_MSTAR_EMAC=y` + `CONFIG_MACB=y`（厂方 `of_match` 改成 `"mstar-emac-vendor-helper-only"`，
+HAL 当库用、不抢设备）✓ —— 这样才和之前所有对照可比 ✓
+
+### 黑匣子（boot **628** / **629**，两次一致 ✓）
+
+早段（probe 阶段的 `bb_log` 本来是哑的 ✗，本轮改成先存在 RAM 里、到 `open` 时补写 ✓）：
+
+```
+early: probe: enter 1f204000.ethernet
+early: probe: vendor Power_On_Clk
+early: probe: vendor cfg_init (CFG2|CFG3)
+early: probe: vendor phy_up
+early: probe: vendor HW_init
+early: probe: vendor replay done      ← ★ 这次**真的写进硬件了**
+early: probe: init_dflt begin / ret 0
+open: enter eth0
+xiu32 wr 0x18 = 0x01610000   xiu32 wr 0x1c = 0x01608000
+open: rings init done, rx_ring_dma 0x0000000001610000
+xiu32 wr 0x00 = 0x00000020   xiu32 wr 0x2c = 0xffffffff
+xiu32 wr 0x98 = 0x5432e02c   xiu32 wr 0x9c = 0x0000a8eb     ← MAC 地址对 ✓
+xiu32 wr 0x04 = 0x00020100                                   ← NCFGR
+open: complete ncr=0x0/0x0 ncfgr=0x100/0x100 nsr=0x5/0x5
+xiu32 wr 0x00 = 0x0000000c                                   ← link_up: RE|TE ✓
+link_up: ncr wrote 0xc read 0xc; ier 0x0 isr 0x0
+```
+
+### 结论
+
+1. **厂方 replay 执行了** ✓（`mstar_pm_base` 的坑修好之后 ✓）—— 07:2x 的"无效"结论就此作废 ✓
+2. **`NCR` 的 RE|TE 写进去了、也读得回来** ✓（`0xc` = RE|TE ✓）⟹ 寄存器通路是通的 ✓
+3. **两种光圈读到的值一致** ✓（`ncr/ncfgr/nsr` 的 `xiu32/xiu16` 两个数相同 ✓）
+   —— 但 **`NCFGR` 写 `0x00020100` 只读回 `0x100`** ⚠️ ⟹ 高位（bit17）没留住 ⚠️
+   （本轮**未**深究：可能是该位在本硅上不可写 ✓，也可能高位写真的丢了 ⚠️）
+4. **⚠️ 我上一轮那句 `ier 0x0` 是我读错寄存器** ✗ —— 本 MAC 的中断寄存器按厂方表是
+   `IER = 0x28`（写 1 使能）、`IDR = 0x2c`（写 1 禁止）、**`IMR = 0x30` 才是回读的屏蔽位** ✓
+   ⟹ **`IER` 读回 0 是正常的** ✓，要判断中断有没有开，必须读 **`IMR`(0x30)** ⚠️（下一轮）
+5. **★ 一次 TX 都没有** ✗ —— 黑匣子里**没有任何** `TBQP`/`TAR` 的后续写 ✓，
+   即 **`/init` 从来没有发过包** ✗
+   而 60 秒快照里 `init pid=1 state=0 on_cpu=1` ⟹ **`/init` 在**跑**，不是阻塞** ✓
+   ⟹ **`/init` 卡在 `eth0` up 之后那一大段诊断（`emac_ptr_scan`/`emac_scan_frames`/…）里** ⚠️
+6. **用户态黑匣子自 boot 588 之后就没再写过** ✗（`bb-read` 最新用户态记录仍是 588）⟹
+   `/init` 每个 `BB_DONE` 都没落到介质上 ✗ ⟹ **看不到它走到哪一步** ✗ —— 这是当前最缺的观测能力 ✓
+
+**⟹ 也就是说：驱动侧（寄存器/地址/ring/MAC 地址/RE|TE）已经全部走通 ✓，
+现在新的拦路点是 `/init` 自己的诊断段 + 用户态黑匣子不写 ✗**

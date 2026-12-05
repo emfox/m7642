@@ -80,24 +80,33 @@ DMA 从野地址出发 ⟹ MIU 解不出 ⟹ AXI 周期永不完成 ⟹ **bus lo
 
 **⟹ 教训：厂方代码里"宏定义"和"实际调用路径"是两件事，要看函数体，不要看宏** ✓
 
-## 六、当前阻塞：**DMA 地址没做总线翻译**（不再是锁死）
+## 六、当前阻塞：**`/init` 的诊断段卡住**（驱动侧已走通）
 
-**2026-12-05 09:0x（boot 625）实测**：`CONFIG_MSTAR_EMAC=n` 冷启动直接绑定 ✓
+**2026-12-05 10:2x（boot 628/629，两次一致 ✓）**：冷启动 + 厂方 HAL 作为库（`MSTAR_EMAC=y`，
+`of_match` 改成 `"mstar-emac-vendor-helper-only"`）+ `dma-ranges` ✓
 
 ```
-open: enter eth0
-xiu32 wr 0x18 = 0x01610000      ← RBQP 翻译过 ✓
-xiu32 wr 0x1c = 0x21608000      ← TBQP 没翻译 ✗
-open: complete                  ← ★ open 走完
-tick 12..19                     ← ★ 之后又活了 100 s，没有锁死 ✓
+early: probe: vendor replay done          ← ★ replay 这次真的写到硬件了 ✓
+xiu32 wr 0x18 = 0x01610000 (RBQP)  xiu32 wr 0x1c = 0x01608000 (TBQP) ✓
+xiu32 wr 0x98 = 0x5432e02c xiu32 wr 0x9c = 0x0000a8eb          ← MAC 地址 ✓
+open: complete ncr=0x0/0x0 ncfgr=0x100/0x100 nsr=0x5/0x5      ← 两光圈读数一致 ✓
+xiu32 wr 0x00 = 0x0000000c                                    ← RE|TE ✓
+link_up: ncr wrote 0xc read 0xc
 ```
 
-**⟹ 锁死根因 = 写寄存器被拆成两个 16 位半字**（见第五节后的"更正二"）✓
-**⟹ 现在卡在数据面**：本机**总线地址 = 物理 − `0x20000000`**，而 DT 没有 `dma-ranges` ⟹
-`dma_map_single()`/`m7642_alloc_linear()` 交出去的全是物理地址 ✗ ⟹
-`RBQP` 靠 `m7642_writel` 里特判被翻译了，**`TBQP`、RX 缓冲区地址、TX skb 地址都没翻译** ✗
+| 项 | 状态 |
+|---|---|
+| 寄存器写（XIU32 单双字）| ✓ 锁死消失 |
+| DMA 地址（`PA − 0x20000000`）| ✓ `dma-ranges` + `TBQP`/描述符一致 |
+| 厂方 replay（RIU 模拟块 + 内部 PHY）| ✓ 已确认执行 |
+| `NCR` RE\|TE 置位并读回 | ✓ `0xc` |
+| `NCFGR` 写 `0x20100` 只读回 `0x100` | ⚠️ 高位没留住（未深究）|
+| 中断是否打开 | ⚠️ 必须读 **`IMR`(0x30)** —— `IER` 是 0x28、读回恒 0，别读错 ✗ |
+| 发包 | ✗ **一次 TX 都没有**（黑匣子无后续 `TBQP`/`TAR` 写）|
+| `/init` | ✗ 60 秒快照 `init state=0 on_cpu=1` ⟹ 在**跑**，卡在 up 之后那段诊断代码 |
+| 用户态黑匣子 | ✗ 自 boot 588 起就没再写过 ⟹ 看不到 `/init` 走到哪 ✗ |
 
-**⟹ /init 拿不到网络 ⟹ 60 秒后走失败路径重置**（黑匣子 `system_state=3` 就是这个意思 ✓）
+**⟹ 驱动侧已经走通，新的拦路点是 `/init` 自己的诊断段 + 用户态黑匣子失效** ✓
 
 ## 七、已排除的（16 项，都有实测）
 
