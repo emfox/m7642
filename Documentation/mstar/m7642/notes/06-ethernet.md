@@ -2293,3 +2293,54 @@ rxdesc[0] addr=0x1640000 ctrl=0x0 | [1] addr=0x1640800 ctrl=0x0 | [31] addr=0x16
    `RX_CHECKSUM_ENABLE`（`#define RX_CHECKSUM` 是**无条件**的 ✓）⟹ 我们只写了 `SOFTWARE_DESCRIPTOR_ENABLE` ✗
 2. **内部 PHY 真的出帧了吗**：`RE` 一开，MAC 的 RX 侧开始消费 PHY 的 MII 时钟/FIFO ✓；
    若 PHY 的模拟块没有真正跑起来，AXI 读 PHY FIFO 可以永久不返回 ⟹ 一样的无 panic 死机 ⚠️
+
+## 2026-12-05 12:0x-12:3x：逐条静态对照 + 四个否定实验 —— `RE` 仍然是唯一开关
+
+### 一、厂方 `open/start` 的写序列（静态抽出，`mdrv_emac_v3.c`）
+
+```
+MDev_EMAC_open
+  update_linkspeed()        → CFG（SPD/FD 位）
+  CTL |= CSR(bit5)          → 0x00 = CLRSTAT
+  MHal_EMAC_enable_phyirq() → 内部 PHY 中断使能        ★ 我们从没做
+  IDR = 0xFFFF              → 0x2c
+  IER = RCOM|ENABLE         → 0x28
+  IER = ENABLE              → 0x28
+  set_rx_mode()             → CFG(CAF/MTI)、HSH(0x80)/HSL(0x84)
+  start():
+    RX_DESC_Init_zero_copy()
+       每个描述符写完 → Chip_Flush_Memory_Range()（清 cache）
+       RBQP = RX_DESC_BASE − MIU0                     → 0x18
+       BUFF(0x1c) = 0                                 ★ 我们原来往里写 TX 环指针 ✗，已改
+    TX_Desc_Mode_Set()
+       0x15e = TX base（XIU16）                        ★ 已加 ✓
+       0x166 = 32 | (1<<15)  **16 位写**                ★ 缺；已加 ✓（dword 写会踩 0x167）
+       （bit15 = EMAC_RW_TX_DESC_EN_W「TX_Descriptor Enable Write」）
+    CTL |= RE|TE
+```
+
+**⟹ 本轮补齐了 `0x1c=BUFF=0`、`0x15e=TX base`、`0x166=0x8020` 三处** ✓
+**⟹ 还没做的：`enable_phyirq()`（内部 PHY 中断）、厂方的 `IER` 精确值、`Chip_Flush_Miu_Pipe()`（见四）** ⚠️
+
+### 二、四个实验，全部否定 ✗
+
+| # | 改动 | 结果 |
+|---|---|---|
+| 1 | `0x1c` 写 0（BUFF），TX 基址改写到 `0x15e` | 仍死在 `RE\|TE` 之后 ✗（`tbqp` 回读确认已是 0 ✓）|
+| 2 | link_up 前 `dc cvac` 清描述符 cache（非相干 SoC，描述符绕过 DMA API）| 仍死 ✗ —— 而且这次死在 **NCR 写完、回读之前**（比上轮更早）|
+| 3 | 中断处理里先记 `irq N: entry` 再读 `0x108` | **一条 `irq` 记录都没有** ✓ ⟹ 不是中断路径（`0x108` 读）挂的，是**接收侧 DMA 自己**把总线卡住 ✗ |
+| 4 | 补 `0x166 = 0x8020`（TX 描述符引擎使能）| 仍死 ✗；但 `0x166` 回读 `0x8020` ✓ ⟹ 16 位写通路正常 ✓ |
+
+**⟹ 反复确认：`RE` 一置位，MAC 就在**没有中断**的情况下把总线卡死** ✓
+**⟹ 描述符内容/地址/几何/清 cache/`BUFF`/TX 引擎** 都已排除 ✗
+
+### 三、现在还差的（按可疑度）
+
+1. **`MHal_EMAC_enable_phyirq()`** —— 厂方在 open 里使能**内部 PHY 的中断**（写 PHY 寄存器）✓
+   我们从没做；PHY 中断没使能时，PHY 侧的链路/错误状态不会通过中断上报 ⚠️
+2. **厂方的 `IER` 精确值**：`EMAC_INT_ENABLE = DONE|RBNA|TUND|RTRY|ROVR|TCOM|0xE000`；
+   我们的 `rx_intr_mask` 未必等值 ⚠️（但见实验 3：没有中断，所以这不是死因）
+3. **`Chip_Flush_Miu_Pipe()`** —— 厂方在写 RBQP **之前**调它；它在本树里**只有声明没有定义**
+   （`#ifdef CHIP_FLUSH_READ` 却打开了 ⟹ 说明 mdrv 那个 TU 实际没见到这个宏，需要确认）⚠️
+   若 MIU 的写缓冲不清，描述符可能还在 MIU 里没落到 DRAM ⟹ MAC 读到全 0 ⟹ DMA 到 0 号地址 ⟹ 卡死 ✓
+   —— **这是现在最值得验的一条** ✓
