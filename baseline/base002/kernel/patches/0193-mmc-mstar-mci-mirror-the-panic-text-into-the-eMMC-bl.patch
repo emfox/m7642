@@ -1,0 +1,43 @@
+From 903b13f8978dcf953d3cd30ef56580bb1ccd287d Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 5 Dec 2026 12:00:02 +0800
+Subject: [PATCH 193/195] mmc: mstar-mci -- mirror the panic text into the eMMC
+ black box
+
+The DRAM report page is ordinary memory for Android, which zeroes it while
+booting, so after the hand-over the panic text is usually gone by the time
+anyone can read it (measured 2026-12-04: several reads returned Android's own
+data).  By panic time the block device is up, so send the head of the message
+to the same on-medium ring the rest of the bring-up aid uses.
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 0701b5d9b..6a1071dfe 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -3126,6 +3126,7 @@ static void m7642_kmsg_dump(struct kmsg_dumper *dumper,
+  * Non-static and noinline so the address shows up in System.map and
+  * build-postmmu.sh can hand it to the assembler.
+  */
++void m7642_bb_log(const char *fmt, ...);
+ void noinline m7642_panic_dump(void)
+ {
+     /*
+@@ -3141,6 +3142,15 @@ void noinline m7642_panic_dump(void)
+ 
+     kmsg_dump(KMSG_DUMP_PANIC);
+     /* the handler leaves magic/length at p[0]/p[1] -- do not clobber them */
++
++    /*
++     * The DRAM page above is ordinary memory for Android: it zeroes it while
++     * booting, so after the hand-over the panic text is usually gone by the time
++     * anyone can read it (measured 2026-12-04: several reads returned Android's
++     * own data).  The eMMC black box survives, and by panic time the block
++     * device is up, so mirror the head of the panic into it as well.
++     */
++    m7642_bb_log("PANIC: %s", (const char *)p + 8);
+ }
+ 
+ static int m7642_paniclog_init(void)

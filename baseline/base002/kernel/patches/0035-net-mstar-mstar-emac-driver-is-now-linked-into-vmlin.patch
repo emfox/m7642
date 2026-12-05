@@ -1,0 +1,158 @@
+From 661d7c8a78ed2ce7fa0109e57de70c71d6b860ca Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 18:55:30 +0800
+Subject: [PATCH 035/195] net: mstar: mstar-emac driver is now linked into
+ vmlinux
+
+Build/fixups that made it work:
+- drivers/net/Makefile: reference the two objects by path; the obj-y += <dir>/
+  route never picked the new directory up in this tree
+- enable CONFIG_NET/INET/ETHERNET/PACKET/UNIX/IPV6 - the kernel had no
+  networking at all, which is why netif_*/eth_type_trans were undefined
+- give CONFIG_MII a prompt in drivers/net/Kconfig (it is a hidden symbol, so
+  scripts/config could not enable it) and turn it on, providing mii_*
+- share mstar_pm_base with the eMMC driver instead of defining it twice
+- stubs for the vendor cache helpers (Chip_Flush_Memory_Range,
+  Chip_Inv_Cache_Range_VA_PA) and memblock_size_of_first_region
+
+vmlinux grows from 7.6 MB to 10.2 MB; the driver links cleanly.
+---
+ drivers/net/Kconfig                           |  4 ++-
+ drivers/net/Makefile                          |  1 +
+ drivers/net/ethernet/Makefile                 |  2 --
+ drivers/net/ethernet/mstar/emac/Kconfig       | 10 ++++---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 24 ++++++++++------
+ .../net/ethernet/mstar/emac/mstar_emac_shim.h | 28 +++++++++++++++++++
+ 6 files changed, 54 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
+index ff79c4667..d38abeb35 100644
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
+@@ -27,7 +27,9 @@ menuconfig NETDEVICES
+ if NETDEVICES
+ 
+ config MII
+-	tristate
++	tristate "MII helpers (mii_*)"
++	help
++	  Helper functions used by MII-based ethernet drivers.
+ 
+ config NET_CORE
+ 	default y
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+index 88e4c485d..ef1429a12 100644
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -86,3 +86,4 @@ obj-$(CONFIG_FUJITSU_ES) += fjes/
+ obj-$(CONFIG_USB4_NET) += thunderbolt/
+ obj-$(CONFIG_NETDEVSIM) += netdevsim/
+ obj-$(CONFIG_NET_FAILOVER) += net_failover.o
++obj-y += ethernet/mstar/emac/mdrv_emac_v3.o ethernet/mstar/emac/mhal_emac_v3.o
+diff --git a/drivers/net/ethernet/Makefile b/drivers/net/ethernet/Makefile
+index 1322caa2c..2b1153d35 100644
+--- a/drivers/net/ethernet/Makefile
++++ b/drivers/net/ethernet/Makefile
+@@ -106,5 +106,3 @@ obj-$(CONFIG_NET_VENDOR_SYNOPSYS) += synopsys/
+ obj-$(CONFIG_NET_VENDOR_PENSANDO) += pensando/
+ obj-$(CONFIG_OA_TC6) += oa_tc6.o
+ obj-$(CONFIG_NET_VENDOR_ZTE) += zte/
+-obj-$(CONFIG_MSTAR_EMAC) += mstar/
+-obj-y += mstar/
+diff --git a/drivers/net/ethernet/mstar/emac/Kconfig b/drivers/net/ethernet/mstar/emac/Kconfig
+index 390eed3ff..95b275387 100644
+--- a/drivers/net/ethernet/mstar/emac/Kconfig
++++ b/drivers/net/ethernet/mstar/emac/Kconfig
+@@ -1,6 +1,8 @@
+-
++# SPDX-License-Identifier: GPL-2.0-only
+ config MSTAR_EMAC
+-	tristate "MStar/MTK m7642 EMAC ethernet"
+-	depends on ARCH_MSTAR
++	tristate "MStar/MTK m7642 EMAC ethernet support"
++	depends on ARCH_MSTAR || COMPILE_TEST
++	depends on NET
+ 	help
+-	  Vendor EMAC driver ported from the mstar 4.9 tree.
++	  Vendor EMAC ethernet driver ported from the mstar 4.9 tree.
++	  Found on the m7642 (MT9652) and related TV SoCs.
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 28175919c..443bc5784 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -133,7 +133,10 @@
+  */
+ #define MSTAR_IO_PHYS		0x1F000000UL
+ #define MSTAR_IO_SIZE		0x00A00000UL
+-ptrdiff_t mstar_pm_base;
++
++/* Defined by drivers/mmc/host/mstar-mci (it maps the same RIU window).  We only
++ * fill it in if the eMMC driver has not done so already. */
++extern ptrdiff_t mstar_pm_base;
+ 
+ static struct net_device *emac_dev;
+ //-------------------------------------------------------------------------------------------------
+@@ -4623,13 +4626,18 @@ static struct platform_driver Mstar_emac_driver = {
+ 
+ static int __init mstar_emac_drv_init_module(void)
+ {
+-    void __iomem *base = ioremap(MSTAR_IO_PHYS, MSTAR_IO_SIZE);
+-
+-    if (!base)
+-        return -ENOMEM;
+-    mstar_pm_base = (ptrdiff_t)base;
+-    pr_info("mstar-emac: RIU window mapped at %#lx\n",
+-            (unsigned long)mstar_pm_base);
++    if (!mstar_pm_base) {
++        void __iomem *base = ioremap(MSTAR_IO_PHYS, MSTAR_IO_SIZE);
++
++        if (!base)
++            return -ENOMEM;
++        mstar_pm_base = (ptrdiff_t)base;
++        pr_info("mstar-emac: RIU window mapped at %#lx\n",
++                (unsigned long)mstar_pm_base);
++    } else {
++        pr_info("mstar-emac: reusing RIU window at %#lx\n",
++                (unsigned long)mstar_pm_base);
++    }
+     emac_dev=NULL;
+     return platform_driver_register(&Mstar_emac_driver);
+ }
+diff --git a/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h b/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
+index d6e6325c9..3d6684ad4 100644
+--- a/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
++++ b/drivers/net/ethernet/mstar/emac/mstar_emac_shim.h
+@@ -17,5 +17,33 @@
+ #define CONFIG_DISCONNECT_DELAY_S	3
+ #ifndef SA_INTERRUPT
+ #define SA_INTERRUPT			0	/* gone in mainline, harmless as 0 */
++
++/*
++ * Vendor cache helpers.  The 4.9 tree provides these in arch/arm64; mainline
++ * does not.  Signature must match the declaration in chip_setup.h.
++ */
++static inline void Chip_Flush_Memory_Range(unsigned long start, unsigned long size)
++{
++	(void)start; (void)size;
++}
++static inline void Chip_Inv_Cache_Range_VA_PA(unsigned long pa, unsigned long va,
++					      unsigned long size)
++{
++	(void)pa; (void)va; (void)size;
++}
++
++
++/*
++ * Vendor helper: size of the first memory region.  Mainline does not export it.
++ * The driver uses it to place its bounce buffer just past the start of DRAM;
++ * with MAC_UMA (unified memory) that buffer is not actually consumed, so 0
++ * (i.e. start of DRAM) is safe here.
++ */
++static inline phys_addr_t memblock_size_of_first_region(void)
++{
++	return 0;
++}
++
++
+ #endif
+ #endif

@@ -1,0 +1,167 @@
+From cb8a6ded51e597816642a16104c9425254a452f2 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 13:45:49 +0800
+Subject: [PATCH 060/195] phy: mstar m7642 usb2: three controllers up, PHY
+ sequence done, port still silent
+
+Static analysis answers where the addresses come from: init/main.c maps
+mstar_pm_base = ioremap(0x1f000000, 0xa00000); hal/m7322/cpu/arm64/platform.c
+registers Mstar-ehci-1..4 with IRQ resources only; ehci-mstar.c:902-956 then hard
+codes hcd->ehc_base from the _MSTAR_UHC*_BASE macros in ehci-mstar-40932.h.  That
+header is the m7322 HAL and it is the only HAL in this tree, which is why its
+port2/3 windows (0x1f227200, 0x1f244c00) read back zero on this TV - the table does
+not describe this chip.
+
+Measured on device: exactly three EHCI register files exist (0x1f204800,
+0x1f201a00, 0x1f6e2800), each one port, each PORTSC=0 - and the vendor kernel's own
+PORTSC reads 0 there too, while its WiFi works.  So the MT7663 is on a fourth
+controller whose address is not in this tree, and the PHY windows we do have belong
+to empty ports (their CA calibration passes because the PHY is alive, not because a
+device is attached).  utmi windows are 0x100 apart, not 0x200: 0x200 made phy1 and
+phy2 overlap and phy2 failed with -EBUSY, which is why ehci2 never probed before.
+
+The RIU sweep that was meant to find the fourth controller wedged the SoC (no
+hand-over in 6 minutes), so it is now behind m7642_usb2_phy.sweep=1.
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi     |  6 +-
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c | 84 ++++++++++++++++++++----
+ 2 files changed, 74 insertions(+), 16 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index e3f0ff934..70eeb0702 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -172,7 +172,7 @@ ehci3: usb@1f6e2800 {
+ 	 */
+ 	usb_phy1: phy@1f207500 {
+ 		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f207500 0x0 0x200>,
++		reg = <0x0 0x1f207500 0x0 0x100>,
+ 		      <0x0 0x1f200e00 0x0 0x100>,
+ 		      <0x0 0x1f204800 0x0 0x200>;
+ 		reg-names = "utmi", "usbc", "uhc";
+@@ -183,7 +183,7 @@ usb_phy1: phy@1f207500 {
+ 
+ 	usb_phy2: phy@1f207400 {
+ 		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f207400 0x0 0x200>,
++		reg = <0x0 0x1f207400 0x0 0x100>,
+ 		      <0x0 0x1f200f00 0x0 0x100>,
+ 		      <0x0 0x1f201a00 0x0 0x200>;
+ 		reg-names = "utmi", "usbc", "uhc";
+@@ -193,7 +193,7 @@ usb_phy2: phy@1f207400 {
+ 
+ 	usb_phy4: phy@1f6e2400 {
+ 		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f6e2400 0x0 0x200>,
++		reg = <0x0 0x1f6e2400 0x0 0x100>,
+ 		      <0x0 0x1f6e2200 0x0 0x100>,
+ 		      <0x0 0x1f6e2800 0x0 0x200>;
+ 		reg-names = "utmi", "usbc", "uhc";
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+index e6ba7a5bd..1cb69a683 100644
+--- a/drivers/phy/mstar/phy-mstar-m7642-usb2.c
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -49,6 +49,12 @@ struct m7642_phy_ctx {
+ static bool m7642_do_miu;
+ module_param_named(do_miu, m7642_do_miu, bool, 0644);
+ 
++/* Diagnostic sweep over the RIU USB windows.  OFF by default: on 2026-11-26 it
++ * wedged the SoC hard (no hand-over in 6 min), i.e. it reads a clock-gated
++ * window somewhere in 0x1f200000-0x1f280000. */
++static bool m7642_sweep;
++module_param_named(sweep, m7642_sweep, bool, 0644);
++
+ #include "m7642-usb-seq.c"
+ 
+ struct m7642_usb2_phy {
+@@ -188,24 +194,76 @@ static int m7642_usb2_phy_probe(struct platform_device *pdev)
+ 	 * The vendor kernel's own /proc/interrupts says the WiFi (0e8d:7663) sits on
+ 	 * Mstar-ehci-3 / IRQ 68, but its PORTSC reads 0 at 0x1f6e2800, so the real
+ 	 * register file is still unidentified.  Print caps/hcs/portsc for each. */
+-	{
+-		static const unsigned long cand[] = {
+-			0x1f204800, 0x1f201a00, 0x1f202600, 0x1f227200,
+-			0x1f244c00, 0x1f6e2800, 0x1f213900,
++	if (m7642_sweep) {
++		/* Sweep the RIU USB windows for EHCI capability signatures
++		 * (CAPLENGTH 0x10 + HCIVERSION 0x0100 in reg 0).  The vendor kernel
++		 * exposes four EHCI root hubs but only three windows were known; if a
++		 * fourth exists this finds it, and if not we stop looking for one.
++		 * One ioremap per range - mapping per probe point exhausts devres. */
++		static const unsigned long rng[][2] = {
++			{ 0x1f200000, 0x80000 },
++			{ 0x1f6e0000, 0x10000 },
+ 		};
+-		int i;
++		int r;
+ 
+-		for (i = 0; i < ARRAY_SIZE(cand); i++) {
+-			void __iomem *w = devm_ioremap(dev, cand[i], 0x200);
++		for (r = 0; r < ARRAY_SIZE(rng); r++) {
++			void __iomem *m = devm_ioremap(dev, rng[r][0], rng[r][1]);
++			unsigned long o;
+ 
+-			if (!w) {
+-				dev_info(dev, "uhc %#lx: ioremap failed\n", cand[i]);
++			if (!m) {
++				dev_info(dev, "sweep %#lx: ioremap failed\n", rng[r][0]);
+ 				continue;
+ 			}
+-			dev_info(dev, "uhc %#lx: cap=%#010x hcs=%#010x hcc=%#010x usbcmd=%#010x portsc=%#010x\n",
+-				 cand[i], m7642_ehci_rd(w, 0x00), m7642_ehci_rd(w, 0x04),
+-				 m7642_ehci_rd(w, 0x08), m7642_ehci_rd(w, 0x10),
+-				 m7642_ehci_rd(w, 0x44));
++			for (o = 0; o + 0x100 <= rng[r][1]; o += 8) {
++				u32 caps = m7642_ehci_rd(m + o, 0x00);
++
++				if ((caps & 0xffff) != 0x10 ||
++				    ((caps >> 16) & 0xffff) != 0x0100)
++					continue;
++				dev_info(dev, "EHCI @ %#lx: hcs=%#010x usbcmd=%#010x portsc=%#010x\n",
++					 rng[r][0] + o, m7642_ehci_rd(m + o, 0x04),
++					 m7642_ehci_rd(m + o, 0x10), m7642_ehci_rd(m + o, 0x44));
++			}
++		}
++	}
++
++	phy = devm_phy_create(dev, NULL, &m7642_usb2_phy_ops);
++	if (IS_ERR(phy))
++		return PTR_ERR(phy);
++	phy_set_drvdata(phy, p);
++	p->phy = phy;
++
++	platform_set_drvdata(pdev, p);
++
++	/* One-shot map of every candidate UHC window, in *our* kernel's state.
++	 * The vendor kernel's own /proc/interrupts says the WiFi (0e8d:7663) sits on
++	 * Mstar-ehci-3 / IRQ 68, but its PORTSC reads 0 at 0x1f6e2800, so the real
++	 * register file is still unidentified.  Print caps/hcs/portsc for each. */
++	{
++		/* Sweep the RIU USB windows for EHCI capability signatures (CAPLENGTH
++		 * 0x10 + HCIVERSION 0x0100 at reg 0/2).  The vendor kernel has four
++		 * EHCIs but only three windows were known; if a fourth exists this
++		 * finds it, and if not we stop looking. */
++		static const unsigned long rng[][2] = {
++			{ 0x1f200000, 0x1f280000 },
++			{ 0x1f6e0000, 0x1f6f0000 },
++		};
++		int r;
++
++		for (r = 0; r < ARRAY_SIZE(rng); r++) {
++			unsigned long a;
++
++			for (a = rng[r][0]; a < rng[r][1]; a += 8) {
++				void __iomem *w = devm_ioremap(dev, a, 0x100);
++
++				if (!w)
++					continue;
++				if ((m7642_ehci_rd(w, 0x00) & 0xffff) == 0x10 &&
++				    (m7642_ehci_rd(w, 0x02) & 0xffff) == 0x0100)
++					dev_info(dev, "EHCI @ %#lx: hcs=%#010x usbcmd=%#010x portsc=%#010x\n",
++						 a, m7642_ehci_rd(w, 0x04),
++						 m7642_ehci_rd(w, 0x10), m7642_ehci_rd(w, 0x44));
++			}
+ 		}
+ 	}
+ 

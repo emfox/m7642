@@ -1,0 +1,43 @@
+From 016ffc6ba8e88d0c0852d62758a1aa31184c555f Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 30 Nov 2026 21:05:15 +0800
+Subject: [PATCH 141/195] wip(mt76): dump the stack once when a vendor request
+ times out
+
+The 0x9830 read that every MT7663 bring-up attempt here hangs on is an EXT
+register read, and nothing in either tree contains the literal 0x9830, so the
+address is computed somewhere we have not found by reading.  The failure path
+already prints req/offset; this adds one stack dump so the next boot names the
+caller.
+
+dump_stack() and not __builtin_return_address(1): the latter wedged the whole
+box when it was tried on this path (RULES 7).  Once only -- it repeats every
+~3 s and the printk ring is small.
+
+Bring-up aid, not a fix.
+---
+ drivers/net/wireless/mediatek/mt76/usb.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index 599739cd6..b76dae692 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -48,6 +48,17 @@ int __mt76u_vendor_request(struct mt76_dev *dev, u8 req, u8 req_type,
+ 
+ 	dev_err(dev->dev, "vendor request req:%02x off:%04x failed:%d\n",
+ 		req, offset, ret);
++	{
++		static bool once;
++
++		/* RULES 7: `__builtin_return_address(1)` wedged this driver once, so
++		 * the supported way to see the caller is a stack dump.  Once only --
++		 * this path repeats every ~3 s, and the ring is only a few KB. */
++		if (!once) {
++			once = true;
++			dump_stack();
++		}
++	}
+ 
+ 	if (dev->usb.ctrl_timeout) {
+ 		atomic_set(&dev->bus_hung, true);

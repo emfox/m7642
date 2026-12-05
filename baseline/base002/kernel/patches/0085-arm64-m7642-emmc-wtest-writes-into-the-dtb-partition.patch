@@ -1,0 +1,38 @@
+From 80338a1b60a3dcd6efc10425dbf34845526f98a9 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Fri, 27 Nov 2026 23:09:21 +0800
+Subject: [PATCH 085/195] arm64: m7642: emmc wtest writes into the dtb
+ partition's blank tail
+
+The real DTB is ~23 KiB of a 1 MiB partition, so 64 KiB in is blank and can be
+restored from backups/dtb.img.  Writing there instead of 31 MiB into the
+recovery slot keeps that slot pristine for the baseline image.
+---
+ arch/arm64/kernel/m7642-emmc-wtest.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/kernel/m7642-emmc-wtest.c b/arch/arm64/kernel/m7642-emmc-wtest.c
+index e672a51d0..0fafef163 100644
+--- a/arch/arm64/kernel/m7642-emmc-wtest.c
++++ b/arch/arm64/kernel/m7642-emmc-wtest.c
+@@ -23,8 +23,9 @@
+  *   +0x14 errno of the fsync      +0x18 target dev_t (major<<16|minor)
+  *   +0x1c block number            +0x20 stage marker
+  *
+- * The target defaults to the last MiB of the recovery slot -- a slot we own
+- * and re-flash anyway, so a bad write cannot destroy anything we need.
++ * The target defaults to 64 KiB into the dtb partition: the real DTB is only
++ * ~23 KiB, so this area is blank, and the partition can be restored from
++ * backups/dtb.img.  Writing there keeps the recovery slot clean.
+  */
+ #include <linux/blkdev.h>
+ #include <linux/delay.h>
+@@ -39,7 +40,7 @@
+ 
+ #define WTEST_PA	0x23090000UL
+ #define WTEST_SIZE	0x1000UL
+-#define WTEST_BLOCK	((31UL * 1024 * 1024) / 512)	/* 31 MiB into the slot */
++#define WTEST_BLOCK	(264832UL + 128UL)	/* dtb partition + 64 KiB */
+ #define WTEST_DEV	MKDEV(179, 7)			/* mmcblk0p7 = recovery */
+ 
+ static int __init m7642_emmc_wtest(void)

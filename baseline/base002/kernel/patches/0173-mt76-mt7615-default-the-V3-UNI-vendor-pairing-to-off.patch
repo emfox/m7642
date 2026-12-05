@@ -1,0 +1,166 @@
+From 7a8af69ff7dc90eb03a07db7b7fe741dcb8a3e12 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 11:13:47 +0800
+Subject: [PATCH 173/195] mt76: mt7615 -- default the V3/UNI vendor pairing to
+ off
+
+Picking it by accident (a partial /data/local/m7642-extra-opts that does not mention
+vendor_uni) sends the UNI command set, which this firmware does not answer: 0x4eed, 0x45ed
+and 0x46ed all time out and mt7615_start fails with set_mac_enable -> -110, so no wlan0 at
+all.  The known-good combination is now the default and the experiment is opt-in.
+---
+ .../net/wireless/mediatek/mt76/mt7615/init.c  | 10 +++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 12 ++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 59 ++++++++++++++++++-
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  3 +
+ 4 files changed, 81 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index 214c0d94d..e6207c7db 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -118,7 +118,15 @@ mt7615_init_mac_chain(struct mt7615_dev *dev, int chain)
+ 		FIELD_PREP(MT_AGG_ARxCR_LIMIT(7), MT7615_RATE_RETRY - 1));
+ 
+ 	mt76_clear(dev, MT_DMA_RCFR0(chain), MT_DMA_RCFR0_MCU_RX_TDLS);
+-	if (!mt7615_firmware_offload(dev)) {
++	/* m7642: on a non-offload-version firmware this write programmes
++	 * MT_DMA_RCFR0_RX_DROPPED_UCAST/MCAST = 2, i.e. it tells the DMA engine to
++	 * *drop* received unicast and multicast frames -- which is exactly what we see:
++	 * beacons (broadcast) reach the driver, every unicast and multicast data frame
++	 * is lost.  Upstream only avoids this on the offload firmware (commit daf250f8,
++	 * "mt7663: keep Rx filters as the default"); our vendor firmware reports a V2
++	 * version but is offload-capable, so the guard has to be selectable.
++	 */
++	if (!mt7615_firmware_offload(dev) && !m7642_no_rcfr0) {
+ 		u32 mask, set;
+ 
+ 		mask = MT_DMA_RCFR0_MCU_RX_MGMT |
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index eb36a2ab9..e7f95dc01 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -148,6 +148,12 @@ bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+  * the PSD queue) do. */
+ bool m7642_q0;
+ 
++/* m7642: do not program MT_DMA_RCFR0 RX_DROPPED_UCAST/MCAST */
++bool m7642_no_rcfr0;
++EXPORT_SYMBOL_GPL(m7642_no_rcfr0);
++module_param_named(no_rcfr0, m7642_no_rcfr0, bool, 0644);
++MODULE_PARM_DESC(no_rcfr0, "m7642: keep the DMA RX drop settings untouched");
++
+ /* m7642: master switch for the per-frame / periodic debug prints.  Off by default:
+  * with traffic flowing they produce enough console output to make the box look hung
+  * (measured 2026-12-02: eth0 answers, port 22 accepts, ssh never gets a banner). */
+@@ -1037,6 +1043,12 @@ int mt7615_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 		pr_info("mstar: infrastructure (0x09) -> %d\n", r);
+ 	}
+ 
++	if (m7642_ch_priv) {
++		int r = m7642_mcu_ch_privilege(dev, vif);
++
++		pr_info("mstar: ch_privilege (0x1c) -> %d\n", r);
++	}
++
+ 	if (m7642_rx_filter) {
+ 		int r = m7642_mcu_set_rx_filter(dev, vif);
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index e06139700..cf7da580e 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -13,8 +13,14 @@
+ 
+ static bool prefer_offload_fw = true;
+ 
+-/* m7642: load the vendor's _rebb pair with the V3/UNI dialect it expects */
+-static bool m7642_vendor_uni = true;
++/* m7642: load the vendor's _rebb pair with the V3/UNI dialect it expects.
++ *
++ * Off by default: with it on, the driver sends the V3/UNI command set, which this
++ * firmware does not answer (0x4eed/0x45ed/0x46ed all time out) and mt7615_start then
++ * fails with "set_mac_enable -> -110", i.e. no wlan0 at all.  Twice during bring-up a
++ * partial /data/local/m7642-extra-opts silently selected this path and cost a long
++ * debugging detour, so the safe combination is the default and the experiment is opt-in. */
++static bool m7642_vendor_uni;
+ 
+ /* m7642: vendor ROM patch + upstream N9, with V3/UNI ops */
+ static bool m7642_mixed_uni;
+@@ -753,6 +759,55 @@ int m7642_wmm_set = -1;
+ module_param_named(wmm_set, m7642_wmm_set, int, 0644);
+ MODULE_PARM_DESC(wmm_set, "m7642: WMM set index for 0x1d (-1 = vif wmm_idx)");
+ 
++/* m7642: CMD_ID_CH_PRIVILEGE (0x1C), 24 bytes -- the host asking the firmware for
++ * permission to use the channel.
++ *
++ * The vendor's steady-state command stream carries this about once a second (130 times in
++ * the captured trace) via cnmChMngrRequestPrivilege; mt76 never sends it at all.  Without
++ * it the firmware may keep the channel for scanning/management only.
++ *
++ *   u8 bss_idx, token, action, primary_ch, rf_sco, rf_band, bw, cf1, cf2,
++ *      req_type, dbdc_band, rsv;  __le32 max_interval;  u8 rsv2[8];
++ */
++bool m7642_ch_priv = true;
++module_param_named(ch_priv, m7642_ch_priv, bool, 0644);
++MODULE_PARM_DESC(ch_priv, "m7642: send CMD_ID_CH_PRIVILEGE (0x1C) at association");
++
++int m7642_mcu_ch_privilege(struct mt7615_dev *dev, struct ieee80211_vif *vif)
++{
++	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
++	struct mt7615_phy *phy = mt7615_ext_phy(dev) ?: &dev->phy;
++	struct {
++		u8 bss_idx;
++		u8 token;
++		u8 action;
++		u8 primary_ch;
++		u8 rf_sco;
++		u8 rf_band;
++		u8 bw;
++		u8 cf1;
++		u8 cf2;
++		u8 req_type;
++		u8 dbdc_band;
++		u8 rsv;
++		__le32 max_interval;
++		u8 rsv2[8];
++	} __packed req;
++
++	BUILD_BUG_ON(sizeof(req) != 24);
++	memset(&req, 0, sizeof(req));
++	req.bss_idx = mvif->mt76.idx;
++	req.token = 1;
++	req.action = 0;			/* request */
++	req.primary_ch = phy->mt76->chandef.chan ?
++			 phy->mt76->chandef.chan->hw_value : 1;
++	req.rf_band = 0;
++	req.bw = 0;			/* 20 MHz */
++
++	return mt76_mcu_send_msg(&dev->mt76, 0x1c, &req, sizeof(req), false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_ch_privilege);
++
+ /* m7642: CMD_ID_SET_RX_FILTER (0x0A), payload struct CMD_RX_PACKET_FILTER (68 bytes).
+  *
+  * The vendor sends this at association (wlanoidSetPacketFilter, len 68; the Android trace
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index eb37fee4b..da7a154bf 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -367,6 +367,8 @@ extern bool m7642_wmm_parms;
+ extern bool m7642_mcu_key;
+ extern bool m7642_infra_cmd;
+ extern bool m7642_rx_filter;
++extern bool m7642_ch_priv;
++int m7642_mcu_ch_privilege(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern unsigned int m7642_rx_filter_mask;
+ extern int m7642_rx_filter_fmt;
+ int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+@@ -379,6 +381,7 @@ extern int m7642_wmm_set;
+ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+ extern bool m7642_q0;
++extern bool m7642_no_rcfr0;
+ extern bool m7642_dbg;
+ extern bool m7642_qidx_alt;
+ extern int m7642_force_wcid;

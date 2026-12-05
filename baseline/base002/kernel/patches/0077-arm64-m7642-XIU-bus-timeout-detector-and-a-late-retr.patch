@@ -1,0 +1,402 @@
+From a4420d3abeaf6571152cccc1ec945d20f4407340 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Fri, 27 Nov 2026 09:37:32 +0800
+Subject: [PATCH 077/195] arm64: m7642: XIU bus-timeout detector, and a late
+ retry for the SMP mailbox
+
+Two bring-up aids, both flag-gated so the baseline is unchanged (verified: the
+up1 image still boots and still enumerates 0e8d:7663).
+
+XIU (m7642-xiu.c, DT node xiu-timeout@1f200200, "m7642_xiu" to arm):
+
+  The vendor kernel ships a bus-timeout detector (drivers/mstar2/drv/xiu/
+  mdrv_xiu.c) that Android leaves disabled.  If a stuck transaction could be
+  turned into an abort, the bulk-transfer hang in the USB work would become
+  reportable instead of dead.  Register map and interrupt (GIC SPI 83) come
+  from that file and the vendor DT.
+
+  Measured, twice: arming it does not change the outcome of the mt76 hang --
+  the box still sits at 80 W with no output, and leaving the handler non-fatal
+  changes nothing either.  So the timeout, at least as the vendor configures it
+  (five 0xffff thresholds, SPI 83), does not cover whatever stalls on this
+  path.  Two loose ends are recorded in Documentation/mstar/m7642/
+  vendor-wdt-xiu.md rather than guessed at.
+
+SMP late retry ("m7642_smp_late"):
+
+  cpu_prepare() only runs from smp_init_cpus(), at ~50 ms here, while the
+  vendor kernel runs its equivalent at ~600 ms with all its PM/DVFS init in
+  between.  So retry from a workqueue at 3 s: rewrite the mailbox and ask the
+  hotplug core to boot the CPU, four times.  All four attempts fail the same
+  way, so "too early" is not the explanation -- the cores simply never look at
+  that mailbox (see the previous commit and smp.md section 8).
+
+Also fixes two self-inflicted bugs worth remembering: an early_param handler
+must return 0 (returning non-zero makes the kernel print "Malformed early
+option" and, in this tree, silently skip the rest of the option), and the
+initial GPIO-free stub experiment used a C prologue on a secondary that has no
+stack yet.
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi     |  21 ++-
+ arch/arm64/kernel/Makefile               |   1 +
+ arch/arm64/kernel/m7642-xiu.c            | 188 +++++++++++++++++++++++
+ arch/arm64/kernel/smp_mstar_spin_table.c |  72 +++++++++
+ 4 files changed, 278 insertions(+), 4 deletions(-)
+ create mode 100644 arch/arm64/kernel/m7642-xiu.c
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index cc00d9bb1..3da43b822 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -27,7 +27,7 @@ cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x0>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 
+@@ -35,7 +35,7 @@ cpu1: cpu@1 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x1>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 
+@@ -43,7 +43,7 @@ cpu2: cpu@2 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x2>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 
+@@ -51,7 +51,7 @@ cpu3: cpu@3 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			reg = <0x3>;
+-			enable-method = "spin-table";
++			enable-method = "mstar-spin-table";
+ 			cpu-release-addr = <0x0 0x100510>;
+ 		};
+ 	};
+@@ -76,6 +76,19 @@ cpu3: cpu@3 {
+ 	 * arch/arm64/kernel/smp_mstar_spin_table.c for the mailbox variant.
+ 	 */
+ 
++	/*
++	 * XIU (bus) timeout detector.  Interrupt number and behaviour from the
++	 * vendor DT (xiu_timeout_int = <0 0x53 4>) and the vendor driver
++	 * drivers/mstar2/drv/xiu/mdrv_xiu.c; Android leaves it disabled.  Used
++	 * by arch/arm64/kernel/m7642-xiu.c to find out whether a stuck bus
++	 * transaction can be turned into something the kernel survives.
++	 */
++	xiu_timeout: xiu-timeout@1f200200 {
++		compatible = "mstar,m7642-xiu-timeout";
++		reg = <0x0 0x1f200200 0x0 0x100>;
++		interrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
++	};
++
+ 	gic: interrupt-controller@16001000 {
+ 		compatible = "arm,gic-400";
+ 		reg = <0x0 0x16001000 0x0 0x1000>,	/* GICD */
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index 12b222ac5..d9a4c7fa9 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -90,6 +90,7 @@ endif
+ 
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-restart.o
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-logdump.o
++obj-$(CONFIG_ARCH_MSTAR)		+= m7642-xiu.o
+ obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
+ 
+ # m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
+diff --git a/arch/arm64/kernel/m7642-xiu.c b/arch/arm64/kernel/m7642-xiu.c
+new file mode 100644
+index 000000000..02a6e1d3b
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-xiu.c
+@@ -0,0 +1,188 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- not intended for upstream.
++ *
++ * MStar XIU (bus) timeout detector.
++ *
++ * Every unexplained failure on this box so far ends the same way: the CPU stops
++ * inside an access to a peripheral or DMA descriptor that never completes, the
++ * box sits at 80 W, and nothing -- not a printk, not a panic, not the 1 Hz
++ * dmesg beacon -- can report where it died.  An interconnect that can abort a
++ * stuck transaction turns that deadlock into something the kernel survives long
++ * enough to report, which is worth more than any amount of driver guessing.
++ *
++ * The SoC has exactly that, and the vendor kernel ships it as an opt-in debug
++ * feature that Android does not enable (no "xiu_timeout_enabled" in its
++ * cmdline).  Register map and behaviour were taken from the vendor 4.9 tree,
++ * drivers/mstar2/drv/xiu/mdrv_xiu.c:
++ *
++ *	riu + 0x200200  u16  enable
++ *	riu + 0x200250  u16  threshold, port 0   \
++ *	riu + 0x200254  u16  threshold, port 1    |  the vendor writes 0xffff
++ *	riu + 0x200264  u16  threshold, port 2    |  to all five
++ *	riu + 0x20026c  u16  threshold, port 3    |
++ *	riu + 0x200274  u16  threshold, port 4   /
++ *	riu + 0x200204  u16  status    (read in the handler)
++ *	riu + 0x200224  u16  offending address, high half
++ *	riu + 0x200228  u16  offending address, low half
++ *
++ * with the interrupt at GIC SPI 83 (vendor DT: xiu_timeout_int = <0 0x53 4>).
++ * The vendor handler prints those three registers twenty times and calls
++ * BUG(); here it prints them once and panics, because on this board a panic is
++ * the thing that hands over to the vendor kernel while keeping DRAM, i.e. the
++ * only way the message reaches a reader (see CHANNEL.md).
++ *
++ * Switches:
++ *	m7642_xiu		arm the detector
++ *	m7642_xiu_test		after arming, poke a bank that has no device, so
++ *				that the timeout path is exercised on purpose
++ *				(vendor's own self-test does the same thing:
++ *				write 1 into every 4 KiB of banks 0x1A..0x1C)
++ */
++
++#include <linux/delay.h>
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/irq.h>
++#include <linux/kernel.h>
++#include <linux/of.h>
++#include <linux/of_irq.h>
++#include <linux/workqueue.h>
++
++#define MSTAR_RIU_PHYS		0x1f000000UL
++#define XIU_BANK		0x200000UL
++#define XIU_ENABLE		0x200
++#define XIU_STATUS		0x204
++#define XIU_ADDR_HI		0x224
++#define XIU_ADDR_LO		0x228
++#define XIU_THRESHOLDS		{ 0x250, 0x254, 0x264, 0x26c, 0x274 }
++
++/* Banks 0x1A..0x1C of the RIU have no device behind them on this board. */
++#define XIU_TEST_PHYS		0x43000000UL	/* hole in the DRAM map */
++#define XIU_TEST_LEN		0x10000UL
++
++static void __iomem *xiu;
++static void __iomem *xiu_rec;
++static unsigned int xiu_hits;
++static bool xiu_armed, xiu_test;
++
++static int __init m7642_xiu_setup(char *str)
++{
++	xiu_armed = true;
++	return 0;
++}
++early_param("m7642_xiu", m7642_xiu_setup);
++
++static int __init m7642_xiu_test_setup(char *str)
++{
++	xiu_test = true;
++	return 0;
++}
++early_param("m7642_xiu_test", m7642_xiu_test_setup);
++
++static irqreturn_t m7642_xiu_isr(int irq, void *dev)
++{
++	u16 st = readw(xiu + XIU_STATUS);
++	u16 hi = readw(xiu + XIU_ADDR_HI);
++	u16 lo = readw(xiu + XIU_ADDR_LO);
++
++	/*
++	 * Do NOT panic here.  A panic from interrupt context wedges this box
++	 * (BASELINES.md section 4.2): the hand-over needs a whole-world switch
++	 * that only works in process context, and only /init's userspace panic
++	 * reliably reaches the trampoline.  If this handler runs at all, the
++	 * kernel is still alive, so the ordinary path -- /init dumps dmesg at
++	 * its deadline and panics from userspace -- picks these lines up.
++	 * The record also goes to the reset-surviving page, so it is still
++	 * there if the box hangs later (CHANNEL.md).
++	 */
++	pr_emerg("m7642: XIU timeout! status=%04x addr=%04x%04x count=%u\n",
++		 st, hi, lo, ++xiu_hits);
++
++	if (!xiu_rec) {
++		xiu_rec = ioremap(0x23090000UL, 0x1000);
++		if (xiu_rec) {
++			u32 *w = xiu_rec;
++
++			w[0] = 0x4d373634;		/* "M764" */
++			w[1] = 0x58495558;		/* "XUIX" */
++			w[2] = ((u32)hi << 16) | lo;
++			w[3] = st;
++			w[4] = xiu_hits;
++			w[5] = 0xc0dec0de;
++		}
++	}
++
++	return IRQ_HANDLED;
++}
++
++static void m7642_xiu_poke(struct work_struct *w)
++{
++	void __iomem *p = ioremap(XIU_TEST_PHYS, XIU_TEST_LEN);
++	int i;
++
++	pr_emerg("m7642: XIU self-test: poking an unmapped bank at %pa\n",
++		 &(phys_addr_t){ XIU_TEST_PHYS });
++	if (!p)
++		return;
++	for (i = 0; i < 4; i++) {
++		u16 v;
++
++		pr_emerg("m7642: XIU self-test: read %d at %pa\n", i,
++			 &(phys_addr_t){ XIU_TEST_PHYS + i * 0x1000UL });
++		v = readw(p + i * 0x1000);
++		pr_emerg("m7642: XIU self-test: read %d -> %04x (no timeout)\n",
++			 i, v);
++	}
++}
++
++static DECLARE_DELAYED_WORK(m7642_xiu_work, m7642_xiu_poke);
++
++/* late: the GIC has to be up before the interrupt can be requested. */
++static int __init m7642_xiu_init(void)
++{
++	static const u16 th[] = XIU_THRESHOLDS;
++	struct device_node *np;
++	int irq, i, ret;
++
++	if (!xiu_armed)
++		return 0;
++
++	/* The vendor DT node is not in our device tree; find it if present,
++	 * otherwise rely on the documented SPI number through the tree's
++	 * interrupt controller (SPI 83 = GIC ID 32 + 83). */
++	np = of_find_compatible_node(NULL, NULL, "mstar,m7642-xiu-timeout");
++	if (!np) {
++		pr_err("m7642: XIU: no DT node, cannot find the interrupt\n");
++		return -ENODEV;
++	}
++	irq = irq_of_parse_and_map(np, 0);
++	if (!irq) {
++		pr_err("m7642: XIU: DT node has no usable interrupt\n");
++		return -ENODEV;
++	}
++
++	xiu = ioremap(MSTAR_RIU_PHYS + XIU_BANK, 0x1000);
++	if (!xiu) {
++		pr_err("m7642: XIU: cannot map the register bank\n");
++		return -ENOMEM;
++	}
++
++	ret = request_irq(irq, m7642_xiu_isr, IRQF_SHARED,
++			  "m7642-xiu-timeout", &xiu_armed);
++	pr_info("m7642: XIU: irq %d request -> %d\n", irq, ret);
++
++	for (i = 0; i < ARRAY_SIZE(th); i++)
++		writew(0xffff, xiu + th[i]);
++	writew(1, xiu + XIU_ENABLE);
++	pr_info("m7642: XIU: detector enabled (status=%04x addr=%04x%04x)\n",
++		readw(xiu + XIU_STATUS), readw(xiu + XIU_ADDR_HI),
++		readw(xiu + XIU_ADDR_LO));
++
++	if (xiu_test)
++		schedule_delayed_work(&m7642_xiu_work, 2 * HZ);
++
++	return 0;
++}
++late_initcall(m7642_xiu_init);
+diff --git a/arch/arm64/kernel/smp_mstar_spin_table.c b/arch/arm64/kernel/smp_mstar_spin_table.c
+index b3b5b4c4e..ce7625258 100644
+--- a/arch/arm64/kernel/smp_mstar_spin_table.c
++++ b/arch/arm64/kernel/smp_mstar_spin_table.c
+@@ -25,6 +25,7 @@
+  */
+ 
+ #include <linux/cache.h>
++#include <linux/cpu.h>
+ #include <linux/delay.h>
+ #include <linux/init.h>
+ #include <linux/io.h>
+@@ -230,6 +231,77 @@ static void mstar_cpu_postboot(void)
+ 	mstar_write_pen_release(INVALID_HWID);
+ }
+ 
++
++/*
++ * Late release attempt ("m7642_smp_late").
++ *
++ * cpu_prepare() only runs from smp_init_cpus(), i.e. at ~50 ms here, while the
++ * vendor kernel runs its equivalent at ~600 ms -- and everything else on this
++ * SoC (DVFS, PM) is initialised in between.  If the secondary cluster is still
++ * power-gated at 50 ms, our mailbox write is simply lost, which matches what we
++ * see: the registers take the value, no core reacts, ever.
++ *
++ * So retry from a workqueue a few seconds in: write the mailbox again and then
++ * ask the generic hotplug code to boot the CPU (which writes the pen release).
++ * If the cores are listening by then, they show up.
++ */
++#define MSTAR_LATE_MS	3000
++
++static void mstar_late_bringup(struct work_struct *w);
++static DECLARE_DELAYED_WORK(mstar_late_work, mstar_late_bringup);
++static int mstar_late_tries;
++
++static void mstar_late_bringup(struct work_struct *w)
++{
++	unsigned int cpu;
++
++	pr_info("mstar: late bring-up at %u ms (online=0x%lx)\n",
++		jiffies_to_msecs(jiffies), (unsigned long)cpumask_bits(cpu_online_mask)[0]);
++
++	for (cpu = 1; cpu < num_possible_cpus() && cpu < 4; cpu++) {
++		int err;
++
++		if (cpu_online(cpu))
++			continue;
++		if (mstar_cpu_prepare(cpu)) {
++			pr_err("mstar: prepare %u failed\n", cpu);
++			continue;
++		}
++		udelay(2000);
++		err = add_cpu(cpu);
++		if (err)
++			pr_err("mstar: add_cpu(%u) = %d\n", cpu, err);
++		else
++			pr_info("mstar: add_cpu(%u) ok\n", cpu);
++	}
++	pr_info("mstar: late bring-up attempt %d done (online=0x%lx)\n",
++		++mstar_late_tries, (unsigned long)cpumask_bits(cpu_online_mask)[0]);
++
++	if (mstar_late_tries < 4 && !cpu_online(1))
++		schedule_delayed_work(&mstar_late_work, msecs_to_jiffies(3000));
++}
++
++static bool mstar_late_enabled;
++
++/* early_param handlers must return 0: returning non-zero makes the kernel
++ * print "Malformed early option" (it means "this option is not mine"). */
++static int __init mstar_late_setup(char *str)
++{
++	mstar_late_enabled = true;
++	return 0;
++}
++early_param("m7642_smp_late", mstar_late_setup);
++
++/* system_wq does not exist yet when early_param runs, so arm from an initcall. */
++static int __init mstar_late_arm(void)
++{
++	if (mstar_late_enabled)
++		schedule_delayed_work(&mstar_late_work,
++				      msecs_to_jiffies(MSTAR_LATE_MS));
++	return 0;
++}
++late_initcall(mstar_late_arm);
++
+ const struct cpu_operations mstar_smp_spin_table_ops __initconst = {
+ 	.name		= "mstar-spin-table",
+ 	.cpu_init	= mstar_cpu_init,

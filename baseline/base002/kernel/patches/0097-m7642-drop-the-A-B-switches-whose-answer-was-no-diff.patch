@@ -1,0 +1,175 @@
+From 4e58eddb08248c4dda0838efc44386ef38486fa2 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 18:14:58 +0800
+Subject: [PATCH 097/195] m7642: drop the A/B switches whose answer was 'no
+ difference' -- match the vendor
+
+Two bring-up escapes had already answered their question, so leaving them in was
+pure drift (and every one of them is a way for a later round to compare two
+images that differ by accident):
+
+* m7642_no_miu_wait: removed.  The vendor enables the PVCI MIU write-completion
+  wait; wf26 (11-28) and wifi19 (11-28, real firmware and real mt76 traffic) both
+  failed identically with the bit set and clear.  The vendor behaviour is now
+  unconditional.
+* m7642_no_has_tt / m7642_has_tt: removed (the latter was already dead code).
+  The vendor sets hcd->has_tt = 1; wf27 measured the same failure either way.
+* m7642_skip_set_pm: default flipped to off, i.e. behave like mainline and the
+  vendor and abort on a PM_STATE_CTRL timeout; the switch stays as an escape.
+
+wifi20 confirms the behaviour is unchanged: 'up' still fails at the first MCU
+command (errno 110, 1 s), everything else identical.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   |  8 ++---
+ drivers/phy/mstar/m7642-usb-seq.c             | 32 +++++++------------
+ drivers/usb/host/ehci-mstar.c                 | 30 ++++-------------
+ 4 files changed, 22 insertions(+), 50 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index e84d107cf..2305a7e84 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=6000 m7642_bblog=5000 m7642_beacon_ms=200 m7642_fs_probe=9 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_xiu m7642_wdg=60 m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 1ac8ccdaf..8d32a4d89 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -753,14 +753,14 @@ mt7615_mcu_add_beacon_offload(struct mt7615_dev *dev,
+  * keep the failure visible in the log but do not abort -- with the switch off
+  * (m7642_no_skip_set_pm) the original behaviour comes back for comparison.
+  */
+-static bool m7642_skip_set_pm = true;
++static bool m7642_skip_set_pm;
+ 
+ static int __init m7642_skip_set_pm_setup(char *str)
+ {
+-	m7642_skip_set_pm = false;
++	m7642_skip_set_pm = true;
+ 	return 1;
+ }
+-early_param("m7642_no_skip_set_pm", m7642_skip_set_pm_setup);
++early_param("m7642_skip_set_pm", m7642_skip_set_pm_setup);
+ 
+ static int
+ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+@@ -768,7 +768,7 @@ mt7615_mcu_ctrl_pm_state(struct mt7615_dev *dev, int band, int state)
+ 	int ret = mt76_connac_mcu_set_pm(&dev->mt76, band, state);
+ 
+ 	if (ret == -ETIMEDOUT && m7642_skip_set_pm) {
+-		pr_warn("m7642: PM_STATE_CTRL (band %d state %d) timed out, continuing anyway (m7642_no_skip_set_pm disables this)\n",
++		pr_warn("m7642: PM_STATE_CTRL (band %d state %d) timed out, continuing anyway (m7642_skip_set_pm)\n",
+ 			band, state);
+ 		return 0;
+ 	}
+diff --git a/drivers/phy/mstar/m7642-usb-seq.c b/drivers/phy/mstar/m7642-usb-seq.c
+index 7d222280e..fe7a4eadd 100644
+--- a/drivers/phy/mstar/m7642-usb-seq.c
++++ b/drivers/phy/mstar/m7642-usb-seq.c
+@@ -26,14 +26,6 @@ void MIU_select_setting_ehc(uintptr_t USBC_base)
+ #endif
+ 
+ 
+-static bool m7642_no_miu_wait;
+-static int __init m7642_no_miu_wait_setup(char *str)
+-{
+-	m7642_no_miu_wait = true;
+-	return 1;
+-}
+-early_param("m7642_no_miu_wait", m7642_no_miu_wait_setup);
+-
+ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 		uintptr_t USBC_base, uintptr_t UHC_base, unsigned int flag)
+ {
+@@ -340,23 +332,21 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 
+ #if _USB_MIU_WRITE_WAIT_LAST_DONE_Z_PATCH
+ 	/*
+-	 * "Enable PVCI i_miwcplt wait for mi2uh_last_done_z": the vendor sets
+-	 * this bit, which makes the controller wait for MIU write completion.
+-	 * On m7642 the related status word (pm+0x203140) reads 0xffff, i.e. the
+-	 * status looks unimplemented -- so this wait is a prime suspect for
+-	 * "every IN transfer never completes".  Runtime switch (m7642_no_miu_wait)
+-	 * so one image can A/B it.
++	 * "Enable PVCI i_miwcplt wait for mi2uh_last_done_z": the vendor sets this
++	 * bit, and we now do the same unconditionally.  It was once an A/B switch
++	 * (m7642_no_miu_wait) on the theory that the unimplemented status word
++	 * (pm+0x203140 reads 0xffff) made the wait hang; two rounds measured the
++	 * same failure with the bit set and clear (wf26 on 11-28 and wifi19 on
++	 * 11-28 with the real firmware and real mt76 traffic), so the deviation
++	 * was removed -- matching the vendor is the default unless it is proven
++	 * wrong.
+ 	 */
+ 	{
+ 		u8 before = readb((void *)(UHC_base + 0x83 * 2 - 1));
+ 
+-		if (m7642_no_miu_wait)
+-			writeb(before & ~BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
+-		else
+-			writeb(before | BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
+-		pr_info("m7642: UHC+0x105 miu-wait %#x -> %#x (%s)\n", before,
+-			readb((void *)(UHC_base + 0x83 * 2 - 1)),
+-			m7642_no_miu_wait ? "off" : "on");
++		writeb(before | BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
++		pr_info("m7642: UHC+0x105 miu-wait %#x -> %#x (vendor: on)\n", before,
++			readb((void *)(UHC_base + 0x83 * 2 - 1)));
+ 	}
+ #endif
+ 
+diff --git a/drivers/usb/host/ehci-mstar.c b/drivers/usb/host/ehci-mstar.c
+index def0ea445..b329a7c39 100644
+--- a/drivers/usb/host/ehci-mstar.c
++++ b/drivers/usb/host/ehci-mstar.c
+@@ -125,23 +125,6 @@ static int __init m7642_ehci_dbg_setup(char *str)
+ }
+ early_param("m7642_ehci_dbg", m7642_ehci_dbg_setup);
+ 
+-static bool m7642_no_has_tt;
+-static int __init m7642_no_has_tt_setup(char *str)
+-{
+-	m7642_no_has_tt = true;
+-	return 1;
+-}
+-early_param("m7642_no_has_tt", m7642_no_has_tt_setup);
+-
+-static bool mstar_has_tt;
+-
+-static int __init mstar_has_tt_setup(char *str)
+-{
+-	mstar_has_tt = true;
+-	return 0;
+-}
+-early_param("m7642_has_tt", mstar_has_tt_setup);
+-
+ static int ehci_mstar_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -240,14 +223,13 @@ static int ehci_mstar_probe(struct platform_device *pdev)
+ 	 * appeared to prove and never could (it only set a static bool that
+ 	 * nothing read).
+ 	 */
+-	/*
+-	 * The vendor sets this.  Keep it switchable: if it makes us report a
+-	 * speed the device is not actually running at (ehci_port_speed() then
+-	 * reads the private bmcs field), the QH's maxpacket is wrong and bulk
+-	 * transfers can fail in exactly the way we see (IN never completes).
+-	 * m7642_no_has_tt turns it off for an A/B.
++	/* The vendor sets has_tt = 1 and so do we, unconditionally.  A wrong
++	 * has_tt would make ehci_port_speed() read the private bmcs field and
++	 * mis-program the bulk QH maxpacket, so it was once an A/B switch
++	 * (m7642_no_has_tt); wf27 measured the same failure either way, so the
++	 * deviation was removed rather than left as drift.
+ 	 */
+-	hcd->has_tt = !m7642_no_has_tt;
++	hcd->has_tt = 1;
+ 	pr_info("m7642: has_tt=%d\n", hcd->has_tt);
+ 
+ 	ret = usb_add_hcd(hcd, irq, IRQF_SHARED);

@@ -1,0 +1,84 @@
+From 78eccc501f866b5a0b1ff82c99b2e6f0fbfb2f01 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 5 Dec 2026 11:56:37 +0800
+Subject: [PATCH 192/195] mt76: mt7615 -- use the non-UNI mcu_ops for the
+ 2023-04 MT7663 firmware
+
+The working 2.4 GHz image ran the MT7663 with sta_update_ops (mt7615_mcu_add_dev,
+cmd 0x2aed) and this firmware answered; with uni_update_ops it sends 0x20001 and
+never replies -- 20 s timeout, wlan0 stays DOWN.  Verified 2026-12-05 02:3x:
+association reaches COMPLETED, RX census ok=400, IPv6 SLAAC works; the 4-way
+handshake is still flaky (upstream mt76#1015).
+
+Also drops the pr_err traces added while chasing this, and with them the
+mt76_rr(MT_CONN_ON_MISC) that sat at the top of mt7615_start: a USB control
+read there wedges this chip, and the image that worked does not have it.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/main.c | 15 ++++-----------
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c  |  6 +++++-
+ 2 files changed, 9 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 3fd76f3b4..8194bb49c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -338,8 +338,10 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	bool running;
+ 	int ret;
+ 
+-	pr_err("mstar: mt7615_start enter (MISC=%#x)\n",
+-	       mt76_rr(dev, MT_CONN_ON_MISC));
++	/* m7642: this used to print mt76_rr(MT_CONN_ON_MISC) here.  That is a USB
++	 * control-transfer register read at the very top of mt7615_start, and this
++	 * chip is known to wedge on such reads in this path (see the WTBL note).
++	 * The working wifi243 image has no such read: this print was added after it. */
+ 	if (m7642_start_delay_ms) {
+ 		u32 m0 = mt76_rr(dev, MT_CONN_ON_MISC);
+ 
+@@ -400,12 +402,6 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	running = mt7615_dev_running(dev);
+ 
+ 	if (!running) {
+-		pr_err("mstar: start: running=0, mcu_ops=%px phys0=%px chandef=%px first=%px last=%px\n",
+-		       dev->mt76.mcu_ops, dev->mt76.phys[0],
+-		       dev->mt76.phy.chandef.chan, dev->mt76.phy.chandef.chan ?
+-		       (void *)dev->mt76.phy.chandef.chan->center_freq : NULL,
+-		       dev->mt76.phy.chandef.chan ?
+-		       (void *)(unsigned long)dev->mt76.phy.chandef.chan->hw_value : NULL);
+ 		if (m7642_skip_set_pm) {
+ 			pr_err("mstar: mt7615_start: set_pm skipped\n");
+ 			ret = 0;
+@@ -447,7 +443,6 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	}
+ 
+ 	ret = mt7615_mcu_set_chan_info(phy, MCU_EXT_CMD(SET_RX_PATH));
+-	pr_err("mstar: mt7615_start: set_chan_info -> %d (done)\n", ret);
+ 	if (ret)
+ 		goto out;
+ 
+@@ -733,8 +728,6 @@ int mt7615_set_channel(struct mt76_phy *mphy)
+ 
+ 		if (!once) {
+ 			once = true;
+-			pr_err("mstar: chfreq reg=%u sw=%u (non-offload drops frames whose rxd chfreq != phy->chfreq)\n",
+-			       reg, sw);
+ 		}
+ 		/* rx descriptor chfreq comes from the channel the firmware is on; the
+ 		 * register is supposed to report it, but when it disagrees every frame
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 8d09f9d82..4a41b7dca 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -2838,7 +2838,11 @@ mt7663_load_rom_patch(struct mt7615_dev *dev, const char **n9_firmware)
+ 	if (!strcmp(selected_rom, MT7663_OFFLOAD_ROM_PATCH)) {
+ 		*n9_firmware = MT7663_OFFLOAD_FIRMWARE_N9;
+ 		dev->fw_ver = MT7615_FIRMWARE_V3;
+-		dev->mcu_ops = &uni_update_ops;
++		/* m7642: the working wifi243 image used the NON-UNI ops (mt7615_mcu_add_dev,
++		 * cmd 0x2aed) and this 2023-04 firmware answered it; with uni_update_ops it
++		 * sends 0x20001 and the firmware never replies (20 s timeout, wlan0 stays
++		 * DOWN).  Keep the firmware pair, switch only the ops, to test exactly that. */
++		dev->mcu_ops = &sta_update_ops;
+ 	} else {
+ 		*n9_firmware = MT7663_FIRMWARE_N9;
+ 		dev->fw_ver = MT7615_FIRMWARE_V2;

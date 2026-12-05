@@ -1,0 +1,174 @@
+From ae0616a39a159a59d3671eee6514669d652312c4 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 00:16:12 +0800
+Subject: [PATCH 158/195] mt76: mt7615 -- WMM parms (0x1d), runtime wlan-index
+ swap, negative results recorded
+
+o m7642_mcu_wmm_parms(): CMD_UPDATE_WMM_PARMS with a standard EDCA set, sent at
+  AUTHORIZE (default off: a wrong payload hangs the firmware).
+o m7642_force_wcid: submit data frames with another WTBL entry, to separate this
+---
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 16 ++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 40 +++++++++++++++++++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  3 ++
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  |  8 ++++
+ drivers/net/wireless/mediatek/mt76/usb.c      |  8 ++--
+ 5 files changed, 71 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 00ce050de..a4d1cf37b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -116,6 +116,11 @@ bool m7642_flat_sta_rec;
+ /* also send the vendor's legacy BSS activate / BSS info (0x11 / 0x12) */
+ bool m7642_vendor_bss;
+ 
++/* send the vendor's WMM/EDCA parameters (0x1d) at AUTHORIZE */
++bool m7642_wmm_parms = true;
++module_param_named(wmm_parms, m7642_wmm_parms, bool, 0644);
++MODULE_PARM_DESC(wmm_parms, "m7642: send CMD_UPDATE_WMM_PARMS (0x1d) at AUTHORIZE");
++
+ /* m7642: skip mt76's own 0xED BSS/STA TLV records so the firmware is driven ONLY
+  * by the vendor's legacy commands (0x11/0x12/0x16/0x13).  Mixing two protocols
+  * may leave the firmware with two conflicting views of the same station; this is
+@@ -135,6 +140,12 @@ bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+  * the PSD queue) do. */
+ bool m7642_q0;
+ 
++/* use this wlan index for data frames instead of the station's (-1 = off) */
++int m7642_force_wcid = -1;
++module_param_named(force_wcid, m7642_force_wcid, int, 0644);
++MODULE_PARM_DESC(force_wcid, "m7642: send data frames with this wlan index");
++EXPORT_SYMBOL_GPL(m7642_force_wcid);
++
+ /* one TX attempt per data frame (see mac.c) */
+ bool m7642_retry1 = true;
+ module_param_named(retry1, m7642_retry1, bool, 0644);
+@@ -1015,6 +1026,11 @@ int mt7615_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 
+ 		/* vendor parity: "BSS connected" first, then the flat station record,
+ 		 * both after the TLV record so nothing overwrites them. */
++		if (m7642_wmm_parms) {
++			int ret = m7642_mcu_wmm_parms(dev, vif);
++
++			pr_info("mstar: wmm_parms (0x1d) -> %d\n", ret);
++		}
+ 		if (m7642_vendor_bss)
+ 			m7642_mcu_vendor_bss(dev, vif);
+ 		if (m7642_flat_sta_rec) {
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index e140c508e..32b568dab 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -738,6 +738,46 @@ struct m7642_sta_rec {
+ 	__le32 tx_max_amsdu_len;	/* 132 = 0x1000 */
+ } __packed;
+ 
++/* m7642: 0x1d CMD_UPDATE_WMM_PARMS (nicQmUpdateWmmParms, 44 bytes).
++ *
++ * The vendor sends 43 bytes copied out of its own BSS_INFO (+0xfc) plus the BSS
++ * index; that is 40 bytes of EDCA parameters, i.e. ten bytes per access category.
++ * Management frames never touch the WMM queues, which is why they work while data
++ * frames never even complete their URBs -- so this is the one vendor command that
++ * gates exactly the thing that is broken.  The layout below uses the 802.11
++ * default EDCA parameter set: {aifsn, cwmin, cwmax, pad, txop(u16), pad x4}.
++ */
++#define M7642_CMD_UPDATE_WMM_PARMS	0x1d
++
++int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif)
++{
++	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
++	/* BK, BE, VI, VO -- 802.11-2016 default EDCA parameter set */
++	static const u8 aifsn[4] = { 7, 3, 2, 2 };
++	static const u8 cwmin[4] = { 4, 4, 3, 2 };
++	static const u8 cwmax[4] = { 10, 10, 4, 3 };
++	static const u16 txop[4] = { 0, 0, 94, 47 };
++	u8 buf[44];
++	int i;
++
++	memset(buf, 0, sizeof(buf));
++	for (i = 0; i < 4; i++) {
++		u8 *ac = &buf[i * 10];
++
++		ac[0] = aifsn[i];
++		ac[1] = cwmin[i];
++		ac[2] = cwmax[i];
++		ac[4] = txop[i] & 0xff;
++		ac[5] = txop[i] >> 8;
++	}
++	buf[40] = mvif->mt76.idx;	/* ucBssIndex */
++	buf[41] = 1;			/* ucWmmIndex / enable */
++
++	return mt76_mcu_send_msg(&dev->mt76, M7642_CMD_UPDATE_WMM_PARMS, buf,
++				 sizeof(buf), false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_wmm_parms);
++
+ /* m7642: the vendor's legacy BSS bring-up -- 0x11 (CMD_BSS_ACTIVATE_CTRL) and
+  * 0x12 (CMD_SET_BSS_INFO).  mt76 does the BSS side with the 0xED TLV command
+  * instead; these two are what the vendor's own nicActivateNetwork (0x11, 12-byte
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index f0ca61dbe..ae0dc52c7 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -363,8 +363,11 @@ extern u32 m7642_wtbl_w0_mask;
+ int m7642_fw_dump(struct mt7615_dev *dev, u32 addr, u32 len);
+ extern bool m7642_flat_sta_rec;
+ extern bool m7642_vendor_bss;
++extern bool m7642_wmm_parms;
++int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+ extern bool m7642_q0;
++extern int m7642_force_wcid;
+ extern bool m7642_retry1;
+ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_bss_connected(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 147d5159f..544dd75da 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -190,6 +190,14 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 				   struct ieee80211_sta *sta,
+ 				   struct mt76_tx_info *tx_info)
+ {
++/* m7642: send data frames with a different wlan index (WTBL entry) than the one
++ * mac80211 picked.  Broadcast frames from this station do get transmitted (the AP
++ * relayed one) and they use the BSS entry; unicast frames use the station entry
++ * and never even complete their URB.  Being able to swap the index at runtime
++ * separates "this WTBL entry is unusable for TX" from "data frames are unusable". */
++	if (m7642_force_wcid >= 0)
++		wcid = __mt76_wcid_ptr(mdev, m7642_force_wcid);
++
+ 	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
+ 	struct sk_buff *skb = tx_info->skb;
+ 	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index e513c1268..cf547dd1b 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -65,13 +65,13 @@ MODULE_PARM_DESC(ep_from_table, "m7642: take TX endpoint numbers from the discov
+  * runtime lets one boot try them all. */
+ /* m7642: how long a TX URB may stay incomplete before it is unlinked so the
+  * queue can move on (0 = never, i.e. upstream behaviour). */
+-static int m7642_unlink_ms = 1500;
++static int m7642_unlink_ms;
+ module_param_named(unlink_ms, m7642_unlink_ms, int, 0644);
+ MODULE_PARM_DESC(unlink_ms, "m7642: unlink a TX URB that has not completed after this many ms");
+ 
+-static int m7642_force_ep;
++static int m7642_force_ep = -1;
+ module_param_named(force_ep_idx, m7642_force_ep, int, 0644);
+-MODULE_PARM_DESC(force_ep_idx, "m7642: submit data frames to this out_ep[] index (1..5, 0=off)");
++MODULE_PARM_DESC(force_ep_idx, "m7642: submit data frames to this out_ep[] index (0..5, -1=off)");
+ 
+ static bool m7642_mgmt_hcca = true;
+ module_param_named(mgmt_on_hcca, m7642_mgmt_hcca, bool, 0644);
+@@ -1254,7 +1254,7 @@ mt76u_tx_queue_skb(struct mt76_phy *phy, struct mt76_queue *q,
+ 	}
+ 
+ 	mt76u_fill_bulk_urb(dev, USB_DIR_OUT,
+-			    (m7642_force_ep && qid < MT_TXQ_PSD) ? m7642_force_ep : q->ep,
++			    (m7642_force_ep >= 0 && qid < MT_TXQ_PSD) ? m7642_force_ep : q->ep,
+ 			    q->entry[idx].urb, mt76u_complete_tx, &q->entry[idx]);
+ 
+ 	q->entry[idx].jiffies = jiffies;

@@ -1,0 +1,57 @@
+From 85b6b4462356c9762a6121354070376a2cfab64a Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Fri, 27 Nov 2026 00:50:19 +0800
+Subject: [PATCH 075/195] arm64: m7642: watchdog: add m7642_wdg_nopanic for
+ tooling validation
+
+With panic enabled the watchdog hands nothing over (measured: the box
+stays dead), so there was no way to tell "the delayed work never ran"
+from "it ran and the hand-over failed".  Print-only mode settles it:
+m7642_wdg=5 m7642_wdg_nopanic logs the line at 5.455 s and /init's own
+panic still hands over normally.
+
+Also log the armed value unconditionally, because "armed for 0 s" and
+"armed for 5 s but never fired" look identical from the outside.
+
+Bring-up aid, not for upstream.  See USB-WIFI-HANDOFF.md section 8.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ arch/arm64/kernel/m7642-logdump.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/kernel/m7642-logdump.c b/arch/arm64/kernel/m7642-logdump.c
+index de16fd86c..aa8cd405a 100644
+--- a/arch/arm64/kernel/m7642-logdump.c
++++ b/arch/arm64/kernel/m7642-logdump.c
+@@ -106,6 +106,7 @@ postcore_initcall(m7642_logdump_init);
+  * every baseline does.  __setup(), not module_param(): this kernel has
+  * CONFIG_MODULES=n, where module parameters are not parsed at all. */
+ static unsigned int m7642_wdg_s;
++static bool m7642_wdg_panic = true;
+ 
+ static int __init m7642_wdg_setup(char *str)
+ {
+@@ -117,13 +118,21 @@ static int __init m7642_wdg_setup(char *str)
+ }
+ early_param("m7642_wdg", m7642_wdg_setup);
+ 
++static int __init m7642_wdg_nopanic_setup(char *str)
++{
++	m7642_wdg_panic = false;
++	return 1;
++}
++early_param("m7642_wdg_nopanic", m7642_wdg_nopanic_setup);
++
+ static struct delayed_work m7642_watchdog_work;
+ 
+ static void m7642_watchdog_fn(struct work_struct *w)
+ {
+ 	pr_emerg("m7642: watchdog: no userspace after %u s, panicking to hand over\n",
+ 		 m7642_wdg_s);
+-	panic("m7642-watchdog");
++	if (m7642_wdg_panic)
++		panic("m7642-watchdog");
+ }
+ 
+ static int __init m7642_watchdog_init(void)

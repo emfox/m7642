@@ -1,0 +1,10 @@
+tag: base002
+date: 2026-12-05
+purpose: 第二份基线 —— 在 base001 上修基础系统：init 的挂载（devtmpfs 只挂一次/devpts//run tmpfs/ /tmp 1777）+ **/data 改成 rw 优先** + CONFIG_TMPFS/QUOTA，并去掉 2.3 MB 加载不了的 .ko
+boot: boots
+kernel_base: 988117cc1 (Linux 7.3.5)
+kernel_branch: 5g-attempts
+commits: 195（含 2026-12-05 的四条：eMMC panic 镜像、bblog 早期缓冲、WiFi 非 UNI mcu_ops、macb WIP——**macb 未启用 CONFIG_MACB，编译不进去**）
+init: 由 initramfs/init.c 编译（reproduce.sh 强制，不许用预编译副本）
+repro_verified: 待验（构建与上机见 verify.md；验收判据从 ro 改成 **rw**）
+supersedes: base001

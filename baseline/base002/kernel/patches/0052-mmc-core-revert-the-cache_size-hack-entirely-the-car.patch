@@ -1,0 +1,55 @@
+From 08790c8a5cf8d1fac49bdc37a4ce1cc16fea8dc7 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 02:48:00 +0800
+Subject: [PATCH 052/195] mmc: core: revert the cache_size hack entirely - the
+ card rejects CACHE_CTRL=0, so the cache has to be used properly via
+ FLUSH_CACHE instead of disabled. With cache_size restored, fsync really does
+ issue FLUSH_CACHE now, and it hangs in the R1b busy wait, which is the last
+ broken link.
+
+---
+ drivers/mmc/core/mmc.c | 31 ++-----------------------------
+ 1 file changed, 2 insertions(+), 29 deletions(-)
+
+diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
+index 9240f74a8..9cdcc513a 100644
+--- a/drivers/mmc/core/mmc.c
++++ b/drivers/mmc/core/mmc.c
+@@ -1748,35 +1748,8 @@ static int mmc_init_card(struct mmc_host *host, u32 ocr,
+ 		if (err)
+ 			goto free_card;
+ 
+-#ifdef CONFIG_M7642_DISABLE_CACHE
+-		/*
+-		 * M7642: really turn the card's write cache OFF, with CMD6.
+-		 *
+-		 * The earlier attempt just cleared card->ext_csd.cache_size, which
+-		 * was actively harmful: block.c only sets BLK_FEAT_WRITE_CACHE when
+-		 * mmc_cache_enabled() is true, so blk-flush.c then treats FLUSH as a
+-		 * no-op (policy == 0 -> blk_mq_end_request(rq, 0)) and fsync() stops
+-		 * issuing REQ_OP_FLUSH entirely.  The same flag gates
+-		 * _mmc_flush_cache() in the shutdown path and power_off_notification,
+-		 * so all three ways of getting the card to commit were disabled
+-		 * while the card itself kept caching.  That is exactly the
+-		 * "write looks fine, reappears as the old content after reboot"
+-		 * symptom.
+-		 *
+-		 * So: actually switch EXT_CSD[0xA1] CACHE_CTRL to 0 and leave
+-		 * cache_size alone.  With the card not caching, every write goes to
+-		 * NAND on its own and no flush is needed at all.
+-		 */
+-		if (card->ext_csd.cache_size) {
+-			int rc = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
+-					    EXT_CSD_CACHE_CTRL, 0,
+-					    card->ext_csd.generic_cmd6_time);
+-
+-			pr_info("%s: M7642: CMD6 CACHE_CTRL=0 -> %d (cache was %u KB)\n",
+-				mmc_hostname(card->host), rc,
+-				card->ext_csd.cache_size / 1024);
+-		}
+-#endif
++/* M7642: cache patch reverted - the card rejects CACHE_CTRL=0,
++		 * so we must use the cache properly (fsync -> FLUSH_CACHE) instead. */
+ 
+ 		/*
+ 		 * If doing byte addressing, check if required to do sector

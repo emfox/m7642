@@ -1,0 +1,66 @@
+From 53cbfd433d1d48e6a4378fdadb5e932dd87fc401 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 11:59:49 +0800
+Subject: [PATCH 175/195] mt76: mt7615 -- debugfs readout of the MAC MIB
+ counters
+
+SDR3 (FCS errors), SDR9 (busy), SDR36 (tx airtime) and SDR37 (rx airtime) go through the
+same registers the driver already samples in mac_work, so this is a safe way to see whether
+the radio is receiving anything at all -- which separates 'the AP never sends to us' from
+'the firmware drops what arrives'.
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 34 +++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 06943f29c..e7c0a8108 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -365,6 +365,39 @@ static int m7642_txlog_show(struct seq_file *m, void *v)
+ }
+ DEFINE_SHOW_ATTRIBUTE(m7642_txlog);
+ 
++/* m7642: read the MAC's MIB counters.  The driver already samples SDR9/36/37 in its
++ * mac_work, so reading them here goes through a known-good path; SDR37 is the RX airtime,
++ * i.e. it shows whether the radio is receiving *anything* (as opposed to whether the
++ * firmware is handing frames up). */
++static int m7642_mib_show(struct seq_file *m, void *v)
++{
++	struct mt7615_dev *dev = m->private;
++	u32 sdr3 = mt76_rr(dev, MT_MIB_SDR3(0));
++	u32 sdr9 = mt76_rr(dev, MT_MIB_SDR9(0));
++	u32 sdr36 = mt76_rr(dev, MT_MIB_SDR36(0));
++	u32 sdr37 = mt76_rr(dev, MT_MIB_SDR37(0));
++
++	seq_printf(m, "SDR3  fcs_err=%u\n", sdr3 & MT_MIB_SDR3_FCS_ERR_MASK);
++	seq_printf(m, "SDR9  busy=%u\n", FIELD_GET(MT_MIB_SDR9_BUSY_MASK, sdr9));
++	seq_printf(m, "SDR36 txtime=%u\n", FIELD_GET(MT_MIB_SDR36_TXTIME_MASK, sdr36));
++	seq_printf(m, "SDR37 rxtime=%u\n", FIELD_GET(MT_MIB_SDR37_RXTIME_MASK, sdr37));
++
++	return 0;
++}
++
++static int m7642_mib_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, m7642_mib_show, inode->i_private);
++}
++
++static const struct file_operations m7642_mib_fops = {
++	.open = m7642_mib_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++	.owner = THIS_MODULE,
++};
++
+ /* m7642: re-send CMD_ID_SET_RX_FILTER at runtime so the mask can be swept without
+  * re-associating:  echo 0x3 > m7642_rxfilter */
+ struct m7642_rxfilter_ctx { struct mt7615_dev *dev; u32 mask; int ret; };
+@@ -803,6 +836,7 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 			    &m7642_txstat_fops);
+ 	debugfs_create_file("m7642_rxfilter", 0200, dir, dev,
+ 			    &m7642_rxfilter_fops);
++	debugfs_create_file("m7642_mib", 0400, dir, dev, &m7642_mib_fops);
+ 	debugfs_create_file("m7642_txlog", 0400, dir, dev,
+ 			    &m7642_txlog_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,

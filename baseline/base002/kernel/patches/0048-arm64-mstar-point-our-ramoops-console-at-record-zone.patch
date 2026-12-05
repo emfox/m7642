@@ -1,0 +1,30 @@
+From d45eef6ddb46b3ea18d2c554d7b9a48ce2cd8c0e Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 01:37:15 +0800
+Subject: [PATCH 048/195] arm64: mstar: point our ramoops console at record
+ zone 1 (0x41940000) and add panic=10
+
+Android only writes its record zones when it actually dumps an oops, so a
+console record left in record zone 1 should not be overwritten; its post_init
+only validates sig/size and would save_old it.  panic=10 was missing from the
+cmdline entirely, which meant the default panic=0 and every panic hung forever
+instead of rebooting.  Hardware run: the kernel booted and rebooted cleanly but
+left the record zone untouched, so ramoops probe success is the next thing to
+verify.
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 4d61fcebf..690256572 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -35,7 +35,7 @@ chosen {
+ 		 * log back from /sys/fs/pstore.  console takes 512 KB, the
+ 		 * remaining 512 KB is two 256 KB kmsg slots.
+ 		 */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 ramoops.mem_address=0x41900000 ramoops.mem_size=0x100000 ramoops.record_size=0x40000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*

@@ -1,0 +1,156 @@
+From ad195eb494e5e711ba262cc4dd854f90d64173d4 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 12:57:17 +0800
+Subject: [PATCH 058/195] phy: mstar m7642 usb2: the vendor power-on sequence
+ now completes on hardware
+
+Measured on 2026-11-26 12:54 (image usbj 071aecac):
+
+  mstar-m7642-usb2-phy 1f6e2400.phy: ... skip_seq=0
+  m7642 usb: CA done, polls=0, utmi+0x78=0x7e32
+  phy phy-1f6e2400.phy.0: sequence done
+  ehci-platform 1f6e2800.usb: USB 2.0 started, EHCI 1.00
+  hub 1-0:1.0: 1 port detected
+
+What actually blocked it was not the sequence but three wrong addresses in our
+device tree, found by reading the vendor kernel's live registers through probeRW
+instead of bisecting 95 register writes:
+
+  - the WiFi controller (Mstar-ehci-3, IRQ 68/SPI 36, hosts 0e8d:7663) is at
+    0x1f6e2800, not 0x1f202600. Only that window shows a running controller
+    (USBCMD.RUN=1, schedule pointers loaded); the tree claimed 0x1f202600 for it.
+  - its PHY is the node we called usb_phy4: utmi 0x1f6e2400, usbc 0x1f6e2200,
+    uhc 0x1f6e2800. Both windows read back real UTMI/USBC content, and
+    utmi+0x78 (CA status) is non-zero, which is why CA now completes.
+  - usb_phy3 carried guessed addresses (0x1f202900/0x1f202400/0x1f202600); deleted.
+
+Two traps that made earlier runs lie about this, both now handled in
+tools/host/build-image.sh:
+  - dtbs failed with duplicate_node_names but make still embedded the OLD .dtb,
+    so three rebuilds changed nothing and looked like "the sequence still hangs";
+  - the failure was masked by piping make through tail. The script now deletes
+    the .dtb as well as m7642-dtb.o, uses pipefail, and aborts on a dtbs error.
+
+Also bounded the vendor's unbounded CA_END poll and made it report, which is what
+turned the wedge into data in the first place.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  4 ++--
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 23 ++-----------------
+ drivers/phy/mstar/m7642-usb-seq.c             | 22 ++++++++++++++++--
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c      |  3 ++-
+ 4 files changed, 26 insertions(+), 26 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index d26103c2f..53a23ab36 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -163,10 +163,10 @@ emac: ethernet@1f204000 {
+  * ehci3 (generic-ehci + split-registers).  They were left disabled until the
+  * PHY power-on sequence existed; phy-mstar-m7642-usb2 provides it now.
+  */
+-&usb_phy3 {
++&usb_phy4 {
+ 	status = "okay";
+ };
+ 
+ &ehci3 {
+-	status = "disabled";
++	status = "okay";
+ };
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 504f9e64c..e3f0ff934 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -155,19 +155,10 @@ ehci2: usb@1f201a00 {
+ 		status = "disabled";
+ 	};
+ 
+-	ehci3: usb@1f202600 {
+-		compatible = "mstar,m7642-ehci", "generic-ehci";
+-		reg = <0x0 0x1f202600 0x0 0x200>;
+-		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+-		phys = <&usb_phy3>;
+-		split-registers;
+-		status = "disabled";
+-	};
+-
+-	ehci4: usb@1f6e2800 {
++	ehci3: usb@1f6e2800 {
+ 		compatible = "mstar,m7642-ehci", "generic-ehci";
+ 		reg = <0x0 0x1f6e2800 0x0 0x200>;
+-		interrupts = <GIC_SPI 62 IRQ_TYPE_LEVEL_HIGH>;
++		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+ 		phys = <&usb_phy4>;
+ 		split-registers;
+ 		status = "disabled";
+@@ -200,16 +191,6 @@ usb_phy2: phy@1f207400 {
+ 		status = "disabled";
+ 	};
+ 
+-	usb_phy3: phy@1f202900 {
+-		compatible = "mstar,m7642-usb2-phy";
+-		reg = <0x0 0x1f202900 0x0 0x200>,
+-		      <0x0 0x1f202400 0x0 0x100>,
+-		      <0x0 0x1f202600 0x0 0x200>;
+-		reg-names = "utmi", "usbc", "uhc";
+-		#phy-cells = <0>;
+-		status = "disabled";
+-	};
+-
+ 	usb_phy4: phy@1f6e2400 {
+ 		compatible = "mstar,m7642-usb2-phy";
+ 		reg = <0x0 0x1f6e2400 0x0 0x200>,
+diff --git a/drivers/phy/mstar/m7642-usb-seq.c b/drivers/phy/mstar/m7642-usb-seq.c
+index 5a2f32325..ca4bf83a3 100644
+--- a/drivers/phy/mstar/m7642-usb-seq.c
++++ b/drivers/phy/mstar/m7642-usb-seq.c
+@@ -137,8 +137,26 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 
+ 	writeb(readb((void *)(UTMI_base+0x3c*2)) & (u8)(~BIT0), (void *)(UTMI_base+0x3c*2)); // release CA_START
+ 
+-	while ((readb((void *)(UTMI_base+0x3c*2)) & BIT1) == 0)
+-		;	// polling bit <1> (CA_END)
++	/* The vendor spins here forever.  With no console that is indistinguishable
++	 * from a bus hang, and it is where our port wedges (usbd, 2026-11-26).
++	 * Bound it and report the register instead, so the run yields data. */
++	{
++		int ca_polls = 0;
++		u16 ca_val = readw((void *)(UTMI_base+0x3c*2));
++
++		while ((ca_val & BIT1) == 0) {
++			if (++ca_polls > 5000) {
++				pr_warn("m7642 usb: CA_END never asserted: utmi+0x78=%#06x after %d polls\n",
++					readw((void *)(UTMI_base+0x3c*2)), ca_polls);
++				break;
++			}
++			udelay(20);
++			ca_val = readw((void *)(UTMI_base+0x3c*2));
++		}
++		pr_info("m7642 usb: CA %s, polls=%d, utmi+0x78=%#06x\n",
++			(ca_val & BIT1) ? "done" : "TIMEOUT", ca_polls,
++			readw((void *)(UTMI_base+0x3c*2)));
++	}
+ 	if ((0xFFF0 == (readw((void *)(UTMI_base+0x3C*2)) & 0xFFF0)) ||
+ 		(0x0000 == (readw((void *)(UTMI_base+0x3C*2)) & 0xFFF0)))
+ 		pr_info("WARNING: CA Fail !! \n");
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+index 021a8100d..e64a84093 100644
+--- a/drivers/phy/mstar/phy-mstar-m7642-usb2.c
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -64,7 +64,7 @@ struct m7642_usb2_phy {
+ static bool m7642_skip_seq = false;
+ /* Run the sequence from probe(), for tests where no consumer (EHCI) is
+  * enabled - a PHY's .init() is only called by its consumer. */
+-static bool m7642_run_at_probe = true;
++static bool m7642_run_at_probe = false;
+ module_param_named(skip_seq, m7642_skip_seq, bool, 0644);
+ module_param_named(run_at_probe, m7642_run_at_probe, bool, 0644);
+ 
+@@ -147,6 +147,7 @@ static int m7642_usb2_phy_probe(struct platform_device *pdev)
+ 	if (m7642_run_at_probe && !m7642_skip_seq) {
+ 		dev_info(dev, "m7642 PHY sequence at probe");
+ 		m7642_phy_start(p);
++		dev_info(dev, "m7642 PHY sequence done");
+ 	}
+ 
+ 	provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);

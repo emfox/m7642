@@ -1,0 +1,454 @@
+From 0d13b8ab5ef6ec9b590986e29b67c89ff8115498 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 22:55:12 +0800
+Subject: [PATCH 070/195] usb: host: add the MStar m7642 EHCI glue
+
+Small platform driver for the MStar UHC: map the controller, run the PHY
+power-on sequence, give the HCD its low DMA pool, then let the generic
+EHCI core drive it.  The three controller quirks (split registers,
+relocated CONFIGFLAG/PORTSC, speed in bmcs) are configured in the reset
+hook, and a port reset wakes the UTMI first.
+
+Two board facts are wired in here:
+
+  * URB data must come from the 4 MiB the board reserves at physical
+    0x23400000 (bus 0x03400000), because this MAC cannot reach all of
+    DRAM and the SWIOTLB bounce area does not follow the dma-ranges
+    translation the controller needs.
+
+  * The SoC's legacy interrupt controller masks every source by default
+    and the GIC-level unmask does not reach it, so the line never
+    asserts.  Clear this controller's mask bit at probe; see the TODO
+    about replacing that with an irqchip driver.
+
+Measured on TCL 65S535D (m7642):
+  * factory 0x1f2032d8 = 0xffe9 -> bit 4, i.e. SPI 36 (this UHC), is the
+    only unmasked source in that bank; with the bit left set the GIC
+    shows the line idle for ever and enumeration never starts
+  * with it cleared, the MT7663 (0e8d:7663) enumerates in ~150 ms from
+    port reset to "New USB device found", interrupt driven
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ .../bindings/usb/mstar,m7642-ehci.yaml        |  73 +++++
+ drivers/usb/host/Kconfig                      |  16 +
+ drivers/usb/host/Makefile                     |   1 +
+ drivers/usb/host/ehci-mstar.c                 | 290 ++++++++++++++++++
+ 4 files changed, 380 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml
+ create mode 100644 drivers/usb/host/ehci-mstar.c
+
+diff --git a/Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml b/Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml
+new file mode 100644
+index 000000000..fafbffe36
+--- /dev/null
++++ b/Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml
+@@ -0,0 +1,73 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/usb/mstar,m7642-ehci.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MStar m7642 EHCI host controller
++
++maintainers:
++  - Emfox Zhou <emfox@debian.org>
++
++description: |
++  The MStar "UHC" is an EHCI 1.0 host controller with three deviations from
++  the specification, all of them handled by the driver:
++
++  - Its registers are not decoded as 32-bit words.  Each register is two
++    independent 16-bit halves, the low one at twice the register offset and
++    the high one four bytes further (the "split-registers" layout).
++  - CONFIGFLAG and PORTSC are not at their specified offsets: the controller
++    has no reserved gap between ASYNCLISTADDR and CONFIGFLAG, so they follow
++    immediately, at 0x1c and 0x20 instead of 0x40 and 0x44.
++  - It does not report the attached device's speed in PORTSC.  Bits 27:26
++    read as zero for every port, connected or not; the speed is in bits 10:9
++    of the private "bmcs" register instead.
++
++  The controller does not see the CPU physical address space: a DMA (bus)
++  address B is located at physical address B + 0x20000000, which the node
++  describes with dma-ranges.
++
++  The USB2 PHY is a separate device, see mstar,m7642-usb2-phy.
++
++properties:
++  compatible:
++    const: mstar,m7642-ehci
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  phys:
++    maxItems: 1
++
++  phy-names:
++    const: usb
++
++  dma-ranges:
++    description: |
++      Translation from the controller's DMA address space to the CPU physical
++      address space: bus address B is reachable at physical B + 0x20000000.
++    $ref: /schemas/types.yaml#/definitions/uint32-matrix
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - phys
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    usb@1f022600 {
++        compatible = "mstar,m7642-ehci";
++        reg = <0x1f022600 0x100>;
++        interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
++        phys = <&usb_phy3>;
++        dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++    };
++...
+diff --git a/drivers/usb/host/Kconfig b/drivers/usb/host/Kconfig
+index 10cff12a3..7f26e560a 100644
+--- a/drivers/usb/host/Kconfig
++++ b/drivers/usb/host/Kconfig
+@@ -348,6 +348,22 @@ config USB_EHCI_HCD_PLATFORM
+ 
+ 	  If unsure, say N.
+ 
++config USB_EHCI_MSTAR
++	tristate "MStar m7642 EHCI support"
++	depends on USB_EHCI_HCD && OF
++	depends on ARCH_MSTAR || COMPILE_TEST
++	depends on USB_EHCI_ROOT_HUB_TT
++	help
++	  Support for the MStar m7642 (and compatible MStar/MTK SoCs) EHCI
++	  host controller, called "UHC" in the vendor documentation.  Its
++	  registers are split into 16-bit halves, its operational register
++	  map is not the one from the EHCI specification, and it reports the
++	  device speed in a private register.
++
++	  The USB2 PHY (UTMI/USBC/BC) is driven by PHY_MSTAR_M7642_USB2.
++
++	  To compile this driver as a module, choose M here.
++
+ config USB_OCTEON_EHCI
+ 	bool "Octeon on-chip EHCI support (DEPRECATED)"
+ 	depends on CAVIUM_OCTEON_SOC
+diff --git a/drivers/usb/host/Makefile b/drivers/usb/host/Makefile
+index 174580c12..5ade18f9f 100644
+--- a/drivers/usb/host/Makefile
++++ b/drivers/usb/host/Makefile
+@@ -49,6 +49,7 @@ obj-$(CONFIG_USB_EHCI_HCD_STI)	+= ehci-st.o
+ obj-$(CONFIG_USB_EHCI_EXYNOS)	+= ehci-exynos.o
+ obj-$(CONFIG_USB_EHCI_HCD_AT91) += ehci-atmel.o
+ obj-$(CONFIG_USB_EHCI_BRCMSTB)	+= ehci-brcm.o
++obj-$(CONFIG_USB_EHCI_MSTAR)	+= ehci-mstar.o
+ 
+ obj-$(CONFIG_USB_OXU210HP_HCD)	+= oxu210hp-hcd.o
+ obj-$(CONFIG_USB_ISP116X_HCD)	+= isp116x-hcd.o
+diff --git a/drivers/usb/host/ehci-mstar.c b/drivers/usb/host/ehci-mstar.c
+new file mode 100644
+index 000000000..9ffb2560c
+--- /dev/null
++++ b/drivers/usb/host/ehci-mstar.c
+@@ -0,0 +1,290 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MStar m7642 EHCI (UHC) host controller
++ *
++ * The controller is an EHCI 1.0 host with three peculiarities, each handled
++ * where it is configured below:
++ *
++ *  - it does not decode 32-bit registers; every one is two 16-bit halves at
++ *    twice the register offset (ehci->split_regs, i.e. "split-registers"),
++ *  - CONFIGFLAG and PORTSC are not where the specification puts them,
++ *  - it reports the attached device's speed in a private register.
++ *
++ * The PHY (UTMI/USBC/BC register windows) is a separate device: its power-on
++ * sequence has to run before this driver touches the controller, and the UTMI
++ * has to be awake before a port reset or the device trains at full speed.
++ *
++ * DMA: this MAC does not see the CPU physical address space.  A bus address B
++ * lives at physical address B + 0x20000000, which the board describes with
++ * dma-ranges on the bus node that contains this device.
++ */
++
++#include <linux/dma-mapping.h>
++#include <linux/of_reserved_mem.h>
++#include <linux/io.h>
++#include <linux/irq.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/phy/phy.h>
++#include <linux/platform_device.h>
++#include <linux/usb.h>
++#include <linux/usb/hcd.h>
++
++#include "ehci.h"
++
++#define DRV_NAME	"ehci-mstar"
++
++/*
++ * URB data has to come from low DRAM: buffers high in the 4 GiB the MAC can
++ * reach get bounced by SWIOTLB, and the bounce area does not follow the
++ * dma-ranges translation, so the device reads back zeros.  The board reserves
++ * a "memory-region" for this; its bus address comes from that region's
++ * physical base through the same dma-ranges translation every other DMA
++ * address of this device goes through.
++ */
++
++/*
++ * The SoC's legacy interrupt controller (RIU, PA 0x1f203200) sits between the
++ * peripherals and the GIC.  Every source has a mask bit there and they all
++ * come up masked; unmasking the GIC line is not enough, the GIC then never
++ * sees it assert.  Layout: SPI n < 64 has its mask bit in the 16-bit register
++ * at 0x34 + n / 16, bit n % 16, 1 = masked.
++ *
++ * Measured on the factory kernel: 0x1f2032d8 = 0xffe9, so bit 4 (SPI 36, this
++ * controller) is the only source unmasked in that bank.  With the bit cleared
++ * here the interrupt arrives; with it left set, the port-change event that
++ * starts enumeration is never delivered.
++ *
++ * TODO: this belongs in an irqchip driver for that controller -- every
++ * peripheral on this SoC is affected, not just USB.
++ */
++#define MSTAR_INTC_PHYS		0x1f203200UL
++#define MSTAR_INTC_SIZE		0x100
++
++struct mstar_priv {
++	struct phy	*phy;
++};
++
++#define hcd_to_mstar_priv(h) ((struct mstar_priv *)hcd_to_ehci(h)->priv)
++
++static int ehci_mstar_reset(struct usb_hcd *hcd)
++{
++	struct ehci_hcd *ehci = hcd_to_ehci(hcd);
++
++	/*
++	 * ehci_setup() reads ehci->caps on its very first line, so the glue has
++	 * to fill it in; the register access layer has to be configured before
++	 * that, because every read goes through the split-register mapping.
++	 */
++	ehci->caps = hcd->regs;
++	ehci->split_regs = 1;
++	ehci->mstar_uhc = 1;
++
++	return ehci_setup(hcd);
++}
++
++static void ehci_mstar_unmask_line(struct device *dev, int irq)
++{
++	struct irq_data *irqd = irq_get_irq_data(irq);
++	unsigned int spi;
++	void __iomem *intc, *reg;
++	u16 mask;
++
++	if (!irqd)
++		return;
++
++	spi = irqd_to_hwirq(irqd) - 32;
++	if (spi >= 64)
++		return;
++
++	intc = devm_ioremap(dev, MSTAR_INTC_PHYS, MSTAR_INTC_SIZE);
++	if (!intc)
++		return;
++
++	reg = intc + (0x34 + spi / 16) * 4;
++	mask = readw(reg);
++	if (mask & BIT(spi % 16)) {
++		writew(mask & ~BIT(spi % 16), reg);
++		dev_dbg(dev, "unmasked SPI %u (%#06x -> %#06x)\n", spi, mask,
++			readw(reg));
++	}
++}
++
++static struct hc_driver __read_mostly ehci_mstar_hc_driver;
++static const struct ehci_driver_overrides ehci_mstar_overrides __initconst = {
++	.reset		= ehci_mstar_reset,
++	.extra_priv_size = sizeof(struct mstar_priv),
++};
++
++static int ehci_mstar_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct mstar_priv *priv;
++	struct usb_hcd *hcd;
++	struct resource *res;
++	phys_addr_t pool_phys;
++	size_t pool_size;
++	dma_addr_t bus;
++	int irq, ret;
++
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	hcd = usb_create_hcd(&ehci_mstar_hc_driver, dev, dev_name(dev));
++	if (!hcd)
++		return -ENOMEM;
++
++	priv = hcd_to_mstar_priv(hcd);
++	platform_set_drvdata(pdev, hcd);
++
++	hcd->regs = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
++	if (IS_ERR(hcd->regs)) {
++		ret = PTR_ERR(hcd->regs);
++		goto err_put_hcd;
++	}
++	hcd->rsrc_start = res->start;
++	hcd->rsrc_len = resource_size(res);
++
++	priv->phy = devm_phy_optional_get(dev, NULL);
++	if (IS_ERR(priv->phy)) {
++		ret = PTR_ERR(priv->phy);
++		goto err_put_hcd;
++	}
++
++	/*
++	 * Run the PHY power-on sequence first: the controller may not be reset
++	 * (usb_add_hcd -> ehci_mstar_reset) before the UTMI is up.
++	 */
++	ret = phy_init(priv->phy);
++	if (ret)
++		goto err_put_hcd;
++
++	/*
++	 * Keep the UTMI powered: the driver powers it down when the bus goes
++	 * idle, and a port reset issued in that state trains the device at full
++	 * speed, which an EHCI root port with no companion cannot drive.
++	 */
++	ret = phy_power_on(priv->phy);
++	if (ret)
++		goto err_phy_exit;
++
++	/* URB data pool, from the board's reserved-memory "memory-region" */
++	{
++		struct device_node *np = of_parse_phandle(dev->of_node,
++							  "memory-region", 0);
++		struct reserved_mem *rm;
++
++		rm = np ? of_reserved_mem_lookup(np) : NULL;
++		if (!rm) {
++			dev_err(dev, "no memory-region for the URB data pool\n");
++			ret = -EINVAL;
++			if (np)
++				of_node_put(np);
++			goto err_phy_exit;
++		}
++		bus = dma_map_resource(dev, rm->base, rm->size,
++				       DMA_BIDIRECTIONAL, 0);
++		if (!bus || bus == DMA_MAPPING_ERROR) {
++			ret = -EINVAL;
++			of_node_put(np);
++			goto err_phy_exit;
++		}
++		pool_phys = rm->base;
++		pool_size = rm->size;
++		of_node_put(np);
++	}
++
++	ret = usb_hcd_setup_local_mem(hcd, pool_phys, bus, pool_size);
++	if (ret)
++		goto err_unmap_pool;
++
++	ehci_mstar_unmask_line(dev, irq);
++
++	ret = usb_add_hcd(hcd, irq, IRQF_SHARED);
++	if (ret)
++		goto err_unmap_pool;
++
++	device_wakeup_enable(hcd->self.controller);
++	device_enable_async_suspend(hcd->self.controller);
++
++	return 0;
++
++err_unmap_pool:
++	dma_unmap_resource(dev, bus, pool_size, DMA_BIDIRECTIONAL, 0);
++err_phy_exit:
++	phy_exit(priv->phy);
++err_put_hcd:
++	usb_put_hcd(hcd);
++
++	return ret;
++}
++
++static void ehci_mstar_remove(struct platform_device *pdev)
++{
++	struct usb_hcd *hcd = platform_get_drvdata(pdev);
++	struct mstar_priv *priv = hcd_to_mstar_priv(hcd);
++
++	usb_remove_hcd(hcd);
++	{
++		struct device_node *np = pdev->dev.of_node;
++		struct reserved_mem *rm;
++		dma_addr_t bus;
++
++		np = np ? of_parse_phandle(np, "memory-region", 0) : NULL;
++		rm = np ? of_reserved_mem_lookup(np) : NULL;
++		if (rm) {
++			bus = dma_map_resource(&pdev->dev, rm->base, rm->size,
++					       DMA_BIDIRECTIONAL, 0);
++			if (bus && bus != DMA_MAPPING_ERROR)
++				dma_unmap_resource(&pdev->dev, bus, rm->size,
++						   DMA_BIDIRECTIONAL, 0);
++		}
++		if (np)
++			of_node_put(np);
++	}
++	phy_exit(priv->phy);
++	usb_put_hcd(hcd);
++}
++
++static const struct of_device_id mstar_ehci_of_match[] = {
++	{ .compatible = "mstar,m7642-ehci" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, mstar_ehci_of_match);
++
++static struct platform_driver ehci_mstar_driver = {
++	.probe		= ehci_mstar_probe,
++	.remove		= ehci_mstar_remove,
++	.shutdown	= usb_hcd_platform_shutdown,
++	.driver		= {
++		.name	= DRV_NAME,
++		.of_match_table = mstar_ehci_of_match,
++	},
++};
++
++static int __init ehci_mstar_init(void)
++{
++	if (usb_disabled())
++		return -ENODEV;
++
++	ehci_init_driver(&ehci_mstar_hc_driver, &ehci_mstar_overrides);
++
++	return platform_driver_register(&ehci_mstar_driver);
++}
++module_init(ehci_mstar_init);
++
++static void __exit ehci_mstar_cleanup(void)
++{
++	platform_driver_unregister(&ehci_mstar_driver);
++}
++module_exit(ehci_mstar_cleanup);
++
++MODULE_DESCRIPTION("MStar m7642 EHCI host controller");
++MODULE_LICENSE("GPL v2");
++MODULE_ALIAS("platform:" DRV_NAME);

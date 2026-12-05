@@ -1,0 +1,30 @@
+From 2ea1a39c675a86bcaa2764b6172c1d2275540b5d Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Mon, 30 Nov 2026 01:12:50 +0800
+Subject: [PATCH 133/195] wip(mt76): probe whether the firmware accepts the
+ legacy scan command (cid 3)
+
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/init.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index f12c3445a..f7e154f38 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -348,6 +348,15 @@ early_param("m7642_do_set_eeprom", m7642_skip_set_eeprom_setup);
+ 
+ void mt7615_init_work(struct mt7615_dev *dev)
+ {
++	/* Minimal probe: the vendor scans with legacy CID 3 while mt76 sends UNI 0x16.
++	 * Does this firmware accept the legacy form at all? */
++	{
++		u8 buf[16] = {0};
++		int r = mt76_mcu_send_msg(&dev->mt76, 3, buf, sizeof(buf), false);
++
++		pr_err("mstar: legacy scan req (cid 3) -> %d\n", r);
++	}
++
+ 	if (m7642_skip_set_eeprom)
+ 		pr_info("m7642: skipping mt7615_mcu_set_eeprom (firmware stops answering after it)\n");
+ 	else

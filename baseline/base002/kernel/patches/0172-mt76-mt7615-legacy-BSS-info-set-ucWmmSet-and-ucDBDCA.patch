@@ -1,0 +1,144 @@
+From d00f12040ecd5c5a13f9c98a4d2e8e4510cc3e29 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 09:17:55 +0800
+Subject: [PATCH 172/195] mt76: mt7615 -- legacy BSS info: set ucWmmSet and
+ ucDBDCAction like the vendor
+
+Decoding nicUpdateBss (the builder of CMD_ID_SET_BSS_INFO, 116 bytes) shows the buffer
+layout matches our CMD_SET_BSS_INFO field for field, but two values differ: at offset 90
+(ucDBDCAction) the vendor writes the constant 4, and at offset 91 (ucWmmSet) it writes
+BSS_INFO+340 -- the WMM index, whose only writer is cnmFreeWmmIndex.  mt76 left both zero,
+so the firmware was told 'WMM set 0' while our TXWI uses wmm_idx*4+ac (4..7 for a station).
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 30 ++++++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 39 +++++++++++++++++++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  1 +
+ 3 files changed, 70 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 8318c2232..06943f29c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -365,6 +365,34 @@ static int m7642_txlog_show(struct seq_file *m, void *v)
+ }
+ DEFINE_SHOW_ATTRIBUTE(m7642_txlog);
+ 
++/* m7642: re-send CMD_ID_SET_RX_FILTER at runtime so the mask can be swept without
++ * re-associating:  echo 0x3 > m7642_rxfilter */
++struct m7642_rxfilter_ctx { struct mt7615_dev *dev; u32 mask; int ret; };
++
++static void m7642_rxfilter_iter(void *data, u8 *mac, struct ieee80211_vif *vif)
++{
++	struct m7642_rxfilter_ctx *ctx = data;
++
++	ctx->ret = m7642_mcu_set_rx_filter(ctx->dev, vif);
++}
++
++static int m7642_rxfilter_set(void *data, u64 val)
++{
++	struct mt7615_dev *dev = data;
++	struct m7642_rxfilter_ctx ctx = { .dev = dev, .mask = (u32)val,
++					  .ret = -ENODEV };
++
++	m7642_rx_filter_mask = (u32)val;
++	mt7615_mutex_acquire(dev);
++	ieee80211_iterate_active_interfaces_atomic(dev->mt76.hw,
++						   IEEE80211_IFACE_ITER_RESUME_ALL,
++						   m7642_rxfilter_iter, &ctx);
++	mt7615_mutex_release(dev);
++
++	return ctx.ret;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(m7642_rxfilter_fops, NULL, m7642_rxfilter_set, "%llu\n");
++
+ static int m7642_txstat_show(struct seq_file *m, void *v)
+ {
+ 	struct mt7615_dev *dev = m->private;
+@@ -773,6 +801,8 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 			    &m7642_wtbl_dump_fops);
+ 	debugfs_create_file("m7642_txstat", 0400, dir, dev,
+ 			    &m7642_txstat_fops);
++	debugfs_create_file("m7642_rxfilter", 0200, dir, dev,
++			    &m7642_rxfilter_fops);
+ 	debugfs_create_file("m7642_txlog", 0400, dir, dev,
+ 			    &m7642_txlog_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 898bf4598..e06139700 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -765,6 +765,11 @@ MODULE_PARM_DESC(wmm_set, "m7642: WMM set index for 0x1d (-1 = vif wmm_idx)");
+  */
+ bool m7642_rx_filter = true;
+ unsigned int m7642_rx_filter_mask = 0xffffffff;
++
++/* 0 = vendor header layout, 1 = mainline connac (mt7921) layout */
++int m7642_rx_filter_fmt;
++module_param_named(rx_filter_fmt, m7642_rx_filter_fmt, int, 0644);
++MODULE_PARM_DESC(rx_filter_fmt, "m7642: RX filter payload layout (0=vendor, 1=connac)");
+ module_param_named(rx_filter_mask, m7642_rx_filter_mask, uint, 0644);
+ module_param_named(rx_filter, m7642_rx_filter, bool, 0644);
+ MODULE_PARM_DESC(rx_filter, "m7642: send CMD_ID_SET_RX_FILTER (0x0A) at association");
+@@ -780,8 +785,35 @@ int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 		__le32 bss_mgmt_filter;
+ 		u8 rsv2[56];
+ 	} __packed req;
++	/* The mainline connac driver (mt7921) sends the same command with a different
++	 * 68-byte layout: {rsv[4], mode, rsv2[3], fif, bit_map, bit_op, pad[51]}
++	 * where bit_map/bit_op update the filter's *drop* bits (BIT(0) = set,
++	 * BIT(1) = clear).  Same size, different field offsets -- the vendor header's
++	 * struct may well be the wrong one for this firmware. */
++	struct {
++		u8 rsv[4];
++		u8 mode;
++		u8 rsv2[3];
++		__le32 fif;
++		__le32 bit_map;
++		u8 bit_op;
++		u8 pad[51];
++	} __packed alt;
+ 
+ 	BUILD_BUG_ON(sizeof(req) != 68);
++	BUILD_BUG_ON(sizeof(alt) != 68);
++
++	if (m7642_rx_filter_fmt) {
++		memset(&alt, 0, sizeof(alt));
++		alt.mode = 2;				/* fif == 0 */
++		alt.fif = cpu_to_le32(0);
++		alt.bit_map = cpu_to_le32(m7642_rx_filter_mask);
++		alt.bit_op = BIT(1);			/* clear the drop bits */
++
++		return mt76_mcu_send_msg(&dev->mt76, 0x0a, &alt, sizeof(alt),
++					 false);
++	}
++
+ 	memset(&req, 0, sizeof(req));
+ 	req.filter = cpu_to_le32(m7642_rx_filter_mask);
+ 	req.is_per_bss = 0;
+@@ -1055,7 +1087,14 @@ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 	info.rlm.short_preamble = 1;
+ 	info.rlm.short_slot = 1;
+ 	info.rlm.nss = 1;
++	/* Measured from the vendor's nicUpdateBss (0x24664): it writes the constant 4
++	 * into the byte at command offset 90 (ucDBDCAction) and BSS_INFO+340 -- the WMM
++	 * index, whose only writer is cnmFreeWmmIndex -- into offset 91 (ucWmmSet).
++	 * mt76 left both zero, so the firmware was told "WMM set 0" for a station that
++	 * transmits with wmm_idx * 4 + ac. */
+ 	info.dbdc_band = 0;
++	info.wmm_set = mvif->mt76.wmm_idx;
++	info.dbdc_action = 4;
+ 	info.nss = 1;
+ 	ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_SET_BSS_INFO, &info,
+ 				sizeof(info), false);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index f69bd6085..eb37fee4b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -368,6 +368,7 @@ extern bool m7642_mcu_key;
+ extern bool m7642_infra_cmd;
+ extern bool m7642_rx_filter;
+ extern unsigned int m7642_rx_filter_mask;
++extern int m7642_rx_filter_fmt;
+ int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_infrastructure(struct mt7615_dev *dev);
+ int m7642_mcu_add_remove_key(struct mt7615_dev *dev, struct ieee80211_vif *vif,

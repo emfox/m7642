@@ -1,0 +1,70 @@
+From 5f3548f0555eaa8f24bd3723544f4093d75e302b Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 02:58:21 +0800
+Subject: [PATCH 166/195] mt76: tx -- non-AQL counter in txstat, data_on_psd
+ knob
+
+m7642_txstat now shows each wcid's non_aql_packets (a wcid is skipped entirely at 16 and
+the counter only drops on completion) -- measured 0, so that gate is not the cause.
+
+data_on_psd sends data frames on the management queue instead of their AC queue; a few
+more complete (+7 submitted / +3 completed once) but most still never come back, broadcast
+ARP included, so the queue/endpoint pair is not the discriminator either.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c | 12 ++++++++++++
+ drivers/net/wireless/mediatek/mt76/tx.c             | 12 ++++++++++++
+ 2 files changed, 24 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index dcb262c25..8318c2232 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -380,6 +380,18 @@ static int m7642_txstat_show(struct seq_file *m, void *v)
+ 		seq_printf(m, "q%d ep=%u hw=%u head=%u tail=%u queued=%u\n",
+ 			   i, q->ep, q->hw_idx, q->head, q->tail, q->queued);
+ 	}
++
++	/* mt76_txq_schedule_list() skips a wcid entirely once this counter reaches
++	 * MT_MAX_NON_AQL_PKT (16), and it only comes down on TX completion. */
++	for (i = 0; i < ARRAY_SIZE(dev->mt76.wcid); i++) {
++		struct mt76_wcid *wcid = rcu_dereference(dev->mt76.wcid[i]);
++
++		if (!wcid)
++			continue;
++		seq_printf(m, "wcid%d non_aql=%d sta=%d ps=%d\n", i,
++			   atomic_read(&wcid->non_aql_packets), wcid->sta,
++			   test_bit(MT_WCID_FLAG_PS, &wcid->flags));
++	}
+ 	return 0;
+ }
+ DEFINE_SHOW_ATTRIBUTE(m7642_txstat);
+diff --git a/drivers/net/wireless/mediatek/mt76/tx.c b/drivers/net/wireless/mediatek/mt76/tx.c
+index f2094e6c3..a69cc2e10 100644
+--- a/drivers/net/wireless/mediatek/mt76/tx.c
++++ b/drivers/net/wireless/mediatek/mt76/tx.c
+@@ -5,6 +5,13 @@
+ 
+ #include "mt76.h"
+ 
++/* m7642: put data frames on the management (PSD) queue, the only one the firmware
++ * ever completes, to separate "this queue/endpoint pair" from "this kind of frame"
++ * as the reason the data URBs are never recycled. */
++static bool m7642_data_on_psd;
++module_param_named(data_on_psd, m7642_data_on_psd, bool, 0644);
++MODULE_PARM_DESC(data_on_psd, "m7642: send data frames on the PSD (mgmt) queue");
++
+ static int
+ mt76_txq_get_qid(struct ieee80211_txq *txq)
+ {
+@@ -511,6 +518,11 @@ mt76_txq_send_burst(struct mt76_phy *phy, struct mt76_queue *q,
+ 	struct ieee80211_txq *txq = mtxq_to_txq(mtxq);
+ 	enum mt76_txq_id qid = mt76_txq_get_qid(txq);
+ 	struct ieee80211_tx_info *info;
++
++	if (m7642_data_on_psd) {
++		q = dev->phy.q_tx[MT_TXQ_PSD];
++		qid = MT_TXQ_PSD;
++	}
+ 	struct sk_buff *skb;
+ 	int n_frames = 1;
+ 	bool stop = false;

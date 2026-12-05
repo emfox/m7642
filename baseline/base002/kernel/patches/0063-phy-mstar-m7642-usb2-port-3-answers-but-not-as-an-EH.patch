@@ -1,0 +1,73 @@
+From 2e797700f484bb843dbe527023412bcae42ce5cf Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 15:15:56 +0800
+Subject: [PATCH 063/195] phy: mstar m7642 usb2: port 3 answers, but not as an
+ EHCI at 0x1f222600
+
+Bisected with panic-handover milestones (validated first: ms=1..6 all return at +20 s,
+whereas a real hang returns at +121 s, so the channel distinguishes the two):
+
+  ms=1 entry                                  -> returns
+  ms=2 after the UTMI pokes (~60 writes)       -> returns
+  ms=3 after USBC UHC-reset release + XIU      -> returns
+  ms=4 immediately before the first UHC write  -> returns
+  ms=5 whole power-on sequence finished        -> returns
+  ms=6 sequence + BC disable done              -> returns
+
+So the vendor's power-on sequence runs to completion on the real port-3 windows
+(0x1f222900 / 0x1f222400 / 0x1f222600) - every earlier "touching 0x1f222xxx wedges"
+was the un-gated diagnostic sweep, now deleted.
+
+What the core sees after all that: caps=0x00000000, hcs=0, usbcmd=0x02000001,
+portsc=0, and ehci-platform fails cleanly with -110 (HCRESET timeout).  Sibling windows:
+utmi 0x1f222900 reads 0xfffffeff, usbc 0x1f222400 reads 0x05010028, bc 0x1f222000 reads
+0x00008002.  A page scan for the EHCI capability signature wedged the SoC at some offset
+(not yet localised), and reading the same offsets with readw() wedges while readl()
+returns 0 - so this window only tolerates 32-bit reads.
+
+Next: localise the wedging offsets inside 0x1f222000-0x1f223000 one at a time (each
+probe guarded by a milestone so a wedge is attributable), and check whether this port's
+EHCI register file is offset relative to 0x22600 or needs an extra enable we still owe it.
+---
+ drivers/phy/mstar/m7642-usb-seq.c        | 2 ++
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c | 7 +++++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/drivers/phy/mstar/m7642-usb-seq.c b/drivers/phy/mstar/m7642-usb-seq.c
+index bf74e0ad1..09b74140e 100644
+--- a/drivers/phy/mstar/m7642-usb-seq.c
++++ b/drivers/phy/mstar/m7642-usb-seq.c
+@@ -175,6 +175,7 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ #endif
+ 		writeb((u8)((readb((void *)(USBC_base+0x02*2)) & ~BIT1) | BIT0), (void *)(USBC_base+0x02*2)); // UHC select enable
+ 
++	MSTONE(4);	/* about to touch the EHCI window for the first time */
+ 	writeb(readb((void *)(UHC_base+0x40*2)) & (u8)(~BIT4), (void *)(UHC_base+0x40*2)); // 0: VBUS On.
+ 	udelay(1); // delay 1us
+ 
+@@ -426,6 +427,7 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 		writew(0x0078, (void *) (UTMI_base+0x10*2));
+ 		writew(0x0bfe, (void *) (UTMI_base+0x32*2));
+ 	}
++	MSTONE(5);	/* whole sequence finished */
+ }
+ 
+ /* configure so an HC device and id are always provided */
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+index 0e68a7142..6cecd6835 100644
+--- a/drivers/phy/mstar/phy-mstar-m7642-usb2.c
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -214,6 +214,13 @@ static int m7642_usb2_phy_init(struct phy *phy)
+ 		return 0;
+ 	m7642_phy_start(p);
+ 	m7642_bc_disable(p->utmi, p->bc);
++	MSTONE(6);	/* sequence + BC disable done, EHCI core has not run yet */
++	dev_info(&phy->dev, "after sequence (readl): uhc caps=%#010x hcs=%#010x usbcmd=%#010x portsc=%#010x\n",
++		 m7642_ehci_rd(p->uhc, 0x00), m7642_ehci_rd(p->uhc, 0x04),
++		 m7642_ehci_rd(p->uhc, 0x10), m7642_ehci_rd(p->uhc, 0x44));
++	dev_info(&phy->dev, "after sequence: utmi caps=%#010x  usbc caps=%#010x  bc caps=%#010x\n",
++		 m7642_ehci_rd(p->utmi, 0x00), m7642_ehci_rd(p->usbc, 0x00),
++		 p->bc ? m7642_ehci_rd(p->bc, 0x00) : 0);
+ 	dev_info(&phy->dev, "m7642 usb2 phy init: sequence done + BC off\n");
+ 	return 0;
+ }

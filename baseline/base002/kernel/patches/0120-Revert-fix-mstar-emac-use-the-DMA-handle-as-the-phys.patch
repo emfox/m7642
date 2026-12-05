@@ -1,0 +1,55 @@
+From 444653ab5124cfadd5498c2bbebb16c50131d7ed Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sun, 29 Nov 2026 13:18:39 +0800
+Subject: [PATCH 120/195] Revert "fix(mstar-emac): use the DMA handle as the
+ physical address (identity on this bus)"
+
+This reverts commit 9b817c4bfed38c427703c9463070b64d2d9c4f25.
+---
+ drivers/mmc/host/mstar-mci/eMMC_platform.c     |  8 --------
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 12 +++++-------
+ 2 files changed, 5 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_platform.c b/drivers/mmc/host/mstar-mci/eMMC_platform.c
+index 281117a79..bc98bea0a 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_platform.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_platform.c
+@@ -1739,14 +1739,6 @@ U32 eMMC_PlatformInit(void)
+      * (one run hung exactly that way).  EMMC_PLL+0x45 is left alone too.
+      */
+     pr_info("M7642 before: emmc_test=%#x\n", REG_FCIE_U16(reg_emmc_test));
+-    /*
+-     * Tried the vendor's exact 0x0035 here on 2026-11-29 and it broke the eMMC:
+-     * the next boot produced a 2307-line eMMC_FCIE_DumpDebugBus() trace and the
+-     * medium could not be written at all (net86).  The board evidently needs the
+-     * 1.8V bit set in place rather than the vendor's whole value, so keep the
+-     * bit-twiddle that has been booting reliably.
+-     */
+-    pr_info("M7642 before: emmc_test=%#x\n", REG_FCIE_U16(reg_emmc_test));
+     REG_FCIE_SETBIT(reg_emmc_test, BIT0);   /* 1.8V IO enable */
+     REG_FCIE_CLRBIT(reg_emmc_test, BIT6|BIT7);
+     pr_info("M7642 vendor static: emmc_test=%#x (was %#x)\n",
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 7157f4c06..e576c243f 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -3752,14 +3752,12 @@ static phys_addr_t MDev_EMAC_MemInit(struct net_device *dev)
+ 	    }
+ 	    alloRAM_VA_BASE = (phys_addr_t *)va;
+ 	    /*
+-	     * The handle is used as the CPU physical address: this device's parent bus
+-	     * has no dma-ranges, so dma_alloc_coherent() hands back an identity-mapped
+-	     * address (measured: handle 0x21100000 for memory at PA 0x21100000).
+-	     * The vendor arithmetic then subtracts MIU0_BUS_BASE where the MAC needs a
+-	     * bus address, which is exactly right -- adding the offset here as well
+-	     * programmed 0x41100100 and killed RX (rx_pkt stayed 0).
++	     * The vendor arithmetic is written in terms of *physical* addresses and
++	     * subtracts MIU0_BUS_BASE where the MAC needs a bus address, so convert the
++	     * handle back here instead of changing all of it.  dma-ranges on this bus
++	     * is a fixed +0x20000000, i.e. bus = PA - MIU0_BUS_BASE.
+ 	     */
+-	    alloRAM_PA_BASE = (phys_addr_t)handle;
++	    alloRAM_PA_BASE = (phys_addr_t)handle + MIU0_BUS_BASE;	/* CPU physical */
+ 	    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
+ 	    pr_info("mstar-emac: coherent region va=%#lx bus=%#lx (%u KiB)\n",
+ 		    (unsigned long)va, (unsigned long)handle,

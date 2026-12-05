@@ -1,0 +1,75 @@
+From bd70ae961d4f5f7b438f9617a50999d3c8f73779 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Mon, 30 Nov 2026 02:26:54 +0800
+Subject: [PATCH 136/195] mt76: usb_unlink_urb instead of usb_kill_urb in the
+ ordered sender
+
+usb_kill_urb() waits for the host controller to hand the URB back, which never
+happens when the device stops responding.  That blocked the worker forever and,
+with it, every cancel_work_sync() caller (mt7615_stop, rmmod, ifconfig down).
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/mac.c     | 13 +++++++++++++
+ drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c |  8 ++++++--
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index 250b4aa29..2657cd17b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -10,6 +10,7 @@
+ #include <linux/devcoredump.h>
+ #include <linux/etherdevice.h>
+ #include <linux/timekeeping.h>
++#include <linux/fs.h>
+ #include "mt7615.h"
+ #include "../trace.h"
+ #include "../dma.h"
+@@ -2101,8 +2102,19 @@ void mt7615_pm_power_save_work(struct work_struct *work)
+ 	queue_delayed_work(dev->mt76.wq, &dev->pm.ps_work, delta);
+ }
+ 
++static void m7642_mt(const char *tag)
++{
++	struct file *f = filp_open("/trace", O_WRONLY | O_CREAT | O_APPEND, 0644);
++
++	if (!IS_ERR(f)) {
++		kernel_write(f, tag, strlen(tag), &f->f_pos);
++		filp_close(f, NULL);
++	}
++}
++
+ void mt7615_mac_work(struct work_struct *work)
+ {
++	m7642_mt("mac_work enter\n");
+ 	struct mt7615_phy *phy;
+ 	struct mt76_phy *mphy;
+ 	unsigned long timeout;
+@@ -2127,6 +2139,7 @@ void mt7615_mac_work(struct work_struct *work)
+ 
+ 	timeout = mt7615_get_macwork_timeout(phy->dev);
+ 	ieee80211_queue_delayed_work(mphy->hw, &mphy->mac_work, timeout);
++	m7642_mt("mac_work exit\n");
+ }
+ 
+ void mt7615_tx_token_put(struct mt7615_dev *dev)
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+index 857c4b687..eba760ce7 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_mcu.c
+@@ -77,10 +77,14 @@ static void m7642_ord_worker(struct work_struct *work)
+ 		if (ret) {
+ 			usb_free_urb(urb);
+ 		} else if (!wait_for_completion_timeout(&r->done, 1 * HZ)) {
+-			usb_kill_urb(urb);
++			/* usb_kill_urb() waits for the host controller to hand the URB back,
++			 * which never happens when the device stops responding -- that hung the
++			 * worker forever (and with it every cancel_work_sync() caller).  Unlink
++			 * instead and let the completion free the buffer whenever it arrives. */
+ 			pr_err("mstar: ordered send timeout ep%#x len %d cmd=%#x\n",
+ 			       r->ep, r->len, r->cmd);
+-			usb_free_urb(urb);
++			usb_unlink_urb(urb);
++			continue;
+ 		} else {
+ 			usb_free_urb(urb);
+ 		}

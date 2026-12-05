@@ -1,0 +1,10 @@
+# 闸门取值（2026-12-04 20:0x 从 git 全新复现后核实）
+tramp_at: 0x68cc00
+image_size: 0xfb0000
+kimage_md5: NOT-A-GATE  # 同源码两次构建 md5 不同（时间戳/并行/O= 路径）
+init: 由 initramfs/init.c 编译（归档内无二进制）
+init_size: 943032
+init_md5_last_build: 658111d3d532  # 仅供参考，不是闸门
+cpio_entries: 42
+cpio_required_dirs: dev proc run sys tmp
+repro_verified: 2026-12-04 20:0x  全新目录 + git clone(base001) + 189 补丁 + 源码编 init → Debian 13.8, eth0 up

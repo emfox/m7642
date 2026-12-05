@@ -1,0 +1,114 @@
+From 23ffc381879bc1997f60b79ce7f5f946086ca7c7 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 19:48:29 +0800
+Subject: [PATCH 102/195] mt76: take the eeprom from the vendor dump when the
+ efuse read is invalid
+
+The efuse read through MT_EFUSE_CTRL returns data mt7615_check_eeprom() rejects
+(check_ret=-22), so everything downstream was working from a bogus eeprom.  Load
+mediatek/mt7663_eeprom.bin (the vendor dump taken off this TV, already in the
+initramfs) in that case; check_ret becomes 0 and the MAC comes from the file.
+
+Two measurements came with it:
+  * wifi29 (vendor eeprom + eeprom download): 'up' still fails with errno 110, so
+    the problem is not the data -- this firmware stops answering after receiving
+    the 1540-byte EFUSE_BUFFER_MODE message at all;
+  * wifi30 (vendor eeprom + download skipped): 'up' succeeds at 6.0 s and the
+    BSS_INFO_UPDATE / STA_REC_UPDATE pairs then succeed for ~14 s before one
+    0x8ed goes unanswered.  Best image so far.
+
+The eeprom download stays skipped (m7642_do_set_eeprom restores it).
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  2 +-
+ .../wireless/mediatek/mt76/mt7615/eeprom.c    | 51 +++++++++++++++++++
+ 2 files changed, 52 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index b27a75d55..9dc5599af 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_skip_set_pm m7642_do_set_eeprom m7642_xiu m7642_wdg=60 m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_skip_set_pm m7642_xiu m7642_wdg=60 m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c b/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
+index 5e91a6e6c..6e09137fc 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/eeprom.c
+@@ -5,6 +5,7 @@
+  *         Felix Fietkau <nbd@nbd.name>
+  */
+ 
++#include <linux/firmware.h>
+ #include <linux/of.h>
+ #include "mt7615.h"
+ #include "eeprom.h"
+@@ -330,6 +331,46 @@ static void mt7615_cal_free_data(struct mt7615_dev *dev)
+ 	}
+ }
+ 
++
++/*
++ * m7642: the efuse read through MT_EFUSE_CTRL on this board returns data that
++ * mt7615_check_eeprom() rejects (measured: check_ret=-22), so the eeprom we
++ * would hand to the firmware is not this chip's calibration -- and the firmware
++ * stops answering after receiving it.  Prefer the vendor's own dump, which was
++ * taken off this very TV and ships in the initramfs.
++ */
++static bool m7642_no_vendor_eeprom;
++
++static int __init m7642_no_vendor_eeprom_setup(char *str)
++{
++	m7642_no_vendor_eeprom = true;
++	return 1;
++}
++early_param("m7642_no_vendor_eeprom", m7642_no_vendor_eeprom_setup);
++
++static int m7642_eeprom_from_file(struct mt7615_dev *dev)
++{
++	const struct firmware *fw;
++	int ret;
++
++	if (m7642_no_vendor_eeprom)
++		return -ENOENT;
++
++	ret = request_firmware(&fw, "mediatek/mt7663_eeprom.bin", dev->mt76.dev);
++	if (ret)
++		return ret;
++
++	if (fw->size < MT7663_EEPROM_SIZE) {
++		release_firmware(fw);
++		return -EINVAL;
++	}
++
++	memcpy(dev->mt76.eeprom.data, fw->data, MT7663_EEPROM_SIZE);
++	release_firmware(fw);
++
++	return 0;
++}
++
+ int mt7615_eeprom_init(struct mt7615_dev *dev, u32 addr)
+ {
+ 	int ret;
+@@ -338,6 +379,16 @@ int mt7615_eeprom_init(struct mt7615_dev *dev, u32 addr)
+ 	if (ret < 0)
+ 		return ret;
+ 
++	/* Replace a bogus efuse read with the vendor dump before anything
++	 * downstream (calibration free-data, MAC, and the download to the
++	 * firmware) looks at it. */
++	if (is_mt7663(&dev->mt76) && mt7615_check_eeprom(&dev->mt76)) {
++		if (m7642_eeprom_from_file(dev) == 0)
++			pr_info("m7642: eeprom taken from the vendor file\n");
++		else
++			pr_info("m7642: no vendor eeprom file, keeping the efuse read\n");
++	}
++
+ 	ret = mt7615_check_eeprom(&dev->mt76);
+ 	if (ret && dev->mt76.otp.data) {
+ 		memcpy(dev->mt76.eeprom.data, dev->mt76.otp.data,

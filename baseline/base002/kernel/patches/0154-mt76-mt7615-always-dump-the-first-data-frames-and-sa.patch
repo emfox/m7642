@@ -1,0 +1,61 @@
+From 37fc56ed05573f3d6fc3b16b4725be805658df43 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Tue, 1 Dec 2026 21:51:11 +0800
+Subject: [PATCH 154/195] mt76: mt7615 -- always dump the first data frames,
+ and say when tx_prepare is entered
+
+The header/TXWI dump was gated on key != NULL, which hid exactly the case worth
+ruling out (mac80211 falling back to software crypto, so the frame leaves in
+plaintext and the AP drops it silently).  It now prints up to eight data frames
+regardless of the key, labels a missing key SW-NO-KEY, and prints once at entry
+with the frame control, the queue and the wcid.
+
+Measured on wifi240: fc=0x8841, a1 = the AP's BSSID, a2 = our MAC, a3 = the
+multicast DA, key=hw, TXWI DW1 = 0x01cd0005.  Both 'software crypto' and
+'malformed header' are dead.
+---
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  | 21 +++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 1598bedf9..147d5159f 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -211,6 +211,18 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 		spin_unlock_bh(&dev->mt76.lock);
+ 	}
+ 
++	/* Does a data frame get here at all?  The header dump below never fired,
++	 * which could mean either "not queued" or "condition wrong", so say it
++	 * plainly at entry: skb->data is still the 802.11 header here. */
++	if (skb->len >= 24 && (skb->data[0] & 0x0c) == 0x08) {
++		static unsigned int n;
++
++		if (n++ < 5)
++			pr_info("mstar: txprep ENTER len=%u fc=%02x%02x key=%s qid=%d wcid=%d\n",
++				skb->len, skb->data[0], skb->data[1],
++				key ? "hw" : "none", qid, wcid ? wcid->idx : -1);
++	}
++
+ 	pktid = mt76_tx_status_skb_add(&dev->mt76, wcid, skb);
+ 	mt7663_usb_sdio_write_txwi(dev, wcid, qid, sta, key, pktid, skb);
+ 
+@@ -229,11 +241,16 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 		unsigned int hl = skb->len > MT_USB_TXD_SIZE ?
+ 				  skb->len - MT_USB_TXD_SIZE : 0;
+ 
+-		if (nd < 6 && key && hl >= 24 && (h[0] & 0x0c) == 0x08) {
++		/* Print EVERY data frame (not only the ones with a hw key): if
++		 * mac80211 fell back to software crypto, `key` is NULL and the frame
++		 * leaves in plaintext -- which the AP drops silently, with no ACK and
++		 * nothing on the bridge.  That possibility was invisible while the
++		 * condition required `key`. */
++		if (nd < 8 && hl >= 24 && (h[0] & 0x0c) == 0x08) {
+ 			nd++;
+ 			pr_info("mstar: txwi[%u] %*phN\n", nd, (int)MT_USB_TXD_SIZE, p);
+ 			pr_info("mstar: hdr[%u] len=%u key=%s fc=%02x%02x a1=%pM a2=%pM a3=%pM hdr=%*phN\n",
+-				nd, hl, key ? "hw" : "sw", h[0], h[1],
++				nd, hl, key ? "hw" : "SW-NO-KEY", h[0], h[1],
+ 				h + 4, h + 10, h + 16, 26, h);
+ 		}
+ 	}

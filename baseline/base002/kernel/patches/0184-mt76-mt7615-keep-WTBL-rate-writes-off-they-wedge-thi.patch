@@ -1,0 +1,28 @@
+From 9305f534981d2b8e92848dc78360a7b3788cf613 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Thu, 3 Dec 2026 19:07:07 +0800
+Subject: [PATCH 184/195] mt76: mt7615 -- keep WTBL rate writes off (they wedge
+ this firmware even with the poll skipped)
+
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 22d4def15..17c59e0f3 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -78,9 +78,10 @@ mt7663_usb_sdio_write_txwi(struct mt7615_dev *dev, struct mt76_wcid *wcid,
+ 	skb_push(skb, MT_USB_TXD_SIZE);
+ }
+ 
+-/* Default on: with these writes enabled the TX path stalls (frames submitted to the
+- * endpoint stop completing), while with them off the same test completed 3 of 3.
+- * The MCU builds the table from the 0x13 station record anyway. */
++/* Default on: measured again after the DMASHDL fix and with the busy poll skipped, these
++ * writes still wedge the box during association.  Cost: the firmware transmits at MCS 0
++ * (6.5 Mbps) because the table has no rate -- that is a throughput limitation, not a
++ * connectivity one.  Keep the data path working. */
+ static bool m7642_no_wtbl_rates = true;
+ 
+ /* use the vendor's DMASHDL values (see mt7663u_dma_sched_init) */

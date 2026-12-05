@@ -1,0 +1,152 @@
+From 690cafe5bc87a6a897e1e804f513a15f65184ace Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 13:26:41 +0800
+Subject: [PATCH 059/195] phy: mstar m7642 usb2: map every candidate UHC window
+ and force port power
+
+Two EHCI controllers now start in mainline and the vendor PHY sequence completes on
+both (CA done, polls=0), but no device enumerates and PORTSC reads 0 everywhere:
+
+  uhc 0x1f204800: cap=01000010 hcs=00000001 hcc=00000006 usbcmd=00080b00 portsc=0
+  uhc 0x1f201a00: same
+  uhc 0x1f6e2800: same
+  uhc 0x1f202600: cap=04210275  <- not an EHCI at all
+  uhc 0x1f227200 / 0x1f244c00 / 0x1f213900: all zero
+
+So only three EHCI register files exist, each one port, each reporting no connect -
+and the vendor kernel's own PORTSC at 0x1f6e2800 reads 0 too even while its WiFi
+works, which means the port status register mainline reads is not where this SoC
+reports connect state. Forcing PORT_POWER (bit 12) does not stick (reads back 0),
+consistent with HCSPARAMS.PPC=0 and with the port block needing the vendor XIU/MIU
+path rather than the plain EHCI layout.
+
+Also found: our node numbering is swapped relative to the vendor (our ehci1/SPI 7 is
+the vendor's Mstar-ehci-2 at 0x1f201a00, our ehci2/SPI 33 is its ehci-1 at
+0x1f204800), and in the all-three run ehci2 at 0x1f201a00 never probed at all while
+usb_phy2 at 0x1f207400 never ran its sequence - that pair is the next suspect for
+the MT7663.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      | 16 +++--
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c      | 71 ++++++++++++++++++-
+ 2 files changed, 79 insertions(+), 8 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 53a23ab36..61149934b 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -163,10 +163,12 @@ emac: ethernet@1f204000 {
+  * ehci3 (generic-ehci + split-registers).  They were left disabled until the
+  * PHY power-on sequence existed; phy-mstar-m7642-usb2 provides it now.
+  */
+-&usb_phy4 {
+-	status = "okay";
+-};
+-
+-&ehci3 {
+-	status = "okay";
+-};
++/* Enable every USB2 host we can find, each with its own PHY, so that the one
++ * the MT7663 is wired to identifies itself in dmesg instead of being guessed. */
++&usb_phy1 { status = "okay"; };
++&usb_phy2 { status = "okay"; };
++&usb_phy4 { status = "okay"; };
++
++&ehci1 { status = "okay"; };
++&ehci2 { status = "okay"; };
++&ehci3 { status = "okay"; };
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+index e64a84093..e6ba7a5bd 100644
+--- a/drivers/phy/mstar/phy-mstar-m7642-usb2.c
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -68,6 +68,48 @@ static bool m7642_run_at_probe = false;
+ module_param_named(skip_seq, m7642_skip_seq, bool, 0644);
+ module_param_named(run_at_probe, m7642_run_at_probe, bool, 0644);
+ 
++/* EHCI registers live as 16-bit halves: register N at byte 2N and 2N+4 (the
++ * split-registers convention ehci.h implements on the host side). */
++static u32 m7642_ehci_rd(void __iomem *b, unsigned int reg)
++{
++	u32 lo = readl(b + reg * 2);
++	u32 hi = readl(b + reg * 2 + 4);
++	return (lo & 0xffff) | ((hi & 0xffff) << 16);
++}
++
++static void m7642_ehci_wr(void __iomem *b, unsigned int reg, u32 v)
++{
++	writel(v & 0xffff, b + reg * 2);
++	writel(v >> 16, b + reg * 2 + 4);
++}
++
++/* Port 3 has no per-port power control (HCSPARAMS.PPC=0), so mainline assumes
++ * the port is always powered and never writes PORT_POWER.  If the hardware
++ * actually gates VBUS on that bit, no device will ever appear.  Read the
++ * controller state, force PP, and report - this is the cheapest way to tell
++ * "wrong controller" from "port never powered". */
++static void m7642_ehci_port_probe(struct device *dev, void __iomem *uhc)
++{
++	u32 cap = m7642_ehci_rd(uhc, 0x00);	/* CAPLENGTH | HCIVERSION */
++	u32 hcs = m7642_ehci_rd(uhc, 0x04);	/* HCSPARAMS */
++	u32 portsc;
++
++	if ((cap & 0xff) != 0x10) {
++		dev_warn(dev, "uhc %p: not an EHCI register file (cap=%#010x)\n", uhc, cap);
++		return;
++	}
++	portsc = m7642_ehci_rd(uhc, 0x44);
++	dev_info(dev, "ehci caps=%#010x hcs=%#010x portsc=%#010x (ccs=%d pp=%d)\n",
++		 cap, hcs, portsc, portsc & 1, !!(portsc & BIT(12)));
++	if (!(portsc & BIT(12))) {
++		m7642_ehci_wr(uhc, 0x44, portsc | BIT(12));
++		mdelay(100);
++		portsc = m7642_ehci_rd(uhc, 0x44);
++		dev_info(dev, "after forcing PP: portsc=%#010x (ccs=%d pp=%d)\n",
++			 portsc, portsc & 1, !!(portsc & BIT(12)));
++	}
++}
++
+ static void m7642_phy_start(struct m7642_usb2_phy *p)
+ {
+ 	struct m7642_phy_ctx ctx;
+@@ -88,7 +130,8 @@ static int m7642_usb2_phy_init(struct phy *phy)
+ 	if (m7642_skip_seq)
+ 		return 0;
+ 	m7642_phy_start(p);
+-	dev_info(&phy->dev, "m7642 usb2 phy init: sequence done\n");
++	dev_info(&phy->dev, "m7642 usb2 phy init: sequence done, portsc=%#010x\n",
++		 m7642_ehci_rd(p->uhc, 0x44));
+ 	return 0;
+ }
+ 
+@@ -141,6 +184,32 @@ static int m7642_usb2_phy_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, p);
+ 
++	/* One-shot map of every candidate UHC window, in *our* kernel's state.
++	 * The vendor kernel's own /proc/interrupts says the WiFi (0e8d:7663) sits on
++	 * Mstar-ehci-3 / IRQ 68, but its PORTSC reads 0 at 0x1f6e2800, so the real
++	 * register file is still unidentified.  Print caps/hcs/portsc for each. */
++	{
++		static const unsigned long cand[] = {
++			0x1f204800, 0x1f201a00, 0x1f202600, 0x1f227200,
++			0x1f244c00, 0x1f6e2800, 0x1f213900,
++		};
++		int i;
++
++		for (i = 0; i < ARRAY_SIZE(cand); i++) {
++			void __iomem *w = devm_ioremap(dev, cand[i], 0x200);
++
++			if (!w) {
++				dev_info(dev, "uhc %#lx: ioremap failed\n", cand[i]);
++				continue;
++			}
++			dev_info(dev, "uhc %#lx: cap=%#010x hcs=%#010x hcc=%#010x usbcmd=%#010x portsc=%#010x\n",
++				 cand[i], m7642_ehci_rd(w, 0x00), m7642_ehci_rd(w, 0x04),
++				 m7642_ehci_rd(w, 0x08), m7642_ehci_rd(w, 0x10),
++				 m7642_ehci_rd(w, 0x44));
++		}
++	}
++
++
+ 	dev_info(dev, "m7642 usb2 phy ready: utmi=%p usbc=%p uhc=%p skip_seq=%d run_at_probe=%d\n",
+ 		 p->utmi, p->usbc, p->uhc, m7642_skip_seq, m7642_run_at_probe);
+ 

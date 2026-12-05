@@ -1,0 +1,89 @@
+From e5ec5f1aab1c7252eb14f04a4cad5c9438d7ed23 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sun, 29 Nov 2026 13:42:39 +0800
+Subject: [PATCH 125/195] Revert "net: mstar: give the MAC a dma-ranges bus and
+ use coherent memory"
+
+This reverts commit 7734791880618fdd6c43ab6441a557453143906d.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      | 15 -----------
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 26 +++++--------------
+ 2 files changed, 6 insertions(+), 35 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index eec84aa2d..750dc04cf 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -192,20 +192,6 @@ usb_dma_pool: m7642-usb-dma@23400000 {
+ 	 * mstar_pm_base mapping), so only the IRQ needs to be described here.
+ 	 * SPI 9 = emac, SPI 105 = emac management (from the factory DTB).
+ 	 */
+-	/*
+-	 * The MAC has no view of the CPU physical address space: it addresses memory
+-	 * as "physical - 0x20000000", which is exactly the vendor's MIU0_BUS_BASE.
+-	 * Describing that as dma-ranges means dma_alloc_coherent() and dma_map_single()
+-	 * hand back the addresses the MAC actually needs, instead of the driver
+-	 * subtracting the offset by hand everywhere.
+-	 */
+-	emac_dma_window: emac-dma-window {
+-		compatible = "simple-bus";
+-		#address-cells = <2>;
+-		#size-cells = <2>;
+-		ranges;
+-		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
+-
+ 	emac: ethernet@1f204000 {
+ 		compatible = "mstar-emac";
+ 		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+@@ -216,7 +202,6 @@ emac: ethernet@1f204000 {
+ 		local-mac-address = [2c e0 32 54 eb a8];
+ 		status = "okay";
+ 	};
+-	};
+ 
+ };
+ 
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 3adf5d1fd..a013dc77b 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -3735,33 +3735,19 @@ static phys_addr_t MDev_EMAC_MemInit(struct net_device *dev)
+      * at the few places that matter (TX bounce-buffer clean, RX descriptor
+      * invalidate/clean).
+      */
+-    /*
+-     * Descriptor ring + TX bounce buffer, allocated through the DMA API.
+-     *
+-     * The DT describes the MAC's bus with dma-ranges = <0x20000000 ...>, i.e. the
+-     * vendor's MIU0_BUS_BASE, so dma_alloc_coherent() returns a *bus* address and
+-     * the region is uncached.  Converting the handle back into the physical space
+-     * the vendor arithmetic works in keeps every existing "bus = VA -
+-     * RAM_VA_PA_OFFSET" and "- MIU0_BUS_BASE" expression valid.
+-     */
+     {
+-	    struct device *dma_dev = m7642_emac_dmadev ? m7642_emac_dmadev : &dev->dev;
+-	    dma_addr_t handle = 0;
+-	    void *va;
++	    unsigned long va = __get_free_pages(GFP_KERNEL | GFP_DMA32,
++						get_order(M7642_EMAC_ALLORAM_SIZE));
+ 
+-	    dma_set_mask_and_coherent(dma_dev, DMA_BIT_MASK(32));
+-	    va = dma_alloc_coherent(dma_dev, M7642_EMAC_ALLORAM_SIZE, &handle,
+-				    GFP_KERNEL);
+ 	    if (!va) {
+-		    pr_err("mstar-emac: no coherent memory for the descriptor region\n");
++		    pr_err("mstar-emac: no memory for the descriptor region\n");
+ 		    return -ENOMEM;
+ 	    }
+ 	    alloRAM_VA_BASE = (phys_addr_t *)va;
+-	    alloRAM_PA_BASE = (phys_addr_t)handle + MIU0_BUS_BASE;	/* bus -> PA */
++	    alloRAM_PA_BASE = virt_to_phys((void *)va);
+ 	    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
+-	    pr_info("mstar-emac: coherent region bus=%#lx pa=%#lx va=%#lx\n",
+-		    (unsigned long)handle, (unsigned long)alloRAM_PA_BASE,
+-		    (unsigned long)va);
++	    pr_info("mstar-emac: descriptor region pa=%#lx va=%#lx (linear map)\n",
++		    (unsigned long)alloRAM_PA_BASE, (unsigned long)alloRAM_VA_BASE);
+     }
+     }
+ 
