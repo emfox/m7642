@@ -74,6 +74,7 @@ int main(int argc, char **argv)
 	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0, commit_only = 0, init = 0;
 	int trigger = 0;
 	unsigned int tcon_off = 0, tcon_val = 0;
+	int ckg_sel = -1;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -94,6 +95,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--commit-only")) commit_only = 1;
 		else if (!strcmp(argv[i], "--init")) init = 1;
 		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
+		else if (!strcmp(argv[i], "--gopclk") && i + 1 < argc) ckg_sel = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--tcon") && i + 2 < argc) {
 			tcon_off = strtoul(argv[++i], NULL, 0);
 			tcon_val = strtoul(argv[++i], NULL, 0);
@@ -140,6 +142,27 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (ckg_sel >= 0) {
+		/*
+		 * GOP clock source: CKG block register 0x41 (GOP_GOP2CLK),
+		 * CKG_GOPG2_MASK = bits 4:2, where 0 = ODCLK, 1 = IDCLK2, 2 = IDCLK1
+		 * (mhal_gflip_reg.h).  The board reads 0, i.e. ODCLK, so this tries
+		 * the two input clocks.
+		 */
+		void *cmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x1f201000UL);
+		volatile uint32_t *r;
+		unsigned int old;
+		if (cmap == MAP_FAILED) { perror("mmap ckg"); return 1; }
+		r = (volatile uint32_t *)((char *)cmap + 0x704);
+		old = *r;
+		printf("GOP2CLK: %#x -> ", old);
+		fflush(stdout);
+		*r = (old & ~0x1Cu) | ((unsigned int)ckg_sel << 2);
+		usleep(2000);
+		printf("%#x\n", *r);
+		return 0;
+	}
+
 	if (tcon_off) {
 		/*
 		 * Candidate only: writes are confined to the three groups of value-1
