@@ -44,3 +44,43 @@
    查清（base003 里**都是关的**，也就是说厂方的 M7322 PLL/chiptop 值在跑 —— 这也可能只是"能跑但慢"）；
 3. 上机验证：写 16 MB 计时（`conv=fsync`），目标 < 2 s（≈ 厂方的 37 MB/s 量级）。
    判据就一条：**同一操作从 100 s 掉到个位数秒**。
+
+## 5. 根因（2026-12-05 20:2x 定位）：**是我们自己 bring-up 时留的四个开关**
+
+`drivers/mmc/host/mstar-mci/eMMC_linux.h`，`#if defined(CONFIG_ARM64)` 那一段（原文注释写着
+"speed modes are off for the first bring-up … 只要能认卡、能读分区表就够了"）：
+
+```c
+#define ENABLE_FCIE_ADMA                0   /* ADMA 关：2026-12-01 开它写过一次 32 MiB 直接把板子写死 */
+#define ENABLE_eMMC_ATOP                0   /* DDR52 关 */
+#define ENABLE_eMMC_HS200               0
+#define ENABLE_eMMC_HS400               0
+#define ENBBLE_eMMC_HS400_5_1           0
+```
+
+外加：
+
+```c
+#define ENABLE_eMMC_INTERRUPT_MODE      0   /* 不用中断，靠轮询 */
+#define ENABLE_FCIE_HW_BUSY_CHECK       1   /* 轮询 DAT0 等 busy */
+```
+
+⟹ 跑的是 **default + legacy high speed（≈25 MHz）、无 DMA、轮询等 busy** 的 bring-up 配置。
+这也解释了为什么"读 8.9 MB/s、写 150 kB/s"这么不对称：写要等擦除/编程 busy，最长的那一段
+全靠 CPU 轮询，而板子上还有别的东西在抢 CPU（见 §6）。
+
+## 6. 第二个加重因素：板子当时 **load average = 16**
+
+2026-12-05 20:5x 实测：`/proc/loadavg` = `16.00 15.99 14.69`，`top` 都跑不出来
+（ssh 能连上、命令不返回）。轮询式驱动在这种负载下延迟被放大几十倍
+⟹ 慢的读数有一部分是**当时那台机器自己没空**，不全是总线速率。
+
+谁在烧 CPU：`mt76` 的固件下载/`mcu` 重试循环（dmesg 里成片的 `mcu cmd 0xee` 超时）。
+
+## 7. 已经做的改动（未验证，等一次干净的上机）
+
+`ENABLE_eMMC_ATOP` 0 → 1（只翻这一个开关），走 recovery 路上机验证。
+判据：**16 MiB `conv=fsync` 写从 ~100 s 掉到个位数秒**。
+
+如果 DDR52 有效，下一步再按同样方式单独试 **HS200**（更快），ADMA 最后再说
+（它当年的失败是 32 MiB 单请求，跟 max_segs=1 的 overrun 有关，不是 DDR52 的前提）。
