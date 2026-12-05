@@ -1,0 +1,170 @@
+# 写屏的确切方法：GOP 窗口（寄存器级，2026-12-06）
+
+> 这份文档回答一个此前一直没答上的问题：**往哪写、写什么寄存器，屏幕才会变**。
+> 结论不是猜的，而是从**厂方源码的寄存器表** + **Android 运行态 dump（显示正常）** 对齐出来的。
+
+## 1. GOP 寄存器基址（终于确定）
+
+厂方源码 `hal/m7322/gflip/mhal_gflip_reg.h`：
+
+```c
+#define RIU_MAP          (mstar_pm_base + 0x200000)   /* 物理 0x1F200000 */
+#define RIU              ((unsigned short volatile *) RIU_MAP)
+#define REG_GOP_BASE     (0x20200)
+#define GOP_DIR_REG(addr, regbase)  RIU[(addr<<1) + regbase]
+#define GOP_REG(addr, bk)           GOP_DIR_REG(addr, REG_GOP_BASE + (bk<<8))
+```
+
+展开成物理地址：
+
+```
+GOP_REG(off, bank) = 0x1F200000 + 2*(2*off + 0x20200 + 256*bank)
+                   = 0x1F240400 + bank*0x200 + off*4
+```
+
+⟹ **我们一直读的 `0x1f240000` 块就是 GOP**（`+0x400` 起是 bank0 的寄存器），
+这解释了为什么在 mboot 的字面量里搜不到它 —— 它是 `RIU_BASE + 0x20200` 算出来的。
+（顺带纠正：`0x1f204000` 是 **EMAC**，不是显示，见 `notes/emmc-speed.md`。）
+
+## 2. 每个窗口（GWIN）的寄存器（`mhal_graphic_reg.h`，stride = `0x20`）
+
+| off | 名称 | 含义 |
+|---|---|---|
+| `0x00 + 0x20*w` | `GWIN_CTRL0` | bit0 = **ENABLE**；bit1..3 = **DST** 平面选择 |
+| `0x01` / `0x02` | `DRAM_RBLK_L` / `_H` | **扫描地址低 16 / 高 16 位** |
+| `0x04` / `0x05` | `HSTR` / `HEND` | 水平起点 / 终点（像素）|
+| `0x06` / `0x08` | `VSTR` / `VEND` | 垂直起点 / 终点（行）|
+| `0x09` | `DRAM_RBLK_HSIZE` | 行跨距（像素）|
+| `0x10` / `0x11` | `DRAM_RBLK_SIZE_L/H` | 缓冲大小（字节，低/高 16 位）|
+| `0x0A` | `ALPHA01` | 透明度 |
+| `0x14` / `0x15` | `HVSTOP_L/H` | 窗口底部停止位置 |
+
+全局（bank0，不在窗口 stride 里）：
+
+| off | 名称 |
+|---|---|
+| `0x30` / `0x31` | `STRCH_HSZ` / `STRCH_VSZ` |
+| `0x32` / `0x34` | `HSTR` / `VSTR`（全局）|
+| `0x35` / `0x36` | `HSTRCH` / `VSTRCH` |
+
+## 3. 三种状态对照（同一套寄存器，三种结果）
+
+| 寄存器 | **Android（显示正常）** | **我们的 recovery 路**（半 logo 旧帧）| **我们的 boot 路**（完整 logo）|
+|---|---|---|---|
+| GWIN4 ctrl | `0x4051`（**enable**）| `0x0091`（**enable**）| 0（**未配置**）|
+| GWIN4 addr | **`0x30244040` 一类（`0x30244000`）** | **`0x24E00000`** = `MI_BOOTLOGO_BUF_ADR` | 0 |
+| GWIN4 H | 0 .. **1920** | – | – |
+| GWIN4 V | 0 .. **1080** | – | – |
+| GWIN4 pitch | **1920** | – | – |
+| GWIN4 size | **`0x007E9000`** = 1920×1080×4 | – | – |
+| 全局 STRCH | `0x3c0` / `0x438` / HSTRCH `0x800` | – | `0x168`/`0x240`/`0x1000` |
+
+⟹ **`GWIN4` 就是主显示平面**。Android 把整块 1080p 显存（`0x30244000`）挂在这个窗口上；
+我们的 recovery 路上，mboot 把 **logo 缓冲 `0x24E00000`** 挂上去了 —— 所以那里显示的是 logo。
+
+## 4. 这就解释了此前全部失败
+
+| 之前的实验 | 为什么无效 |
+|---|---|
+| 往 `0x2d100000` 填白（simplefb 的地址）| 没有任何窗口指向它 ✗ |
+| boot 路把 simplefb 指到 `0x24e00000` | boot 路上 **GWIN4 未配置**（地址是 0）✗ |
+| 认为"面板是冻结帧" | 其实 GWIN4 **在 recovery 路上是开着的**，指的就是 logo 缓冲 |
+
+## 5. 写屏的两条确切路径
+
+### A. 最简单的验证（不需要写任何驱动）
+
+把 `simple-framebuffer` 指到 **`0x24E00000`**，并且**走 recovery 路**启动
+（那条路上 GWIN4 已经开在这个地址上）：
+
+```dts
+reserved-memory {
+    bootlogo: bootlogo@24e00000 { reg = <0x0 0x24e00000 0x0 0x1000000>; no-map; };
+};
+chosen {
+    framebuffer@24e00000 {
+        compatible = "simple-framebuffer";
+        memory-region = <&bootlogo>;
+        width = <1920>; height = <1080>; stride = <7680>;
+        format = "a8r8g8b8";
+    };
+};
+```
+
+fbcon 的文字应当**直接出现在屏幕上**（这正是之前在 boot 路上试过、却因为 GWIN4 未配置而失败的那件事）。
+
+### B. 正规驱动（最终形态）
+
+按第 2 节的表，把 `GWIN4` 指到内核自己的 framebuffer，并抄 Android 已验证的那组值：
+
+```
+ctrl   = 0x4051            /* enable + DST 平面 + 格式位，取自 Android 运行态 */
+RBLK_L = fb_pa & 0xffff
+RBLK_H = (fb_pa >> 16) & 0xffff
+HSTR/HEND = 0 / 1920
+VSTR/VEND = 0 / 1080
+HSIZE  = 1920              /* pitch，像素 */
+SIZE_L/H = 0x7E9000 拆低/高 16 位
+```
+
+之后每次"上屏"只需改 `RBLK_L/H`（双缓冲时交替两个地址）。
+
+## 6. 下一步（按成本排）
+
+1. **验证 A**（一次 recovery 路上机）：改 DTS + 上电，屏幕应出现 fbcon 文字。
+   这是唯一还差的"眼见为实"环节。
+2. 若 A 成立，把"窗口配置"做成正式驱动（DRM 或 fbdev，DT 描述 GOP 基址/窗口号），
+   不再依赖 mboot 留下的状态。
+3. 若 A 不成立（文字仍不出现），则说明**面板/TCON 没在刷新**，需要面板初始化
+   —— 那时再走 `notes/display-init.md` §11.5 的三条路。
+
+## 7. 2026-12-06 实测：把 fbcon 写进"正在被扫的那块"，并发现**窗口是 16 位/像素**
+
+按 §5 的 A 路径改 DTS（`framebuffer@24e00000`，先 32bpp 再 16bpp），走 recovery 路上机：
+
+### 7.1 GOP 窗口现场（decode 自 `/tmp/mmio-dump 0x1f240400 0x400`）
+
+```
+GWIN4: ctrl=0x0091 (ENABLE)  addr=0x24E00000
+       H 0..1920  V 0..1080  pitch=1920  size=0x3F4800
+```
+
+`size = 0x3F4800 = 4,147,200 = 1920 × 1080 × **2**` ⟹ **这个窗口按 2 字节/像素扫**。
+Android 的运行态是 `size=0x007E9000 = ×4`（32bpp），两者不同。
+
+⚡ **这解释了历史上所有"颜色不对/只有低 16 位/判读反向"的现象**：不是面板取低 16 位，
+而是**窗口按 16bpp 在扫，我们却按 32bpp 写**。当年的结论方向是对的，机理是错的。
+
+### 7.2 对齐之后：fbcon 的字确实进了被扫的缓冲
+
+DTS 改成与窗口一致的 `format = "r5g6b5"`、`stride = <3840>` 之后：
+
+```
+$ cat /sys/class/graphics/fb0/{virtual_size,stride,bits_per_pixel}
+1920,1080   3840   16
+$ 读 0x24e00000 前 1 MiB 的像素分布
+  0x0000  95.73%    0xad55  4.27%      ← 0xAD55 = RGB565 浅灰，即 fbcon 的字
+```
+
+⟹ **"用户看见的那块"里现在装的就是我们的控制台文字**（格式、步长、地址三者一致）。
+
+### 7.3 但引擎是静止的：两次 dump 相隔 0.5 s **逐字节相同**
+
+GOP 寄存器（0x1f240400 起 4 KB）没有帧计数/VSYNC 在走 ⟹ **扫描引擎没在推进**，
+面板显示的是最后一帧（这与"半 logo 停住"一致）。
+
+⟹ 还差两件事，都在引擎/输出侧：
+
+1. **提交/翻转**：厂方用 `REG_GOP_BANK_SEL(0x7f)` 的 `GOP_FWR`(bit9) 打一拍来让新的窗口配置生效
+   （`mhal_gflip.c:620-623` 就是 `|= GOP_FWR; &= ~GOP_FWR;`）；
+2. **TCON/输出使能**：这棵厂方树里没有 TCON 驱动（`drv/`、`hal/` 都没有），
+   说明面板时序/输出一直是 bootloader 的职责 —— 这也解释了 boot 路（mboot 画 logo）与
+   recovery 路（静止帧）的差别。
+
+### 7.4 下一步（不需要屏幕也能做）
+
+* **B1**：在驱动里加一个"设置 GWIN4 → 打 `GOP_FWR` 一拍"的最小路径，
+  改完立刻读回 `REG_GOP_BANK_SEL` 的 `GOP1G_WR_ACK`/`GOP2G_WR_ACK`（厂方就是等这个 ack），
+  **用 ack 位当判据**，不依赖眼睛；
+* **B2**：若 ack 正常但屏幕仍不亮，则问题必然在 TCON/面板输出侧 —— 那时再走面板初始化
+  （`notes/display-init.md` §11.5）。
