@@ -1961,3 +1961,45 @@ CONFIG_MSTAR_EMAC=n                   /* 厂方驱动不参与，避免争抢 */
 1. **ramoops 取证** ✓ —— 看锁死瞬间内核在做什么 ✓
 2. **串口** ✓ —— 最直接 ✓
 3. **逐条对照厂方 `MDev_EMAC_HW_Reg_init` + `MDev_EMAC_MemInit` 的**每一条写**** ✓（不是"调用函数"，而是**逐条记录值并比对** ✓）
+
+## 2026-12-05 08:4x：第 13 项（`CFG4`）也无效 —— 厂方 7 条初始化写**全部试过**
+
+### 发现
+
+厂方 `MDev_EMAC_HW_Reg_init()` 只写 **7 个寄存器** ✓：
+`CTL`、`CFG`、`CFG2`(0x100)、`CFG3`(0x104)、`CFG4`(0x144)、`CFG5`、以及 `MemInit` 里的 `Write_Protect`
+
+**`HW_TX_CHECKSUM_IPV6` 在 `mhal_emac_v3.h:74` **已定义** ✓** ⟹ **`CFG4` 是真实写** ✓
+`TX_V6_CHECKSUM_ENABLE = 0xC` ✓
+**`CONFIG_MSTAR_JUMBO_PACKET` 未定义** ✗ ⟹ `CFG5` 不写 ✓
+
+### 结果：仍然锁死 ✗
+
+```c
+m7642_writel(bp3, 0x144, cfg4 | 0x0000000CUL);   /* CFG4 |= TX_V6_CHECKSUM_ENABLE */
+```
+boot 时绑定 → `ping` 0/3 + 3 errors、`ssh` `No route to host` ✗
+
+### 结论
+
+**厂方 7 条初始化写**全部**都已试过** ✗：
+- `CTL` ✓（`at91ether_init` 里有，但 GEM 路径的 `macb_init_dflt` 也写 NCR）
+- `CFG` ✓（`NCFGR = CLK_DIV32|BIG` 试过）
+- `CFG2` ✓（`EMAC_POWER_UP` 试过）
+- `CFG3` ✓（`SOFTWARE_DESCRIPTOR_ENABLE` 试过）
+- **`CFG4` ✓（本轮，`0xC`）**
+- `CFG5` —— 厂方不写 ✓
+- `Write_Protect` ✓（DMA 窗口试过）
+
+**⟹ 所以问题**不在"漏了某条寄存器写"** ✗ ⟹ **⟹ 是**时序/顺序**或**我们写的值不对** ✓
+
+### 新的方向
+
+**⟹ 逐条比对**精确值** ✓ —— 不是"写过没有"，而是"写的值是否完全相同" ✓
+特别可疑：
+1. **`word_ETH_CFG = 0x00000800 | SPD | FD | ...`** ✓ —— 我们的 `NCFGR = CLK_DIV32|BIG` **是否等于 `0x800`** ✗
+2. **`word_ETH_CTL |= 0x80`（WES）** ✓ —— 我们从没写过 `NCR` 的 bit 7 ✓
+3. **顺序**：厂方是 `Power_On_Clk → CFG2 → ScanPhyAddr → CFG3 → update_mac_address → CFG → CTL → CFG4 → HW_init` ✓
+   我们的顺序完全不同 ✗
+
+**⟹ 最可疑的是第 2 条：`NCR` bit 7（WES = Write Enable Statistics）** ✓ —— 从没写过 ✓

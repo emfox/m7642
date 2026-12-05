@@ -82,7 +82,18 @@ RIU replay（RX 描述符格式 + MII 模式）、厂方 `MHal_EMAC_Power_On_Clk
 
 ## 八、下一步（按优先级）
 
-### 1. **`CFG4` / `CFG5` —— 唯一没试过的厂方初始化写** ★
+### 0. ~~`CFG4` / `CFG5`~~ —— **已试，无效** ✗（2026-12-05 08:4x）
+
+`HW_TX_CHECKSUM_IPV6` **已定义** ✓ ⟹ 厂方确实写 `CFG4`（XIU16 `0x144`）✓
+`TX_V6_CHECKSUM_ENABLE = 0xC` ✓
+已加进端口 init：`m7642_writel(bp3, 0x144, cfg4 | 0xC)` ✓
+**⟹ boot 时绑定仍然锁死** ✗（`ping` 0/3 + 3 errors、`ssh` `No route to host`）
+
+`CONFIG_MSTAR_JUMBO_PACKET` 未定义 ✗ ⟹ `CFG5` 厂方也不写 ✓
+
+**⟹ 所以厂方 7 条初始化写**全部**都已试过** ✗ ⟹ **问题不在"漏了某条寄存器写"** ✓
+
+### 1. ~~`CFG4` / `CFG5`~~（已完成，见上）
 
 厂方 `MDev_EMAC_HW_Reg_init()` 只写 7 个寄存器 ✓，我试过其中 5 个 ✓，**剩下两个没试** ✗：
 
