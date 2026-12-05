@@ -671,3 +671,35 @@
 
 **教训**：**配置必须和镜像一起归档** ✓。`base001` 的 `kernel/config.raw`+`config.used` 正是为此 ✓，
 而 `wifi243` 时代没有这个纪律，代价是一个"能用的 WiFi"永久变成了不可重建的二进制 ✗。
+
+---
+
+# 119–121. 显示调试现场的三条新坑（2026-12-05）
+
+## 119. `pread(/dev/mem)` 对 MMIO 和 `no-map` 保留区一律 `EFAULT`
+
+arm64 的 `xlate_dev_mem_ptr()` 就是 `__va()` 加 `copy_from_kernel_nofault()`，
+所以**只有落在内核线性映射里的 System RAM 能读**。实测：
+
+| 地址 | 是什么 | `pread()` | `mmap()` |
+|---|---|---|---|
+| `0x20200000` | System RAM | ✓ | ✓ |
+| `0x2d100000` | reserved **no-map**（simplefb 显存）| ✗ `Bad address` | ✓ |
+| `0x1f240000` | MMIO（GOP）| ✗ `Bad address` | ✓ |
+
+⟹ 工具要**先 pread、`EFAULT` 再回落 mmap**（`tools/host/mmio-dump.c`）。
+
+## 120. 通过 uncached 映射逐字节读大块，会把整机拖到 sshd 不应答
+
+`/dev/mem` 的 mmap 映射是 WC/uncached；`mmio-dump` 早期版本边读边 `printf`，
+读 8 MB 时板子进入"ping 通但 ssh 15 s 无 banner"的状态**两次**。两个附带教训：
+
+1. **`ssh` 客户端被 kill 后，远端的 dump 进程还在跑**（`pkill -f mmio-dump` 才停）；
+   后续每多跑一次就多一个，看起来像"越来越慢/越来越容易挂"。
+2. 改法：**先 `memcpy` 整段再 hexdump**，窗口 ≤ 几 MB。
+
+## 121. ⚠ 盲读大范围 MMIO 真的会把板子读死
+
+`0x1f000000` 起读 **8 MB**，在 `0x1f01a2e0` 处整机停住（最后一行是 `0x1f01a2d0`），
+只能 `powercycle` 救回 ✗。**所以"读错地址不会挂总线"（`notes/07` §3.5）只对已知窗口成立**：
+一次只加一个窗口，别一把梭。证据：`artifacts/mmio/mmio-1f000000-hang.txt`。

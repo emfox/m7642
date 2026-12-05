@@ -27,7 +27,17 @@
 
 ## 2. 现在卡在哪
 
-**下一步已切换到显示** ✓ —— 交接见 [`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)（macb 冻结，emac 可用）。
+**显示**（macb 冻结、emac 可用）✓ —— 交接见 [`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)，
+本轮实测见 [`notes/07-display-gop.md`](notes/07-display-gop.md) §8 与 `HANDOFF-DISPLAY.md` §9。
+
+2026-12-05 17:0x 的确切状态：
+
+* 内核侧**不是瓶颈**：simplefb probe、fb0、fbcon 全 OK，文字确实写进了 `0x2d100000` ✓
+* **但整块 `0x2d100000` 填白，屏幕一点没变** ⟹ 那块**不是**面板在扫的显存 ✗
+* 屏幕上那张"半 logo / 半雪花"是**旧帧**（跨冷启动不变），不是本次启动画的 ✗
+* mboot 的 env 里写着候选：`MI_BOOTLOGO_BUF_ADR=0x24E00000`、`MI_GOP_GWIN_RB_ADR=0x2D100000` ✓
+* 我们**只走 `recoverycmd`**、从不走 `bootcmd` ⟹ mboot 正常启动路径的显示初始化从没执行过 ✓
+* 正在做：把 `simple-framebuffer` 指向 `0x24E00000`（一次一个变量）
 
 **macb 的 RX（冻结，不再投入）** ✓（详见 `notes/06-ethernet.md` 与 `notes/vendor-emac-regtrace.md`）：
 

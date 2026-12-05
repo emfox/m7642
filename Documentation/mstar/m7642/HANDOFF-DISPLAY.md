@@ -155,14 +155,56 @@ macb 的 RX 一开 `RE` 就整机停；厂方的**使能尾部已逐条照抄**�
 | 轮次 | 变量 | 判据 | 结果 |
 |---|---|---|---|
 | r1 | 无（`base003` 原样） | 只测数据 | ✓ 见 9.1–9.3 |
-| r2 | **DTS：`simple-framebuffer` 指向 `0x24E00000`**（`bootlogo`, `no-map`, 16 MB） | 屏幕变不变（二值） | 见下 |
+| r2 | **DTS：`simple-framebuffer` 指向 `0x24E00000`**（`bootlogo`, `no-map`, 16 MB） | 屏幕变不变（二值） | ✗ 屏幕没变（9.5b）|
 
-### 9.6 后面还剩的候选（按风险排序）
+### 9.5b r2 结果：**也不对** ✗（2026-12-05 17:0x）
 
-* **A**：r2 不成立就再试 `0x2D100000 + 偏移` / `MI_AN_RECOVERY_BUF` 的另外半边（32 MB 里我们只用前 8 MB）
-* **B**：让 `recoverycmd` 也做显示初始化（**env 可写且有回滚副本**，`boot-file.sh` 已实现写入与回滚）
-* **C**：改走 `bootcmd`（把镜像塞进 boot 槽）：显示一定活，但 boot 槽没有 BCB 兜底，
-  坏了走 U 盘强刷（`RESCUE-CARD.txt`，约 1 分钟，**已验证可用**）
+`simple-framebuffer` 指向 `0x24E00000` 后（live DT 已确认
+`/proc/device-tree/chosen/framebuffer@24e00000`，回读该地址确实是 fbcon 的
+`0xff000000`+`0xffaaaaaa`），屏幕**和前一次一模一样，还是半 logo**。
+
+⟹ 面板既不在扫 `0x2d100000`，也不在扫 `0x24E00000`。
+**那块 DTS 改动已 revert**（`8cbd7d3bc`），内核树重新与 `base003` 归档逐字节一致 ✓
+
+### 9.5c ★★★ 于是结论反过来了：问题不在"扫哪块"，而在"没人初始化面板"
+
+把今天的观测和 11-18 号那些"涂色能上屏"的记录放在一起，只有一种解释同时成立：
+
+| 观测 | 解释 |
+|---|---|
+| 冷启动 Android：屏幕正常，有 logo + 动画 ✓ | **厂方 4.9 内核自己初始化 TCON/面板/背光** |
+| 冷启动我们的内核：屏幕一帧不变（两次换地址都一样）✗ | 没人初始化 ⟹ 面板停在上次的静态帧 |
+| 11-18 涂 `0x2d100000` 能看见纯蓝 ✓ | 那几次是**从运行中的 Android 热重启**进去的，GOP/TCON 还是 Android 配好的 |
+| recovery 槽里屏幕全黑（老结论 §5.4）✓ | 同一个原因 |
+| `bootargs` 里厂商写 `delaylogo=true` | logo 是**内核**画的（`mdrv_graphic_io.c`），不是 mboot |
+
+⟹ **mboot 不负责面板初始化**；`MDrv_PNL_Init` 那些是**内核**（Android 4.9）的日志，
+不是 mboot 的（`HANDOFF-DISPLAY.md` §4 当时把它们当成 mboot 的，这一条要更正）。
+⟹ **simplefb 这条路线到 r2 为止已经证伪**：它只在"面板已经被别人点亮"的前提下有意义。
+
+**所以显示这条线真正的工作量 = 一份最小的面板/TCON/背光初始化**，可选来源：
+
+1. **TCL 的 GPL 源码**（`github.com/TCLOpenSource`，`mt9653` = M7332，同 MStar 血统，
+   见 [`notes/tcl-gpl-sources.md`](notes/tcl-gpl-sources.md)）里的 `mdrv_pnl` / `mdrv_tcon` / `mdrv_gop`
+   —— 拿到真正的写序列，比猜寄存器强得多；
+2. 我们自己的 `mboot` dump（`~/coding/m7642-attic/artifacts/probe-out/mboot-part-full-2026-11-17.bin`，
+   5 MB，里面有 GOP/PANEL 的字符串和代码）—— 但要确认它**到底有没有**这一段；
+3. 反向对照：**热重启**（Android 运行中 → 我们的镜像）能把面板"继承"过来，
+   这是唯一已知能让我们的像素上屏的办法，也算一条可用的实验通道（不是产品方案）。
+
+### 9.6 下一步的四个候选（已按"信息量/风险"排过）
+
+* **A（推荐）先回答一个问题**：冷启动 Android 时，**logo 是不是在内核起来之前就出现**？
+  * 若"一上电就有 logo" ⟹ mboot 确实会点亮面板（只是不走 `recoverycmd`）⟹
+    有戏：把镜像塞进 boot 槽即可（`mk-entry.py` 的 `+0xFA0000` 入口已探明；
+    备份在 `~/coding/m7642-build/backups/partitions/boot-stock-backup.bin`；
+    坏了走 U 盘强刷 `RESCUE-CARD.txt`，约 1 分钟，已验证）
+  * 若"要等几秒、跟动画一起出来" ⟹ logo 是**内核**画的 ⟹ 只能自己写面板初始化（见 9.5c 的三个来源）
+* **B**：把 TCL GPL 的 `mt9653`（M7332）显示驱动扒下来，找 `MDrv_PNL_Init` 真正写的那组寄存器
+* **C**：`recoverycmd` 里 `run bootcmd` 之类只是"跳过我们的镜像"，
+  mboot 的命令表里**没有任何显示命令**（`bootm/bootd/ext4load/setenv/itest/mmc/i2c/mw/sleep/...`，
+  已逐条列过），所以 env 那条路**已排除** ✗
+* **D**：热重启通道（Android 运行中 → 我们的镜像）用来做实验，只为能看见像素，不作为方案
 
 ### 9.7 新工具与新坑（本轮）
 
