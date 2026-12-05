@@ -1719,3 +1719,47 @@ duplex = DUPLEX_FULL;
 
 **⟹ 但**：PHY 的能力位之前读出来是 0 ✗（`phy_attach` `-EINVAL` 那次 ✓）⟹
 **⟹ 需要先解决 MDIO 读取** ✓ —— 可能是 MDIO 时钟（`NCFGR` 的 `CLK` 位）不对 ✓
+
+## 2026-12-05 08:0x：★★★ 速度问题结案 —— **原厂也是 100 Mbps fixed-link**
+
+### 决定性证据（Android，原厂驱动运行中）
+
+```
+$ cat /sys/class/net/eth0/speed      → 100
+$ cat /sys/class/net/eth0/duplex     → full
+$ cat /sys/class/net/eth0/carrier    → 1
+
+$ ls /sys/class/mdio_bus/
+fixed-0                               ← ★★★ 只有 fixed-0，没有真 PHY ★★★
+```
+
+**⟹ 厂方驱动**也走 `fixed-link`**（`mdio_bus/fixed-0` ✓），**没有真实 PHY** ✓
+**⟹ ⟹ 它的速率就是 DT 里写死的值** ✓ ⟹ **⟹ ⟹ 而 `speed = 100`** ✓
+**⟹ ⟹ ⟹ 所以原厂的"全速"就是 100 Mbps** ✓✓
+
+### 结论
+
+| | 原厂（Android）| 我们的 macb |
+|---|---|---|
+| 链路方式 | `fixed-0`（fixed-link）| `fixed-link` ✓ **相同** |
+| 速率 | **100 Mbps full** | **100 Mbps full** ✓ **相同** |
+| PHY | 无（fixed）| 无（fixed）✓ **相同** |
+
+**⟹ 100 Mbps 就是这套硬件的原厂配置** ✓ —— **没有千兆可恢复** ✓
+**⟹ ⟹ macb 的 100 Mbps **与原厂完全一致** ✓ —— **不存在"速度不够"的退化** ✓✓
+
+### 之前为什么误判
+
+1. **我把 `fixed-link { speed = <100> }` 当成自己的占位** ✗ —— 其实这**正是原厂的配置** ✓
+2. **`EMAC_SPEED_100` 是厂方唯一的速度常量** ✓ —— 不是"移植丢了千兆"，而是**厂方本来就只做 100** ✓
+3. **用户的"原厂是全速"是久远的印象** ✓ —— 无实测依据 ✓，而现在的实测显示原厂 = 100 Mbps ✓
+
+### 若真要千兆（可选，非回归修复）
+
+需要硬件支持，而**当前硬件是 fixed-link** ✓ ⟹ 千兆需要：
+- DT 改 `phy-mode = "rgmii"` + `fixed-link { speed = <1000> }` ✓
+- MAC 的 GEM `NCFGR` bit 10（Gigabit）✓
+- **上游交换机端口与网线支持千兆** ⚠️（未知）
+
+**但**：`speed = <1000>` 单独改会**让链路失效** ✗（已实测 ✓）⟹ 说明**上游或 PHY 侧不支持千兆** ⚠️
+⟹ **⟹ 所以千兆不是"移植丢了"，而是**这套硬件/网络本来就只有 100** ✓
