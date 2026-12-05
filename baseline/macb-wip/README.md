@@ -9,7 +9,10 @@
 | `macb-m7642.patch` | 1013 | `macb_main.c` +714、`macb.h` +22、厂方 `mhal_emac_v3.c` +19、`mdrv_emac_v3.c` +9 |
 | `macb-m7642-dts.patch` | 43 | DT：`reg` 属性 + `fixed-link` + `phy-mode` |
 
-**应用方式**（在 `linux-git` 里）：
+**这两个 patch 从哪来**：`linux-git` 的 **WIP checkpoint 提交 `739c8bccd`** 导出 ✓
+（分支 `5g-attempts`；**修好之后再正式提交**，届时把这条 WIP squash 掉 ✓）
+
+**应用方式**（在 `linux-git` 里，或者直接 `git cherry-pick 739c8bccd`）：
 ```sh
 git apply baseline/macb-wip/macb-m7642.patch
 git apply baseline/macb-wip/macb-m7642-dts.patch
