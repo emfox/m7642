@@ -67,65 +67,6 @@ static void kmsg(const char *fmt, ...)
 }
 
 
-/*
- * Display bring-up capture (2026-12-05).
- *
- * mboot lights the panel and paints the boot logo on its bootcmd road, and the
- * display engine's destination address has to be somewhere in the RIU page it
- * programs at 0x1f204000 (mboot's own code writes 64-bit values there as four
- * 16-bit halves; see notes/display-init.md).
- *
- * Landed in a page, not in dmesg: the printk ring only holds the last ~12 s here
- * (measured 2026-12-05: `dmesg | head` started at 11.9 s), so anything printed
- * at /init time is evicted long before ssh can read it.  The tail page of the
- * DTS debug channel (PA 0x230b1000, inside m7642-channel's reserved range and
- * reserved-but-mapped) is durable and readable later through /dev/mem.
- *
- * Userspace, not an early initcall on purpose: an early_initcall that touched
- * this page hung the box hard enough that mboot powered it off 30 s later.
- */
-#define GOPSNAP_PA	0x230b1000UL
-#define GOPSNAP_SRC	0x1f204000UL
-#define GOPSNAP_LEN	0x1ff0UL
-
-static void gop_snapshot(void)
-{
-	/*
-	 * Only run when this image was built for the bootcmd road: that build
-	 * carries m7642_gopsnap=1 in the DTB bootargs.  The earlier "is there a
-	 * DTB at 0x23000000" test is not usable -- that page keeps a stale DTB
-	 * from any previous bootcmd boot, so it reads true on the recovery road
-	 * too, and reading the RIU page there wedged the box (2026-12-05 19:0x:
-	 * /init never reached switch_root and mboot powered it off).
-	 */
-	{
-		int f = open("/proc/cmdline", O_RDONLY);
-		char cl[1024];
-		ssize_t n = f >= 0 ? read(f, cl, sizeof(cl) - 1) : -1;
-
-		if (f >= 0)
-			close(f);
-		if (n <= 0 || !memmem(cl, (size_t)n, "m7642_gopsnap=1", 15)) {
-			kmsg("m7642: gopsnap: not this build, skipped\n");
-			return;
-		}
-	}
-
-	void *src = map_pa(GOPSNAP_SRC, 0x2000);
-	void *dst = map_pa(GOPSNAP_PA, 0x1000);
-
-	if (!src || !dst) {
-		kmsg("m7642: gopsnap: map failed (src %p dst %p)\n", src, dst);
-		return;
-	}
-	((uint32_t *)dst)[0] = 0x31445047;	/* "GPD1" */
-	((uint32_t *)dst)[1] = GOPSNAP_LEN;
-	((uint32_t *)dst)[2] = (uint32_t)GOPSNAP_SRC;
-	((uint32_t *)dst)[3] = 0;
-	memcpy((char *)dst + 16, src, GOPSNAP_LEN);
-	msync(dst, 0x1000, MS_SYNC);
-	kmsg("m7642: gopsnap: %#lx -> %#lx ok\n", GOPSNAP_SRC, GOPSNAP_PA);
-}
 
 
 /* Load one module with init_module(2); log the result to the kernel log. */
@@ -2941,11 +2882,6 @@ int main(void)
 
 	/* NOT a second mount: a stacked devtmpfs hides /dev/mmcblk0p12. */
 	ensure_pseudo_fs();
-
-	/* mboot's display registers, as soon as /dev exists and before anything
-	 * else can touch them (both /dev/mem and /dev/kmsg need /dev, which is
-	 * why this cannot sit any earlier than the mount above). */
-	gop_snapshot();
 
 	/*
 	 * STANDARD ORDER, and the reason for it being here rather than later.

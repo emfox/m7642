@@ -156,3 +156,19 @@ build(去掉 token) → 留给 ws.sh verify 用的 recovery 镜像（不会抓�
 1. 改成写 `/dev/kmsg` + 同时**提高 printk 环形缓冲**（`CONFIG_LOG_BUF_SHIFT=18`）再读 dmesg；
 2. 或者让 `/init` 抓完立刻把 4 KB 写进 **eMMC 黑匣子分区**（`bb_*` 已有现成通道）；
 3. 或者干脆把这 4 KB 放在**报告页**（`0x23081000`，`/init` 已经在写它）后面的空闲区。
+
+### 8.4 结论：**不要在 `/init` 那个时刻读 `0x1f204000`**（两条路都不行）
+
+最后一次带 token 的 boot 槽镜像：上电停在 logo、无 ssh/adb/ping ⟹ `/init` 读这个页就挂住（用户现场确认）。
+而同一页在**系统起来之后**从 shell 读，反复都是好的。
+
+| 时刻 | recovery 路 | bootcmd 路 |
+|---|---|---|
+| 内核 `early_initcall` | –（没试）| ✗ 读死 |
+| `/init`（~0.5 s）| ✗ 读死 | ✗ 读死 |
+| Debian 起来之后（≥100 s）| – | ✓ 反复读过几十次 |
+
+⟹ **这个 RIU 块的读取需要在 mboot 交棒完成、且时钟/电源稳定之后**。
+⟹ **抓取改为"系统起来后在 Debian 里读"**（`tools/host/mmio-read.sh`），
+值本身是静态的（两次实测同一批值：`+0x000=0x0c`、`+0x008=0x843`…），所以"早抓"没有额外信息。
+`/init` 里的探针已撤除，`bootargs` 的 `m7642_gopsnap=1` 也去掉了 ✓
