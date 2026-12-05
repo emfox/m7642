@@ -117,3 +117,67 @@ mboot 握手超时后收电。改动已 revert（`aba1d6900`），树重新等�
 `top` 都跑不出来）。而我们的 MMC 驱动是**轮询**等 busy（`ENABLE_eMMC_INTERRUPT_MODE 0`），
 这种负载会把每次 busy 等待拉长几十倍 ⟹ **测速前必须先让板子空下来**
 （最简单：做 eMMC 实验的那一版镜像不加载 mt76）。
+
+## 11. 2026-12-05 21:0x–21:5x：真实数字与四个实验
+
+### 11.1 先把"150 kB/s"这个假象拆掉
+
+板子空闲（`loadavg 0.5`）时，同一份 legacy 配置：
+
+| 操作 | 结果 |
+|---|---|
+| 写 16 MiB `conv=fsync` | **8.4 s ≈ 2.0 MB/s** |
+| 读 16 MiB `iflag=direct` | **2.6 s ≈ 6.4 MB/s** |
+
+⟹ 之前那个 150 kB/s 是 **`loadavg 16`（mt76 重试）+ 并发 I/O** 的合成结果，
+**不是稳态**。真实基线是 写 2 MB/s / 读 6.4 MB/s。
+
+### 11.2 真正治住"写一次就整机卡死"的修复（已合入）
+
+`eMMC_hal_v5.c` 的轮询等待 `eMMC_FCIE_PollingEvents()` 是纯忙等；
+这台机器 `maxcpus=1`，所以一次 eMMC 写会把**唯一那颗 CPU** 占住，
+ssh 在整个写期间都没有响应（实测连续两次断线）。
+
+修法：循环里每 64 次 `cond_resched()`（原子上下文里它是 no-op，probe 期调用也安全）。
+**效果**：连续两次 16 MiB `conv=fsync` 各 8.8 s 都成功、会话全程存活 ✓
+
+### 11.3 四个"提速"实验，全部失败或无效（都试过了，别再重复）
+
+| 实验 | 结果 |
+|---|---|
+| `ENABLE_eMMC_ATOP=1`（DDR52，M7322 编码）| ✗ 启动挂在 eMMC init（"半 logo + 雪花"、无网络）|
+| `MACRO_VENDOR=y` + DDR52（厂方 FCIE 编码 0x1100）| ✗ 仍挂 |
+| `PAD_SWITCH_MIN=y` + `MACRO_VENDOR` + DDR52（不碰 PLL）| ✗ 仍挂 |
+| `KEEP_BOOT_CLOCK=y`（沿用 mboot 时钟，只保 300 kHz）| ✗ 能启动，但写卡死、`loadavg 6.8`（时钟快过时序）|
+
+外加一条静态结论：`eMMC_BURST_LEN_AUTOCFG = 0`，所以写路径本来就是**一整条 CMD25**，
+"突发长度太小"这个猜想不成立（加下限的改动已 revert）。
+
+### 11.4 DDR52 为什么过不去（精确原因）
+
+`eMMC_hal_speed.c:592`：DDR 模式下走
+```c
+eMMC_clock_setting(gau8_eMMCPLLSel_52[0]);   /* eMMC_PLL_FLAG 路径 */
+```
+而 `eMMC_clock_setting()` 里带 `eMMC_PLL_FLAG` 的分支会调 `eMMC_pll_setting()`
+—— **重新编程 eMMC PLL**，用的还是 M7322 的频率/分频常量。M7642 上这组值把控制器锁死。
+legacy 模式走的是另一条（FCIE 时钟源 12/20/24/32/36/40/43.2/48 MHz），**完全不碰 PLL**，所以能跑。
+
+### 11.5 要做到高速，还缺的只有一件事：**M7642 的 eMMC PLL 值**
+
+三条路（按成本排）：
+
+1. **从 mboot 的反汇编里把那组值抠出来**：mboot 自己读卡很快，必然配过 PLL；
+   反汇编里 `0x1f247e00`（EMMC_PLL 基址）出现在轮询代码里，说明它确实动过这个块。
+   需要找的是它**写**入的常量序列（不是轮询用的读）。
+2. **让 Android 侧读出寄存器**：厂方内核跑在 HS 上，PLL 值就在寄存器里；
+   但 Android 的 `/factory/su` 无 `CAP_DAC_OVERRIDE`、又不许 insmod ⟹ 需要别的通道
+   （例如把 `mstar-intc` 移植过来后就能用中断模式，顺带解决"轮询"这条根本性设计问题）。
+3. 移植 **`mstar,mst-intc`**（厂方私有中断控制器，树里有 binding），
+   打开 `ENABLE_eMMC_INTERRUPT_MODE`（代码/IRQ 处理都已就位，只差 `E_IRQ_NFIE` 的 GIC 号）
+   ⟹ 顺带解决轮询，但要写一个 irqchip 驱动。
+
+### 11.6 当前可用的最好配置（就是 base003 + 一处 cond_resched）
+
+* 写 ~2 MB/s、读 ~6.4 MB/s、**写不再卡死整机**
+* 关键指标对比：boot 槽 16 MB 镜像的烧写从 **96 s** 降到 **≈ 8 s**
