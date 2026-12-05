@@ -41,6 +41,7 @@
 #include <unistd.h>
 
 #define GOP_BASE 0x1f240000UL
+#define TCON_BASE 0x0		/* TCON bank 10 lives at 0x1f261400, inside GOP_LEN? no */
 #define GOP_LEN  0x4000UL	/* banks 0..25 of all five instances */
 #define REG(off) (volatile uint32_t *)((char *)map + 0x400 + bankoff + (off) * 4)
 /* Global registers of the instance live one bank BELOW its window bank:
@@ -72,6 +73,7 @@ int main(int argc, char **argv)
 	int dry = 0, latch = 1, i, fd;
 	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0, commit_only = 0, init = 0;
 	int trigger = 0;
+	unsigned int tcon_off = 0, tcon_val = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -92,6 +94,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--commit-only")) commit_only = 1;
 		else if (!strcmp(argv[i], "--init")) init = 1;
 		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
+		else if (!strcmp(argv[i], "--tcon") && i + 2 < argc) {
+			tcon_off = strtoul(argv[++i], NULL, 0);
+			tcon_val = strtoul(argv[++i], NULL, 0);
+		}
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
@@ -134,6 +140,38 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (tcon_off) {
+		/*
+		 * Candidate only: writes are confined to the three groups of value-1
+		 * registers in TCON bank 10 that look like enables (0x90-0xA0,
+		 * 0x160-0x170, 0xD0-0xD8).  Everything else in the block is refused,
+		 * because a blind write into display timing would be unrecoverable
+		 * without a power cycle.
+		 */
+		volatile uint32_t *r;
+		unsigned int old;
+		if (!((tcon_off >= 0x90 && tcon_off <= 0xA0) ||
+		      (tcon_off >= 0x160 && tcon_off <= 0x170) ||
+		      (tcon_off >= 0xD0 && tcon_off <= 0xD8))) {
+			fprintf(stderr, "refusing TCON offset %#x\n", tcon_off);
+			return 2;
+		}
+		{
+			/* page-aligned base: 0x1f261400 sits 0x400 into this page */
+			void *tmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE,
+					  MAP_SHARED, fd, 0x1f261000UL);
+			if (tmap == MAP_FAILED) { perror("mmap tcon"); return 1; }
+			r = (volatile uint32_t *)((char *)tmap + 0x400 + tcon_off * 4);
+		}
+		old = *r;
+		printf("TCON reg %#x: %#x -> ", tcon_off, old);
+		fflush(stdout);
+		*r = tcon_val;
+		usleep(3000);
+		printf("%#x\n", *r);
+		return 0;
+	}
+
 	if (trigger) {
 		/*
 		 * Frame-start / write-gate candidates from the vendor register map.
