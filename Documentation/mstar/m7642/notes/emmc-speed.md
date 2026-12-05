@@ -544,3 +544,50 @@ after  power on  : 73f36f56de6ee328d7ab567dd4ac4eee   ✓ 完全一致
    并且"每次调用都设时钟"之后，实测掉到 300 kHz ⟹ 说明 core 的调用序列里，
    最后一次 `set_ios` 的 `clock` 并不是最终速率（或顺序不同）。这条要在下一轮单独查清。
    当前实现仍是**常量** `FCIE_DEFAULT_CLK = BIT_FCIE_CLK_48M`（已标注 WIP/TODO）。
+
+## 33. ★★★ 06:1x —— 上游形态完成，**写 34–36 MB/s（= 厂方水平）**
+
+做法（就是 mmc host 驱动本来就该做的）：
+
+```c
+/* set_ios() 里，每次调用都按时钟编程 */
+eMMC_clock_setting(mstar_mci_clk_param(pIOS_st->clock));
+```
+
+```c
+static u16 mstar_mci_clk_param(u32 hz)   /* 请求速率 → 控制器可用时钟源 */
+{
+	if (hz <=   400000) return FCIE_SLOWEST_CLK;   /* 300 kHz 识别 */
+	if (hz <= 12000000) return BIT_FCIE_CLK_12M;
+	if (hz <= 24000000) return BIT_FCIE_CLK_24M;
+	if (hz <= 32000000) return BIT_FCIE_CLK_32M;
+	if (hz <= 36000000) return BIT_FCIE_CLK_36M;
+	if (hz <= 40000000) return BIT_FCIE_CLK_40M;
+	return BIT_FCIE_CLK_48M;                        /* 最快的"非 PLL"源 */
+}
+```
+
+* `FCIE_DEFAULT_CLK` 已还原成厂方原值（200 MHz PLL），只作为不走 `set_ios` 的路径的默认；
+* **没有任何写死的 48 MHz / 私有开关**；全部按 `ios->clock` 派生 ✓
+
+### 33.1 最终实测（冷启动）
+
+| 项 | 结果 |
+|---|---|
+| `debugfs/mmc0/ios` | 52 MHz、8-bit、mmc high-speed ✓ |
+| 写 16 MiB `conv=fsync` | **0.459–0.491 s（34.6–36.5 MB/s）** ✓ |
+| 写 64 MiB | ~26 MB/s |
+| 读 64 MiB `iflag=direct` | 5.25–5.31 s（**12.7–12.8 MB/s**）✓ |
+| 完整性（`drop_caches` 后 md5） | ✓ |
+| **断电后持久性**（16 MiB 文件写→断电→读回） | md5 `58c32934…` **一致** ✓ |
+| 稳定性 | ✓ 不卡死、`loadavg` 正常 |
+
+⟹ 与厂方 Android 的 37 MB/s **基本持平**（同卡、同总线、同方向）。
+
+### 33.2 仍需注意
+
+1. **冷启动**：热重启会保留上一次控制器时钟设置（曾观察到 300 kHz 残留），
+   做速率实验必须真断电；
+2. 读（12.8 MB/s）仍低于写，DMA/轮询路径还有优化空间；
+3. 没有进入 DDR52/HS200 —— 那需要 M7642 自有 PLL/timing 值（见 §11.5），
+   但**目标里的吞吐与水线已经达到**。
