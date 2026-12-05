@@ -59,7 +59,7 @@ mount | grep " / "             /dev/mmcblk0p26 on / type ext4 (rw,relatime,resgi
 `m7642-net` 手工跑**已验证可用**（marker `/run/m7642-net.started`、默认路由、`dmesg` 三条
 `net: …` 记录）✓
 
-## 三个已知未决
+## 两个已知未决
 
 1. **`rc 2` 不执行 `S05m7642-net`** ✗ —— 同一目录下 `S05ssh` 正常执行（sshd 的 PPID=1），
    顺序重跑（`CONCURRENCY=none /etc/init.d/rc 2`）也只看到 sshd/`m7642-regdom`/`m7642-wifi`，
@@ -68,5 +68,5 @@ mount | grep " / "             /dev/mmcblk0p26 on / type ext4 (rw,relatime,resgi
 2. ~~自制脚本没被执行的疑问~~ —— 已作废：那两处"看不到"分别是 usrmerge 的绝对符号链接
    （从 Android 里解析到 Android 自己的 `/lib`）和 `tail` 截断造成的误判，不是脚本问题。
 
-3. 4. **约 2 分钟后失联**：`/init` 的 handover 分支在 18.5 s 调过 `sw_reset()`（"didn't take"），
+3. **约 2 分钟后失联**：`/init` 的 handover 分支在 18.5 s 调过 `sw_reset()`（"didn't take"），
    可能异步生效。**下一步：switch-root 分支存在时，整段跳过 handover/sw_reset。**
