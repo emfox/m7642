@@ -40,6 +40,26 @@
 ⟹ 这些分桶包用于：**按驱动/模块阶段性提交或送审**（每条补丁本身是干净的 `git am` 材料），
    要变成"整桶可应用"，需要对该子系统做一次 `git rebase -i`/`filter-branch` 到基线上（人工/下一轮任务）✓
 
+## 待拆清单（2026-12-05 决定：**先不拆，驱动完善后逐个拆**）
+
+**34 / 200 条提交跨桶**（同一提交里改了两个以上子系统的文件）。其中 **29 条是同一个模式**：
+"驱动改动 + 顺手把 DTS 的 `status = "okay"` 打开" —— 上游惯例是拆成"驱动"+"DTS enable"两提交 ✓
+剩下 **5 条是真的混在一起**：
+
+| 提交 | 桶 | 说明 |
+|---|---|---|
+| `8ef32ce7b` | 05-emac + 06-macb + 08-dts | macb WIP；emac 侧那 79 行（`free_irq`/`close`/两个 helper/导出）送审时应跟 emac 走 |
+| `b0985eb19` | 03-usb + 07-arm64 | beacon 的复位幸存副本 + `has_tt` 开关 |
+| `9b817c4bf` / `444653ab5` | 02-mmc + 05-emac | DMA 句柄当物理地址的试/撤（mmc 侧只是顺带） |
+| `648ec84ad` | 03-usb + 04-wifi | HIF 端点复位实验 |
+| `3e26c7b03` | 04-wifi + 05-emac | 把两边既有的未提交探针一起落到 git（纯粹为了 `git status` 干净）|
+
+**拆分配方（每个驱动完善时做一次）**：
+1. `git rebase -i` 到该提交，`edit`
+2. `git reset HEAD~`，先 `git add` 驱动文件 → 提交；再 `git add arch/arm64/boot/dts/` → 提交（DTS enable）
+3. 重生成该桶：`python3 ~/coding/m7642-build/work/series/gen.py`
+4. 在 `988117cc1` 的干净 worktree 上 `git am` 该桶验证**能独立应用** ✓
+
 ## 与 `patches/2026-12-05/` 的关系
 
 那份是当天三个主题的**增量**（eMMC panic 镜像 / bblog 通道 / WiFi 非 UNI），
