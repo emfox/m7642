@@ -1135,3 +1135,38 @@ GOP 窗口只是下游的一个"开关"**。
 `MHal_GFLIP_GetBankOffset` 的实现，把它们的寄存器写序列**照抄成我们自己的驱动**；
 M7322 与 M7642 的 GOP 寄存器布局已知一致（本章前半部分全部验证过），
 所以这次移植的成功率比之前高得多。
+
+## 37. 14:0x —— 厂方的"上屏"API 找到了：`_MDrv_GFLIP_SetFlipInfo`
+
+M7322 厂方树（`drivers/mstar2`）里，Android 用来上屏的内核接口是：
+
+```c
+MS_BOOL _MDrv_GFLIP_SetFlipInfo(
+    MS_U32  u32GopIdx,     /* GOP 实例号，Android 用 2 */
+    MS_U32  u32GwinIdx,    /* 窗口号 */
+    MS_PHY64 u32MainAddr,  /* 主地址（帧缓冲物理地址）*/
+    MS_PHY64 u32SubAddr,   /* 次地址 */
+    MS_U32  u32TagId, MS_U32 *u32QEntry, MS_U32 *u32Result);
+```
+
+ioctl 名为 `MDRV_GFLIP_IOC_SETFLIPINFO`（`mdrv_gflip_io.c:445` 的 handler 直接转调它）。
+
+### 37.1 这条信息的意义
+
+* **地址是在"flip"时传入的**（不是常驻在窗口寄存器里由驱动自己算）；
+* 也就是说 Android 每次上屏都在做："传地址 + flip" —— 这正是我们缺的"上屏动作"；
+* `MDrv_GFLIP_Init()` 本身只做两件事（复位 flip 队列、开中断），**显示通路是 userspace 用 ioctl 驱动的**。
+
+⟹ 我们的驱动只要实现等价的三步即可：
+1. 配好窗口（尺寸/格式/几何 —— 已验证）；
+2. 每次上屏：写 `DRAM_RBLK_L/H` = 帧缓冲物理地址（**MIU 形式**，`-0x20000000`）；
+3. 触发 flip（`BANK_SEL` 对应实例位）—— **注意：我们的 `--commit-only` 与 `--trigger` 都没能让画面更新，
+   说明还有 flip 队列/VSYNC 相关的前置条件**（厂方实现里有 `_GFlipInfo` 队列 + VSYNC 中断回调）。
+
+### 37.2 下一步（需要读厂方 flip 实现的两个细节）
+
+1. `_MDrv_GFLIP_SetFlipInfo` 的**函数体**（在 `mdrv_gflip.c` 里，需按名字定位到定义而不是声明），
+   看它写哪几个寄存器；
+2. `MHal_GFLIP_*` 里对应的寄存器写（`mhal_gflip.c`，M7322 版布局已知与 M7642 一致）。
+
+拿到这两处就能把"flip"完整抄过来。
