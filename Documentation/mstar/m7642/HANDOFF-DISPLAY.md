@@ -336,3 +336,21 @@ Android 的开机动画在内核 + `init` 起来之后（一般 ≥8 s），所�
 | eMMC 写速 | ~**150–170 kB/s**（16 MB ≈ 96 s，32 MB 还原 ≈ 221 s）⟹ 一个 boot 槽轮次 ≈ 4–6 min |
 | 重 I/O 之后 | 板子会进入"ping 通、ssh 15 s 无 banner"的状态，**要 `powercycle` 才回来**（`notes/09-pitfalls.md` 再加一条）|
 | logo 来源 | `boot0.jpg` 是 1920×1080 JPEG，mboot 解码后是 **YUV（Y 平面签名命中）**，不是 ARGB/RGB565 |
+
+---
+
+## 12. 2026-12-05 18:0x：转向"自己写显示初始化"（`notes/display-init.md`）
+
+按上一轮的结论（面板是静态帧、没人持续扫描），这一轮开始挖驱动。要点：
+
+* 拿到 **TCL mt9653（M7332）GPL 源码**的 GOP/面板驱动（`~/coding/m7642-build/ref/mt9653/`），
+  关键函数：`_phy_to_miu_offset()` → `KDrv_HW_GOP_SetDram_Addr()` → `SetPitch()` → `GOP_SetGopGwinHVPixel()`，
+  以及 `MApi_GOP_Init/InitByGOP/SetConfigEx/IsRegUpdated`、`_mtk_tgen_init()`、`mtk_render_output_en()`
+* **mboot 反汇编**（ARM32、基址 `0x27400000`，`~/coding/m7642-attic/artifacts/mboot-2026-12-05.asm`）给出两条硬事实：
+  1. mboot 只碰 **`0x1f200000`/`0x1f201000`/`0x1f204000`(25 处)/`0x1f206000`** 这几页
+     —— **`0x1f240000` 不是它写的那个块**（我们之前一直读错了块，这解释了"搜不到地址"）；
+  2. **64 位地址拆成四个 16 位半字**写到连续 RIU 字上（`+0x130/+0x140/+0x150/+0x160` 各一组）
+* 现场 dump `0x1f204000`（419 个非零）已存档 `artifacts/mmio/gop-1f204000-1811.txt`；
+  但那四组的当时值拼起来不是物理地址 ⟹ **还要在"面板正在显示 logo"的瞬间抓一次**才能定位真正的扫描地址槽
+
+细节、目标形态和下一步动作清单都在 [`notes/display-init.md`](notes/display-init.md)。
