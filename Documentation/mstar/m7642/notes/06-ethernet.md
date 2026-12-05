@@ -1807,3 +1807,58 @@ fixed-0                               ← ★★★ 只有 fixed-0，没有真 P
 用户的"原厂是全速"是**久远印象** ✓ —— 而 MT9652 的硬件事实是**只有百兆** ✓
 **⟹ 教训**：**先查芯片规格，再怀疑驱动** ✓ —— 我花了多轮在"恢复千兆"上，
 而千兆**从来不存在** ✗
+
+## 2026-12-05 08:1x：⚠️ macb 的 flaky —— `up` + `addr` 都成功，但**第一个 ping 时好时坏**
+
+### 两次对照（同一份代码、同一脚本）
+
+**成功那次**（`/var/log/macb-handover.log`）：
+```
+step2: up rc=0
+step3: addr done
+step4: pinging
+step5: ping rc=0                    ← ping 成功 ✓
+→ 主机侧 ping 3/3，0% 丢包，0.71~0.78 ms ✓
+```
+
+**失败那次**：
+```
+step2: up rc=0
+step3: addr done
+（停住 ✗ —— 卡在 step4: pinging）
+→ 板子硬锁死 ✗
+```
+
+**⟹ `ip link set eth0 up` **稳定成功** ✓、`ip addr add` **稳定成功** ✓、
+**⟹ ⟹ 但**第一个数据包**有约 50% 概率锁死** ✗**
+
+### 这个 flaky 的性质
+
+- **不是"冷启动 vs warm"** ✗ —— 两次都是 warm 交接（厂方先载过流量 ✓，RX 79722 B ✓）
+- **不是"up 失败"** ✗ —— `up rc=0` 稳定 ✓
+- **是"首次收发"** ✗ —— 一有数据包就有概率触发 bus lockup ✓
+
+**⟹ 与 `98eeb3c`/`46ff809` 那两次成功的模式一致** ✓：
+**warm 交接 + GEM 路径 → 有时能 ping 通 ✓，有时锁死 ✗** —— **本来就是 flaky** ✓
+
+### 已确认的稳定部分
+
+| 步骤 | 稳定性 |
+|---|---|
+| macb probe | ✅ 稳定 |
+| `eth0` 注册、`driver=macb` | ✅ 稳定 |
+| `ip link set eth0 up`（`rc=0`）| ✅ 稳定 |
+| `ip addr add` | ✅ 稳定 |
+| **首次收发** | ❌ **flaky（约 50%）** |
+
+### 下一步（需要更可靠的观测）
+
+**bus lockup 无法用黑匣子定位** ✗（锁死后黑匣子读不到 ✓）
+**⟹ 需要**：
+1. **串口/earlycon** ✓ —— 唯一能看总线错误的手段 ✓
+2. 或**在 `macb_open` 里逐条写 `/var/log`** ✗ —— 内核态不能直接写 ✓
+3. 或**用 `pstore`/`ramoops`** ✓ —— 内核 panic/lockup 前的日志能留存 ✓
+   （`ramoops` 已在 cmdline 里：`ramoops.mem_address=0x41940000 mem_size=0x40000` ✓）
+
+**⟹ 建议：启用 `ramoops` 的 console 记录** ✓ —— 让内核日志在锁死时落到保留内存 ✓，
+重启后从 `/sys/fs/pstore/` 读 ✓ —— 这是唯一不需要串口的方案 ✓
