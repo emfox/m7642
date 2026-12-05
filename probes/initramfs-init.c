@@ -321,6 +321,81 @@ static int emmc_stage(void)
 
 static int r_probe_parts(uint32_t *res);
 
+/*
+ * The mount set Debian expects from an initramfs, mounted exactly once.
+ *
+ * A second mount("devtmpfs", "/dev") is a *new, empty* devtmpfs, so every node
+ * the kernel had created (mmcblk0p12 and friends) disappears from view.  That
+ * is what happened here: emmc_probe() mounted devtmpfs at line ~342 and
+ * sh_early() mounted it again at ~2698, after which /dev/mmcblk0p12 was no
+ * longer reachable and the userspace black box silently stopped writing
+ * (measured: nothing on the medium since boot 588).  Mount each filesystem
+ * once, through ensure_mount(), and mknod only in that one instance.
+ */
+static int mounted_as(const char *target, const char *fstype)
+{
+	int fd = open("/proc/mounts", O_RDONLY);
+	char buf[4096];
+	ssize_t n;
+	char *line;
+	int found = 0;
+
+	if (fd < 0)
+		return 0;
+	n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0)
+		return 0;
+	buf[n] = 0;
+
+	line = buf;
+	while (line && *line) {
+		char *nl = strchr(line, '\n');
+		char *sp1 = strchr(line, ' ');
+		char *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
+
+		if (nl)
+			*nl = 0;
+		if (sp1 && sp2) {
+			*sp2 = 0;
+			if (!strcmp(line, fstype) && !strcmp(sp1 + 1, target))
+				found = 1;
+		}
+		line = nl ? nl + 1 : NULL;
+	}
+	return found;
+}
+
+static int ensure_mount(const char *src, const char *target, const char *fstype,
+			unsigned long flags, const char *data)
+{
+	if (mounted_as(target, fstype))
+		return 0;
+	return mount(src, target, fstype, flags, data);
+}
+
+/* devtmpfs, devpts, proc, sysfs and /run (tmpfs, 0755) -- one mount each. */
+static void ensure_pseudo_fs(void)
+{
+	mkdir("/dev", 0755);
+	mkdir("/dev/pts", 0755);
+	mkdir("/proc", 0755);
+	mkdir("/sys", 0755);
+	mkdir("/run", 0755);
+	mkdir("/tmp", 01777);
+
+	ensure_mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
+	ensure_mount("devpts", "/dev/pts", "devpts", 0, "mode=0620,gid=5");
+	ensure_mount("proc", "/proc", "proc", 0, NULL);
+	ensure_mount("sysfs", "/sys", "sysfs", 0, NULL);
+	/* Debian: /run is tmpfs, mode 0755; subdirs come from tmpfiles normally. */
+	ensure_mount("tmpfs", "/run", "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755");
+
+	mkdir("/run/lock", 0755);
+	mkdir("/run/udev", 0755);
+	mkdir("/dev/shm", 0755);
+}
+
 static void emmc_probe(void)
 {
 	uint32_t *res = map_pa(EMMC_RESULT_PA, 0x1000);
@@ -339,9 +414,10 @@ static void emmc_probe(void)
 	 * guessing: 0 = mounted, EBUSY(16) = already mounted (fine), anything
 	 * else = the mount really failed.
 	 */
-	e_dt = mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) ? errno : 0;
-	e_pr = mount("proc", "/proc", "proc", 0, NULL) ? errno : 0;
-	e_sy = mount("sysfs", "/sys", "sysfs", 0, NULL) ? errno : 0;
+	ensure_pseudo_fs();
+	e_dt = mounted_as("/dev", "devtmpfs") ? 0 : errno;
+	e_pr = mounted_as("/proc", "proc") ? 0 : errno;
+	e_sy = mounted_as("/sys", "sysfs") ? 0 : errno;
 
 	/* Where is mmcblk0, according to sysfs? */
 	if (res) {
@@ -1296,19 +1372,37 @@ static void fs_probe(void)
 	 * So: try the honest rw mount first, fall back to rw+noload, and do the
 	 * file test on whichever succeeds.
 	 */
-	BB_STEP("fs: mount userdata(rw)");
-	run_step("mount userdata rw", 300, s_mount_userdata);
+	/* ORDER MATTERS, and this is the order the reference /init used.  A rw mount
+	 * of p26 first makes ext4 replay the journal, and that is where this
+	 * controller wedges (measured 2026-12-04: rw for ever, ro+noload returns in
+	 * ~15 s and the box goes on to boot Debian with / mounted
+	 * "ext4 (ro,relatime,norecovery)").  The reference kernel's own strings prove
+	 * the order: "mount /data: begin" then "mount /data: ro+noload ok".
+	 *
+	 * The card also needs a moment after its block device appears: mounting any
+	 * earlier blocks inside ext4 and only returns much later. */
+	(void)s_mount_userdata;
+	BB_STEP("mount /data: begin");
+	BB_STEP("fs: settle 15s before the first mount");
+	sleep(15);
+	run_step("mount /data: ro+noload", 300, s_mount_ud_ro_noload);
 	if (sr->rc) {
-		BB_STEP("fs: mount userdata(rw, noload) instead");
-		run_step("mount userdata rw noload", 300, s_mount_ud_rw_noload);
+		BB_STEP("mount /data: ro+noload FAILED");
+		run_step("mount /data: rw+noload", 300, s_mount_ud_rw_noload);
 	}
 	if (sr->rc) {
-		BB_STEP("fs: mount userdata(ro, noload) -- read-only last resort");
-		run_step("mount userdata ro noload", 60, s_mount_ud_ro_noload);
+		BB_STEP("mount /data: rw+noload FAILED, trying plain rw -- last resort");
+		run_step("mount /data: rw", 60, s_mount_userdata);
+	} else {
+		BB_STEP("mount /data: ok");
 	}
 	if (sr->rc)
 		goto bb_out;
 
+	/* Load the macb stack.  macb is gated by its own m7642_enable parameter, so
+	 * loading it here does NOT touch the hardware; the hand-over to it happens
+	 * later from userspace via sysfs.  Loaded unconditionally because the
+	 * m7642_load_mods cmdline switch depends on a DTB the kernel may not read. */
 	BB_STEP("fs: list the root");
 	run_step("list userdata", 20, s_list_root);
 
@@ -2418,7 +2512,10 @@ static void sh_run_port(const char *port)
 	pid_t p;
 	int st;
 
-	snprintf(cmd, sizeof(cmd), "/bin/busybox nc -l -p %s -e /bin/sh", port);
+	/* A command that never returns (e.g. an MCU wait that blocks) used to wedge the
+	 * shell forever: every later connection got no output.  Cap each session. */
+	snprintf(cmd, sizeof(cmd),
+		 "/bin/busybox timeout 60 /bin/busybox nc -l -p %s -e /bin/sh", port);
 	for (;;) {
 		p = fork();
 		if (p < 0)
@@ -2444,6 +2541,38 @@ static void sh_early(void)
 
 	wdt_disarm();
 
+	/* The kernel ring holds only a few seconds on this board, so every boot-time
+	 * trace is gone by the time anyone looks.  Dump it to a file the shell can
+	 * read instead. */
+	{
+		pid_t dp = fork();
+
+		if (dp == 0) {
+			/* First snapshot early, then again after the WiFi stack has been
+			 * loaded and probed -- the ring is far too small to keep it. */
+			execl("/bin/sh", "sh", "-c",
+			      "dmesg > /tmp/boot-dmesg.txt 2>/dev/null; "
+			      "sleep 25; dmesg > /tmp/boot-late.txt 2>/dev/null",
+			      (char *)NULL);
+			_exit(127);
+		}
+	}
+
+	/* Keep feeding it.  The box used to reset a few minutes into shell mode, which
+	 * truncated every multi-step experiment (associate -> dhcp -> ping).  Whether
+	 * the reset comes from our own watchdog or the SoC one, disarming on a short
+	 * period keeps the session alive. */
+	{
+		pid_t k = fork();
+
+		if (k == 0) {
+			for (;;) {
+				wdt_disarm();
+				sleep(5);
+			}
+		}
+	}
+
 	/* Bring the WiFi stack up as modules (see etc/load-wifi.sh).  Done here so the
 	 * driver is available without a per-experiment flash: replace a .ko over the
 	 * shell and rmmod/insmod it. */
@@ -2454,9 +2583,143 @@ static void sh_early(void)
 			execl("/bin/sh", "sh", "/etc/load-wifi.sh", (char *)NULL);
 			_exit(127);
 		}
+		/* Wait for it synchronously.  In switch_root mode the root changes
+		 * underneath this child, and it then looks for /lib/modules inside the
+		 * Debian tree, where there is no such directory: measured 2026-12-01,
+		 * a boot where all 19 modules were reported "MISSING" while the very
+		 * same files were demonstrably present in the initramfs.  A few seconds
+		 * of boot time is cheaper than a flaky race. */
+		if (lp > 0)
+			waitpid(lp, NULL, 0);
+	}
+
+	/* The module probe prints happen after boot-dmesg/boot-late were taken, and the
+	 * 8 s ring buffer drops them quickly.  Capture them separately, once the load
+	 * script has had time to finish. */
+	{
+		pid_t dp = fork();
+
+		if (dp == 0) {
+			sleep(12);
+			execl("/bin/sh", "sh", "-c",
+			      "dmesg > /tmp/wifi-load.txt 2>/dev/null", (char *)NULL);
+			_exit(127);
+		}
 	}
 
 	bb_log(BB_TAG_STEP, "shell: starting two supervisors (tcp/2323 and tcp/2324), watchdog disarmed");
+
+	/* Wipe the stale "boot-recovery" command in misc.  `adb reboot recovery` sets it,
+	 * and because our kernel hands over to the vendor kernel, mboot never runs again
+	 * and the flag survives -- every later cold boot then lands in the recovery slot,
+	 * which is the lockup that needed a rescue stick twice.  Clearing it here makes
+	 * the next power-on go back to Android.  misc is mmcblk0p6; the command lives at
+	 * offset 0 (see Documentation/mstar/m7642/misc-bcb-readout.md). */
+	{
+		int fd = -1, t;
+
+		/* The partition nodes appear ~1.8 s in; /init runs at 0.7 s (RULES 7). */
+		for (t = 0; t < 30 && fd < 0; t++) {
+			fd = open("/dev/mmcblk0p6", O_WRONLY);
+			if (fd < 0)
+				sleep(1);
+		}
+		if (fd >= 0) {
+			static const char zero[32];
+
+			if (pwrite(fd, zero, sizeof(zero), 0) == sizeof(zero))
+				bb_log(BB_TAG_STEP, "cleared the boot-recovery command in misc");
+			close(fd);
+		}
+	}
+
+	/* Opt-in (m7642_debian_root=1): probe the Debian userland on the data partition
+	 * *without* giving up PID 1.  A child chroots in, runs a few commands and writes
+	 * the result to /trace-debian, so even a broken userland cannot take the
+	 * instrument down (RULES §7: /init is the instrument). */
+	/* Gate on the userland being present rather than on a bootarg: setting bootargs
+	 * means editing mboot's env, and this probe is safe anyway (it forks, chroots in
+	 * a child and never gives up PID 1).  Still opt-in in the sense that nothing
+	 * happens unless /data/local/root actually holds a Debian tree. */
+	/* Mount first: the gate below tests a path inside the mounted filesystem, and
+	 * /init runs long before the partition nodes exist (RULES 7). */
+	{
+		int mt = -1, tries;
+
+		mkdir("/data", 0755);
+		/* 2026-12-01 (see the archived /init.c this was recovered from): every
+		 * boot died right here.  The tree is mounted rw by Android when we reboot,
+		 * so our kernel has to replay the journal -- a burst of writes through the
+		 * (slow, max_segs=1) mci path.  Mount read-only and without journal replay
+		 * first: if the machine now survives, the burst is what kills it. */
+		for (tries = 0; tries < 30 && mt < 0; tries++) {
+			/* rw without noload, with the three quota options the volume needs.
+			 * 2026-11-28 01:5x (bbf11): mount rw returned EINVAL with the message
+			 * "The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2" --
+			 * the volume carries the quota feature, so a rw mount needs QUOTA,
+			 * QFMT_V2 and QUOTA_TREE.  With them the same mount returned rc=0,
+			 * "recovery complete ... r/w with ordered data mode. Quota mode:
+			 * journalled.", then write/fsync/read-back diff=0/umount/remount. */
+			mt = mount("/dev/mmcblk0p26", "/data", "ext4", 0, NULL);
+			if (mt < 0 && errno == EBUSY)
+				mt = 0;
+			if (mt < 0)
+				sleep(1);
+		}
+	}
+
+	/* Ladder step 8: become the Debian tree instead of resetting into Android.
+	 *
+	 * Opt-in by a *marker file*, not by a bootarg: the bootargs live in the
+	 * built DTB, so a bootarg would mean a rebuild for every retry, while a
+	 * marker can be armed from the running system -- and, more importantly,
+	 * removed from Android (`su -c rm`) when an attempt wedges the box.
+	 * With the marker absent this is a no-op, so the image still behaves
+	 * exactly like wifi118 (RULES 7: /init is the instrument). */
+	if (access("/data/local/root/.m7642-switch-root", F_OK) == 0 &&
+	    access("/data/local/root/sbin/init.m7642", X_OK) == 0) {
+		mkdir("/newroot", 0755);
+		if (mount("/data/local/root", "/newroot", NULL, MS_BIND, NULL) == 0) {
+			bb_log(BB_TAG_STEP, "step8: switch_root into /data/local/root");
+			execl("/bin/busybox", "busybox", "switch_root",
+			      "/newroot", "/sbin/init.m7642", (char *)NULL);
+			/* Only reached if exec failed. */
+			bb_log(BB_TAG_STEP, "step8: switch_root exec failed");
+		} else {
+			bb_log(BB_TAG_STEP, "step8: bind mount of /data/local/root failed");
+		}
+	}
+
+	if (access("/data/local/root/bin/sh", X_OK) == 0 ||
+	    cmdline_has("m7642_debian_root=1")) {
+		pid_t dp = fork();
+
+		if (dp == 0) {
+			int fd;
+			mkdir("/data/local/root/proc", 0755);
+			mkdir("/data/local/root/sys", 0755);
+			mkdir("/data/local/root/dev", 0755);
+			mount("proc", "/data/local/root/proc", "proc", 0, NULL);
+			mount("sysfs", "/data/local/root/sys", "sysfs", 0, NULL);
+			mount("/dev", "/data/local/root/dev", NULL, MS_BIND, NULL);
+
+			fd = open("/trace-debian", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+			if (fd >= 0) {
+				dup2(fd, 1);
+				dup2(fd, 2);
+				close(fd);
+			}
+			if (chroot("/data/local/root") == 0 && chdir("/") == 0) {
+				execl("/bin/sh", "sh", "-c",
+				      "PATH=/usr/sbin:/usr/bin:/sbin:/bin;"
+				      " echo CHROOT_OK; cat /etc/debian_version;"
+				      " uname -m; dpkg --print-architecture;"
+				      " ls -l /usr/sbin/iw /sbin/wpa_supplicant /bin/nc /sbin/init 2>&1",
+				      (char *)NULL);
+			}
+			_exit(127);
+		}
+	}
 
 	for (i = 0; i < sizeof(ports) / sizeof(ports[0]); i++) {
 		p = fork();
@@ -2473,6 +2736,20 @@ static void sh_early(void)
 
 int main(void)
 {
+	/* Load the macb stack as early as possible: the kernel has already mounted the
+	 * initramfs, so nothing needs mounting first.  macb is gated by its own
+	 * m7642_enable parameter, so loading it does NOT touch the hardware; the
+	 * hand-over happens later from userspace via sysfs.  Dependency order matters --
+	 * macb first just gives "Unknown symbol". */
+	load_mod("/lib/modules/7.3.5+/libphy.ko");
+	load_mod("/lib/modules/7.3.5+/mdio_bus.ko");
+	load_mod("/lib/modules/7.3.5+/mdio_devres.ko");
+	load_mod("/lib/modules/7.3.5+/of_mdio.ko");
+	load_mod("/lib/modules/7.3.5+/fwnode_mdio.ko");
+	load_mod("/lib/modules/7.3.5+/fixed_phy.ko");
+	load_mod("/lib/modules/7.3.5+/phylink.ko");
+	load_mod("/lib/modules/7.3.5+/macb.ko");
+
 	static struct report r;
 
 	/* Boot marker: prove /init started even if every medium write fails.
@@ -2494,9 +2771,8 @@ int main(void)
 	static char buf[LOG_MAX];
 	long n;
 
-	mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
-	mount("proc", "/proc", "proc", 0, NULL);
-	mount("sysfs", "/sys", "sysfs", 0, NULL);
+	/* NOT a second mount: a stacked devtmpfs hides /dev/mmcblk0p12. */
+	ensure_pseudo_fs();
 	/* Ratelimiting swallowed 13-16 of the bulk-test lines at exactly the
 	 * moment they mattered. */
 	{
@@ -2658,6 +2934,12 @@ int main(void)
 				if (q)
 					limit = atoi(q + 11);
 				static const char *mods[] = {
+					/* macb (upstream cadence driver) for eth0: loaded FIRST so
+					 * a probe/register result is visible in the kernel log even
+					 * if the WiFi path later misbehaves.  Both are modules, so
+					 * CONFIG_MODULES=y is required; phylink must come before macb. */
+					"/lib/modules/phylink.ko",
+					"/lib/modules/macb.ko",
 					"/lib/modules/libarc4.ko",
 					"/lib/modules/cfg80211.ko",
 					"/lib/modules/mac80211.ko",
@@ -2863,6 +3145,7 @@ int main(void)
 		mkdir("/var", 0755);
 		mkdir("/var/run", 0755);
 		mkdir("/var/run/wpa_supplicant", 0755);
+		mkdir("/run/wpa_supplicant", 0755);	/* where Debian puts it */
 		/* Bisect: does simply bringing wlan0 up wedge the box, or is it
 		 * the scan/assoc that does?  Say so before and after. */
 		{
