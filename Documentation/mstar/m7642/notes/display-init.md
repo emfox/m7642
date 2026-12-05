@@ -105,3 +105,16 @@ static void gop_snapshot(void)
 
 ⚠ 由此还多知道一条硬件事实：**mboot 有"内核握手超时 ~30 s 就断电"的行为** ——
 以后任何"早期挂住"的实验都是这个症状，别误判成电源问题。
+
+## 7. `KDrv_HW_GOP_*` 的 HAL：**这个仓库里没有**（2026-12-05 18:2x 查证）
+
+按目录逐个查过 `MTK_TV/{mt5870,merak}` 的全部子目录（contents API）：只有
+`gop/{api,drv,msos}`、`video_pnl`、`video_display`、`ldm`、`xc`，**没有任何 `hal` 目录**；
+`mt5870/gop/Makefile`、`MTK_TV/Makefile` 都 404 ⟹ 这一层不是从这里编出来的：
+要么在别的仓库（TCL 的另一个 repo/prebuilt），要么是预编译的 `.o`。
+
+**所以偏移表只能自己定**，而最权威的来源其实就是 **mboot 自己的 M7642 代码**
+（`~/coding/m7642-attic/artifacts/mboot-2026-12-05.asm`，ARM32，基址 `0x27400000`）：
+它已经在用 `0x1f204000 + 0x130/0x140/0x150/0x160` 那四组"四半字"写法。
+M7332 的 `drvGOP.c` 只当**流程参照**（`_phy_to_miu_offset` → `SetDram_Addr` → `SetPitch`
+→ `HVPixel` → `IsRegUpdated`），不当偏移依据。
