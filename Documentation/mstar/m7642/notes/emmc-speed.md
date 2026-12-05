@@ -84,3 +84,36 @@
 
 如果 DDR52 有效，下一步再按同样方式单独试 **HS200**（更快），ADMA 最后再说
 （它当年的失败是 32 MiB 单请求，跟 max_segs=1 的 overrun 有关，不是 DDR52 的前提）。
+
+## 8. DDR52 单独打开：**启动直接挂住**（2026-12-05 21:0x，实测）
+
+只把 `ENABLE_eMMC_ATOP` 0 → 1（ADMA 仍关），走 recovery 路上机：
+**屏幕是"半 logo + 半雪花"，没有 ssh、没有 adb** ⟹ 内核在 eMMC 初始化阶段就挂了；
+mboot 握手超时后收电。改动已 revert（`aba1d6900`），树重新等于 base003。
+
+这跟 `eMMC_linux.h` 里那句原注一致：
+> ATOP / HS200 / HS400 each pull in their own eMMC_PLL + DLL tuning,
+> and none of that has been validated on this board yet.
+
+而真正在跑 M7322 那套 PLL/pad 值是**不能直接搬到 M7642** 的
+（同文件另一处的注释："running them here locks the controller up"）。
+
+## 9. ⟹ 正确的修法：**把 mboot 留在寄存器里的 eMMC 时钟/调优值读出来用**
+
+这条最有希望，理由很硬：**mboot 自己在用高速模式读这块 eMMC**
+（`mmc read.p 0x25000000 boot 0x2000000` 读 32 MB 是一瞬间的事），
+它必然已经把 eMMC PLL / pad / RX-DLL 调到工作值。
+
+所以在 Debian 起来后（**用户态读是安全的**，已经做过几十次）：
+
+1. 读 eMMC PLL 块（`reg_emmcpll_0x09/0x1a/0x1c/0x20/0x63/0x68` 那一组，M7642 的实际基址要定）
+   和 chiptop 的 pad 配置，**记录 mboot 留下的值**；
+2. 把这组值当成 DDR52/HS 路径里的"厂商已验证配置"，替换掉 M7322 的常量；
+3. 判据不变：16 MiB `conv=fsync` 写从 ~100 s 掉到个位数秒。
+
+## 10. 另一个必须一起解决的加重项：板子自己 load 16
+
+`mt76` 的固件下载/`mcu` 重试循环在这台机器上会持续烧 CPU（实测 `loadavg 16.00`，
+`top` 都跑不出来）。而我们的 MMC 驱动是**轮询**等 busy（`ENABLE_eMMC_INTERRUPT_MODE 0`），
+这种负载会把每次 busy 等待拉长几十倍 ⟹ **测速前必须先让板子空下来**
+（最简单：做 eMMC 实验的那一版镜像不加载 mt76）。
