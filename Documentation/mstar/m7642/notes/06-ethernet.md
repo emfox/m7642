@@ -2248,3 +2248,48 @@ link_up: ncr wrote 0xc read 0xc; imr 0x1f001305 isr 0x0
 `/init` 的 `bb_open()` 是 `mknod(/dev/mmcblk0p12, 179:12)` + `wait_dev(20 s)` + `open(O_RDWR)` ✓，
 任何一步失败则之后所有 `BB_DONE` **静默丢失** ✗ ⟹ 这与"设备号/节点名变了"或"内核黑匣子占着同一块
 分区"都相符 ⚠️ —— 还没有证据区分 ✓
+
+## 2026-12-05 11:0x：★★★★ 收发都定位到了 —— **`/init` 确实发了 9 个包；`RE` 就是那个致命开关**
+
+### 一、方法：把收发拆开（新加两个 module_param）
+
+`macb.m7642_no_rx=1` / `macb.m7642_no_tx=1` ⟹ `macb_mac_link_up()` 里按开关去掉 `RE`/`TE` ✓
+（`link_up` 的日志直接打出**写进去的 NCR 值**，不再靠猜 ✓）
+
+### 二、`no_rx` 那次（boot **632**）—— 机器活了 6 分钟 ✓
+
+```
+xiu32 wr 0x00 = 0x00000008                       ← 只有 TE
+link_up: ncr wrote 0x8 read 0x8; imr 0x1f001305
+…tick 到 72（= 360 s）✓ 没有锁死
+net: eth0 flags=0x1003 tx_pkts=9 rx_pkts=0 tx_err=0 rx_err=0
+          ↑★★ /init 真的发了 9 个包 ✓（它在跑、它到了 ping ✓）↑★ 收 0 个（因为 RE 关着）
+```
+
+**⟹ `/init` 没问题** ✓（之前"`/init` 卡住"的判断是错的 ✗ —— 是**看不到它的日志**造成的 ✓）
+**⟹ TX 路径也没问题** ✓（9 帧交给了驱动，且 `TE` 开着时机器不挂 ✓）
+**⟹ 唯一致命的是 `RE`** ✓ —— 一打开就死（boot 630/631/633/634 都是 ✓）
+
+### 三、`RE` 打开前后的静态/实测对照（都做了，仍然挂 ✗）
+
+| 项 | 厂方 | 我们 | 判定 |
+|---|---|---|---|
+| RX 描述符布局 | `{u32 addr; u32 size;}`（8 B，`EMAC_GMAC_DESCRIPTOR` 未定义 ✓）| GEM `{addr, ctrl}`（8 B）| 相同 ✓ |
+| `DONE`/`WRAP` 位 | `EMAC_DESC_DONE=0x1` / `WRAP=0x2`，**在 addr 字里** | `RX_USED=0x1` / `RX_WRAP=0x2` | 相同 ✓ |
+| 末描述符 WRAP | `addr |= 0x2` | `addr |= 0x2` | 相同 ✓ |
+| 描述符里 addr 语义 | `RX_BUFFER_BASE − MIU0_BUS_BASE + i*2048` | 实测 `0x1640000 + i*2048` | **总线地址 ✓** |
+| **缓冲区大小** | **`RX_BUFF_ENTRY_SIZE = 0x800`（2048 B）** | 原来是 **128 B** ✗ ⟹ 已改成 2048 ✓ | 已修 ✓ |
+| **描述符个数** | **`RX_DESC_NUMBER = 32`** | 原来是 **512** ✗ ⟹ 已改成 32 ✓ | 已修 ✓ |
+
+boot **634**（geometry 已对齐 ✓）：
+```
+open: rx geometry forced to buffer=2048 descs=32
+rxdesc[0] addr=0x1640000 ctrl=0x0 | [1] addr=0x1640800 ctrl=0x0 | [31] addr=0x164f802 ctrl=0x0
+```
+**⟹ 描述符与厂方逐项一致，仍然在 `RE` 之后 5~10 秒内整机停** ✗（boot 634 只有一条 tick ✓）
+
+**⟹ 所以问题不在描述符内容/几何** ✓ ⟹ 剩下两个候选 ⚠️：
+1. **`CFG3` 的其它位**：厂方 `config3_Value` 还带 `RX_DELAY_INTERRUPT_CONFIG`（若 `RX_DELAY_INTERRUPT`）和
+   `RX_CHECKSUM_ENABLE`（`#define RX_CHECKSUM` 是**无条件**的 ✓）⟹ 我们只写了 `SOFTWARE_DESCRIPTOR_ENABLE` ✗
+2. **内部 PHY 真的出帧了吗**：`RE` 一开，MAC 的 RX 侧开始消费 PHY 的 MII 时钟/FIFO ✓；
+   若 PHY 的模拟块没有真正跑起来，AXI 读 PHY FIFO 可以永久不返回 ⟹ 一样的无 panic 死机 ⚠️
