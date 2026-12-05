@@ -42,10 +42,13 @@
 
 #define GOP_BASE 0x1f240000UL
 #define GOP_LEN  0x2000UL
-#define REG(off) (volatile uint32_t *)((char *)map + 0x400 + (off) * 4)
+#define REG(off) (volatile uint32_t *)((char *)map + 0x400 + bankoff + (off) * 4)
 
 #define WIN4 4
 #define W_OFF(w) ((w) * 0x20)
+
+/* _HAL_GOP_GetBnkOfstByGop(): GOP_4G_OFST 0, GOP_2G 3, GOP_1G 6, GOP_1GX 9, GOP_DW 12 */
+static const int gop_bank[5] = { 0, 3, 6, 9, 12 };
 
 int main(int argc, char **argv)
 {
@@ -53,6 +56,7 @@ int main(int argc, char **argv)
 	uint32_t ctrl = 0x0091;
 	int dry = 0, latch = 1, i, fd;
 	int tog = -1, tgop = 0, twin = 0;
+	unsigned int bankoff = 0, gop = 2;
 	void *map;
 
 	for (i = 1; i < argc; i++) {
@@ -61,6 +65,7 @@ int main(int argc, char **argv)
 			if (i + 2 >= argc) { fprintf(stderr, "--off/--on need <gop> <win>\n"); return 2; }
 			tgop = atoi(argv[++i]); twin = atoi(argv[++i]);
 		}
+		else if (!strcmp(argv[i], "--gop") && i + 1 < argc) gop = strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
@@ -71,6 +76,9 @@ int main(int argc, char **argv)
 		else { fprintf(stderr, "bad arg %s\n", argv[i]); return 2; }
 	}
 
+	if (gop > 4) { fprintf(stderr, "gop must be 0..4\n"); return 2; }
+	bankoff = gop_bank[gop] * 0x200;	/* bank*0x200 bytes */
+
 	fd = open("/dev/mem", dry ? O_RDONLY : O_RDWR | O_SYNC);
 	if (fd < 0) { perror("/dev/mem"); return 1; }
 	map = mmap(NULL, GOP_LEN, dry ? PROT_READ : PROT_READ | PROT_WRITE,
@@ -78,8 +86,9 @@ int main(int argc, char **argv)
 	if (map == MAP_FAILED) { perror("mmap"); return 1; }
 
 	if (tog != -1) {
+		unsigned int toff = gop_bank[tgop > 4 ? 0 : tgop] * 0x200;
 		volatile uint32_t *c = (volatile uint32_t *)
-			((char *)map + 0x400 + tgop * 0x600 + twin * 0x20 * 4);
+			((char *)map + 0x400 + toff + twin * 0x20 * 4);
 		printf("GOP%d WIN%d ctrl before=%#x -> ", tgop, twin, *c);
 		if (dry) { printf("(dry) %s\n", tog ? "set ENABLE" : "clear ENABLE"); return 0; }
 		*c = tog ? (*c | 1u) : (*c & ~1u);
