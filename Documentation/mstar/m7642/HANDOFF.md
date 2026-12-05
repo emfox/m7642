@@ -174,7 +174,7 @@ initramfs 上（24 文件 / 0 `.ko`）✗ ⟹ 不可比 ✗
 | `tools/tv/debian/macb-handover` | 手动版 ✓ |
 | `notes/06-ethernet.md` | **完整对照实验记录** ✓（本轮所有结论都在这里）|
 | `notes/09-pitfalls.md` | 118 条坑 ✓ |
-| `baseline/wifi-24g/` + tag `wifi24g-2026-12-05` | WiFi 2.4G 驱动修复与配置 ✓ |
+| `Documentation/mstar/m7642/wifi-24g/` + tag `wifi24g-2026-12-05` | WiFi 2.4G 配置与现场 ✓；**驱动补丁** `mt7615-non-uni-mcu-ops.patch`（= `linux-git` `78eccc501`）✓ |
 
 **最新提交**：见 `git log -1`（本轮提交 = XIU32 写路径 + 黑匣子探针 + 本文档）✓
 

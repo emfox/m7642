@@ -52,3 +52,12 @@ network={ ... mac_addr=1 }    # network 块里（必须多行格式）
 
 见 `Documentation/mstar/m7642/notes/02-wifi-mt76.md` 与
 `tools/tv/debian/wifi-24g`（SSID/PSK 可用环境变量覆盖）。
+
+## 代码在哪
+
+* **驱动补丁**：`mt7615-non-uni-mcu-ops.patch`（本目录）—— 从 `linux-git` 的
+  `78eccc501 mt76: mt7615 -- use the non-UNI mcu_ops for the 2023-04 MT7663 firmware`
+  导出 ✓；应用：`git apply` 在 `linux-git` 里 ✓
+* **在此之前**的 mt76 厂商对齐修复已在 `linux-git` 里提交 ✓：
+  `2d074cb18`、`79fec383d`、`9305f5349`、`16dfc504f`、`3b51a0583`、`b961b2c03`
+* 本目录的其余文件是**配置与现场**（`config.used`、`System.map`、`init.c`），不是代码 ✓
