@@ -1108,3 +1108,30 @@ GOP 窗口只是下游的一个"开关"**。
 显示这条线到本轮为止：**控制面完全弄清（GOP 窗口/格式/提交/出屏闸门/TCON 块位置）**，
 **数据面的瓶颈定位在"TCON 输入选择"这一处**，且已知 TCON bank10 基本只读，
 所以下一步必须在**其它 bank** 找输入选择，或用逐位试探法定位。
+
+## 36. 13:5x —— Android 侧证据：**它就是 GOP idx 2**
+
+切到 Android（厂方 boot 映像）后用 adb 抓 dmesg：
+
+```
+[_MDrv_GFLIPIO_Init][280] u16Idx=2, u16AllocIdx=64 ; u32GopIdx=2
+[Utopia][GOP DRV]: Not support GOP_2 palette!
+```
+
+⟹ 厂方 Android 的显示**用的就是 GOP 2** —— 与我们通过"关窗口即黑屏"定位到的
+`bank7/win0`（= GOP 2 的窗口 0）**完全一致** ✓
+
+### 36.1 这带来的新线索
+
+* Android 能用这个 GOP 出画面，说明**数据通路本身没问题**；
+* Android 的驱动在 `_MDrv_GFLIPIO_Init` 里做的初始化，必然包含我们缺的那一步；
+* 该驱动对应厂方源码 `drv/gflip/mdrv_gflip.c` + `hal/m7322/gflip/mhal_gflip.c`（我们手上就有 M7322 版）——
+  **下一步就是逐个对照这两个文件里的 `GFLIPIO_Init` / `SetWindow` / `Flip` 调用，
+  找出我们还没做的寄存器写**（而不是继续盲试）。
+
+### 36.2 具体做法
+
+在 `mhal_gflip.c` 里找 `MHal_GFLIP_Init`、`MHal_GFLIP_SetWindow`、`MHal_GFLIP_Flip`、
+`MHal_GFLIP_GetBankOffset` 的实现，把它们的寄存器写序列**照抄成我们自己的驱动**；
+M7322 与 M7642 的 GOP 寄存器布局已知一致（本章前半部分全部验证过），
+所以这次移植的成功率比之前高得多。
