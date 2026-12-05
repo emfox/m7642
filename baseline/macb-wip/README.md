@@ -9,8 +9,10 @@
 | `macb-m7642.patch` | 1013 | `macb_main.c` +714、`macb.h` +22、厂方 `mhal_emac_v3.c` +19、`mdrv_emac_v3.c` +9 |
 | `macb-m7642-dts.patch` | 43 | DT：`reg` 属性 + `fixed-link` + `phy-mode` |
 
-**这两个 patch 从哪来**：`linux-git` 的 **WIP checkpoint 提交 `8ef32ce7b`** 导出 ✓
-（分支 `5g-attempts`；**修好之后再正式提交**，届时把这条 WIP squash 掉 ✓）
+**这两个 patch 从哪来**：`linux-git` 分支 `5g-attempts` 上的三个提交 ✓
+`8ef32ce7b`（WIP checkpoint）+ `dccd766c9`（厂方 `WritReg32` 的 trace 钩子）+
+`870af9bb9`（照抄厂方使能尾部，仍死）—— 合起来导成 `macb-m7642.patch` ✓
+**修好之后 squash 成一条正式提交** ✓
 
 **应用方式**（在 `linux-git` 里，或者直接 `git cherry-pick 8ef32ce7b`）：
 ```sh

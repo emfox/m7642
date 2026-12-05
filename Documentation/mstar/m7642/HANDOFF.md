@@ -183,9 +183,10 @@ initramfs 上（24 文件 / 0 `.ko`）✗ ⟹ 不可比 ✗
 
 ## 十、环境要点（避免重复踩坑）
 
-1. **`linux-git` 有自己的 git** ✓，macb 改动现在是**一条 WIP checkpoint 提交** `8ef32ce7b`
-   （分支 `5g-attempts`）✓ ⟹ 要看"当前改动"用 `git show 8ef32ce7b` ✓；
-   **修好之后要正式提交，把这条 WIP squash 掉** ✓（`baseline/macb-wip/*.patch` 就是从它导出的 ✓）
+1. **`linux-git` 有自己的 git** ✓，macb 改动是**三条 WIP 提交**（分支 `5g-attempts`）：
+   `8ef32ce7b`（checkpoint）+ `dccd766c9`（厂方 trace 钩子）+ `870af9bb9`（照抄使能尾部，仍死）✓
+   ⟹ `baseline/macb-wip/macb-m7642.patch` 就是从 `8ef32ce7b^..HEAD` 导出的 ✓；
+   **修好之后 squash 成一条正式提交** ✓
 2. **`ws.sh build`** 会：删 `m7642-dtb.o`（两个路径 ✓）、编译 `init.c`、清陈旧 `.ko` ✓
 3. **`/tmp` 会被清** ✗ ⟹ 中间文件写到 `~/coding/m7642-build/work/` ✓
 4. **黑匣子** `tools/host/bb-read.sh` ✓ —— 但**锁死后读不到** ✗
