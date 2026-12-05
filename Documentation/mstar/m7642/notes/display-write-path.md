@@ -1574,3 +1574,47 @@ GOP_GOP2CLK = GOP_CKG_REG_BASE + (0x41<<1) = 0xB00 + 0x82 = 0xB82
 * 精确的寄存器地图（GOP/缩放/面板时序/UART 四块 + 各自字段语义）；
 * 一套可复用的"基线 + 单变量"验证协议；
 * `gop-show` 工具（可读写上述所有块、带读回校验、`--dry` 空转）。
+
+## 49. ★★★★ 16:2x —— **拿到 TCL 自家的 M7642 显示 HAL 源码**
+
+突破口：TCL 的 GPL 仓库 **`TCLOpenSource/mt9221`** 里
+`drivers/mstar2/hal/` 目录下**就有 `m7642`**（不是 mt9221 专属，而是整个 MStar 家族的 HAL 合集）：
+
+```
+drivers/mstar2/hal/m7642/gflip/    mhal_gflip.c (40 KB) + .h + _reg.h
+drivers/mstar2/hal/m7642/graphic/  mhal_graphic.c (22 KB) + .h + _reg.h
+drivers/mstar2/drv/pnl_cust/       mdrv_pnl_cust.c (40 KB)
+```
+
+已全部归档到本仓 `Documentation/mstar/m7642/reference/m7642-hal/` ✓
+（GPL 源码，注明出处即可）。
+
+### 49.1 这份源码直接证实/纠正了什么
+
+| 项 | 源码结论 | 与我们之前的实测 |
+|---|---|---|
+| GOP 寄存器基址 | `RIU+0x20200`，`GOP_REG(off,bk)=RIU[(off<<1)+0x20200+(bk<<8)]` | **完全一致** ✓ |
+| 每个 GOP 实例占 **3 个 bank** | 全局 `OFST`、窗口 `OFST+1`、**CSC `OFST+2`** | 我们只用了前两个（漏了 CSC） |
+| 引擎初始化 | `_HAL_GOP_Init()`：CTRL0 复位位+bit14+**清 bit10**、CTRL1=0x4100、RATE=0x18、BW=0x1FD0、OLDADDR 关门控 | 与我们 `--init` 一致 ✓（但我之前把 bit10 当"使能"，源码里是**清零**）|
+| 窗口设置 | `SetGwinInfo()`：clrType<<4、地址 32 位写、pitch(像素)、`HSTR = HStart×bpp（字节）`、HEND/VSTR/VEND、`SIZE = pitch×高度×bpp`、**CSC bit4（YUV422=1）** | 我们漏了 CSC、HSTR 字节换算 |
+| 缩放 | `SetStretchWin`：`HSZ = width/2`、`VSZ = height`、`RDMA_HT = (width+3)/2`；`SetHScale/VScale`：`ratio = src*0x1000/dst` | 1920×1080→3840×2160 ⟹ HSTRCH=VSTRCH=**0x800** ✓（与 Android dump 一致）|
+| 管道延迟 | `MHal_GOP_SetPipeDelay()`：`HS_PIPE = 面板HStart + GOP_PD` | 之前完全没做 |
+| **OSD 使能** | `MHal_GOP_SetOSDBEnable()`：`XC_BK00_06_L`（= **`0x1F260018`**）每位一 MUX；`GOP_MUX`(0x7E)=**0x42** ⟹ `SHIFT=3` 解码 **MUX0 = GOP 2** ✓ | 实测 `0x1F260018 = 0xD800`（bit15 已置）⟹ OSD 本来就是开的 |
+
+### 49.2 于是"完整厂方序列"已在我们的工具里实现
+
+`gop-show --full` 现在执行：`_HAL_GOP_Init` → `SetGwinInfo`（含 CSC）→ `SetStretchWin`
+→ `SetHScale/VScale` → `SetPipeDelay` → `GWIN_Enable` → Flip，**全部按源码原样**。
+
+**实测结果：仍无变化**（基线：半 logo + 半雪花）。
+
+### 49.3 结论：缺的那一环在 **XC（时序发生器）** 里，而它的源码没公开
+
+* `drivers/mstar2/drv/xc/` 在 mt9221 仓库里**只有一个 Kconfig**，源码未发布；
+* `hal/m7642/` 里也**没有 xc**；
+* 而面板时序、TGEN 启动、以及"哪个 MUX 送到面板"这些都在 XC 里。
+
+⟹ 下一步只有两条：
+1. 换仓库找 XC 源码（`mt9653ftv` / `mt9618` / `tc8000` 等同族仓库里可能有 `xc` 的完整实现，
+   寄存器布局可能一致）；
+2. 或者从 mboot 反汇编里把 XC 的启动序列抠出来（现在有了 HAL 源码做参照，反推会快很多）。

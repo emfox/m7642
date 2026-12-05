@@ -77,6 +77,7 @@ int main(int argc, char **argv)
 	int ckg_sel = -1;
 	unsigned int pt_off = 0, pt_val = 0;
 	int ckg2_sel = -1;
+	int full = 0, osd_mux = -1;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -99,6 +100,8 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
 		else if (!strcmp(argv[i], "--gopclk") && i + 1 < argc) ckg_sel = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--ckg2") && i + 1 < argc) ckg2_sel = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--full")) full = 1;
+		else if (!strcmp(argv[i], "--osd") && i + 1 < argc) osd_mux = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--pt") && i + 2 < argc) {
 			pt_off = strtoul(argv[++i], NULL, 0);
 			pt_val = strtoul(argv[++i], NULL, 0);
@@ -149,6 +152,124 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (osd_mux >= 0) {
+		/*
+		 * MHal_GOP_SetOSDBEnable(): OSD enable lives in XC_BK00_06_L, which
+		 * XC_REG(0x00,0x06) puts at 0x1F260018, one bit per GOP mux:
+		 * MUX0 bit15, MUX1 bit14, MUX2 bit13, MUX3 bit12, MUX4 bit11.
+		 * GOP_MUX (0x7E) reads 0x42, and with GOP_MUX_SHIFT = 3 that is mux0
+		 * = GOP 2 -- the instance whose window is on screen.
+		 */
+		static const unsigned int bit[5] = { 15, 14, 13, 12, 11 };
+		void *xmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x1f260000UL);
+		volatile uint32_t *r;
+		unsigned int old;
+		if (xmap == MAP_FAILED) { perror("mmap xc"); return 1; }
+		if (osd_mux > 4) { fprintf(stderr, "mux must be 0..4\n"); return 2; }
+		r = (volatile uint32_t *)((char *)xmap + 0x18);
+		old = *r;
+		printf("OSD enable 0x1F260018: %#x -> ", old);
+		fflush(stdout);
+		*r = old | (1u << bit[osd_mux]);
+		usleep(3000);
+		printf("%#x (mux%u bit%u)\n", *r, osd_mux, bit[osd_mux]);
+		return 0;
+	}
+
+	if (full) {
+		/*
+		 * The complete sequence from TCL's own M7642 HAL (drivers/mstar2/
+		 * hal/m7642/graphic/mhal_graphic.c + hal/m7642/gflip/mhal_gflip.c),
+		 * which TCL publishes in the mt9221 GPL tree:
+		 *
+		 *   _HAL_GOP_Init()          CTRL0 reset bits, CTRL1 0x4100, RATE 0x18,
+		 *                            BW burst+threshold, OLDADDR ungated
+		 *   _HAL_GOP_SetGwinInfo()   colour type, address, pitch, HSTR(bytes!),
+		 *                            HEND, VSTR, VEND, ring size, CSC bit
+		 *   _HAL_GOP_SetStretchWin() STRCH_HSTR/VSTR/HSZ(width/2)/VSZ and
+		 *                            RDMA_HT = (width+3)/2
+		 *   _HAL_GOP_SetHScale()     HSTRCH = src*0x1000/dst
+		 *   _HAL_GOP_SetVScale()     VSTRCH = src*0x1000/dst
+		 *   MHal_GOP_SetPipeDelay()  HS_PIPE = panel HStart + GOP_PD
+		 *   _HAL_GOP_GWIN_Enable()   CTRL0 bit11 + window bit0
+		 *   MHal_GFLIP_SetFlipToGop/MHal_GFLIP_Fire()  address + fire
+		 *
+		 * Every value here is either taken from that source or computed the
+		 * way it computes it -- nothing is guessed.
+		 */
+		unsigned int bpp = (ctrl >> 4) & 0xf;
+		unsigned int w = 1920, h = 1080, pw = 3840, ph = 2160;
+		unsigned int size, hstrch, vstrch;
+
+		bpp = (bpp == 5 || bpp == 7) ? 4 : 2;	/* ARGB8888/ABGR8888 are 32-bit */
+
+		/* _HAL_GOP_Init */
+		*GREG(0x00) &= ~0x0001u;		/* GOP rst */
+		*GREG(0x00) &= ~0x0006u;		/* clear H/V sync reserve */
+		*GREG(0x01) = 0x4100u;			/* REGDMA interval */
+		*GREG(0x00) |= 0x4000u;			/* mask Hsync when VFDE low */
+		*GREG(0x02) = 0x0018u;			/* blink rate */
+		*GREG(0x00) &= ~0x0400u;		/* Enable RGB output (clear bit10) */
+		*GREG(0x19) = 0x1FD0u;			/* FIFO burst 32 + threshold 3/4 */
+		*GREG(0x3b) &= ~0x0003u;		/* ungated clock */
+
+		/* _HAL_GOP_SetGwinInfo */
+		*REG(W_OFF(win) + 0x00) &= ~0x00f0u;
+		*REG(W_OFF(win) + 0x00) |= (ctrl & 0x00f0u);	/* clrType << 4 */
+		*REG(W_OFF(win) + 0x01) = addr & 0xffff;	/* RBLK_L (32-bit write) */
+		*REG(W_OFF(win) + 0x02) = (addr >> 16) & 0xffff;
+		*REG(W_OFF(win) + 0x09) = 1920;			/* pitch, pixels */
+		*REG(W_OFF(win) + 0x04) = 0;			/* HSTR = HStart * bpp */
+		*REG(W_OFF(win) + 0x05) = 1920;			/* HEND */
+		*REG(W_OFF(win) + 0x06) = 0;			/* VSTR */
+		*REG(W_OFF(win) + 0x08) = 1080;			/* VEND */
+		size = 1920 * (1080 - 0) * bpp;			/* ring buffer bytes */
+		*REG(W_OFF(win) + 0x10) = size & 0xffff;
+		*REG(W_OFF(win) + 0x11) = (size >> 16) & 0xffff;
+		/* CSC: bit4 = 1 for YUV422, 0 for RGB formats (bank OFST+2, reg 0x20) */
+		{
+			volatile uint32_t *csc = (volatile uint32_t *)
+				((char *)map + 0x400 + (gop_bank[gop] + 1) * 0x200 + 0x20 * 4);
+			unsigned int isyuv = (((ctrl >> 4) & 0xf) == 9);
+			if (isyuv) *csc |= (1u << 4); else *csc &= ~(1u << 4);
+			printf("  CSC(%p)=%#x\n", (void *)csc, *csc);
+		}
+
+		/* _HAL_GOP_SetStretchWin(0, 0, 1920, 1080) */
+		*GREG(0x32) = 0;			/* STRCH_HSTR */
+		*GREG(0x34) = 0;			/* STRCH_VSTR */
+		*GREG(0x30) = 1920 / 2;			/* STRCH_HSZ = width / 2 */
+		*GREG(0x31) = 1080;			/* STRCH_VSZ */
+		*GREG(0x0e) = ((1920 + 3) / 2) & 0x07ff;	/* RDMA_HT */
+
+		/* _HAL_GOP_SetHScale/VScale(1920x1080 -> 3840x2160) */
+		hstrch = (1920u * 0x1000u) / 3840u;
+		vstrch = (1080u * 0x1000u) / 2160u;
+		*GREG(0x35) = hstrch;
+		*GREG(0x36) = vstrch;
+
+		/* MHal_GOP_SetPipeDelay: panel HStart (0x1F262010) + GOP_PD */
+		{
+			void *pm = mmap(NULL, 0x1000, PROT_READ, MAP_SHARED, fd, 0x1f262000UL);
+			unsigned int hstart = 0;
+			if (pm != MAP_FAILED) {
+				hstart = *(volatile uint32_t *)((char *)pm + 0x10);
+				munmap(pm, 0x1000);
+			}
+			*GREG(0x0f) = (hstart + 8) & 0xffff;	/* HS_PIPE */
+		}
+
+		/* _HAL_GOP_GWIN_Enable */
+		*GREG(0x00) |= 0x0800u;			/* transparent colour enable */
+		*REG(W_OFF(win) + 0x00) |= 0x0001u;
+
+		printf("full: gop%u win%u addr=%#x %ux%u->%ux%u bpp=%u "
+		       "HSTRCH=%#x VSTRCH=%#x HSZ=%u VSZ=%u RDMA_HT=%u HS_PIPE=%u\n",
+		       gop, win, addr, w, h, pw, ph, bpp,
+		       *GREG(0x35), *GREG(0x36), *GREG(0x30), *GREG(0x31),
+		       *GREG(0x0e), *GREG(0x0f));
+	}
+
 	if (ckg2_sel >= 0) {
 		/*
 		 * The GOP clock-source registers are inside the GOP block, not in the
