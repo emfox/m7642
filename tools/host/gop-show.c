@@ -71,6 +71,7 @@ int main(int argc, char **argv)
 	uint32_t ctrl = 0x0091;
 	int dry = 0, latch = 1, i, fd;
 	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0, commit_only = 0, init = 0;
+	int trigger = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -90,6 +91,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--onall")) onall = 1;
 		else if (!strcmp(argv[i], "--commit-only")) commit_only = 1;
 		else if (!strcmp(argv[i], "--init")) init = 1;
+		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
@@ -132,6 +134,40 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (trigger) {
+		/*
+		 * Frame-start / write-gate candidates from the vendor register map.
+		 * GOP_INT (0x08) carries VS0/VS1 status in bits 8-9 and their masks in
+		 * bits 0-1; GOP_DWIN_INT (0x02) has a bank of status bits 11-15 and
+		 * masks 3-7; BANK_SEL (0x7f) has GOP_WR (bit8), GOP_FWR (bit9) and
+		 * GOP_BK_WR (bit10).  Each is pulsed here in turn, with the window
+		 * left exactly as the bootloader programmed it, so the only variable
+		 * is the strobe.
+		 */
+		static const char *nm[] = { "GOP_WR(bit8)", "GOP_FWR(bit9)", "GOP_BK_WR(bit10)" };
+		int i;
+		printf("trigger: window ctrl=%#x addr=%#x pitch=%u\n",
+		       *REG(W_OFF(win) + 0), (*REG(W_OFF(win) + 2) << 16) | *REG(W_OFF(win) + 1),
+		       *REG(W_OFF(win) + 9));
+		for (i = 8; i <= 10; i++) {
+			*GREG(0x7f) = 1u << i;
+			usleep(3000);
+			printf("  %-15s -> BANK_SEL=%#x\n", nm[i - 8], *GREG(0x7f));
+			*GREG(0x7f) = 0;
+			usleep(3000);
+		}
+		/* clear/set VSYNC status and its mask, both ways round */
+		printf("  GOP_INT before=%#x (VS0=%u VS1=%u)\n", *GREG(0x08),
+		       (*GREG(0x08) >> 8) & 1, (*GREG(0x08) >> 9) & 1);
+		*GREG(0x08) = 0x0300;		/* clear VS status */
+		usleep(2000);
+		*GREG(0x08) = 0x0003;		/* unmask VS0/VS1 */
+		usleep(2000);
+		printf("  GOP_INT after =%#x\n", *GREG(0x08));
+		printf("  DWIN_INT=%#x\n", *GREG(0x02));
+		return 0;
+	}
+
 	if (init) {
 		/*
 		 * _HAL_GOP_Init() from hal/m7322/graphic/mhal_graphic.c, in the same
