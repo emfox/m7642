@@ -1,0 +1,79 @@
+From 20b9d76edd62e02501f19914fabc4edfeb4f3b67 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 00:58:03 +0800
+Subject: [PATCH 114/198] net: mstar: back to the vendor RX layout, with
+ diagnostics parked in the canary page
+
+net46's scan shows frames land exactly at RAM_PA_BASE + 0x100 + i*0x800 with valid
+ethertypes, so the relocation to +0x10000 was wrong and is reverted.  The RX ring is read
+through the linear-map pointer, descriptors and frames both get explicit cache
+maintenance, and the first delivered frame plus the offsets used are parked in the canary
+page so /init can read them from /dev/mem (printk gets flooded by our own logging).
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 31 +++++++++++++++++--
+ 1 file changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 7a4f3e8b8..d8cab00b8 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -3686,6 +3686,8 @@ static phys_addr_t MDev_EMAC_MemInit(struct net_device *dev)
+     LocPtr->RAM_PA_BASE       = ((phys_addr_t)alloRAM_PA_BASE + 0x3FFFUL) & ~0x3FFFUL;   // IMPORTANT: Let lowest 14 bits as zero.
+     LocPtr->RAM_VA_PA_OFFSET  = LocPtr->RAM_VA_BASE - LocPtr->RAM_PA_BASE;  // IMPORTANT_TRICK_20070512
+     LocPtr->RX_DESC_BASE      = LocPtr->RAM_PA_BASE;
++    /* vendor layout: frames go right after the descriptor table */
++    LocPtr->RX_BUFFER_BASE    = LocPtr->RAM_PA_BASE + RX_DESC_TABLE_SIZE;
+ #ifndef RX_ZERO_COPY
+ #ifdef YMY_MAC_2BYTE_ALIGNMENT
+     LocPtr->RX_BUFFER_BASE    = LocPtr->RAM_PA_BASE + RX_DESC_TABLE_SIZE + 0x2;
+@@ -4441,8 +4443,9 @@ static unsigned int m7642_simple_rx(struct net_device *dev)
+ 	 * (offset 0x10000) so descriptor updates and frame data cannot overlap. */
+ 	/* Ring at the base (that is what RBQP was programmed with), buffers moved a
+ 	 * long way off so descriptor writes and frame data cannot collide. */
++	/* vendor layout, no relocation: ring at RX_DESC_BASE, buffers after it */
+ 	struct rx_descriptor *d = (struct rx_descriptor *)lp->RAM_VA_BASE;
+-	u8 *buf = (u8 *)lp->RAM_VA_BASE + 0x10000;
++	u8 *buf = (u8 *)lp->RAM_VA_BASE + (lp->RX_BUFFER_BASE - lp->RAM_PA_BASE);
+ 	unsigned int got = 0;
+ 	int i;
+ 
+@@ -4468,6 +4471,29 @@ static unsigned int m7642_simple_rx(struct net_device *dev)
+ 			len -= 4;		/* strip FCS */
+ 			skb = netdev_alloc_skb_ip_align(dev, len);
+ 			if (skb) {
++				static int m7642_frm_dbg;
++
++				if (m7642_frm_dbg < 1) {
++					/* Park diagnostics where /init can read them through
++					 * /dev/mem (printk gets flooded by our own bb_log). */
++					u8 *base = (u8 *)lp->RAM_VA_BASE;
++					u8 *slot = base + 0xF10;
++
++					m7642_frm_dbg++;
++					/* what the loop believed vs the literal vendor layout */
++					memcpy(slot, buf + RX_BUFF_ENTRY_SIZE * i,
++					       len < 20 ? len : 20);
++					memcpy(base + 0xF60,
++					       base + 0x100 + RX_BUFF_ENTRY_SIZE * i,
++					       20);
++					*(u32 *)(base + 0xF30) = len;
++					*(u32 *)(base + 0xF34) = (u32)i;
++					*(u32 *)(base + 0xF40) = (u32)(buf - base);
++					*(u32 *)(base + 0xF44) =
++						(u32)(lp->RX_BUFFER_BASE - lp->RAM_PA_BASE);
++					dcache_clean_poc((unsigned long)base + 0xF10,
++							 (unsigned long)base + 0xF80);
++				}
+ 				dcache_inval_poc((unsigned long)(buf + RX_BUFF_ENTRY_SIZE * i),
+ 						 (unsigned long)(buf + RX_BUFF_ENTRY_SIZE * i) + len);
+ 				memcpy(skb_put(skb, len),
+@@ -4486,8 +4512,7 @@ static unsigned int m7642_simple_rx(struct net_device *dev)
+ 			}
+ 		}
+ 		/* hand the descriptor back exactly as the vendor init writes it */
+-		a = lp->RX_BUFFER_BASE - MIU0_BUS_BASE + 0x10000 +
+-		    RX_BUFF_ENTRY_SIZE * i;
++		a = lp->RX_BUFFER_BASE - MIU0_BUS_BASE + RX_BUFF_ENTRY_SIZE * i;
+ 		if (i == RX_DESC_NUMBER - 1)
+ 			a |= EMAC_DESC_WRAP;
+ 		d[i].addr = a;

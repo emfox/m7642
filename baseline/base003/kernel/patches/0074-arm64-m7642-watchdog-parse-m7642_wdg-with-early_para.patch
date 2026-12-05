@@ -1,0 +1,60 @@
+From 9ef8132777f09f642a5e3ff708c27cfadcab7dad Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Fri, 27 Nov 2026 00:01:06 +0800
+Subject: [PATCH 074/198] arm64: m7642: watchdog: parse m7642_wdg= with
+ early_param
+
+module_param is a no-op in this configuration (CONFIG_MODULES=n), so
+m7642_wdg_s=5 was reported as an unknown command line parameter and the
+watchdog stayed disabled.  __setup()/early_param() work either way; use
+early_param() and log the armed value, because "armed for 0 s" and
+"armed for 5 s but never fired" look identical from the outside.
+
+Still a bring-up aid, not for upstream.  Measured 2026-11-26: with
+m7642_wdg=5 the parameter is parsed and logged, but the delayed work
+does not run within 10 s -- the tool needs debugging before it can be
+used to time-bisect a hang (USB-WIFI-HANDOFF.md section 8).
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ arch/arm64/kernel/m7642-logdump.c | 19 +++++++++++++++----
+ 1 file changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/kernel/m7642-logdump.c b/arch/arm64/kernel/m7642-logdump.c
+index ecd206210..de16fd86c 100644
+--- a/arch/arm64/kernel/m7642-logdump.c
++++ b/arch/arm64/kernel/m7642-logdump.c
+@@ -101,11 +101,21 @@ postcore_initcall(m7642_logdump_init);
+  * A healthy boot panics on its own from /init after ~11 s, well before this
+  * fires, so the watchdog is invisible unless something is really stuck.
+  */
+-/* Seconds; 0 disables.  Set from the kernel command line, which is how the
+- * experiments that need it turn it on (m7642_wdg_s=5).  Off by default so a
+- * healthy boot keeps panicking from /init at ~11 s, as every baseline does. */
++/* Seconds; 0 disables.  Set with "m7642_wdg=N" on the kernel command line.
++ * Off by default so a healthy boot keeps panicking from /init at ~11 s, as
++ * every baseline does.  __setup(), not module_param(): this kernel has
++ * CONFIG_MODULES=n, where module parameters are not parsed at all. */
+ static unsigned int m7642_wdg_s;
+-module_param_named(wdg_s, m7642_wdg_s, uint, 0644);
++
++static int __init m7642_wdg_setup(char *str)
++{
++	unsigned int v;
++
++	if (!kstrtouint(str, 0, &v))
++		m7642_wdg_s = v;
++	return 1;
++}
++early_param("m7642_wdg", m7642_wdg_setup);
+ 
+ static struct delayed_work m7642_watchdog_work;
+ 
+@@ -118,6 +128,7 @@ static void m7642_watchdog_fn(struct work_struct *w)
+ 
+ static int __init m7642_watchdog_init(void)
+ {
++	pr_info("m7642: watchdog armed for %u s\n", m7642_wdg_s);
+ 	if (!m7642_wdg_s)
+ 		return 0;
+ 

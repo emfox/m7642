@@ -1,0 +1,65 @@
+From 6a40c96e1d0055f8b7d265b65df818f3623109d0 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 17:43:36 +0800
+Subject: [PATCH 031/198] mmc: mstar-mci: CONFIG_M7642_WRITE_NO_ADMA - the
+ write path sets BIT_ADMA_EN while ADMA descriptors are compiled out
+ (ENABLE_FCIE_ADMA=0); reads do not set it and work. Suspected cause of the
+ write hang.
+
+---
+ drivers/mmc/host/Kconfig                  | 20 ++++++++++++++++++++
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 12 ++++++++++++
+ 2 files changed, 32 insertions(+)
+
+diff --git a/drivers/mmc/host/Kconfig b/drivers/mmc/host/Kconfig
+index 284721d9a..ab8e0fbcb 100644
+--- a/drivers/mmc/host/Kconfig
++++ b/drivers/mmc/host/Kconfig
+@@ -1429,3 +1429,23 @@ config M7642_PANIC_LOG
+ 	  the panic message and call trace can be read back from Android.
+ 
+ 	  Chunk of bring-up scaffolding; harmless when nothing panics.
++
++config M7642_WRITE_NO_ADMA
++	bool "m7642: do not enable ADMA on the eMMC write path"
++	depends on MMC_MSTAR_MCI
++	help
++	  mstar_mci_dma_write() programs the direct MIU DMA address/length and then
++	  starts the job with
++
++	      FCIE_SD_CTRL = BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ADMA_EN|...
++
++	  BIT_ADMA_EN is set unconditionally, but the ADMA descriptor setup in this
++	  driver is compiled out (ENABLE_FCIE_ADMA == 0).  The controller is therefore
++	  told to use ADMA with no valid descriptors, and the write never completes --
++	  which matches the observed symptom: reads work, writes hang the box.
++
++	  The read path does not set BIT_ADMA_EN and works.  This option drops the
++	  bit from the write path so it uses the direct MIU DMA that the code has
++	  already programmed.
++
++	  Say Y for the m7642 bring-up.
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 51ba19d85..44dad40e1 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -1034,7 +1034,19 @@ static U32 mstar_mci_dma_write(struct mstar_mci_host *pMStarHost_st)
+     REG_FCIE_SETBIT(FCIE_MIE_INT_EN, (BIT_DMA_END|BIT_ERR_STS));
+     #endif
+ 
++#if IS_ENABLED(CONFIG_M7642_WRITE_NO_ADMA)
++    /*
++     * m7642: ENABLE_FCIE_ADMA is 0, so no ADMA descriptors were prepared.
++     * Enabling BIT_ADMA_EN here makes the controller wait for a DMA that can
++     * never complete (reads work because their path does not set the bit).
++     * The MIU DMA address/length above are already programmed, so use those.
++     */
++    REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ERR_DET_ON);
++    pr_info("M7642 write: drop BIT_ADMA_EN (direct MIU DMA), ctrl=%#x\n",
++            REG_FCIE_U16(FCIE_SD_CTRL));
++#else
+     REG_FCIE_W(FCIE_SD_CTRL, BIT_SD_DTRX_EN|BIT_SD_DAT_DIR_W|BIT_ADMA_EN|BIT_ERR_DET_ON);
++#endif
+     REG_FCIE_SETBIT(FCIE_SD_CTRL, BIT_JOB_START);
+ 
+     if((eMMC_FCIE_WaitEvents(FCIE_MIE_EVENT, (BIT_DMA_END|BIT_ERR_STS), eMMC_GENERIC_WAIT_TIME) != eMMC_ST_SUCCESS)||

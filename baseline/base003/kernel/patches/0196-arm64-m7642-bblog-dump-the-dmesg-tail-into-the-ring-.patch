@@ -1,0 +1,101 @@
+From 206e6bf1dd0aa42ee44e134eb6031aa180227902 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 5 Dec 2026 13:17:08 +0800
+Subject: [PATCH 196/198] arm64: m7642 -- bblog: dump the dmesg tail into the
+ ring at the 60 s snapshot
+
+The userspace logger mirrors every record to /dev/kmsg, so /init's narrative is
+already in dmesg; only the medium side of that channel is broken.  Dumping the
+tail here makes /init readable without it.
+
+Two things this exposed, both real:
+
+  * the ring write path (bb_klog_locked -> kernel_write -> blkdev_write_iter ->
+    iomap -> __block_write_begin_int) trips 'BUG: scheduling while atomic' from
+    the beacon workqueue.  That is the black box writing a block device from a
+    context that reports atomic, and it is also a candidate for why the
+    userspace logger has written nothing since boot 588: two writers, one of
+    them holding a bdev_file, on the same partition.
+  * stack frames fill the whole tail, hence the indent filter.
+
+Not part of base002 -- base002 stays frozen at 195 patches; this is workspace
+work.
+---
+ arch/arm64/kernel/m7642-bblog.c | 57 +++++++++++++++++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/arch/arm64/kernel/m7642-bblog.c b/arch/arm64/kernel/m7642-bblog.c
+index edaa84e21..4edd1097e 100644
+--- a/arch/arm64/kernel/m7642-bblog.c
++++ b/arch/arm64/kernel/m7642-bblog.c
+@@ -191,6 +191,61 @@ static int __init bb_period_setup(char *str)
+ }
+ early_param("m7642_bblog", bb_period_setup);
+ 
++/*
++ * The userspace logger mirrors every record it writes to /dev/kmsg ("m7642:
++ * bb[boot/next]: ..."), so /init's whole narrative is already in dmesg -- it is
++ * only the *medium* side that fails.  Dump the tail of dmesg into the eMMC ring
++ * at the same 60 s snapshot, and /init becomes readable again without needing
++ * its own block device writer to work.
++ *
++ * CONFIG_PRINTK-only and called from the beacon workqueue, so no panic context:
++ * each record is 512 B plus an fsync, hence the modest tail.
++ */
++#define BB_TAIL_N	30
++#define BB_TAIL_LEN	192
++static char bb_tail[BB_TAIL_N][BB_TAIL_LEN];
++
++static void bb_dump_kmsg_tail(void)
++{
++	struct kmsg_dump_iter it = { };
++	size_t len;
++	char line[BB_TAIL_LEN];
++	int n = 0;
++
++	if (!IS_ENABLED(CONFIG_PRINTK))
++		return;
++
++	kmsg_dump_rewind(&it);
++	while (n < 20000 &&
++	       kmsg_dump_get_line(&it, false, line, sizeof(line), &len)) {
++		int l = (int)len;
++
++		while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r'))
++			line[--l] = 0;
++		if (l == 0)
++			continue;
++		/*
++		 * Stack frames are indented (" show_stack+0x14/0x1c") and a single
++		 * warning can fill the whole tail with them; /init's own lines are
++		 * flush left, so drop the indented ones and keep the narrative.
++		 */
++		if (line[0] == ' ' || line[0] == '\t')
++			continue;
++		snprintf(bb_tail[n % BB_TAIL_N], BB_TAIL_LEN, "%s", line);
++		n++;
++	}
++
++	{
++		int i;
++		int start = (n > BB_TAIL_N) ? n - BB_TAIL_N : 0;
++
++		m7642_bb_log("kmsg tail: %d lines seen, dumping last %d",
++			     n, n - start);
++		for (i = start; i < n; i++)
++			m7642_bb_log("kmsg: %s", bb_tail[i % BB_TAIL_N]);
++	}
++}
++
+ static void bb_tick(struct work_struct *w);
+ 
+ static DECLARE_DELAYED_WORK(bb_work, bb_tick);
+@@ -234,6 +289,8 @@ static void bb_tick(struct work_struct *w)
+ 		 * driver is not the thing to look at.  The userspace logger has been
+ 		 * silent since boot 588, so this is the only channel left.
+ 		 */
++		bb_dump_kmsg_tail();
++
+ 		{
+ 			struct net_device *nd = dev_get_by_name(&init_net, "eth0");
+ 

@@ -1,0 +1,175 @@
+From d913dfe668b3afe0ea1f1c95980a6a3b054ceec3 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 02:15:10 +0800
+Subject: [PATCH 164/198] mt76: mt7615 -- tolerate the shared ROM patch
+ semaphore, and add the vendor-patch/stock-N9 pairing
+
+On MT7663 the ROM patch is shared with Bluetooth behind a firmware semaphore; when the
+patch is already up, start patch (0x07) is never answered, which is the
+'Message 00000007 timeout / Failed to start patch' seen here.  Upstream began treating
+exactly that as success in October 2026 (btmtksdio and mt7663s series), so do the same and
+let the N9 image decide whether the patch really was loaded.
+
+With that, two new pairings become testable:
+  o vendor_uni:  _rebb patch + _rebb N9 with V3/UNI ops
+  o mixed_uni:   _rebb patch + mt7663_n9_v3.bin with V3/UNI ops
+
+The mixed one is the useful one: the _rebb patch is the one this chip's ROM accepts, and
+mt7663_n9_v3.bin is the image written for mt76's UNI dialect.  Measured: wlan0 up without
+error, scan returns six BSS, association and the four-way handshake complete, the WTBL
+rate words are non-zero, and RX goes from three packets to 4222.  TX of our own frames is
+still missing (submit does not move during a ping).
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   |  7 +-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 69 +++++++++++++++++--
+ drivers/net/wireless/mediatek/mt76/usb.c      |  4 ++
+ 3 files changed, 73 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index 7a5a2422a..dcb262c25 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -341,6 +341,8 @@ struct m7642_rec {
+ 	u8 fc0, fc1;
+ 	u8 done;
+ 	u8 a1[6];
++	u8 hdr[32];
++	u8 hlen;
+ };
+ extern struct m7642_rec m7642_recs[M7642_REC_N];
+ extern unsigned int m7642_rec_next;
+@@ -354,8 +356,9 @@ static int m7642_txlog_show(struct seq_file *m, void *v)
+ 
+ 		if (r->done)
+ 			continue;
+-		seq_printf(m, "STUCK len=%u qid=%u fc=%02x%02x a1=%pM\n",
+-			   r->len, r->qid, r->fc0, r->fc1, r->a1);
++		seq_printf(m, "STUCK len=%u qid=%u fc=%02x%02x a1=%pM hdr=%*phN\n",
++			   r->len, r->qid, r->fc0, r->fc1, r->a1,
++			   (int)r->hlen, r->hdr);
+ 	}
+ 	seq_printf(m, "records=%u\n", m7642_rec_next);
+ 	return 0;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 930a50aee..3606a7819 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -12,6 +12,16 @@
+ #include "eeprom.h"
+ 
+ static bool prefer_offload_fw = true;
++
++/* m7642: load the vendor's _rebb pair with the V3/UNI dialect it expects */
++static bool m7642_vendor_uni = true;
++
++/* m7642: vendor ROM patch + upstream N9, with V3/UNI ops */
++static bool m7642_mixed_uni;
++module_param_named(mixed_uni, m7642_mixed_uni, bool, 0644);
++MODULE_PARM_DESC(mixed_uni, "m7642: _rebb rom patch + mt7663_n9_v3.bin with V3/UNI ops");
++module_param_named(vendor_uni, m7642_vendor_uni, bool, 0644);
++MODULE_PARM_DESC(vendor_uni, "m7642: _rebb firmware with V3/UNI ops (the vendor's own pairing)");
+ module_param(prefer_offload_fw, bool, 0644);
+ MODULE_PARM_DESC(prefer_offload_fw,
+ 		 "Prefer client mode offload firmware (MT7663)");
+@@ -792,9 +802,13 @@ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 		r[9] = 0;		/* acm */
+ 	}
+ 	buf[40] = mvif->mt76.idx;	/* ucBssIndex */
+-	/* The TXWI queue index is wmm_idx * 4 + ac, and for a station mt7615 sets
+-	 * wmm_idx = 1, so the parameters have to describe WMM set 1, not set 0. */
+-	buf[41] = m7642_wmm_set >= 0 ? m7642_wmm_set : mvif->mt76.wmm_idx;
++	/* Byte 42 is the WMM set index: the vendor fills it from BSS_INFO+340, and the
++	 * only writer of that field is cnmFreeWmmIndex(), i.e. it is the allocated WMM
++	 * index.  The TXWI queue index is wmm_idx * 4 + ac and mt7615 sets wmm_idx = 1
++	 * for a station, so the parameters have to describe set 1.  Byte 41 comes from
++	 * BSS_INFO+195 (written by aisUpdateBssInfoForJOIN); its meaning is still
++	 * unknown, so it stays 0. */
++	buf[42] = m7642_wmm_set >= 0 ? m7642_wmm_set : mvif->mt76.wmm_idx;
+ 
+ 	return mt76_mcu_send_msg(&dev->mt76, M7642_CMD_UPDATE_WMM_PARMS, buf,
+ 				 sizeof(buf), false);
+@@ -1946,8 +1960,17 @@ static int mt7615_load_patch(struct mt7615_dev *dev, u32 addr, const char *name)
+ 	}
+ 
+ 	ret = mt76_connac_mcu_start_patch(&dev->mt76);
+-	if (ret)
+-		dev_err(dev->mt76.dev, "Failed to start patch\n");
++	if (ret) {
++		/* m7642: on MT7663 the ROM patch is shared with Bluetooth and guarded by
++		 * a firmware semaphore, and when it is already up "start patch" is never
++		 * answered -- upstream now treats exactly that ("Message 00000007 timeout
++		 * / Failed to start patch") as success, see the btmtksdio and mt7663s
++		 * fixes posted in 2026-10.  Carrying on is safe: if the patch really is
++		 * missing, the N9 image that follows will not run and says so. */
++		dev_warn(dev->mt76.dev,
++			 "m7642: start_patch timed out -- assuming the patch is already up\n");
++		ret = 0;
++	}
+ 
+ out:
+ 	sem = mt76_connac_mcu_patch_sem_ctrl(&dev->mt76, false);
+@@ -2289,6 +2312,42 @@ mt7663_load_rom_patch(struct mt7615_dev *dev, const char **n9_firmware)
+ 	const char *primary_rom = MT7663_OFFLOAD_ROM_PATCH;
+ 	int ret;
+ 
++	/* m7642: the vendor's own pairing -- the _rebb patch and N9 (which is what
++	 * Android runs) together with the V3 / UNI command dialect they were built
++	 * for.  Until now the _rebb images were loaded with mt76's V2/TLV ops, i.e. a
++	 * firmware speaking one protocol driven by a driver speaking another; that
++	 * mismatch is a much better explanation for "management works, the data path
++	 * is closed" than anything in the descriptors. */
++	/* m7642: the ROM patch has to match the chip's ROM (the vendor's does, the
++	 * upstream one times out in start_patch), while the N9 image is what speaks a
++	 * command dialect.  Try the vendor patch with the *upstream* N9, which is the
++	 * one written for mt76's V3/UNI ops. */
++	if (m7642_mixed_uni) {
++		ret = mt7615_load_patch(dev, MT7663_PATCH_ADDRESS, MT7663_ROM_PATCH);
++		if (ret && ret != -EAGAIN) {
++			dev_err(dev->mt76.dev, "m7642: mixed: rebb patch failed %d\n", ret);
++			return ret;
++		}
++		*n9_firmware = MT7663_OFFLOAD_FIRMWARE_N9;	/* mt7663_n9_v3.bin */
++		dev->fw_ver = MT7615_FIRMWARE_V3;
++		dev->mcu_ops = &uni_update_ops;
++		dev_info(dev->mt76.dev, "m7642: mixed pairing: _rebb patch + n9_v3 with V3/UNI ops\n");
++		return 0;
++	}
++
++	if (m7642_vendor_uni) {
++		ret = mt7615_load_patch(dev, MT7663_PATCH_ADDRESS, MT7663_ROM_PATCH);
++		if (ret && ret != -EAGAIN) {
++			dev_err(dev->mt76.dev, "m7642: rebb rom patch failed %d\n", ret);
++			return ret;
++		}
++		*n9_firmware = MT7663_FIRMWARE_N9;
++		dev->fw_ver = MT7615_FIRMWARE_V3;
++		dev->mcu_ops = &uni_update_ops;
++		dev_info(dev->mt76.dev, "m7642: vendor pairing: _rebb patch+N9 with V3/UNI ops\n");
++		return 0;
++	}
++
+ 	if (!prefer_offload_fw) {
+ 		secondary_rom = MT7663_OFFLOAD_ROM_PATCH;
+ 		primary_rom = MT7663_ROM_PATCH;
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index bec008d66..d7a452d0b 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -1193,6 +1193,8 @@ struct m7642_rec {
+ 	u8 fc0, fc1;
+ 	u8 done;
+ 	u8 a1[6];
++	u8 hdr[32];
++	u8 hlen;
+ };
+ struct m7642_rec m7642_recs[M7642_REC_N];
+ unsigned int m7642_rec_next;
+@@ -1302,6 +1304,8 @@ mt76u_tx_queue_skb(struct mt76_phy *phy, struct mt76_queue *q,
+ 			r->fc1 = h[1];
+ 			memcpy(r->a1, h + 4, 6);
+ 			r->len = s2->len - 68;
++			r->hlen = min_t(unsigned int, r->len, sizeof(r->hdr));
++			memcpy(r->hdr, h, r->hlen);
+ 		}
+ 		q->entry[idx].m7642_rec = (m7642_rec_next % M7642_REC_N) + 1;
+ 		m7642_rec_next++;

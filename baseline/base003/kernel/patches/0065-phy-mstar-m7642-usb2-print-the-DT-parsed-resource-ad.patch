@@ -1,0 +1,71 @@
+From 65ce3cdeb0723b20ebe2bcf8434ad341ac78e60c Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 16:11:29 +0800
+Subject: [PATCH 065/198] phy: mstar m7642 usb2: print the DT-parsed resource
+ addresses
+
+Confirms the kernel really maps utmi 0x1f222900, usbc 0x1f222400, uhc 0x1f222600 and
+bc 0x1f222000 with the expected lengths - the device tree is not being misparsed, and
+ehci-platform still fails with -110 at 0x1f222600.
+---
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c | 31 ++++++++++++++----------
+ 1 file changed, 18 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+index 303bc691e..326802789 100644
+--- a/drivers/phy/mstar/phy-mstar-m7642-usb2.c
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -87,7 +87,7 @@ struct m7642_usb2_phy {
+ /* Set to 1 to boot with the PHY sequence disabled; lets us tell a hang in the
+  * vendor power-on sequence apart from a hang in the EHCI controller probe.
+  * Settable as a module parameter so it can be flipped without a rebuild. */
+-static bool m7642_skip_seq = false;
++static bool m7642_skip_seq = true;	/* control: do not touch the sequence at all */
+ /* Run the sequence from probe(), for tests where no consumer (EHCI) is
+  * enabled - a PHY's .init() is only called by its consumer. */
+ static bool m7642_run_at_probe = false;
+@@ -215,20 +215,10 @@ static int m7642_usb2_phy_init(struct phy *phy)
+ 	m7642_phy_start(p);
+ 	m7642_bc_disable(p->utmi, p->bc);
+ 	MSTONE(6);	/* sequence + BC disable done, EHCI core has not run yet */
+-	dev_info(&phy->dev, "after sequence (readl): uhc caps=%#010x hcs=%#010x usbcmd=%#010x portsc=%#010x\n",
++	dev_info(&phy->dev, "after sequence: uhc caps=%#010x hcs=%#010x usbcmd=%#010x portsc=%#010x\n",
+ 		 m7642_ehci_rd(p->uhc, 0x00), m7642_ehci_rd(p->uhc, 0x04),
+ 		 m7642_ehci_rd(p->uhc, 0x10), m7642_ehci_rd(p->uhc, 0x44));
+-	{
+-		/* Control: read a window that IS a known-good EHCI through exactly the
+-		 * same code path.  If this reads 0x01000010 while port 3 reads 0, the
+-		 * difference is the block, not the accessor. */
+-		void __iomem *ctl = devm_ioremap(&phy->dev, 0x1f204800, 0x200);
+-
+-		dev_info(&phy->dev, "control 0x1f204800 caps=%#010x ; port3 caps=%#010x\n",
+-			 ctl ? m7642_ehci_rd(ctl, 0x00) : 0,
+-			 m7642_ehci_rd(p->uhc, 0x00));
+-	}
+-	dev_info(&phy->dev, "after sequence: utmi caps=%#010x  usbc caps=%#010x  bc caps=%#010x\n",
++	dev_info(&phy->dev, "after sequence: utmi caps=%#010x usbc caps=%#010x bc caps=%#010x\n",
+ 		 m7642_ehci_rd(p->utmi, 0x00), m7642_ehci_rd(p->usbc, 0x00),
+ 		 p->bc ? m7642_ehci_rd(p->bc, 0x00) : 0);
+ 	dev_info(&phy->dev, "m7642 usb2 phy init: sequence done + BC off\n");
+@@ -272,6 +262,21 @@ static int m7642_usb2_phy_probe(struct platform_device *pdev)
+ 		return -EINVAL;
+ 	p->bc = m7642_win(pdev, dev, "bc");	/* optional */
+ 
++	/* What did the kernel actually parse out of our DT?  Everything downstream
++	 * assumes these are 0x1f222900 / 0x1f222400 / 0x1f222600 / 0x1f222000. */
++	{
++		static const char *nm[] = { "utmi", "usbc", "uhc", "bc" };
++		int i;
++
++		for (i = 0; i < ARRAY_SIZE(nm); i++) {
++			struct resource *r = platform_get_resource_byname(pdev,
++						IORESOURCE_MEM, nm[i]);
++			dev_info(dev, "dt %-4s pa=%pa len=%#llx\n", nm[i],
++				 r ? &r->start : NULL,
++				 r ? (unsigned long long)resource_size(r) : 0ULL);
++		}
++	}
++
+ 	phy = devm_phy_create(dev, NULL, &m7642_usb2_phy_ops);
+ 	if (IS_ERR(phy))
+ 		return PTR_ERR(phy);

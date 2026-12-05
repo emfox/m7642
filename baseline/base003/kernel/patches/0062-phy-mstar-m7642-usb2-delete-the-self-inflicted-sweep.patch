@@ -1,0 +1,281 @@
+From cd9390773e5b6d7e3f20cb3e5deee30dccdf9b69 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 26 Nov 2026 15:02:03 +0800
+Subject: [PATCH 062/198] phy: mstar m7642 usb2: delete the self-inflicted
+ sweep, use the disassembled port-3 windows, and run the vendor's MIU
+ programming
+
+An audit of our port against the vendor stack found the mistake that produced every
+"wedge" since 14:0x: probe() still contained a duplicated copy of the RIU diagnostic
+sweep, and that copy was NOT gated by m7642_sweep, so on every boot it ioremapped
+0x1f200000-0x1f280000 in 8-byte steps and read every window - including 0x1f222600 and
+0x1f222900.  Deleting it (78 lines) is what turned "the box never comes back" into
+"the box comes back at +121 s".  Everything we concluded from those runs about
+"touching 0x1f222xxx wedges the SoC" has to be re-measured.
+
+With it gone, three corrections from the same audit are applied:
+- the DT still carried the m7322 header values for port 3 (0x1f227200/0x1f227000/
+  0x1f207200) while the disassembly of the shipping image proves 0x1f222600 /
+  0x1f222900 / 0x1f222400 / 0x1f222000.  Port 3 now uses those.
+- MIU_select_setting_ehc() was gated behind do_miu=false; the vendor runs it
+  unconditionally (ENABLE_USB_NEW_MIU_SLE=1) and *first*, so the MAC gets its MIU
+  segmentation before anything else.  Enabled by default.
+- UTMI eye defaults corrected to the header's 0x10/0x02/0x00/0x81.
+
+Still open from the audit (ranked, not yet done): the DMA bus translation
+(phys + 0x20000000 in the vendor's hcd.c, our DT has no dma-ranges),
+usb_power_saving_enable(), has_tt/bmcs port-speed decode, and the reset-time
+PE/eye re-poke hooks.
+---
+ drivers/phy/mstar/m7642-usb-seq.c        |   5 +-
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c | 177 +++++++++--------------
+ 2 files changed, 75 insertions(+), 107 deletions(-)
+
+diff --git a/drivers/phy/mstar/m7642-usb-seq.c b/drivers/phy/mstar/m7642-usb-seq.c
+index ca4bf83a3..bf74e0ad1 100644
+--- a/drivers/phy/mstar/m7642-usb-seq.c
++++ b/drivers/phy/mstar/m7642-usb-seq.c
+@@ -38,6 +38,7 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 	eye_param = u_param->eye_param;
+ 
+ 	pr_info("Titania3_series_start_ehc start\n");
++	MSTONE(1);	/* entry: no register touched yet */
+ 
+ #if defined(ENABLE_USB_NEW_MIU_SLE)
+ 	if (m7642_do_miu)
+@@ -100,8 +101,10 @@ void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
+ 	//writeb(0x01, (void *) (UTMI_base+0x24*2));
+ #endif
+ 
++	MSTONE(2);	/* UTMI pokes done, USBC about to be touched */
+ 	writeb(readb((void *)(USBC_base)) | (BIT1|BIT3), (void *) (USBC_base));  		// Disable MAC initial suspend, Reset UHC
+-	writeb((readb((void *)(USBC_base)) & ~(BIT1)) | BIT5, (void *) (USBC_base));	// Release UHC reset, enable UHC XIU
++	writeb((readb((void *)(USBC_base)) & ~(BIT1)) | BIT5, (void *) (USBC_base));
++	MSTONE(3);	/* UHC reset released, XIU enabled */	// Release UHC reset, enable UHC XIU
+ 
+ 	if (flag & EHCFLAG_DOUBLE_DATARATE)
+ 	{
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+index 85341c1d8..0e68a7142 100644
+--- a/drivers/phy/mstar/phy-mstar-m7642-usb2.c
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -46,7 +46,7 @@ struct m7642_phy_ctx {
+ 
+ /* The MIU segmentation writes reconfigure the DDR interface; when
+  * this is off the rest of the PHY sequence still runs. */
+-static bool m7642_do_miu;
++static bool m7642_do_miu = true;	/* vendor: ENABLE_USB_NEW_MIU_SLE=1, always */
+ module_param_named(do_miu, m7642_do_miu, bool, 0644);
+ 
+ /* Diagnostic sweep over the RIU USB windows.  OFF by default: on 2026-11-26 it
+@@ -59,6 +59,21 @@ static bool m7642_port_probe;
+ module_param_named(sweep, m7642_sweep, bool, 0644);
+ module_param_named(port_probe, m7642_port_probe, bool, 0644);
+ 
++/* Milestones for the power-on sequence.  A hang before /init means no dmesg and no
++ * report page, i.e. only "did not come back" - the exact false-negative shape that
++ * cost days.  With ms=N the sequence panics at milestone N; the trampoline catches
++ * panic() and hands over to the factory kernel, so "the box came back" proves the
++ * sequence reached N.  Bisecting five milestones localises a wedging register
++ * access to a handful of instructions. */
++static int m7642_ms;
++module_param_named(ms, m7642_ms, int, 0644);
++#define MSTONE(n) do { \
++		if (m7642_ms == (n)) { \
++			pr_emerg("m7642 usb: milestone %d, handing over\n", (n)); \
++			panic("m7642-ms-%d", (n)); \
++		} \
++	} while (0)
++
+ #include "m7642-usb-seq.c"
+ 
+ struct m7642_usb2_phy {
+@@ -121,11 +136,49 @@ static void m7642_ehci_port_probe(struct device *dev, void __iomem *uhc)
+ 	}
+ }
+ 
++/* The vendor kernel maps the RIU window once and derives every USB pointer from
++ * it: init/main.c:547 does mstar_pm_base = ioremap(0x1f000000, 0xa00000), and
++ * _MSTAR_*_BASE is mstar_pm_base + offset.  Our per-window ioremaps are the one
++ * structural difference left, and every access to the port-3 windows wedges the
++ * SoC when done that way (2026-11-26 14:1x).  Map it the vendor's way. */
++#define MSTAR_RIU_PHYS	0x1f000000UL
++#define MSTAR_RIU_SIZE	0x00a00000UL
++
++static bool m7642_riu_map = true;
++module_param_named(riu_map, m7642_riu_map, bool, 0644);
++
++static void __iomem *m7642_riu;
++
++/* Map a DT window either through the single RIU mapping or on its own. */
++static void __iomem *m7642_win(struct platform_device *pdev, struct device *dev,
++			       const char *name)
++{
++	struct resource *r = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
++
++	if (!r)
++		return NULL;
++	if (m7642_riu && r->start >= MSTAR_RIU_PHYS &&
++	    r->start + resource_size(r) <= MSTAR_RIU_PHYS + MSTAR_RIU_SIZE)
++		return m7642_riu + (r->start - MSTAR_RIU_PHYS);
++	return devm_ioremap(dev, r->start, resource_size(r));
++}
++
+ static void m7642_phy_start(struct m7642_usb2_phy *p)
+ {
+ 	struct m7642_phy_ctx ctx;
+ 
+ 	memset(&ctx, 0, sizeof(ctx));
++	/* The vendor's set_utmi_param() (ehci-mstar.c:68) always fills these, from
++	 * DT or from the defaults in ehci-mstar-40932.h.  With a zeroed struct the
++	 * sequence skips its squelch block and writes 0 into the eye registers,
++	 * i.e. it is not the sequence the vendor actually runs. */
++	ctx.utmi_param.chirp      = UTMI_CHIRP_DCT_LEVEL_42 & 0xf0;	/* 0x80 */
++	ctx.utmi_param.squelch    = UTMI_DISCON_LEVEL_2A & 0x0f;	/* 0x02 */
++	ctx.utmi_param.disconnect = UTMI_DISCON_LEVEL_2A & 0xf0;	/* 0x60 */
++	ctx.utmi_param.eye_param[0] = UTMI_EYE_SETTING_2C;
++	ctx.utmi_param.eye_param[1] = UTMI_EYE_SETTING_2D;
++	ctx.utmi_param.eye_param[2] = UTMI_EYE_SETTING_2E;
++	ctx.utmi_param.eye_param[3] = UTMI_EYE_SETTING_2F;
+ 	Titania3_series_start_ehc(&ctx, (uintptr_t)p->utmi,
+ 				  (uintptr_t)p->usbc, (uintptr_t)p->uhc, 0);
+ }
+@@ -181,81 +234,26 @@ static int m7642_usb2_phy_probe(struct platform_device *pdev)
+ 	if (!p)
+ 		return -ENOMEM;
+ 
+-	p->utmi = devm_platform_ioremap_resource_byname(pdev, "utmi");
+-	if (IS_ERR(p->utmi))
+-		return PTR_ERR(p->utmi);
+-	p->usbc = devm_platform_ioremap_resource_byname(pdev, "usbc");
+-	if (IS_ERR(p->usbc))
+-		return PTR_ERR(p->usbc);
+-	/*
+-	 * "uhc" is the EHCI controller's own register block (0x1f202600), not a
+-	 * PHY-private window: the vendor sequence pokes a few controller
+-	 * registers, but the controller belongs to ehci-platform.  Requesting
+-	 * the region exclusively here makes that probe fail with -EBUSY
+-	 * ("can't request region for resource [mem 0x1f202600-0x1f2027ff]",
+-	 * measured 2026-11-26 11:56) and the whole port then looks like
+-	 * "EHCI does not work".  Map it without reserving it instead.
+-	 */
+-	{
+-		struct resource *r = platform_get_resource_byname(pdev,
+-						IORESOURCE_MEM, "bc");
+-		if (r)
+-			p->bc = devm_ioremap(dev, r->start, resource_size(r));
+-	}
+-	{
+-		struct resource *r = platform_get_resource_byname(pdev,
+-						IORESOURCE_MEM, "uhc");
+-		if (!r)
+-			return -EINVAL;
+-		p->uhc = devm_ioremap(dev, r->start, resource_size(r));
+-		if (!p->uhc)
++	if (m7642_riu_map) {
++		m7642_riu = devm_ioremap(dev, MSTAR_RIU_PHYS, MSTAR_RIU_SIZE);
++		if (!m7642_riu)
+ 			return -ENOMEM;
+ 	}
+ 
+-	phy = devm_phy_create(dev, NULL, &m7642_usb2_phy_ops);
+-	if (IS_ERR(phy))
+-		return PTR_ERR(phy);
+-	phy_set_drvdata(phy, p);
+-	p->phy = phy;
+-
+-	platform_set_drvdata(pdev, p);
+-
+-	/* One-shot map of every candidate UHC window, in *our* kernel's state.
+-	 * The vendor kernel's own /proc/interrupts says the WiFi (0e8d:7663) sits on
+-	 * Mstar-ehci-3 / IRQ 68, but its PORTSC reads 0 at 0x1f6e2800, so the real
+-	 * register file is still unidentified.  Print caps/hcs/portsc for each. */
+-	if (m7642_sweep) {
+-		/* Sweep the RIU USB windows for EHCI capability signatures
+-		 * (CAPLENGTH 0x10 + HCIVERSION 0x0100 in reg 0).  The vendor kernel
+-		 * exposes four EHCI root hubs but only three windows were known; if a
+-		 * fourth exists this finds it, and if not we stop looking for one.
+-		 * One ioremap per range - mapping per probe point exhausts devres. */
+-		static const unsigned long rng[][2] = {
+-			{ 0x1f200000, 0x80000 },
+-			{ 0x1f6e0000, 0x10000 },
+-		};
+-		int r;
+-
+-		for (r = 0; r < ARRAY_SIZE(rng); r++) {
+-			void __iomem *m = devm_ioremap(dev, rng[r][0], rng[r][1]);
+-			unsigned long o;
+-
+-			if (!m) {
+-				dev_info(dev, "sweep %#lx: ioremap failed\n", rng[r][0]);
+-				continue;
+-			}
+-			for (o = 0; o + 0x100 <= rng[r][1]; o += 8) {
+-				u32 caps = m7642_ehci_rd(m + o, 0x00);
+-
+-				if ((caps & 0xffff) != 0x10 ||
+-				    ((caps >> 16) & 0xffff) != 0x0100)
+-					continue;
+-				dev_info(dev, "EHCI @ %#lx: hcs=%#010x usbcmd=%#010x portsc=%#010x\n",
+-					 rng[r][0] + o, m7642_ehci_rd(m + o, 0x04),
+-					 m7642_ehci_rd(m + o, 0x10), m7642_ehci_rd(m + o, 0x44));
+-			}
+-		}
+-	}
++	p->utmi = m7642_win(pdev, dev, "utmi");
++	if (!p->utmi)
++		return -EINVAL;
++	p->usbc = m7642_win(pdev, dev, "usbc");
++	if (!p->usbc)
++		return -EINVAL;
++	/* "uhc" is the EHCI controller's own register block: the vendor sequence
++	 * pokes a few controller registers, but the controller belongs to
++	 * ehci-platform, so never reserve that region here (requesting it made
++	 * ehci-platform fail with -EBUSY, measured 2026-11-26 11:56). */
++	p->uhc = m7642_win(pdev, dev, "uhc");
++	if (!p->uhc)
++		return -EINVAL;
++	p->bc = m7642_win(pdev, dev, "bc");	/* optional */
+ 
+ 	phy = devm_phy_create(dev, NULL, &m7642_usb2_phy_ops);
+ 	if (IS_ERR(phy))
+@@ -265,39 +263,6 @@ static int m7642_usb2_phy_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, p);
+ 
+-	/* One-shot map of every candidate UHC window, in *our* kernel's state.
+-	 * The vendor kernel's own /proc/interrupts says the WiFi (0e8d:7663) sits on
+-	 * Mstar-ehci-3 / IRQ 68, but its PORTSC reads 0 at 0x1f6e2800, so the real
+-	 * register file is still unidentified.  Print caps/hcs/portsc for each. */
+-	{
+-		/* Sweep the RIU USB windows for EHCI capability signatures (CAPLENGTH
+-		 * 0x10 + HCIVERSION 0x0100 at reg 0/2).  The vendor kernel has four
+-		 * EHCIs but only three windows were known; if a fourth exists this
+-		 * finds it, and if not we stop looking. */
+-		static const unsigned long rng[][2] = {
+-			{ 0x1f200000, 0x1f280000 },
+-			{ 0x1f6e0000, 0x1f6f0000 },
+-		};
+-		int r;
+-
+-		for (r = 0; r < ARRAY_SIZE(rng); r++) {
+-			unsigned long a;
+-
+-			for (a = rng[r][0]; a < rng[r][1]; a += 8) {
+-				void __iomem *w = devm_ioremap(dev, a, 0x100);
+-
+-				if (!w)
+-					continue;
+-				if ((m7642_ehci_rd(w, 0x00) & 0xffff) == 0x10 &&
+-				    (m7642_ehci_rd(w, 0x02) & 0xffff) == 0x0100)
+-					dev_info(dev, "EHCI @ %#lx: hcs=%#010x usbcmd=%#010x portsc=%#010x\n",
+-						 a, m7642_ehci_rd(w, 0x04),
+-						 m7642_ehci_rd(w, 0x10), m7642_ehci_rd(w, 0x44));
+-			}
+-		}
+-	}
+-
+-
+ 	dev_info(dev, "m7642 usb2 phy ready: utmi=%p usbc=%p uhc=%p skip_seq=%d run_at_probe=%d\n",
+ 		 p->utmi, p->usbc, p->uhc, m7642_skip_seq, m7642_run_at_probe);
+ 

@@ -1,0 +1,75 @@
+From f4384685aad2eb04f8699c01590e3df34b6ad66f Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 18:09:15 +0800
+Subject: [PATCH 126/198] wip(mt76): trace mt7615_start so the next flash shows
+ where wlan0 up wedges
+
+Bringing the interface up kills the box with no output.  mt7615_start() is the whole
+open path, so it now prints one line per step:
+
+  mt7615_start enter
+  mcu_init ok / mcu init never completed
+  set_pm -> N
+  set_mac_enable -> N
+  set_chan_info -> N (done)
+
+The interesting one is the first: mt7615_wait_for_mcu_init() gate, because probe already
+reported an MCU command timeout (Message 000007ed (seq 14) timeout) even though other
+commands and events worked (mcu rx len 36, evt eid=237).
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts  | 2 +-
+ drivers/net/wireless/mediatek/mt76/mt7615/main.c | 9 ++++++++-
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 750dc04cf..798be0854 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_emac_late m7642_xiu m7642_wdg=60 m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index b079d4893..5f843685f 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -44,8 +44,12 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	bool running;
+ 	int ret;
+ 
+-	if (!mt7615_wait_for_mcu_init(dev))
++	pr_err("mstar: mt7615_start enter\n");
++	if (!mt7615_wait_for_mcu_init(dev)) {
++		pr_err("mstar: mt7615_start: mcu init never completed\n");
+ 		return -EIO;
++	}
++	pr_err("mstar: mt7615_start: mcu_init ok\n");
+ 
+ 	mt7615_mutex_acquire(dev);
+ 
+@@ -53,10 +57,12 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 
+ 	if (!running) {
+ 		ret = mt7615_mcu_set_pm(dev, 0, 0);
++		pr_err("mstar: mt7615_start: set_pm -> %d\n", ret);
+ 		if (ret)
+ 			goto out;
+ 
+ 		ret = mt76_connac_mcu_set_mac_enable(&dev->mt76, 0, true, false);
++		pr_err("mstar: mt7615_start: set_mac_enable -> %d\n", ret);
+ 		if (ret)
+ 			goto out;
+ 
+@@ -86,6 +92,7 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	}
+ 
+ 	ret = mt7615_mcu_set_chan_info(phy, MCU_EXT_CMD(SET_RX_PATH));
++	pr_err("mstar: mt7615_start: set_chan_info -> %d (done)\n", ret);
+ 	if (ret)
+ 		goto out;
+ 

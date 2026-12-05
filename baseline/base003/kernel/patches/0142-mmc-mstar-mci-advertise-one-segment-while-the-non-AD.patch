@@ -1,0 +1,56 @@
+From d3219e9a14d53b4e7889866dade037a0a1c4f427 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 1 Dec 2026 03:28:17 +0800
+Subject: [PATCH 142/198] mmc: mstar-mci: advertise one segment while the
+ non-ADMA path is in use
+
+The non-ADMA data path programmes a single buffer: mstar_mci_pre_dma_read()
+and _write() take &data->sg[0] and derive FCIE_JOB_BL_CNT and FCIE_MIU_DMA_LEN
+from sg_dma_len() of that one entry.  max_segs was 32, so the block layer was
+free to hand over requests with up to 32 segments, and everything past the
+first segment was neither transferred nor bounds-checked: the controller was
+told to move data->blocks blocks into/out of a buffer sized for one segment.
+
+Measured 2026-12-01 from the initramfs shell on the 25 GB ext4 on mmcblk0p26:
+20 consecutive 4 KiB fsync writes were fine (0-1 s each, same as the factory
+driver on Android), and one 32 MiB write killed the machine outright -- no
+panic, no network, nothing.  That is a DMA overrun, not a timeout.
+
+Fix: max_segs = 1 and max_seg_size = 64 KiB unless ENABLE_FCIE_ADMA is on, so
+large I/O is split by the block layer instead of corrupting memory.  Correct
+but slow; enabling ADMA (which walks the whole sg list) is the follow-up.
+---
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index e4e4a17dc..70542006b 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -3305,7 +3305,26 @@ static s32 mstar_mci_probe(struct platform_device *pDev_st)
+     pMMCHost_st->max_req_size   = pMMCHost_st->max_blk_count * pMMCHost_st->max_blk_size; //could be optimized
+ 
+     pMMCHost_st->max_seg_size   = pMMCHost_st->max_req_size;
++#if defined(ENABLE_FCIE_ADMA) && ENABLE_FCIE_ADMA
+     pMMCHost_st->max_segs       = 32;
++#else
++    /*
++     * The non-ADMA data path programs ONE buffer only: mstar_mci_pre_dma_read()
++     * and _write() take &data->sg[0] and set FCIE_JOB_BL_CNT / FCIE_MIU_DMA_LEN
++     * from sg_dma_len(that entry).  Everything the block layer puts in the
++     * remaining segments is never transferred -- while the command still asks
++     * the card for data->blocks blocks.
++     *
++     * Measured 2026-12-01: 4 KiB fsync writes were fine (one segment), a single
++     * 32 MiB write was not -- the box died outright, network included, because
++     * the controller DMAs past the end of the one buffer it was given.
++     *
++     * So advertise one segment until ADMA is switched on.  Large transfers then
++     * get split by the block layer instead of corrupting memory.
++     */
++    pMMCHost_st->max_segs       = 1;
++    pMMCHost_st->max_seg_size   = 65536;	/* one 64 KiB run is plenty per request */
++#endif
+ 
+     //---------------------------------------
+     pMStarHost_st               = mmc_priv(pMMCHost_st);

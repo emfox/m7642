@@ -1,0 +1,145 @@
+From 5892fcc9ac08db4a8bcdbdf6ccf99a9f39500717 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sun, 29 Nov 2026 00:40:10 +0800
+Subject: [PATCH 113/198] net: mstar: use linear-map memory with explicit cache
+ ops, and count RX ethertypes
+
+dma_alloc_coherent's handle is a DMA address on this SoC (canary test: /dev/mem and the
+driver's VA disagreed about the same offset), while the driver programs the MAC with
+physical addresses minus MIU0_BUS_BASE.  Allocate with __get_free_pages + virt_to_phys
+and do what the vendor does by hand: dcache_clean_poc over the TX bounce buffer,
+dcache_inval_poc before reading an RX descriptor or frame, clean after re-arming.
+
+Measured: rx_bytes climbs to 8.4 KiB (RX finally delivers).  The ARP reply is still not
+among the delivered frames, so the poll line now counts ARP/IP/other to separate 'not
+received' from 'received but mis-parsed'.
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 69 +++++++++++--------
+ 1 file changed, 41 insertions(+), 28 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 140ba6d09..7a4f3e8b8 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -115,6 +115,7 @@
+ #include "mhal_emac_v3.h"
+ #include "mstar_emac_shim.h"
+ #include "mdrv_emac_v3.h"
++#include <asm/cacheflush.h>
+ #include "mdrv_system_st.h"
+ 
+ /* m7642: platform device used for the coherent descriptor region. */
+@@ -3651,32 +3652,29 @@ static phys_addr_t MDev_EMAC_MemInit(struct net_device *dev)
+      * cache lines (0x6e2a3eb5) and reported RBNA forever (net28).
+      */
+     {
+-	    struct device *dma_dev = m7642_emac_dmadev ? m7642_emac_dmadev : &dev->dev;
+-	    dma_addr_t dma_pa = 0;
+-	    void *va;
+-
+-	    dma_set_mask_and_coherent(dma_dev, DMA_BIT_MASK(32));
+-	    va = dma_alloc_coherent(dma_dev, M7642_EMAC_ALLORAM_SIZE, &dma_pa,
+-				    GFP_KERNEL);
+-	    if (va) {
+-		    alloRAM_VA_BASE = (phys_addr_t *)va;
+-		    alloRAM_PA_BASE = (phys_addr_t)dma_pa;
+-		    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
+-		    pr_info("mstar-emac: coherent descriptor region %pa (%u KiB)\n",
+-			    &dma_pa, (unsigned)(M7642_EMAC_ALLORAM_SIZE / 1024));
+-	    } else {
+-		    unsigned long va2 = __get_free_pages(GFP_KERNEL | GFP_DMA32,
+-							 get_order(M7642_EMAC_ALLORAM_SIZE));
+-
+-		    if (!va2) {
+-			    pr_err("mstar-emac: no memory for the descriptor region\n");
+-			    return -ENOMEM;
+-		    }
+-		    pr_warn("mstar-emac: coherent alloc failed, using cached pages (RX will read stale descriptors)\n");
+-		    alloRAM_VA_BASE = (phys_addr_t *)va2;
+-		    alloRAM_PA_BASE = virt_to_phys((void *)va2);
+-		    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
++    /*
++     * NOT dma_alloc_coherent: its dma_handle is a *DMA* address, and on this SoC
++     * that is not the CPU's physical address -- a canary test settled it (net39:
++     * /dev/mem read back 0x4d373634 where the driver's mapping read 0).  The
++     * driver programmes the MAC with plain physical addresses minus
++     * MIU0_BUS_BASE, so it needs linear-map memory, with cache coherency handled
++     * at the few places that matter (TX bounce-buffer clean, RX descriptor
++     * invalidate/clean).
++     */
++    {
++	    unsigned long va = __get_free_pages(GFP_KERNEL | GFP_DMA32,
++						get_order(M7642_EMAC_ALLORAM_SIZE));
++
++	    if (!va) {
++		    pr_err("mstar-emac: no memory for the descriptor region\n");
++		    return -ENOMEM;
+ 	    }
++	    alloRAM_VA_BASE = (phys_addr_t *)va;
++	    alloRAM_PA_BASE = virt_to_phys((void *)va);
++	    alloRAM_SIZE = M7642_EMAC_ALLORAM_SIZE;
++	    pr_info("mstar-emac: descriptor region pa=%#lx va=%#lx (linear map)\n",
++		    (unsigned long)alloRAM_PA_BASE, (unsigned long)alloRAM_VA_BASE);
++    }
+     }
+ 
+     EMAC_DBG("alloRAM_VA_BASE = 0x%zx alloRAM_PA_BASE= 0x%zx  alloRAM_SIZE= 0x%zx\n", (size_t)alloRAM_VA_BASE, (size_t)alloRAM_PA_BASE, (size_t)alloRAM_SIZE);
+@@ -4409,6 +4407,7 @@ static struct device_node *m7642_emac_np;
+ static struct timer_list m7642_rx_poll;
+ static struct net_device *m7642_rx_dev;
+ static unsigned int m7642_poll_tick;
++static unsigned int m7642_rx_arp, m7642_rx_ip, m7642_rx_other;
+ 
+ 
+ /*
+@@ -4454,6 +4453,10 @@ static unsigned int m7642_simple_rx(struct net_device *dev)
+ 		u32 a, sz, len;
+ 		struct sk_buff *skb;
+ 
++		/* non-coherent SoC: the MAC writes descriptors by DMA, so invalidate
++		 * the line before reading it (the vendor did this through
++		 * Chip_Inv_Cache_Range_VA_PA, which our shim had stubbed out). */
++		dcache_inval_poc((unsigned long)&d[i], (unsigned long)&d[i] + sizeof(d[i]));
+ 		a = d[i].addr;
+ 		sz = d[i].size;
+ 		if (!(a & EMAC_DESC_DONE))
+@@ -4465,9 +4468,17 @@ static unsigned int m7642_simple_rx(struct net_device *dev)
+ 			len -= 4;		/* strip FCS */
+ 			skb = netdev_alloc_skb_ip_align(dev, len);
+ 			if (skb) {
++				dcache_inval_poc((unsigned long)(buf + RX_BUFF_ENTRY_SIZE * i),
++						 (unsigned long)(buf + RX_BUFF_ENTRY_SIZE * i) + len);
+ 				memcpy(skb_put(skb, len),
+ 				       buf + RX_BUFF_ENTRY_SIZE * i, len);
+ 				skb->protocol = eth_type_trans(skb, dev);
++				if (skb->protocol == htons(ETH_P_ARP))
++					m7642_rx_arp++;
++				else if (skb->protocol == htons(ETH_P_IP))
++					m7642_rx_ip++;
++				else
++					m7642_rx_other++;
+ 				netif_rx(skb);
+ 				lp->stats.rx_packets++;
+ 				lp->stats.rx_bytes += len;
+@@ -4481,6 +4492,7 @@ static unsigned int m7642_simple_rx(struct net_device *dev)
+ 			a |= EMAC_DESC_WRAP;
+ 		d[i].addr = a;
+ 		d[i].size = 0;
++		dcache_clean_poc((unsigned long)&d[i], (unsigned long)&d[i] + sizeof(d[i]));
+ 	}
+ 
+ 	return got;
+@@ -4532,9 +4544,10 @@ static void m7642_rx_poll_cb(struct timer_list *t)
+ 					if (!len0)
+ 						len0 = rd[k].size & 0x7ffUL;
+ 				}
+-			pr_info("m7642: poll done=%u/32 len0=%u rx_b=%lu desc0=%#x/%#x\n",
+-				n, len0, (unsigned long)lp->stats.rx_bytes,
+-				rd ? rd[0].addr : 0, rd ? rd[0].size : 0);
++			pr_info("m7642: poll done=%u/32 rx_b=%lu arp=%u ip=%u other=%u canary=%#x\n",
++				n, (unsigned long)lp->stats.rx_bytes,
++				m7642_rx_arp, m7642_rx_ip, m7642_rx_other,
++				((u32 *)lp->RAM_VA_BASE)[0xF00 / 4]);
+ 		}
+ 	}
+ 	if (dev)

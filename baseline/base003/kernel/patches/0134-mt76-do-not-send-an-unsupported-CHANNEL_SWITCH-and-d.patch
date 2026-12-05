@@ -1,0 +1,104 @@
+From 119a0bcd84822a334815a1b01f65dc45859085cb Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Mon, 30 Nov 2026 01:36:47 +0800
+Subject: [PATCH 134/198] mt76: do not send an unsupported CHANNEL_SWITCH, and
+ do not fake it with SET_RX_PATH
+
+SET_RX_PATH programs the receive path, not the channel, so it is not a
+substitute.  The vendor driver sends the channel list inside its 1188-byte
+scan request (legacy CID 3) instead; that is what has to be implemented.
+---
+ .../net/wireless/mediatek/mt76/mt7615/init.c  | 12 ++++++-
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 34 +++++++++++++++++--
+ 2 files changed, 42 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/init.c b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+index f7e154f38..7e2e7ca22 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/init.c
+@@ -10,6 +10,7 @@
+ #include <linux/etherdevice.h>
+ #include <linux/hwmon.h>
+ #include <linux/hwmon-sysfs.h>
++#include <linux/fs.h>
+ #include "mt7615.h"
+ #include "mac.h"
+ #include "mcu.h"
+@@ -353,8 +354,17 @@ void mt7615_init_work(struct mt7615_dev *dev)
+ 	{
+ 		u8 buf[16] = {0};
+ 		int r = mt76_mcu_send_msg(&dev->mt76, 3, buf, sizeof(buf), false);
++		struct file *f = filp_open("/tmp/probe-trace",
++					   O_WRONLY | O_CREAT | O_APPEND, 0644);
+ 
+-		pr_err("mstar: legacy scan req (cid 3) -> %d\n", r);
++		if (!IS_ERR(f)) {
++			char b[64];
++			int n = scnprintf(b, sizeof(b),
++					  "legacy scan req (cid 3) -> %d\n", r);
++
++			kernel_write(f, b, n, &f->f_pos);
++			filp_close(f, NULL);
++		}
+ 	}
+ 
+ 	if (m7642_skip_set_eeprom)
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 3235daa75..d6ed2e723 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/etherdevice.h>
+ #include <linux/module.h>
++#include <linux/fs.h>
+ #include "mt7615.h"
+ #include "mcu.h"
+ 
+@@ -58,6 +59,22 @@ static int mt7615_start(struct ieee80211_hw *hw)
+ 	}
+ 	pr_err("mstar: mt7615_start: mcu_init ok\n");
+ 
++	/* Does this firmware accept the legacy scan command (CID 3) at all? */
++	{
++		static const u8 buf[16] = { 0 };
++		int r = mt76_mcu_send_msg(&dev->mt76, 3, (void *)buf, sizeof(buf), false);
++		struct file *f = filp_open("/tmp/probe-trace",
++					   O_WRONLY | O_CREAT | O_APPEND, 0644);
++
++		if (!IS_ERR(f)) {
++			char b[64];
++			int n = scnprintf(b, sizeof(b), "legacy scan(cid3) -> %d\n", r);
++
++			kernel_write(f, b, n, &f->f_pos);
++			filp_close(f, NULL);
++		}
++	}
++
+ 	mt7615_mutex_acquire(dev);
+ 
+ 	running = mt7615_dev_running(dev);
+@@ -345,9 +362,20 @@ int mt7615_set_channel(struct mt76_phy *mphy)
+ 			goto out;
+ 	}
+ 
+-	ret = mt7615_mcu_set_chan_info(phy, MCU_EXT_CMD(CHANNEL_SWITCH));
+-	if (ret)
+-		goto out;
++	/* This firmware does not implement CHANNEL_SWITCH (0x8ed): it is never
++	 * acknowledged and the bulk transfer just times out, and the vendor driver never
++	 * sends it either -- it hands the whole channel list to the scan request instead
++	 * (scnSendScanReqV2, legacy CID 3, 1188 bytes).
++	 *
++	 * SET_RX_PATH is NOT a substitute: it programs the receive path, not the channel,
++	 * so the channel would still be untuned.  Until the vendor scan request is
++	 * implemented (see Documentation/mstar/m7642/UPSTREAM.md sections 119-120),
++	 * nothing is sent here rather than sending something with the wrong meaning. */
++	if (0) {
++		ret = mt7615_mcu_set_chan_info(phy, MCU_EXT_CMD(CHANNEL_SWITCH));
++		if (ret)
++			goto out;
++	}
+ 
+ 	mt7615_mac_set_timing(phy);
+ 	ret = mt7615_dfs_init_radar_detector(phy);

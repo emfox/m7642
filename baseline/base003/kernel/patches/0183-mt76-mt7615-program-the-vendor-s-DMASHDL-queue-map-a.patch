@@ -1,0 +1,225 @@
+From 79fec383d5cc04cfd833f4fe796b835786e40e6a Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Thu, 3 Dec 2026 18:41:44 +0800
+Subject: [PATCH 183/198] mt76: mt7615 -- program the vendor's DMASHDL queue
+ map and RX aggregation limit
+
+Measured by reading the same registers from the vendor driver on Android (iwpriv get_mcr)
+and from this driver (m7642_reg_rd):
+
+  MT_DMASHDL_Q_MAP(0)      0x44443210  (upstream 0x42104210)   <- AC to DMA group map
+  MT_DMASHDL_Q_MAP(1)      0x44444444  (upstream 0x42104210)
+  MT_DMASHDL_REFILL        0xffe0000c  (upstream 0xffe00006)
+  MT_DMASHDL_PKT_MAX_SIZE  0x00100001  (upstream 0x00080001)
+  UDMA_WLCFG_1.RX_AGG_PKT_LMT   30     (upstream 1)
+
+With the vendor values the data path works: submit == done (no stuck URBs), RX grows from a
+constant 2 packets to hundreds, ping reaches the gateway (15/20) and a remote host (3/5) and a
+TCP connection to port 3080 succeeds.
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 40 +++++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mac.c   | 19 +++---
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  | 60 ++++++++++++++-----
+ 3 files changed, 98 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index ad625d6a9..d6dab22ac 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -398,6 +398,45 @@ static const struct file_operations m7642_mib_fops = {
+ 	.owner = THIS_MODULE,
+ };
+ 
++/* m7642: read-only register dump -- "echo <addr-hex> <count> > m7642_reg_rd".
++ * Reads are safe (writes to unverified registers wedged the box before); this exists so
++ * the PLE/PSE queue programming can be compared against the vendor driver on Android,
++ * where the same addresses can be read with "iwpriv wlan0 driver get_mcr". */
++static ssize_t m7642_reg_rd_write(struct file *f, const char __user *ubuf,
++				  size_t len, loff_t *off)
++{
++	struct mt7615_dev *dev = f->private_data;
++	unsigned long long addr = 0, n = 0;
++	char buf[64];
++	int i;
++
++	if (len >= sizeof(buf))
++		return -EINVAL;
++	if (copy_from_user(buf, ubuf, len))
++		return -EFAULT;
++	buf[len] = 0;
++	if (sscanf(buf, "%lli %lli", &addr, &n) != 2 || !n || n > 32)
++		return -EINVAL;
++
++	for (i = 0; i < n; i++)
++		pr_info("mstar: reg %#llx = %#010x\n", addr + 4 * i,
++			mt76_rr(dev, (u32)(addr + 4 * i)));
++
++	return len;
++}
++
++static int m7642_reg_rd_open(struct inode *inode, struct file *file)
++{
++	file->private_data = inode->i_private;
++	return 0;
++}
++
++static const struct file_operations m7642_reg_rd_fops = {
++	.open = m7642_reg_rd_open,
++	.write = m7642_reg_rd_write,
++	.owner = THIS_MODULE,
++};
++
+ /* m7642: endpoint probe.  The device offers four IN endpoints (0x81 interrupt,
+  * 0x82 bulk, 0x84 and 0x85 bulk) but mt76 only ever reads 0x84 (RX) and 0x85 (MCU).
+  * The vendor HAL submits its data RX URBs on "pipe 3", so if this firmware delivers
+@@ -966,6 +1005,7 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 	debugfs_create_file("m7642_mib", 0400, dir, dev, &m7642_mib_fops);
+ 	debugfs_create_file("m7642_wlaninfo", 0400, dir, dev, &m7642_wlaninfo_fops);
+ 	debugfs_create_file("m7642_ep_probe", 0200, dir, dev, &m7642_ep_probe_fops);
++	debugfs_create_file("m7642_reg_rd", 0200, dir, dev, &m7642_reg_rd_fops);
+ 	debugfs_create_file("m7642_txlog", 0400, dir, dev,
+ 			    &m7642_txlog_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+index d8274d648..0ae34830c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mac.c
+@@ -905,12 +905,23 @@ int mt7615_mac_write_txwi(struct mt7615_dev *dev, __le32 *txwi,
+ 	 * (management frames, which do reach it, differ from us in the same fields
+ 	 * but carry non-zero values there).
+ 	 *   1: DW0 ETHER_TYPE_OFFSET = (mac_hdr + 4 + 8) / 2, vendor writes 19 for a
+-	 *      26-byte QoS header; we write 0.
++	 *      26-byte QoS header; we now always fill it in (see below).
+ 	 *   2: DW2 MAX_TX_TIME = 1 for data frames; the vendor converts "0 = no
+ 	 *      limit" to 1 ("~33 us") rather than ever writing 0.
+ 	 *   4: DW5 TX_STATUS to the MCU instead of to the host (vendor never asks
+ 	 *      for host status on this USB build).
+ 	 *   8: DW3 REM_TX_COUNT = 30 instead of mac80211's per-rate count. */
++	/* Vendor parity: nicTxComposeDesc() always fills TX_DESC_ETHER_TYPE_OFFSET with
++	 * (mac_header_length + 4 + llc_length) >> 1 -- the offset of the LLC/SNAP
++	 * EtherType inside the 802.11 frame in 16-bit units (19 for a 26-byte QoS
++	 * header).  This driver left it zero for every data frame, which is the one
++	 * data-TXD field that always differed from the vendor. */
++	if (ieee80211_is_data(fc)) {
++		u16 off = (ieee80211_get_hdrlen_from_skb(skb) + 4 + 8) >> 1;
++
++		txwi[0] |= cpu_to_le32(FIELD_PREP(MT_TXD0_ETH_TYPE_OFFSET, off & 0x7f));
++	}
++
+ 	if (m7642_tx_vendor) {
+ 		static bool once;
+ 
+@@ -920,12 +931,6 @@ int mt7615_mac_write_txwi(struct mt7615_dev *dev, __le32 *txwi,
+ 				m7642_tx_vendor);
+ 		}
+ 
+-		if ((m7642_tx_vendor & 1) && ieee80211_is_data(fc)) {
+-			u16 off = (ieee80211_get_hdrlen_from_skb(skb) + 4 + 8) >> 1;
+-
+-			txwi[0] |= cpu_to_le32(FIELD_PREP(MT_TXD0_ETH_TYPE_OFFSET,
+-							  off & 0x7f));
+-		}
+ 		if ((m7642_tx_vendor & 2) && ieee80211_is_data(fc))
+ 			txwi[2] |= cpu_to_le32(FIELD_PREP(MT_TXD2_MAX_TX_TIME, 1));
+ 	}
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 8a7987822..22d4def15 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -83,6 +83,12 @@ mt7663_usb_sdio_write_txwi(struct mt7615_dev *dev, struct mt76_wcid *wcid,
+  * The MCU builds the table from the 0x13 station record anyway. */
+ static bool m7642_no_wtbl_rates = true;
+ 
++/* use the vendor's DMASHDL values (see mt7663u_dma_sched_init) */
++bool m7642_dmas_vendor = true;
++EXPORT_SYMBOL_GPL(m7642_dmas_vendor);
++module_param_named(dmas_vendor, m7642_dmas_vendor, bool, 0644);
++MODULE_PARM_DESC(dmas_vendor, "m7642: program the vendor's DMASHDL queue map");
++
+ /* skip the MT_WTBL_UPDATE busy poll (the 5 s stall), not the WTBL accesses themselves */
+ bool m7642_skip_wtbl_poll = true;
+ EXPORT_SYMBOL_GPL(m7642_skip_wtbl_poll);
+@@ -358,8 +364,10 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 		 * mac80211 fell back to software crypto, `key` is NULL and the frame
+ 		 * leaves in plaintext -- which the AP drops silently, with no ACK and
+ 		 * nothing on the bridge.  That possibility was invisible while the
+-		 * condition required `key`. */
+-		if (m7642_dbg && nd < 8 && hl >= 24 && (h[0] & 0x0c) == 0x08) {
++		 * condition required `key`.  Conversely, printing only key-less frames was
++		 * equally misleading (those are the pre-handshake ones), so now require a
++		 * hardware key: these are the frames that must be CCMP-protected. */
++		if (m7642_dbg && nd < 8 && hl >= 24 && (h[0] & 0x0c) == 0x08 && key) {
+ 			nd++;
+ 			pr_info("mstar: txwi[%u] %*phN\n", nd, (int)MT_USB_TXD_SIZE, p);
+ 			pr_info("mstar: hdr[%u] len=%u key=%s fc=%02x%02x a1=%pM a2=%pM a3=%pM hdr=%*phN\n",
+@@ -390,15 +398,31 @@ static int mt7663u_dma_sched_init(struct mt7615_dev *dev)
+ {
+ 	int i;
+ 
+-	mt76_rmw(dev, MT_DMA_SHDL(MT_DMASHDL_PKT_MAX_SIZE),
+-		 MT_DMASHDL_PKT_MAX_SIZE_PLE | MT_DMASHDL_PKT_MAX_SIZE_PSE,
+-		 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PLE, 1) |
+-		 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PSE, 8));
+-
+-	/* disable refill group 5 - group 15 and raise group 2
+-	 * and 3 as high priority.
+-	 */
+-	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_REFILL), 0xffe00006);
++	/* m7642: measured 2026-12-03 by reading the same registers from the vendor driver
++	 * on Android and from here, three DMASHDL values differ from what upstream mt76
++	 * programs -- and MT_DMASHDL_Q_MAP is exactly the AC-to-DMA-group mapping that
++	 * decides which queues the scheduler serves:
++	 *
++	 *            vendor      upstream
++	 *   Q_MAP(0) 0x44443210  0x42104210
++	 *   Q_MAP(1) 0x44444444  0x42104210
++	 *   REFILL   0xffe0000c  0xffe00006
++	 *   PKT_MAX  0x00100001  0x00080001
++	 *
++	 * Use the vendor's values for this chip. */
++	if (m7642_dmas_vendor) {
++		mt76_rmw(dev, MT_DMA_SHDL(MT_DMASHDL_PKT_MAX_SIZE),
++			 MT_DMASHDL_PKT_MAX_SIZE_PLE | MT_DMASHDL_PKT_MAX_SIZE_PSE,
++			 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PLE, 1) |
++			 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PSE, 0x10));
++		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_REFILL), 0xffe0000c);
++	} else {
++		mt76_rmw(dev, MT_DMA_SHDL(MT_DMASHDL_PKT_MAX_SIZE),
++			 MT_DMASHDL_PKT_MAX_SIZE_PLE | MT_DMASHDL_PKT_MAX_SIZE_PSE,
++			 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PLE, 1) |
++			 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PSE, 8));
++		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_REFILL), 0xffe00006);
++	}
+ 	mt76_clear(dev, MT_DMA_SHDL(MT_DMASHDL_PAGE), BIT(16));
+ 
+ 	for (i = 0; i < 5; i++)
+@@ -406,8 +430,13 @@ static int mt7663u_dma_sched_init(struct mt7615_dev *dev)
+ 			FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MIN, 0x3) |
+ 			FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MAX, 0x1ff));
+ 
+-	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_Q_MAP(0)), 0x42104210);
+-	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_Q_MAP(1)), 0x42104210);
++	if (m7642_dmas_vendor) {
++		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_Q_MAP(0)), 0x44443210);
++		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_Q_MAP(1)), 0x44444444);
++	} else {
++		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_Q_MAP(0)), 0x42104210);
++		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_Q_MAP(1)), 0x42104210);
++	}
+ 
+ 	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_Q_MAP(2)), 0x4444);
+ 
+@@ -418,9 +447,12 @@ static int mt7663u_dma_sched_init(struct mt7615_dev *dev)
+ 	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_SCHED_SET1), 0xedcba987);
+ 	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_OPTIONAL), 0x7004801c);
+ 
++	/* m7642: the vendor's UDMA_WLCFG_1 reads back 0x0fffff1e (RX aggregation limit
++	 * 30), while this driver programmed 1.  Keep the vendor's value. */
+ 	mt76_wr(dev, MT_UDMA_WLCFG_1,
+ 		FIELD_PREP(MT_WL_TX_TMOUT_LMT, 80000) |
+-		FIELD_PREP(MT_WL_RX_AGG_PKT_LMT, 1));
++		FIELD_PREP(MT_WL_RX_AGG_PKT_LMT,
++			   m7642_dmas_vendor ? 30 : 1));
+ 
+ 	/* setup UDMA Rx Flush */
+ 	mt76_clear(dev, MT_UDMA_WLCFG_0, MT_WL_RX_FLUSH);

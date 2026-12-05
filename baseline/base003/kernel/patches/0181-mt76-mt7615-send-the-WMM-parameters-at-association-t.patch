@@ -1,0 +1,294 @@
+From 16dfc504f237da5f075ceb3b4b0aa062dc4153b7 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Thu, 3 Dec 2026 00:32:21 +0800
+Subject: [PATCH 181/198] mt76: mt7615 -- send the WMM parameters at
+ association time, like the vendor
+
+The vendor sends CMD_ID_UPDATE_WMM_PARMS as soon as the association response is processed
+(mqmProcessAssocRsp), and byte 41 of it is the SSID length.  mt7615 only sent it after
+AUTHORIZE, and byte 41 was never filled in at all, which leaves the AC queues of the BSS
+unprogrammed and every frame of those ACs submitted but never completed.
+
+Cache the SSID length (bss_info_changed on BSS_CHANGED_SSID, plus the association request
+itself) and send the command from sta_add too.  When the length is not known yet, skip the
+send instead of guessing: a zero or wrong length jams TX exactly like before.
+
+Measured: cached=0 at sta_add (skipped), cached=3 after the assoc request, and the later
+send carries 3 -- TX completes on all queues again.
+---
+ .../wireless/mediatek/mt76/mt7615/debugfs.c   | 40 ++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 18 +++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 75 +++++++++++++++++--
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  6 ++
+ .../wireless/mediatek/mt76/mt7615/usb_sdio.c  | 19 +++++
+ 5 files changed, 150 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+index e7c0a8108..71a3647ea 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/debugfs.c
+@@ -398,6 +398,45 @@ static const struct file_operations m7642_mib_fops = {
+ 	.owner = THIS_MODULE,
+ };
+ 
++/* m7642: send CMD_ID_WLAN_INFO (0xCD) and dump whatever the firmware answers.  The
++ * firmware keeps per-wlan-index state (type, in-use, connection), and this is the only way
++ * to see what it thinks of our station without the vendor driver. */
++static int m7642_wlaninfo_show(struct seq_file *m, void *v)
++{
++	struct mt7615_dev *dev = m->private;
++	u8 req[160] = {};
++	struct sk_buff *skb = NULL;
++	int ret;
++
++	req[0] = 0;			/* wlan index of interest */
++	ret = mt76_mcu_send_and_get_msg(&dev->mt76, 0xcd, req, sizeof(req),
++					true, &skb);
++	if (ret || !skb) {
++		seq_printf(m, "query failed: %d\n", ret);
++		dev_kfree_skb(skb);
++		return 0;
++	}
++
++	seq_printf(m, "len=%u\n", skb->len);
++	seq_hex_dump(m, "", DUMP_PREFIX_OFFSET, 16, 1, skb->data, skb->len, true);
++	dev_kfree_skb(skb);
++
++	return 0;
++}
++
++static int m7642_wlaninfo_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, m7642_wlaninfo_show, inode->i_private);
++}
++
++static const struct file_operations m7642_wlaninfo_fops = {
++	.open = m7642_wlaninfo_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++	.owner = THIS_MODULE,
++};
++
+ /* m7642: re-send CMD_ID_SET_RX_FILTER at runtime so the mask can be swept without
+  * re-associating:  echo 0x3 > m7642_rxfilter */
+ struct m7642_rxfilter_ctx { struct mt7615_dev *dev; u32 mask; int ret; };
+@@ -837,6 +876,7 @@ int mt7615_init_debugfs(struct mt7615_dev *dev)
+ 	debugfs_create_file("m7642_rxfilter", 0200, dir, dev,
+ 			    &m7642_rxfilter_fops);
+ 	debugfs_create_file("m7642_mib", 0400, dir, dev, &m7642_mib_fops);
++	debugfs_create_file("m7642_wlaninfo", 0400, dir, dev, &m7642_wlaninfo_fops);
+ 	debugfs_create_file("m7642_txlog", 0400, dir, dev,
+ 			    &m7642_txlog_fops);
+ 	debugfs_create_file("m7642_fw_dump", 0600, dir, dev,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 93d7e7644..4826b09df 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -1018,6 +1018,14 @@ static void mt7615_bss_info_changed(struct ieee80211_hw *hw,
+ 	struct mt7615_dev *dev = mt7615_hw_dev(hw);
+ 	struct mt7615_phy *phy = mt7615_hw_phy(hw);
+ 
++	/* m7642: the vendor sends its WMM parameters as soon as the association
++	 * response is processed, and byte 41 of that command is the SSID length.
++	 * vif->cfg.ssid_len is already valid here (BSS_CHANGED_SSID), so cache it:
++	 * at sta_add time it is too early and still zero, which leaves the AC queues
++	 * unprogrammed and jams TX. */
++	if (changed & BSS_CHANGED_SSID)
++		m7642_cached_ssid_len = vif->cfg.ssid_len;
++
+ 	mt7615_mutex_acquire(dev);
+ 
+ 	if (changed & BSS_CHANGED_ERP_SLOT) {
+@@ -1188,6 +1196,16 @@ int mt7615_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 
+ 			pr_info("mstar: wmm_parms (0x1d) -> %d\n", ret);
+ 		}
++		if (m7642_pm_profile) {
++			int r = m7642_mcu_pm_profile(dev, vif);
++
++			pr_info("mstar: pm_profile (0x05) -> %d\n", r);
++		}
++		if (m7642_keep_full_pwr) {
++			int r = m7642_mcu_keep_full_pwr(dev);
++
++			pr_info("mstar: keep_full_pwr (0x2a) -> %d\n", r);
++		}
+ 		if (m7642_vendor_bss)
+ 			m7642_mcu_vendor_bss(dev, vif);
+ 		if (m7642_flat_sta_rec) {
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 968db7b72..b27203d1c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -759,6 +759,47 @@ int m7642_wmm_set = -1;
+ module_param_named(wmm_set, m7642_wmm_set, int, 0644);
+ MODULE_PARM_DESC(wmm_set, "m7642: WMM set index for 0x1d (-1 = vif wmm_idx)");
+ 
++/* m7642: CMD_ID_CONFIG_POWER_SAVE (0x05), 4 bytes -- the per-BSS power-save profile.
++ *
++ * The vendor's nicConfigPowerSaveProfile() (0x24e20) hands wlanSendSetQueryCmd a 4-byte
++ * per-BSS entry (adapter + 0x28d8 + bss*4) with enable=1; the mode itself comes from
++ * enum PARAM_POWER_MODE where Param_PowerModeCAM = 0 ("always awake").  mt76 never sends
++ * this command and skips mt7615_mcu_set_pm entirely.
++ */
++int m7642_mcu_pm_profile(struct mt7615_dev *dev, struct ieee80211_vif *vif)
++{
++	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
++	u8 buf[4] = { mvif->mt76.idx, 0 /* Param_PowerModeCAM */, 0, 0 };
++
++	return mt76_mcu_send_msg(&dev->mt76, 0x05, buf, sizeof(buf), false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_pm_profile);
++
++/* m7642: CMD_ID_KEEP_FULL_PWR (0x2a), 4 bytes.
++ *
++ * The vendor's wlanKeepFullPwr() (0xe688) puts a one-byte flag on the stack
++ * (strb w20, [x29, #48]) and sends 4 bytes with command 0x2a.  The driver guide
++ * (2.1.54 "SetChip0 KeepFullPwr") documents the meaning and its default:
++ *   0 = allow the chip to enter sleep, 1 = disallow (default **1**).
++ * mt76 never sends it, so this chip is free to enter deep sleep -- which would
++ * drop received data frames while still passing EAPOL, i.e. exactly our symptom.
++ */
++bool m7642_keep_full_pwr = true;
++module_param_named(keep_full_pwr, m7642_keep_full_pwr, bool, 0644);
++MODULE_PARM_DESC(keep_full_pwr, "m7642: send CMD_ID_KEEP_FULL_PWR (0x2a) with 1");
++
++bool m7642_pm_profile = true;
++module_param_named(pm_profile, m7642_pm_profile, bool, 0644);
++MODULE_PARM_DESC(pm_profile, "m7642: send CMD_ID_CONFIG_POWER_SAVE (0x05) with CAM");
++
++int m7642_mcu_keep_full_pwr(struct mt7615_dev *dev)
++{
++	u8 buf[4] = { 1, 0, 0, 0 };
++
++	return mt76_mcu_send_msg(&dev->mt76, 0x2a, buf, sizeof(buf), false);
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_keep_full_pwr);
++
+ /* m7642: CMD_ID_CH_PRIVILEGE (0x1C), 24 bytes -- the host asking the firmware for
+  * permission to use the channel.
+  *
+@@ -824,6 +865,12 @@ unsigned int m7642_rx_filter_mask = 0xffffffff;
+ /* 0 = vendor header layout, 1 = mainline connac (mt7921) layout */
+ int m7642_rx_filter_fmt;
+ 
++/* m7642: send CMD_ID_SET_RX_FILTER with ucIsPerBssFilter (the 68-byte struct supports a
++ * per-BSS form).  Measured on this firmware: the global form leaves data RX dead. */
++bool m7642_rx_filter_per_bss;
++module_param_named(rx_filter_per_bss, m7642_rx_filter_per_bss, bool, 0644);
++MODULE_PARM_DESC(rx_filter_per_bss, "m7642: set ucIsPerBssFilter in 0x0A");
++
+ /* -1 = 0xff as before, otherwise the wlan index written into 0x11 ucBMCWlanIndex */
+ int m7642_activate_bmc = -1;
+ module_param_named(activate_bmc, m7642_activate_bmc, int, 0644);
+@@ -876,7 +923,7 @@ int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 
+ 	memset(&req, 0, sizeof(req));
+ 	req.filter = cpu_to_le32(m7642_rx_filter_mask);
+-	req.is_per_bss = 0;
++	req.is_per_bss = m7642_rx_filter_per_bss ? 1 : 0;
+ 	req.bss_idx = mvif->mt76.idx;
+ 
+ 	return mt76_mcu_send_msg(&dev->mt76, 0x0a, &req, sizeof(req), false);
+@@ -987,6 +1034,9 @@ EXPORT_SYMBOL_GPL(m7642_mcu_add_remove_key);
+  */
+ #define M7642_CMD_UPDATE_WMM_PARMS	0x1d
+ 
++u8 m7642_cached_ssid_len;
++EXPORT_SYMBOL_GPL(m7642_cached_ssid_len);
++
+ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ {
+ 	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
+@@ -1006,7 +1056,7 @@ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 		{   15,  7, 94, 2 },	/* ACI 2 = VI */
+ 		{    7,  3, 47, 2 },	/* ACI 3 = VO */
+ 	};
+-	u8 buf[44];
++	u8 buf[44], ssid_len;
+ 	int i;
+ 
+ 	memset(buf, 0, sizeof(buf));
+@@ -1025,12 +1075,21 @@ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 		r[9] = 0;		/* acm */
+ 	}
+ 	buf[40] = mvif->mt76.idx;	/* ucBssIndex */
+-	/* m7642: byte 41 comes from BSS_INFO+195, and that byte is written only by
+-	 * wlanoidSetSsid()/aisFsmStateInit_JOIN() with the *SSID length* (adapter+2692).
+-	 * Leaving it 0 means the firmware cannot match these EDCA parameters to our BSS,
+-	 * which leaves the AC queues unprogrammed -- measured: every frame of the other
+-	 * ACs was submitted and never completed. */
+-	buf[41] = vif->cfg.ssid_len ?: sizeof(vif->cfg.ssid);
++	/* m7642: byte 41 comes from BSS_INFO+195, and that byte is only ever written
++	 * with the *SSID length* (wlanoidSetSsid() stores PARAM_SSID.u4SsidLen at
++	 * adapter+2692, aisFsmStateInit_JOIN() copies it again).  With 0 in there the
++	 * firmware cannot match these EDCA parameters to our BSS, the AC queues stay
++	 * unprogrammed and every frame of those ACs is submitted but never completes.
++	 * If the length is not known yet, skip: a wrong or zero length is worse than
++	 * sending this command again later, when it is known. */
++	pr_info("mstar: wmm_parms ssid: cached=%u cfg=%u\n",
++		m7642_cached_ssid_len, (unsigned int)vif->cfg.ssid_len);
++	ssid_len = m7642_cached_ssid_len ?: vif->cfg.ssid_len;
++	if (!ssid_len) {
++		pr_info("mstar: wmm_parms skipped (ssid len unknown)\n");
++		return 0;
++	}
++	buf[41] = ssid_len;
+ 	/* Byte 42 is the WMM set index: the vendor fills it from BSS_INFO+340, and the
+ 	 * only writer of that field is cnmFreeWmmIndex(), i.e. it is the allocated WMM
+ 	 * index.  The TXWI queue index is wmm_idx * 4 + ac and mt7615 sets wmm_idx = 1
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 835de61a5..14b07eecf 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -371,6 +371,7 @@ extern bool m7642_ch_priv;
+ int m7642_mcu_ch_privilege(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ extern unsigned int m7642_rx_filter_mask;
+ extern int m7642_rx_filter_fmt;
++extern bool m7642_rx_filter_per_bss;
+ extern int m7642_activate_bmc;
+ int m7642_mcu_set_rx_filter(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_infrastructure(struct mt7615_dev *dev);
+@@ -387,6 +388,11 @@ extern bool m7642_no_5g;
+ extern bool m7642_no_bss11;
+ extern bool m7642_no_rx_agg;
+ extern bool m7642_status_group_on;
++extern bool m7642_keep_full_pwr;
++extern u8 m7642_cached_ssid_len;
++extern bool m7642_pm_profile;
++int m7642_mcu_pm_profile(struct mt7615_dev *dev, struct ieee80211_vif *vif);
++int m7642_mcu_keep_full_pwr(struct mt7615_dev *dev);
+ extern bool m7642_no_ht24;
+ extern bool m7642_no_wtbl_key;
+ extern unsigned int m7642_rfcr;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+index 9728b096c..ea8429451 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/usb_sdio.c
+@@ -257,6 +257,25 @@ int mt7663_usb_sdio_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 
+ 		pr_info("mstar: assoc-req len=%u capab=%02x%02x\n",
+ 			skb->len, skb->data[24], skb->data[25]);
++		/* the vendor sends its WMM parameters as soon as the association response
++		 * is processed, i.e. long before AUTHORIZE; byte 41 of that command is the
++		 * SSID length, and vif->cfg.ssid_len is not reliable that early, so cache
++		 * it here -- this is the only place that sees the request itself. */
++		{
++			const u8 *q = ie;
++			int rem = left;
++
++			while (rem >= 2 && q[1] + 2 <= rem) {
++				if (q[0] == 0 /* WLAN_EID_SSID */) {
++					m7642_cached_ssid_len = q[1];
++					pr_info("mstar: cached ssid len=%u from assoc-req\n",
++						m7642_cached_ssid_len);
++					break;
++				}
++				rem -= q[1] + 2;
++				q += q[1] + 2;
++			}
++		}
+ 		while (left >= 2 && ie[1] + 2 <= left) {
+ 			pr_info("mstar:   ie %02x len %u %*phN\n", ie[0], ie[1],
+ 				min_t(int, ie[1], 24), ie + 2);

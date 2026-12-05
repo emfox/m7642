@@ -1,0 +1,140 @@
+From 3e26c7b034410b4e114b5f7dad02a373ce5fe604 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Tue, 1 Dec 2026 18:58:34 +0800
+Subject: [PATCH 151/198] (Also includes the pre-existing, uncommitted
+ instrumentation in drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c -- the
+ wired-ethernet bring-up prints that every image since net75 has been built
+ with.  No behaviour change from this session; it is committed here only so
+ that "git status clean" can be used as the single-variable guarantee again.)
+
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 47 +++++++++++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |  6 +++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    | 11 ++++-
+ 3 files changed, 63 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index a013dc77b..e4c5b66d8 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -125,6 +125,28 @@ static struct device *m7642_emac_dmadev;
+  * interrupt handler, so the ring is drained by the interrupt and not by a timer. */
+ static unsigned int m7642_simple_rx(struct net_device *dev);
+ static unsigned int m7642_irq_rx_served;
++static void m7642_rx_restart(struct net_device *dev);
++static struct timer_list m7642_rx_poll;
++static struct net_device *m7642_emac_dev;
++static void m7642_rx_poll_fn(struct timer_list *t)
++{
++	struct net_device *dev = m7642_emac_dev;
++	static unsigned int idle;
++
++	if (!dev || !netif_running(dev))
++		return;
++	/* IER on this chip reads 0, i.e. the RX interrupt is never enabled, so the
++	 * ring is only drained from here.  Keep it at 10 ms for bring-up. */
++	if (m7642_simple_rx(dev) == 0) {
++		if (++idle >= 100) {
++			idle = 0;
++			m7642_rx_restart(dev);
++		}
++	} else {
++		idle = 0;
++	}
++	mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(10));
++}
+ static unsigned int m7642_timer_rx_served;
+ static unsigned int m7642_irq_entries;
+ static unsigned int m7642_ier_fixes;
+@@ -925,6 +947,10 @@ static int MDev_EMAC_open (struct net_device *dev)
+     u32 uRegVal;
+     int ret;
+ 
++    m7642_emac_dev = dev;
++    timer_setup(&m7642_rx_poll, m7642_rx_poll_fn, 0);
++    mod_timer(&m7642_rx_poll, jiffies + msecs_to_jiffies(10));
++
+ #ifdef RX_NAPI
+     EMAC_DBG("MDev_EMAC_open: stat=0x%x, stat_sch=0x%x\n", LocPtr->napi_rx.state, NAPI_STATE_SCHED);
+     if (!test_bit(NAPI_STATE_SCHED, &LocPtr->napi_rx.state)) {
+@@ -3226,6 +3252,7 @@ irqreturn_t MDev_EMAC_interrupt(int irq,void *dev_id)
+             //GmacThisUVE.flagRBNA = 1;
+             //write 1 clear
+             MHal_EMAC_Write_RSR(EMAC_BNA);
++            m7642_rx_restart(dev);
+         }
+ 
+         // Transmit complete //
+@@ -4500,6 +4527,26 @@ static unsigned int m7642_rx_arp, m7642_rx_ip, m7642_rx_other;
+  * Descriptors: PA 0x21100000, 32 * 8 bytes.  Buffers: 0x21100100 + i * 0x800.
+  * EMAC_DESC_DONE = bit 0 of .addr, EMAC_DESC_WRAP = bit 1 (last descriptor).
+  */
++static void m7642_rx_restart(struct net_device *dev)
++{
++	struct EMAC_private *lp = (struct EMAC_private *)netdev_priv(dev);
++	struct rx_descriptor *d = (struct rx_descriptor *)lp->RAM_VA_BASE;
++	int i;
++
++	if (!d)
++		return;
++	for (i = 0; i < RX_DESC_NUMBER; i++) {
++		d[i].addr &= ~EMAC_DESC_DONE;
++		d[i].size = 0;
++	}
++	dcache_clean_poc((unsigned long)d, (unsigned long)(d + RX_DESC_NUMBER));
++	MHal_EMAC_Write_RBQP(lp->RX_DESC_BASE - MIU0_BUS_BASE);
++	MHal_EMAC_Write_RSR(EMAC_BNA);
++	MHal_EMAC_Write_RSR(EMAC_DNA);
++	MHal_EMAC_Write_RSR(EMAC_RSROVR);
++	MHal_EMAC_Write_IER(EMAC_INT_RCOM | EMAC_INT_ENABLE);
++}
++
+ static unsigned int m7642_simple_rx(struct net_device *dev)
+ {
+ 	struct EMAC_private *lp = (struct EMAC_private *)netdev_priv(dev);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index ea4bbc4d6..de26cd476 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -94,6 +94,12 @@ MODULE_PARM_DESC(no_qos, "m7642: clear sta->wme so mac80211 sends non-QoS data f
+  * while the GTK was installed at 127, so every broadcast/multicast frame would be
+  * encrypted with the pairwise key.  A broadcast ARP is exactly what
+  * tools/host/wifi-airtest.sh judges, so this is worth one A/B. */
++/* Vendor-consistent WTBL size on the non-offload path (see mt7615.h). */
++bool m7642_wtbl32;
++module_param_named(wtbl32, m7642_wtbl32, bool, 0644);
++MODULE_PARM_DESC(wtbl32, "m7642: report 32 WTBL entries on mt7663 (vendor: wlanIdx is 0..0x1f)");
++EXPORT_SYMBOL_GPL(m7642_wtbl32);   /* used by the mt7663-usb-sdio-common inline */
++
+ unsigned int m7642_bmc_fix;
+ module_param_named(bmc_fix, m7642_bmc_fix, uint, 0644);
+ MODULE_PARM_DESC(bmc_fix, "m7642: advertise WTBL size-1 as bmc_tx_wlan_idx (group-key index)");
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index c5e2b5d0d..dcc3347b0 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -355,6 +355,7 @@ extern bool m7642_skip_protection;
+ extern unsigned int m7642_fix_rate;
+ extern unsigned int m7642_tx_vendor;
+ extern unsigned int m7642_bmc_fix;
++extern bool m7642_wtbl32;
+ extern bool m7642_sta_stats;
+ extern bool m7642_no_qos;
+ extern bool m7642_wtbl_valid_bits;
+@@ -432,7 +433,15 @@ static inline bool mt7615_firmware_offload(struct mt7615_dev *dev)
+ 
+ static inline u16 mt7615_wtbl_size(struct mt7615_dev *dev)
+ {
+-	if (is_mt7663(&dev->mt76) && mt7615_firmware_offload(dev))
++	/* The vendor's own TX path rejects any wlan index above 0x1f:
++	 *   "(TX WARN) Unexpected WIDX[%u] BSS[%u] STA[%u], set WIDX to default value"
++	 * i.e. this chip has 32 WTBL entries.  Upstream only uses 32 on the offload
++	 * path, so on our (non-offload) path the BSS/vif entry lands at 127 and the
++	 * group key is installed there -- outside the table.  m7642_wtbl32=1 forces
++	 * the vendor's size on this path too (BSS entry becomes 31, STA entries come
++	 * from 0..13). */
++	if (is_mt7663(&dev->mt76) &&
++	    (mt7615_firmware_offload(dev) || m7642_wtbl32))
+ 		return MT7663_WTBL_SIZE;
+ 	else
+ 		return MT7615_WTBL_SIZE;

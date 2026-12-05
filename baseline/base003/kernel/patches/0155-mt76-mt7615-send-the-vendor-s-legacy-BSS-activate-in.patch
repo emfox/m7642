@@ -1,0 +1,201 @@
+From d1187fa356d8cfc1e67359c0134e774e79dfea0a Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Tue, 1 Dec 2026 22:01:33 +0800
+Subject: [PATCH 155/198] mt76: mt7615 -- send the vendor's legacy BSS
+ activate/info (0x11/0x12) too
+
+nicActivateNetwork sends CMD_BSS_ACTIVATE_CTRL (0x11, 12 bytes) and nicUpdateBss
+sends CMD_SET_BSS_INFO (0x12, 116 bytes); mt76 does the BSS side with its 0xED
+TLV instead.  Both are now implemented (m7642_vendor_bss, default off) with the
+values read out of the disassembly and the structures from nic_cmd_event.h, and
+sent at AUTHORIZE after the TLV records and before 0x16/0x13.
+
+Measured with m7642_vendor_bss=1 m7642_flat_sta_rec=1: 0x11, 0x12, 0x16 and the
+flat 0x13 record are all accepted (ret 0), the station associates in 5 s, and the
+air test still sees zero ARP frames from our MAC.  So the vendor command set is
+not the gate either.
+---
+ .../net/wireless/mediatek/mt76/mt7615/main.c  |   8 ++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 122 ++++++++++++++++++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |   2 +
+ 3 files changed, 132 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 77d13ac68..fb8010781 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -112,6 +112,12 @@ unsigned int m7642_bmc_fix;
+ /* Send the vendor's flat 136-byte STA record (MCU 0x13) at AUTHORIZE,
+  * in addition to the TLV record mt76 sends.  See mcu.c. */
+ bool m7642_flat_sta_rec;
++
++/* also send the vendor's legacy BSS activate / BSS info (0x11 / 0x12) */
++bool m7642_vendor_bss;
++
++module_param_named(vendor_bss, m7642_vendor_bss, bool, 0644);
++MODULE_PARM_DESC(vendor_bss, "m7642: also send the vendor's legacy BSS activate/info (0x11/0x12)");
+ module_param_named(flat_sta_rec, m7642_flat_sta_rec, bool, 0644);
+ MODULE_PARM_DESC(flat_sta_rec, "m7642: also send the vendor's flat 136 B STA record (cmd 0x13)");
+ module_param_named(bmc_fix, m7642_bmc_fix, uint, 0644);
+@@ -981,6 +987,8 @@ int mt7615_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+ 
+ 		/* vendor parity: "BSS connected" first, then the flat station record,
+ 		 * both after the TLV record so nothing overwrites them. */
++		if (m7642_vendor_bss)
++			m7642_mcu_vendor_bss(dev, vif);
+ 		if (m7642_flat_sta_rec) {
+ 			m7642_mcu_bss_connected(dev, vif);
+ 			m7642_mcu_send_flat_sta_rec(dev, vif, sta);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 5a0690b1c..fb469ea32 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -738,6 +738,126 @@ struct m7642_sta_rec {
+ 	__le32 tx_max_amsdu_len;	/* 132 = 0x1000 */
+ } __packed;
+ 
++/* m7642: the vendor's legacy BSS bring-up -- 0x11 (CMD_BSS_ACTIVATE_CTRL) and
++ * 0x12 (CMD_SET_BSS_INFO).  mt76 does the BSS side with the 0xED TLV command
++ * instead; these two are what the vendor's own nicActivateNetwork (0x11, 12-byte
++ * payload, nic_cmd_event.h:456) and nicUpdateBss (0x12, 116 bytes,
++ * CMD_SET_BSS_INFO) put on the wire, with the values read out of the
++ * disassembly: activate brings {bss, active=1, net type, own-mac idx, the 6-byte
++ * BSS MAC, bmc_wlan_idx = 0xff}.
++ *
++ * m7642_vendor_bss=1 sends them at AUTHORIZE, after the TLV records. */
++#define M7642_CMD_BSS_ACTIVATE	0x11
++#define M7642_CMD_SET_BSS_INFO	0x12
++
++int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif)
++{
++	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
++	struct {
++		u8 bss_idx;
++		u8 active;
++		u8 net_type;
++		u8 own_mac_idx;
++		u8 mac[6];
++		u8 bmc_wlan_idx;
++		u8 rsv;
++	} __packed act = {
++		.bss_idx = mvif->mt76.idx,
++		.active = 1,
++		.net_type = 0,			/* NETWORK_TYPE_AIS */
++		.own_mac_idx = mvif->mt76.omac_idx,
++		.bmc_wlan_idx = 0xff,
++	};
++	struct cmd_set_bss_info {
++		u8 bss_idx;
++		u8 conn_state;
++		u8 op_mode;
++		u8 ssid_len;
++		u8 ssid[32];
++		u8 bssid[6];
++		u8 is_qbss;
++		u8 rsv1;
++		__le16 op_rate_set;
++		__le16 basic_rate_set;
++		u8 sta_rec_idx;
++		__le16 hw_default_rate;
++		u8 nonht_basic_phy;
++		u8 auth_mode;
++		u8 enc_status;
++		u8 phy_type_set;
++		u8 wapi_mode;
++		u8 is_ap_mode;
++		u8 bmc_wlan_idx;
++		u8 hidden_ssid;
++		u8 disconnect_th;
++		__le32 priv;
++		struct {			/* CMD_SET_BSS_RLM_PARAM, 19 B + pad */
++			u8 bss_idx;
++			u8 rf_band;
++			u8 pri_ch;
++			u8 rf_sco;
++			u8 erp_prot;
++			u8 ht_prot;
++			u8 gf_mode;
++			u8 tx_rifs;
++			__le16 ht_op3;
++			__le16 ht_op2;
++			u8 ht_op1;
++			u8 short_preamble;
++			u8 short_slot;
++			u8 vht_bw;
++			u8 vht_f1;
++			u8 vht_f2;
++			__le16 vht_mcs;
++			u8 nss;
++		} rlm;
++		u8 dbdc_band;
++		u8 wmm_set;
++		u8 dbdc_action;
++		u8 nss;
++		u8 rsv[20];
++	} info;
++	struct ieee80211_conf *conf = &dev->mt76.hw->conf;
++	int ret;
++
++	BUILD_BUG_ON(sizeof(act) != 12);
++	BUILD_BUG_ON(sizeof(info) != 116);
++
++	memcpy(act.mac, vif->addr, ETH_ALEN);
++	ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_BSS_ACTIVATE, &act,
++				sizeof(act), false);
++	pr_info("mstar: bss_activate bss=%u own=%u mac=%pM -> %d\n",
++		act.bss_idx, act.own_mac_idx, act.mac, ret);
++
++	memset(&info, 0, sizeof(info));
++	info.bss_idx = mvif->mt76.idx;
++	info.conn_state = 2;			/* CONN_STATE_CONNECTED */
++	info.ssid_len = vif->cfg.ssid_len ?: sizeof(vif->cfg.ssid);
++	if (info.ssid_len > sizeof(info.ssid))
++		info.ssid_len = sizeof(info.ssid);
++	memcpy(info.ssid, vif->cfg.ssid, info.ssid_len);
++	memcpy(info.bssid, vif->bss_conf.bssid ?: vif->addr, ETH_ALEN);
++	info.sta_rec_idx = mvif->sta.wcid.idx;
++	info.enc_status = 1;			/* encrypted */
++	info.phy_type_set = 0x13;		/* HR_DSSS | ERP | HT */
++	info.bmc_wlan_idx = 0xff;
++	info.rlm.bss_idx = mvif->mt76.idx;
++	info.rlm.rf_band = 0;			/* 2 GHz */
++	info.rlm.pri_ch = conf->chandef.chan ? conf->chandef.chan->hw_value : 1;
++	info.rlm.short_preamble = 1;
++	info.rlm.short_slot = 1;
++	info.rlm.nss = 1;
++	info.dbdc_band = 0;
++	info.nss = 1;
++	ret = mt76_mcu_send_msg(&dev->mt76, M7642_CMD_SET_BSS_INFO, &info,
++				sizeof(info), false);
++	pr_info("mstar: set_bss_info bss=%u ssid_len=%u ch=%u -> %d\n",
++		info.bss_idx, info.ssid_len, info.rlm.pri_ch, ret);
++
++	return ret;
++}
++EXPORT_SYMBOL_GPL(m7642_mcu_vendor_bss);
++
+ /* m7642: the vendor announces "BSS connected" to the firmware (cmd 0x16,
+  * nicPmIndicateBssConnected @0x24b48, 12-byte payload from
+  * struct CMD_INDICATE_PM_BSS_CONNECTED, nic_cmd_event.h:2669).  mt76 never sends
+@@ -1182,6 +1302,8 @@ mt7615_mcu_add_bss(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+ 		   struct ieee80211_sta *sta, bool enable)
+ {
+ 	struct mt7615_vif *mvif = (struct mt7615_vif *)vif->drv_priv;
++
++
+ 	struct mt7615_dev *dev = phy->dev;
+ 	struct sk_buff *skb;
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index f370e8da9..67a247553 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -362,6 +362,8 @@ extern bool m7642_wtbl_valid_bits;
+ extern u32 m7642_wtbl_w0_mask;
+ int m7642_fw_dump(struct mt7615_dev *dev, u32 addr, u32 len);
+ extern bool m7642_flat_sta_rec;
++extern bool m7642_vendor_bss;
++int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_bss_connected(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_send_flat_sta_rec(struct mt7615_dev *dev,
+ 				struct ieee80211_vif *vif,

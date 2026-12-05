@@ -1,0 +1,35 @@
+From 3b51a058313fd4ae173bb0719056fce46864bef2 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Wed, 2 Dec 2026 21:32:28 +0800
+Subject: [PATCH 180/198] mt76: mt7615 -- put the SSID length into the WMM
+ parameters command
+
+Byte 41 of CMD_ID_UPDATE_WMM_PARMS comes from BSS_INFO+195, and that byte is only ever
+written with the SSID length (wlanoidSetSsid() stores PARAM_SSID.u4SsidLen there, and
+aisFsmStateInit_JOIN() copies it again).  Leaving it zero means the firmware cannot match
+the EDCA parameters to our BSS, so the AC queues stay unprogrammed: every frame of those ACs
+was submitted and never completed (q2 head=18 tail=5, submit 41 done 28 forever).
+
+With the length filled in: 10 unicast + 5 broadcast pings -> submit 13 done 13, all queues
+queued=0, no MCU timeouts.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/mcu.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 1b4e72e9b..968db7b72 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -1025,6 +1025,12 @@ int m7642_mcu_wmm_parms(struct mt7615_dev *dev, struct ieee80211_vif *vif)
+ 		r[9] = 0;		/* acm */
+ 	}
+ 	buf[40] = mvif->mt76.idx;	/* ucBssIndex */
++	/* m7642: byte 41 comes from BSS_INFO+195, and that byte is written only by
++	 * wlanoidSetSsid()/aisFsmStateInit_JOIN() with the *SSID length* (adapter+2692).
++	 * Leaving it 0 means the firmware cannot match these EDCA parameters to our BSS,
++	 * which leaves the AC queues unprogrammed -- measured: every frame of the other
++	 * ACs was submitted and never completed. */
++	buf[41] = vif->cfg.ssid_len ?: sizeof(vif->cfg.ssid);
+ 	/* Byte 42 is the WMM set index: the vendor fills it from BSS_INFO+340, and the
+ 	 * only writer of that field is cnmFreeWmmIndex(), i.e. it is the allocated WMM
+ 	 * index.  The TXWI queue index is wmm_idx * 4 + ac and mt7615 sets wmm_idx = 1

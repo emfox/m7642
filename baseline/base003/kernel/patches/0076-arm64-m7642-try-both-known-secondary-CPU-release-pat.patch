@@ -1,0 +1,361 @@
+From 21138ff79f9137fdb6ad3ed569c0cb0d2eaf328e Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Fri, 27 Nov 2026 06:21:56 +0800
+Subject: [PATCH 076/198] arm64: m7642: try both known secondary-CPU release
+ paths (neither wakes a CPU)
+
+The second CPU is wanted as an independent observer: the bulk-transfer hang in
+the USB/WiFi work cannot printk and cannot panic, so something on another core
+has to notice the stall and get the box back.
+
+Two candidate firmware protocols exist for this SoC family, and this commit
+covers both so that the question stops being "did we guess the protocol right"
+and becomes "what does the firmware actually do":
+
+1. Stock spin-table on the DT's cpu-release-addr (0x100510).  maxcpus=2 gives
+   "CPU1: failed to come online", i.e. the core never reaches our pen code.
+
+2. The m7322 vendor protocol (drivers/mstar2/hal/m7322/cpu/arm64/platsmp.c in
+   the 4.9 tree, and confirmed in a disassembly of the running vendor kernel):
+   a three word mailbox at riu_base + (cpu-release-addr << 1) holding the low
+   half of the pen physical address, the high half, then 0xbabe, followed by
+   sev and an ack from cpu_postboot.  Implemented in
+   smp_mstar_spin_table.c; maxcpus=2 gives no ack, and a frameless stub
+   planted at exactly that pen address never runs (its liveness counter stays
+   put), so the core is not listening to that mailbox at all.
+
+Evidence that the mailbox model is wrong for the m7642, gathered by reading the
+registers back from the running vendor kernel through probeRW:
+
+  - after Android is up, 0x1f200a20 holds 0x2454 0x7800 0xf4d0 0xf228, which is
+    the DVFS CPU/core power programming (CONFIG_DVFS_DYNAMIC_POWER_ADJUST_INIT
+    = 0x2454 in the 4.9 tree), not a pen address;
+  - onlining/offlining CPU1 or CPU2 on Android leaves both that register and
+    SRAM 0x100510 (which reads 0xdeadbeef) untouched.
+
+The vendor kernel nevertheless brings all four cores up and can hotplug them,
+so a third mechanism exists -- most likely ATF/OP-TEE on a mailbox we have not
+found -- and it is not the one documented in the vendor's own m7322 source.
+
+Kept in the tree because it encodes the protocol and the diagnostics; the DT
+keeps the stock enable-method so a plain maxcpus=2 run still behaves like the
+up7 baseline.
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi     |  22 ++-
+ arch/arm64/kernel/Makefile               |   2 +-
+ arch/arm64/kernel/cpu_ops.c              |   2 +
+ arch/arm64/kernel/smp_mstar_spin_table.c | 239 +++++++++++++++++++++++
+ 4 files changed, 259 insertions(+), 6 deletions(-)
+ create mode 100644 arch/arm64/kernel/smp_mstar_spin_table.c
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 6bcf91196..cc00d9bb1 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -57,11 +57,23 @@ cpu3: cpu@3 {
+ 	};
+ 
+ 	/*
+-	 * The firmware has no PSCI.  The vendor release protocol is a three
+-	 * word mailbox at pm_base + (cpu-release-addr * 2) followed by an ack
+-	 * handshake, which does not match mainline spin-table.  Booting with
+-	 * maxcpus=1 is the only thing that works until a matching
+-	 * cpu_operations implementation exists (see smp.md).
++	 * The firmware has no PSCI, and neither of the two known secondary-CPU
++	 * release mechanisms works from our boot path (measured 2026-11-27,
++	 * see smp.md):
++	 *
++	 *  - plain spin-table on 0x100510  -> "CPU1: failed to come online",
++	 *    and the running vendor kernel leaves that SRAM at 0xdeadbeef;
++	 *  - the m7322-style three-word mailbox at riu_base + (release << 1)
++	 *    (low half of the pen address, high half, then the 0xbabe unlock)
++	 *    -> no ack, and a stub planted at the pen address never runs;
++	 *    the same registers read back as the DVFS CPU-power values
++	 *    (0x2454 ...) in the running vendor kernel, and stay untouched
++	 *    across its CPU hotplug.
++	 *
++	 * The vendor kernel does bring up all four cores and can hotplug them,
++	 * so a third mechanism exists (ATF/"mbx"?), still unidentified.  Both
++	 * candidate implementations are kept: the stock one here, and
++	 * arch/arm64/kernel/smp_mstar_spin_table.c for the mailbox variant.
+ 	 */
+ 
+ 	gic: interrupt-controller@16001000 {
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index ba8a862bf..12b222ac5 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -35,7 +35,7 @@ obj-y			:= debug-monitors.o entry.o irq.o fpsimd.o		\
+ 			   io.o vdso.o hyp-stub.o psci.o cpu_ops.o		\
+ 			   return_address.o cpuinfo.o cpu_errata.o		\
+ 			   cpufeature.o alternative.o cacheinfo.o		\
+-			   smp.o smp_spin_table.o topology.o smccc-call.o	\
++			   smp.o smp_spin_table.o smp_mstar_spin_table.o topology.o smccc-call.o	\
+ 			   syscall.o proton-pack.o idle.o patching.o pi/	\
+ 			   rsi.o jump_label.o
+ 
+diff --git a/arch/arm64/kernel/cpu_ops.c b/arch/arm64/kernel/cpu_ops.c
+index e133011f6..b70cb891a 100644
+--- a/arch/arm64/kernel/cpu_ops.c
++++ b/arch/arm64/kernel/cpu_ops.c
+@@ -15,6 +15,7 @@
+ #include <asm/smp_plat.h>
+ 
+ extern const struct cpu_operations smp_spin_table_ops;
++extern const struct cpu_operations mstar_smp_spin_table_ops;
+ #ifdef CONFIG_ARM64_ACPI_PARKING_PROTOCOL
+ extern const struct cpu_operations acpi_parking_protocol_ops;
+ #endif
+@@ -24,6 +25,7 @@ static const struct cpu_operations *cpu_ops[NR_CPUS] __ro_after_init;
+ 
+ static const struct cpu_operations *const dt_supported_cpu_ops[] __initconst = {
+ 	&smp_spin_table_ops,
++	&mstar_smp_spin_table_ops,
+ 	&cpu_psci_ops,
+ 	NULL,
+ };
+diff --git a/arch/arm64/kernel/smp_mstar_spin_table.c b/arch/arm64/kernel/smp_mstar_spin_table.c
+new file mode 100644
+index 000000000..b3b5b4c4e
+--- /dev/null
++++ b/arch/arm64/kernel/smp_mstar_spin_table.c
+@@ -0,0 +1,239 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar m7642 (MT9652) secondary CPU bring-up.
++ *
++ * The firmware on this SoC has no PSCI and does not implement the ARM
++ * "spin-table" protocol either: the secondary cores wait inside the boot ROM
++ * (or mboot's residue) for a *three word* mailbox in the RIU register window,
++ *
++ *	mailbox = riu_base + (cpu-release-addr << 1)
++ *	mailbox[0] =  low 16 bits of the physical pen address
++ *	mailbox[1] =  high bits of the physical pen address
++ *	mailbox[2] =  0xbabe			(unlock word)
++ *
++ * and only jump once the unlock word is there.  That is the same shape as the
++ * ARMv7 MStar/SigmaStar "smpctrl" block in mainline (arch/arm/mach-mstar),
++ * just at a different offset.  The protocol was read out of the vendor kernel
++ * (drivers/mstar2/hal/m7322/cpu/arm64/platsmp.c, function
++ * mstar_smp_spin_table_prepare_cpu) and out of a disassembly of the running
++ * 4.9 kernel; see Documentation/mstar/m7642/smp.md.
++ *
++ * Apart from the mailbox encoding, everything is stock spin-table: the pen
++ * entry is arch/arm64/kernel/head.S:secondary_holding_pen(), the release flag
++ * is secondary_holding_pen_release (defined in smp_spin_table.c, which is
++ * always linked in), and cpu_postboot() writes INVALID_HWID to acknowledge.
++ */
++
++#include <linux/cache.h>
++#include <linux/delay.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/jiffies.h>
++#include <linux/of.h>
++#include <linux/smp.h>
++#include <linux/types.h>
++
++#include <asm/cacheflush.h>
++#include <asm/cpu_ops.h>
++#include <asm/cputype.h>
++#include <asm/smp_plat.h>
++
++/* RIU (register) window: the vendor's mstar_pm_base = ioremap(0x1f000000). */
++#define MSTAR_RIU_PHYS		0x1f000000UL
++#define MSTAR_MAILBOX_MAGIC	0xbabeU
++#define MSTAR_BOOT_TIMEOUT_MS	1000
++
++extern void secondary_holding_pen(void);
++extern volatile unsigned long secondary_holding_pen_release;
++
++static phys_addr_t mstar_release_addr[NR_CPUS];
++static phys_addr_t mstar_riu_base = MSTAR_RIU_PHYS;
++
++/*
++ * Same write barrier dance as the stock spin-table code: the secondaries read
++ * the flag with the MMU and caches off, so it has to leave the cache.
++ */
++static void mstar_write_pen_release(u64 val)
++{
++	void *start = (void *)&secondary_holding_pen_release;
++	unsigned long size = sizeof(secondary_holding_pen_release);
++
++	secondary_holding_pen_release = val;
++	dcache_clean_inval_poc((unsigned long)start, (unsigned long)start + size);
++}
++
++/*
++ * Secondary-CPU liveness probe (bring-up aid, "m7642_smp_stub").
++ *
++ * When the mailbox write produces no ack, there are two very different causes:
++ * the CPU never leaves whatever the firmware parked it in, or it does jump to
++ * our pen code and dies there.  This stub separates them: it runs with the MMU
++ * off exactly like the real pen entry, needs nothing from the kernel, and just
++ * publishes "I am alive" plus a liveness counter into the reserved page at
++ * 0x23090000 (inside the debug channel window, past the part the dmesg dump
++ * writes).  The boot CPU reads it back after the 1 s ack timeout and prints it,
++ * so the answer arrives through the ordinary dmesg channel.
++ */
++#define MSTAR_STUB_PA	0x23090000UL
++
++static bool mstar_use_stub;
++
++static int __init mstar_stub_setup(char *str)
++{
++	mstar_use_stub = true;
++	return 1;
++}
++early_param("m7642_smp_stub", mstar_stub_setup);
++
++
++/*
++ * Runs on the secondary with the MMU off just like the real pen entry, so it
++ * must not touch anything that needs a mapping -- and, critically, it must not
++ * use the stack: whatever stack pointer the firmware left behind is garbage,
++ * and the first push of a C prologue would scribble over random memory.
++ * Hence hand-written asm with no frame.
++ */
++extern char mstar_smp_probe_stub[];
++
++asm(
++"	.pushsection .text\n"
++"	.align 3\n"
++"	.global mstar_smp_probe_stub\n"
++"mstar_smp_probe_stub:\n"
++"	movz	x1, #0x2309, lsl #16\n"		/* x1 = 0x23090000 */
++"	mrs	x2, mpidr_el1\n"
++"	mrs	x3, currentel\n"
++"	movz	x4, #0x3736, lsl #16\n"
++"	movk	x4, #0x4d34\n"			/* "M764" */
++"	str	w4, [x1, #0]\n"
++"	movz	w4, #0x5542\n"
++"	movk	w4, #0x5354, lsl #16\n"		/* "BUTS" */
++"	str	w4, [x1, #4]\n"
++"	str	w2, [x1, #8]\n"			/* mpidr */
++"	lsr	x3, x3, #2\n"
++"	str	w3, [x1, #12]\n"			/* 1 = EL1, 2 = EL2 */
++"	mov	w5, #0\n"
++"3:	add	w5, w5, #1\n"
++"	str	w5, [x1, #16]\n"			/* liveness counter */
++"	mov	x6, #0x20000\n"
++"4:	subs	x6, x6, #1\n"
++"	b.ne	4b\n"
++"	b	3b\n"
++"	.popsection\n"
++);
++
++static int __init mstar_cpu_init(unsigned int cpu)
++{
++	struct device_node *dn;
++	u32 hi = 0, lo;
++	int ret;
++
++	dn = of_get_cpu_node(cpu, NULL);
++	if (!dn)
++		return -ENODEV;
++
++	/* Optional override, for a board whose RIU is not at 0x1f000000. */
++	if (cpu == 0 && !of_property_read_u32_index(dn->parent, "mstar,riu-base", 0, &hi) &&
++	    !of_property_read_u32_index(dn->parent, "mstar,riu-base", 1, &lo))
++		mstar_riu_base = ((phys_addr_t)hi << 32) | lo;
++
++	ret = of_property_read_u64(dn, "cpu-release-addr",
++				   &mstar_release_addr[cpu]);
++	if (ret)
++		pr_err("CPU %d: missing or invalid cpu-release-addr property\n",
++		       cpu);
++
++	of_node_put(dn);
++
++	return ret;
++}
++
++static int mstar_cpu_prepare(unsigned int cpu)
++{
++	phys_addr_t pa_pen = __pa_symbol(secondary_holding_pen);
++	phys_addr_t pa_mb;
++	void __iomem *mb;
++
++	if (!mstar_release_addr[cpu])
++		return -ENODEV;
++
++	pa_mb = mstar_riu_base + (mstar_release_addr[cpu] << 1);
++	if (pa_mb & 3)
++		return -EINVAL;
++
++	mb = ioremap(pa_mb, 3 * sizeof(u32));
++	if (!mb)
++		return -ENOMEM;
++
++	pr_info("CPU%u: mailbox before write: %08x %08x %08x\n", cpu,
++		readl_relaxed(mb), readl_relaxed(mb + 4), readl_relaxed(mb + 8));
++
++	if (mstar_use_stub && cpu == 1)
++		pa_pen = __pa_symbol(mstar_smp_probe_stub);
++
++	writel_relaxed(pa_pen & 0xffff, mb);
++	writel_relaxed(pa_pen >> 16, mb + 4);
++	writel_relaxed(MSTAR_MAILBOX_MAGIC, mb + 8);
++	dsb(sy);
++	sev();
++
++	pr_info("CPU%u: mstar mailbox %pa <- pen %pa (0x%04x/0x%x/0x%x)\n",
++		cpu, &pa_mb, &pa_pen, (u32)(pa_pen & 0xffff),
++		(u32)(pa_pen >> 16), MSTAR_MAILBOX_MAGIC);
++
++	iounmap(mb);
++
++	return 0;
++}
++
++static int mstar_cpu_boot(unsigned int cpu)
++{
++	unsigned long timeout;
++
++	mstar_write_pen_release(cpu_logical_map(cpu));
++	sev();
++
++	timeout = jiffies + msecs_to_jiffies(MSTAR_BOOT_TIMEOUT_MS);
++	while (time_before(jiffies, timeout)) {
++		if (secondary_holding_pen_release == INVALID_HWID)
++			return 0;
++		udelay(10);
++	}
++
++	pr_err("CPU%u: no ack from the pen after %d ms (release=0x%lx)\n",
++	       cpu, MSTAR_BOOT_TIMEOUT_MS, secondary_holding_pen_release);
++
++	if (mstar_use_stub && cpu == 1) {
++		/* The stub wrote a physical address (it runs with the MMU off);
++		 * this side needs the linear-map alias, not a user-address cast
++		 * (CONFIG_ARM64_PAN would take a fault on that). */
++		unsigned long va = (unsigned long)__va(MSTAR_STUB_PA);
++		volatile u32 *p = (volatile u32 *)va;
++		u32 a, b;
++
++		dcache_clean_inval_poc(va, va + 0x40);
++		a = p[4];
++		mdelay(200);
++		dcache_clean_inval_poc(va, va + 0x40);
++		b = p[4];
++		pr_emerg("CPU1 stub page: %08x %08x %08x %08x cnt %u -> %u (%s)\n",
++			 p[0], p[1], p[2], p[3], a, b,
++			 b != a ? "SECONDARY IS RUNNING OUR CODE" :
++				  "secondary never reached the stub");
++	}
++
++	return -ENOSYS;
++}
++
++static void mstar_cpu_postboot(void)
++{
++	mstar_write_pen_release(INVALID_HWID);
++}
++
++const struct cpu_operations mstar_smp_spin_table_ops __initconst = {
++	.name		= "mstar-spin-table",
++	.cpu_init	= mstar_cpu_init,
++	.cpu_prepare	= mstar_cpu_prepare,
++	.cpu_boot	= mstar_cpu_boot,
++	.cpu_postboot	= mstar_cpu_postboot,
++};

@@ -1,0 +1,29 @@
+From 51ad0744767bc5e941b154f98dc23ba23e084ea8 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Mon, 30 Nov 2026 02:37:00 +0800
+Subject: [PATCH 137/198] mt76: use the vendor's 1000 ms timeout for USB
+ control requests
+
+mtk_usb_vendor_request() passes 1000 ms to usb_control_msg; we used 300 ms, and
+every register access timed out at exactly that point (10 retries x 300 ms each),
+which made mt7615_start() take minutes and 'ifconfig up' never finish.
+---
+ drivers/net/wireless/mediatek/mt76/usb.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
+index 72625c657..86271c201 100644
+--- a/drivers/net/wireless/mediatek/mt76/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/usb.c
+@@ -9,7 +9,10 @@
+ #include "dma.h"
+ 
+ #define MT_VEND_REQ_MAX_RETRY	10
+-#define MT_VEND_REQ_TOUT_MS	300
++/* The vendor's mtk_usb_vendor_request() uses a 1000 ms timeout for the same
++ * request (see its disassembly).  300 ms was apparently too short for this part:
++ * every register access timed out and each one blocked for 10 x 300 ms. */
++#define MT_VEND_REQ_TOUT_MS	1000
+ 
+ static bool disable_usb_sg;
+ module_param_named(disable_usb_sg, disable_usb_sg, bool, 0644);

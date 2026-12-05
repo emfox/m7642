@@ -1,0 +1,24 @@
+From 3a660a93282013db37c438f51f4f349adf9e1d33 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Wed, 25 Nov 2026 22:28:11 +0800
+Subject: [PATCH 044/198] arm64: mstar: keep ramoops at 0x42300000 (revert the
+ pstore experiment that did not work) and leave the second bisect findings in
+ the docs
+
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 3ac44bf65..fc215bbc7 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -35,7 +35,7 @@ chosen {
+ 		 * log back from /sys/fs/pstore.  console takes 512 KB, the
+ 		 * remaining 512 KB is two 256 KB kmsg slots.
+ 		 */
+-		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 ramoops.mem_address=0x41900000 ramoops.mem_size=0x100000 ramoops.record_size=0x40000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x40000 ramoops.ftrace_size=0x40000";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon ignore_loglevel fbcon=nodefer maxcpus=1 ramoops.mem_address=0x42300000 ramoops.mem_size=0x100000 ramoops.record_size=0x40000 ramoops.console_size=0x80000";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*

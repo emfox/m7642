@@ -1,0 +1,42 @@
+From c9e2889eba95f1921aec7f6cab57949b676688fe Mon Sep 17 00:00:00 2001
+From: emfox <emfox@localhost>
+Date: Sat, 28 Nov 2026 21:08:16 +0800
+Subject: [PATCH 107/198] mt76: log mt7615_tx entry (first 30 frames)
+
+Splits 'the frame never came out of mac80211' from 'the driver hung handling it'.
+Measured: only 212-byte probe requests arrive, never the authentication frame.
+---
+ drivers/net/wireless/mediatek/mt76/mt7615/main.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index ecf28b800..b079d4893 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -778,6 +778,8 @@ void mt7615_tx_worker(struct mt76_worker *w)
+ 	mt76_connac_pm_unref(&dev->mphy, &dev->pm);
+ }
+ 
++static int m7642_tx_dbg;
++
+ static void mt7615_tx(struct ieee80211_hw *hw,
+ 		      struct ieee80211_tx_control *control,
+ 		      struct sk_buff *skb)
+@@ -790,6 +792,17 @@ static void mt7615_tx(struct ieee80211_hw *hw,
+ 	struct mt7615_sta *msta = NULL;
+ 	int qid;
+ 
++	/* m7642: does the authentication frame reach the driver at all?  The box
++	 * stops right after NL80211_CMD_AUTHENTICATE and mac_sta_add is never
++	 * reached, so this line splits "mac80211 never sent it" from "the driver
++	 * hung handling it". */
++	if (m7642_tx_dbg < 30) {
++		m7642_tx_dbg++;
++		pr_info("m7642: tx enter len %u sta %d vif %d fc0=%02x\n",
++			skb->len, !!control->sta, vif ? vif->type : -1,
++			skb->data[0]);
++	}
++
+ 	if (control->sta) {
+ 		msta = (struct mt7615_sta *)control->sta->drv_priv;
+ 		wcid = &msta->wcid;

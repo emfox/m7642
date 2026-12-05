@@ -1,0 +1,14 @@
+# 闸门取值（2026-12-05 12:5x，从 base002 工作区实机构建）
+tramp_at: 0x69bc00
+image_size: 0xf00000          # base001 是 0xfb0000；删掉 2.3 MB 加载不了的 .ko 后变小
+kimage_md5: NOT-A-GATE  # 同源码两次构建 md5 不同（时间戳/并行/O= 路径）
+init: 由 initramfs/init.c 编译（归档内无二进制，reproduce.sh 强制现编）
+init_size: 947248
+init_md5_last_build: f16904a9fc0f  # 仅供参考，不是闸门
+cpio_entries: 24
+cpio_required_dirs: dev proc run sys tmp
+repro_verified: 构建与上机**部分完成** ⚠️
+  - 构建 ✓：ws.sh init base002 b2test + build + image 全部通过，image_size 0xf00000
+  - 上机 ✓ 部分：内核起来、eth0 up、`net: eth0 tx_pkts=50 rx_pkts=424`（黑匣子 boot 645）
+  - **未达成** ✗：没进 Debian（/init 60 秒后走重置路径）；**用户态黑匣子仍无记录** ⟹
+    挂载修复没有恢复它，且我看不到 /init 的挂载结果

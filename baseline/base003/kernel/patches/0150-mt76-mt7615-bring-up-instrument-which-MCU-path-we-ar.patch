@@ -1,0 +1,106 @@
+From 6bf939d7509d0ea6cbfd403bbac9ee7a50a7c10b Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Tue, 1 Dec 2026 17:52:10 +0800
+Subject: [PATCH 150/198] mt76: mt7615 bring-up -- instrument which MCU path we
+ are on, and a bmc-index knob
+
+add_bss now prints the vif, link_idx, mt76_idx, omac, wcid_idx and
+mt7615_wtbl_size(); set_key prints the wcid it installs into.  Measured
+2026-12-01 17:1x: wtbl_size = 128, i.e. mt7615_firmware_offload() is false, so we
+run the NON-offload path (fw_ver V2, sta_update_ops) while the vendor and Android
+run the offload firmware.  The BSS entry's bmc_tx_wlan_idx (127) and the group key
+index (127) are the same, so the earlier "bmc_tx_wlan_idx = 1 vs GTK at 127"
+inconsistency was a misreading; bmc_fix stays a no-op knob kept for the A/B
+(tx_vendor/bmc_fix are module params so they can be flipped live).
+---
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 20 ++++++++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 24 ++++++++++++++++++-
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  1 +
+ 3 files changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index 1ab35dd7a..ea4bbc4d6 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -89,6 +89,15 @@ bool m7642_no_qos;
+ module_param_named(no_qos, m7642_no_qos, bool, 0644);
+ MODULE_PARM_DESC(no_qos, "m7642: clear sta->wme so mac80211 sends non-QoS data frames");
+ 
++/* Force the BSS entry's bmc_tx_wlan_idx to the WTBL index the group key actually
++ * lands in (mt7615_wtbl_size() - 1).  Measured 2026-12-01: the BSS TLV carried 1
++ * while the GTK was installed at 127, so every broadcast/multicast frame would be
++ * encrypted with the pairwise key.  A broadcast ARP is exactly what
++ * tools/host/wifi-airtest.sh judges, so this is worth one A/B. */
++unsigned int m7642_bmc_fix;
++module_param_named(bmc_fix, m7642_bmc_fix, uint, 0644);
++MODULE_PARM_DESC(bmc_fix, "m7642: advertise WTBL size-1 as bmc_tx_wlan_idx (group-key index)");
++
+ bool m7642_sta_stats = true;
+ module_param_named(sta_stats, m7642_sta_stats, bool, 0644);
+ MODULE_PARM_DESC(sta_stats, "m7642: log the station WTBL MPDU ok/fail counters");
+@@ -610,6 +619,17 @@ static int mt7615_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 		mt7615_mcu_add_bss_info(phy, vif, NULL, true);
+ 	}
+ 
++	{
++		static bool once;
++
++		if (!once) {
++			once = true;
++			pr_info("mstar: set_key vif=%p mvif=%p mt76_idx=%d wcid_idx=%d wcid=%p sta=%d keyidx=%d flags=%#x\n",
++				vif, mvif, mvif->mt76.idx, wcid->idx, wcid,
++				sta != NULL, key->keyidx, key->flags);
++		}
++	}
++
+ 	if (cmd == SET_KEY)
+ 		*wcid_keyidx = idx;
+ 	else {
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index a0caabf3f..cfabf1053 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -917,8 +917,30 @@ mt7615_mcu_add_bss(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+ 	if (enable)
+ 		mt76_connac_mcu_bss_omac_tlv(skb, vif);
+ 
++	/* Which WTBL index the BSS entry advertises as bmc_tx_wlan_idx.
++	 *
++	 * Measured 2026-12-01 17:0x: this printed 1 while the group key was
++	 * installed at WTBL 127, even though both read mvif->sta.wcid.idx in the
++	 * source -- so either the field moved or the two calls do not use the same
++	 * vif.  Print enough to tell, and allow forcing the index that the group key
++	 * actually lands in (mt7615_wtbl_size() - 1), because a broadcast frame looks
++	 * its key up through this field and a broadcast ARP is our air-test frame. */
++	{
++		static bool once;
++
++		if (!once) {
++			once = true;
++			pr_info("mstar: add_bss vif=%p mvif=%p link_idx=%d mt76_idx=%d omac=%d wcid_idx=%d wtbl_size=%d bmc_fix=%u\n",
++				vif, mvif, mvif->mt76.link_idx, mvif->mt76.idx,
++				mvif->mt76.omac_idx, mvif->sta.wcid.idx,
++				mt7615_wtbl_size(dev), m7642_bmc_fix);
++		}
++	}
++
+ 	mt76_connac_mcu_bss_basic_tlv(skb, vif, sta, phy->mt76,
+-				      mvif->sta.wcid.idx, enable);
++				      m7642_bmc_fix ? mt7615_wtbl_size(dev) - 1
++						    : mvif->sta.wcid.idx,
++				      enable);
+ 
+ 	if (enable && mvif->mt76.omac_idx >= EXT_BSSID_START &&
+ 	    mvif->mt76.omac_idx < REPEATER_BSSID_START)
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 35442e1e5..c5e2b5d0d 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -354,6 +354,7 @@ extern const struct ieee80211_ops mt7615_ops;
+ extern bool m7642_skip_protection;
+ extern unsigned int m7642_fix_rate;
+ extern unsigned int m7642_tx_vendor;
++extern unsigned int m7642_bmc_fix;
+ extern bool m7642_sta_stats;
+ extern bool m7642_no_qos;
+ extern bool m7642_wtbl_valid_bits;

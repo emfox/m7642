@@ -1,0 +1,91 @@
+From 18cedfe7c13361571e5680bdab43db1f618a4a38 Mon Sep 17 00:00:00 2001
+From: m7642 bring-up <m7642@local>
+Date: Tue, 1 Dec 2026 22:11:09 +0800
+Subject: [PATCH 156/198] mt76: mt7615 -- switches to skip mt76's own 0xED
+ BSS/STA records (m7642_no_tlv_bss/no_tlv_sta)
+
+Both default off.  With them on (plus m7642_vendor_bss and m7642_flat_sta_rec)
+the firmware is driven only by the vendor's legacy 0x11/0x12/0x16/0x13.
+
+Measured: rates (set_rates -> WTBL w5/w27/RIUCR) and keys (set_key idx 1 and 127)
+are still programmed, association takes 10 s instead of 5 s -- and then TX dies
+with 'mt7663u 1-1:1.2: timed out waiting for pending tx', after which wlan0 is
+gone.  So our TX queue needs the context the 0xED records create; pure-vendor
+mode is not viable in this driver, which is worth knowing before anyone tries it
+again.
+---
+ .../net/wireless/mediatek/mt76/mt7615/main.c  | 10 ++++++++++
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   | 19 +++++++++++++++++++
+ .../wireless/mediatek/mt76/mt7615/mt7615.h    |  1 +
+ 3 files changed, 30 insertions(+)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+index fb8010781..0917b2b22 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
+@@ -116,6 +116,16 @@ bool m7642_flat_sta_rec;
+ /* also send the vendor's legacy BSS activate / BSS info (0x11 / 0x12) */
+ bool m7642_vendor_bss;
+ 
++/* m7642: skip mt76's own 0xED BSS/STA TLV records so the firmware is driven ONLY
++ * by the vendor's legacy commands (0x11/0x12/0x16/0x13).  Mixing two protocols
++ * may leave the firmware with two conflicting views of the same station; this is
++ * the pure-vendor variant.  Both outcomes are informative: if the station still
++ * associates and frames appear, the mixing was the problem; if it does not, then
++ * the vendor's command set alone is not enough in our driver. */
++bool m7642_no_tlv_bss, m7642_no_tlv_sta;
++module_param_named(no_tlv_bss, m7642_no_tlv_bss, bool, 0644);
++module_param_named(no_tlv_sta, m7642_no_tlv_sta, bool, 0644);
++
+ module_param_named(vendor_bss, m7642_vendor_bss, bool, 0644);
+ MODULE_PARM_DESC(vendor_bss, "m7642: also send the vendor's legacy BSS activate/info (0x11/0x12)");
+ module_param_named(flat_sta_rec, m7642_flat_sta_rec, bool, 0644);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index fb469ea32..e140c508e 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -1307,6 +1307,16 @@ mt7615_mcu_add_bss(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+ 	struct mt7615_dev *dev = phy->dev;
+ 	struct sk_buff *skb;
+ 
++	if (m7642_no_tlv_bss) {
++		static bool once;
++
++		if (!once) {
++			once = true;
++			pr_info("mstar: 0xED bss_info SKIPPED (no_tlv_bss=1)\n");
++		}
++		return 0;
++	}
++
+ 	if (mvif->mt76.omac_idx >= REPEATER_BSSID_START)
+ 		mt7615_mcu_muar_config(dev, vif, true, enable);
+ 
+@@ -1583,6 +1593,15 @@ static int
+ mt7615_mcu_add_sta(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+ 		   struct ieee80211_sta *sta, bool enable)
+ {
++	if (m7642_no_tlv_sta) {
++		static bool once;
++
++		if (!once) {
++			once = true;
++			pr_info("mstar: 0xED sta record SKIPPED (no_tlv_sta=1)\n");
++		}
++		return 0;
++	}
+ 	return __mt7615_mcu_add_sta(phy->mt76, vif, sta, enable,
+ 				    MCU_EXT_CMD(STA_REC_UPDATE), false);
+ }
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+index 67a247553..19e180753 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mt7615.h
+@@ -363,6 +363,7 @@ extern u32 m7642_wtbl_w0_mask;
+ int m7642_fw_dump(struct mt7615_dev *dev, u32 addr, u32 len);
+ extern bool m7642_flat_sta_rec;
+ extern bool m7642_vendor_bss;
++extern bool m7642_no_tlv_bss, m7642_no_tlv_sta;
+ int m7642_mcu_vendor_bss(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_bss_connected(struct mt7615_dev *dev, struct ieee80211_vif *vif);
+ int m7642_mcu_send_flat_sta_rec(struct mt7615_dev *dev,
