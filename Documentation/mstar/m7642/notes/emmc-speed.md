@@ -240,3 +240,38 @@ m7642: mmc ex-init: stage=-1 err=0
 ⟹ **下一步（很明确）**：找到 shim 自己那份初始化（谁调用 `eMMC_Initial`／谁给
 `g_eMMCDrv` 赋初值），在**那里**补 HS + 8-bit；继续改厂方那两个函数没有意义 ——
 它们不在执行路径上。
+
+## 16. 22:3x —— 病灶收敛到**一个函数**：`eMMC_CMD6()`（SWITCH）
+
+port 里所有"慢"的开关，线索都指向同一件事 —— **CMD6（SWITCH）在这条 port 上不完成**。
+代码里的原话（两处，都是 bring-up 时留的）：
+
+```c
+/* CONFIG_M7642_NO_HS_SWITCH 的注释 */
+ "m7642 bring-up: CMD6 (SWITCH) never completes on this port -- the controller
+  reports a response timeout and BIT_CMD_END is never raised.  Every CMD6 user is
+  an optimisation (HS timing, bus width, power class, cache, BKOPS,
+  power-off notification), so switch all of them off here."          /* 卡停在 1-bit */
+
+/* CONFIG_M7642_FORCE_LOWSPEED 的注释 */
+ "25 MHz / 8-bit high speed hangs the controller on this port
+  (eMMC_FCIE_PollingEvents times out waiting for FCIE_MIE_EVENT bit 4)."  /* 停在 400 kHz */
+```
+
+**当前状态**：这两个开关在 base003 里**都是关的**（`# ... is not set`），
+状态打印却是 `speed=0x0 width=0x4` ⟹ HS 那一档确实没生效，
+而 4-bit 生效了（说明 CMD6 对 bus width 是能通的）。
+⟹ 差别不在"CMD6 全废"，而在 **CMD6 的某一种用法（HS_TIMING=1 / 8-bit）失败**，
+最可能是 **CMD6 的数据相位**（SWITCH 返回 64 字节数据，而我们的数据路径按 512 字节扇区写的）。
+
+**下一步（下一轮就从这里开始）**：
+
+1. 读 `eMMC_hal_v5.c: eMMC_CMD6()`（2156 行起）与 `eMMC_FCIE_WaitEvents` 的
+   `FCIE_MIE_EVENT` **bit 4**（`BIT_BUSY_END`/`BIT_DMA_END` 同族）等待条件，
+   确认 64 字节数据读的路径与 512 字节块路径的差异；
+2. 在 `eMMC_CMD6()` 里加最小诊断（事件寄存器快照），复现一次 HS_TIMING 切换；
+3. 通了之后 HS(52 MHz)+8-bit 就是 4×~8× 的提升，再谈 DDR52（仍需 M7642 PLL 值）。
+
+**本轮常量结论（别再走回头路）**：写稳定性靠 `cond_resched()`（已合入）；
+`ChooseSpeedMode()`/`eMMC_Init_Device_Ex()` 都不在本 port 的执行路径上；
+真正决定速率的是 mmc core 的 `set_ios` + `init_card` 这条路。
