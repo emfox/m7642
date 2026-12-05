@@ -201,3 +201,45 @@ GOP 寄存器（0x1f240400 起 4 KB）没有帧计数/VSYNC 在走 ⟹ **扫描�
 * 全都关掉画面也不变 ⟹ 那张图不是 GOP 平面出的（可能是视频平面/VDI，或面板自持帧）。
 
 这条实验只动显示窗口的使能位，不碰时钟/PLL/pad，风险最小。
+
+## 9. 07:0x —— ★ 找到厂方的"引擎启动 + 提交"序列（并纠正我自己的两个错误）
+
+`hal/m7322/graphic/mhal_graphic.c` 里 `_HAL_GOP_Init()` 与 `_HAL_GOP_UpdateReg()` 说明了一切：
+
+```c
+/* 每个 GOP 实例的全局控制寄存器（bank 偏移 = _HAL_GOP_GetBnkOfstByGop(gop)） */
+GOP_4G_CTRL0 : 清 bit0（rst）、清 bit1|bit2（H/V sync reserve）
+               **置 bit14**（VFDE 低时屏蔽 Hsync）
+               **置 bit10 = Enable RGB output**        ← 输出使能
+GOP_4G_CTRL1 = 0x4100        /* REGDMA interval */
+GOP_4G_RATE  = 0x0018
+GOP_4G_BW    = burst 32 / FIFO 阈值 3/4
+GOP_4G_OLDADDR : 暂时关掉 GOP 时钟动态门控（避免 palette 更新问题）
+
+/* 窗口使能 */
+GOP_4G_CTRL0 |= BIT11        /* 透明色使能 */
+GOP_4G_GWIN0_CTRL(win) bit0 = 1
+
+/* ★ 提交（关键！不是 bit9）*/
+GOP_BAK_SEL：GOP0→bit12、GOP1→bit13、**GOP2→bit14**、GOP3→bit15、GOP4→bit4
+             写 1 到对应位即"提交这一帧"，之后再写 0
+```
+
+### 9.1 纠正我自己的两个错误（都能解释之前的"没反应"）
+
+1. 我先前用的是 `BANK_SEL` 的 **bit9 (`GOP_FWR`)** —— 那是另一条路径；
+   这条路径是**每个 GOP 一位**的提交位。**没有正确提交，窗口写入根本不会生效**，
+   这正是"关掉窗口画面却没变"的真实原因（不是"那张图不是 GOP"）；
+2. 我只改窗口 CTRL，没有做 `CTRL0 bit10 = Enable RGB output` 与窗口级 `BIT11` ⟹
+   即使提交了，输出也没开。
+
+### 9.2 下一步（明确的三步，一次上机就能判定）
+
+对目标 GOP 实例（先试 **GOP2**，因为它的 WIN4 地址就是 `0x24e00000`）：
+
+1. `CTRL0 |= (1<<10)|(1<<14)`、`CTRL1=0x4100`、`BW` 按上面设；
+2. 窗口 WIN4：addr=`0x24e00000`、pitch=1920、H 0..1920、V 0..1080、size=`0x3F4800`、CTRL bit0=1、CTRL0 bit11=1；
+3. **提交**：`GOP_BAK_SEL = (1<<14)` → 读回 ack（bit14 应自清/置 ack）→ 再写 0。
+
+判据**不需要眼睛**：提交后读 `GOP_BAK_SEL` 的 ack 位（厂方就是等这个）。
+若 ack 正常而屏幕仍不动，才需要转面板/TCON 初始化。

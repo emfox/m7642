@@ -24,6 +24,12 @@
  *
  * usage: gop-show [--dry] [--addr 0x2d100000] [--w 1920] [--h 1080]
  *                 [--pitch 1920] [--ctrl 0x0091] [--no-latch]
+ *        gop-show --off <gop> <win>     clear that window's ENABLE bit
+ *        gop-show --on  <gop> <win>     set it again
+ *
+ * --off/--on exist to identify which plane the panel is actually showing: only
+ * the ENABLE bit of one window changes, nothing else, so the risk is the
+ * smallest this block allows.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -46,10 +52,16 @@ int main(int argc, char **argv)
 	uint32_t addr = 0x24e00000, w = 1920, h = 1080, pitch = 1920;
 	uint32_t ctrl = 0x0091;
 	int dry = 0, latch = 1, i, fd;
+	int tog = -1, tgop = 0, twin = 0;
 	void *map;
 
 	for (i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "--dry")) dry = 1;
+		if (!strcmp(argv[i], "--off") || !strcmp(argv[i], "--on")) {
+			tog = argv[i][2] == 'n';
+			if (i + 2 >= argc) { fprintf(stderr, "--off/--on need <gop> <win>\n"); return 2; }
+			tgop = atoi(argv[++i]); twin = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--w") && i + 1 < argc) w = strtoul(argv[++i], NULL, 0);
@@ -64,6 +76,17 @@ int main(int argc, char **argv)
 	map = mmap(NULL, GOP_LEN, dry ? PROT_READ : PROT_READ | PROT_WRITE,
 		   MAP_SHARED, fd, GOP_BASE);
 	if (map == MAP_FAILED) { perror("mmap"); return 1; }
+
+	if (tog != -1) {
+		volatile uint32_t *c = (volatile uint32_t *)
+			((char *)map + 0x400 + tgop * 0x600 + twin * 0x20 * 4);
+		printf("GOP%d WIN%d ctrl before=%#x -> ", tgop, twin, *c);
+		if (dry) { printf("(dry) %s\n", tog ? "set ENABLE" : "clear ENABLE"); return 0; }
+		*c = tog ? (*c | 1u) : (*c & ~1u);
+		usleep(2000);
+		printf("%#x\n", *c);
+		return 0;
+	}
 
 	printf("before: WIN%d ctrl=%#x addr=%#x H=%u..%u V=%u..%u pitch=%u size=%#x\n", WIN4,
 	       *REG(W_OFF(WIN4) + 0), (*REG(W_OFF(WIN4) + 2) << 16) | *REG(W_OFF(WIN4) + 1),
@@ -92,11 +115,20 @@ int main(int argc, char **argv)
 	*REG(W_OFF(WIN4) + 0) = ctrl;
 
 	if (latch) {
-		uint32_t sel = *REG(0x7f);
-		*REG(0x7f) = sel | (1u << 9);	/* GOP_FWR */
-		usleep(1000);
-		*REG(0x7f) = sel & ~(1u << 9);
-		usleep(1000);
+		/*
+		 * The vendor latches through GOP_BAK_SEL, one bit per GOP instance:
+		 * GOP0 bit12, GOP1 bit13, GOP2 bit14, GOP3 bit15, GOP4 bit4
+		 * (_HAL_GOP_UpdateReg in hal/m7322/graphic/mhal_graphic.c).  It is a
+		 * write-1-to-commit bit, so writing the bit alone is the strobe.
+		 * Without this step nothing that is written into a window takes
+		 * effect -- which is why the earlier "disable the window" test
+		 * changed nothing on screen.
+		 */
+		*REG(0) |= (1u << 11);		/* GOP_4G_CTRL0 transparent-colour enable */
+		*REG(0x7f) = (1u << 14);	/* commit for GOP2 */
+		usleep(2000);
+		*REG(0x7f) = 0;
+		usleep(2000);
 	}
 
 	printf("after : WIN%d ctrl=%#x addr=%#x H=%u..%u V=%u..%u pitch=%u size=%#x\n", WIN4,
