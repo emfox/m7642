@@ -307,3 +307,51 @@ port 里所有"慢"的开关，线索都指向同一件事 —— **CMD6（SWITC
 让 mmc core 的 `mmc_switch()` 能成功 —— 之后 8-bit + HS 就是 core 自己会做的事，
 **不需要任何 M7642 私有开关**。DDR52/HS200 属于后一阶段（且需要本板的 PLL/timing 值，
 同样应做成"从 DT 或卡能力推导"的形式，而不是硬编码常量）。
+
+## 18. 23:2x —— **总线早就是 HS + 8-bit 了**（用标准 debugfs 才看见）
+
+之前从 `g_eMMCDrv.u8_BUS_WIDTH`/`u32_DrvFlag` 推断"default + 4-bit"**是错的** ——
+那只是 HAL 的软件副本。打开两个**标准**内核选项（`CONFIG_DEBUG_FS=y`、`CONFIG_MMC_DEBUG=y`，
+都不是私有实现）后，读 mmc core 自己的视图：
+
+```
+$ cat /sys/kernel/debug/mmc0/ios
+clock:        52000000 Hz
+bus width:    3 (8 bits)
+timing spec:  1 (mmc high-speed)
+```
+
+⟹ **卡在 52 MHz、8-bit、high-speed 上跑着** —— 速率档位本身没问题，`blksz/blocks` 那个修复
+（`56e4ac7ef`）之后 CMD6 也是通的。
+
+## 19. 真正的瓶颈：**每个请求只有 64 KiB**
+
+```
+$ cat /sys/block/mmcblk0/queue/{max_segments,max_segment_size}
+1
+65536
+```
+
+驱动自己写的注释解释了原因：非 ADMA 路径**只传输 `data->sg[0]`**，
+所以 `max_segs = 1`、`max_seg_size = 64 KiB`，让块层把大请求切开，避免 DMA 越界把机器写死
+（2026-12-01 实测 32 MiB 单请求把整机搞死过）。
+
+**代价**：16 MiB = **256 个请求**，每个请求一次 CMD25 + 一次卡内编程等待（≈30–35 ms）
+⟹ 16 MiB ≈ 9.5 s ≈ **1.8 MB/s**。而 52 MHz × 8-bit = 52 MB/s 的理论值，
+说明 97% 的时间在等"每次编程"，不是在等总线。
+
+**已验证的旁证**：把 `max_seg_size` 提到 1 MiB（仍是单段）⟹ **写直接卡住**
+（单段路径撑不住 >64 KiB 的请求）✗ 已 revert。
+
+## 20. ⟹ 达到目标的唯一正路：**让一个请求能跨多段**
+
+两条都可行，都要"正经写"（上游本来就要能跑多段）：
+
+1. **启用并修好描述符路径**（`ENABLE_FCIE_ADMA`）：代码里已经有 `mstar_mci_pre_adma_read/_write`
+   和 `gAdmaDesc_st[]`，2026-12-01 因为"32 MiB 单请求把板子写死"被关掉 ——
+   要查的是 `sg_len`/描述符数量上限与 `max_segs=32` 的匹配，以及描述符的 cache 清理；
+2. 或者**不动 ADMA**，在 `mstar_mci_dma_write/read` 里自己遍历 sg：
+   对每段各发一次 CMD25/CMD18（多命令、单请求），把 `max_segs/max_seg_size` 放开。
+   这更接近上游 mmc 驱动的常规做法，风险也小（每次仍是单段 DMA）。
+
+判据不变：**16 MiB `conv=fsync` 写进个位数秒**，并且 `loadavg` 正常、不挂机。
