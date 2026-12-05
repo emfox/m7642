@@ -41,7 +41,7 @@
 #include <unistd.h>
 
 #define GOP_BASE 0x1f240000UL
-#define GOP_LEN  0x2000UL
+#define GOP_LEN  0x4000UL	/* banks 0..25 of all five instances */
 #define REG(off) (volatile uint32_t *)((char *)map + 0x400 + bankoff + (off) * 4)
 /* Global registers of the instance live one bank BELOW its window bank:
  * GOP_REG(GOP_4G_OFST, ...) -- measured, and it is what turned the panel on. */
@@ -70,8 +70,9 @@ int main(int argc, char **argv)
 	uint32_t addr = 0x24e00000, w = 1920, h = 1080, pitch = 1920;
 	uint32_t ctrl = 0x0091;
 	int dry = 0, latch = 1, i, fd;
-	int tog = -1, tgop = 0, twin = 0;
+	int tog = -1, tgop = 0, twin = 0, offall = 0, onall = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
+	uint32_t size = 0;
 	void *map;
 
 	for (i = 1; i < argc; i++) {
@@ -82,6 +83,9 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[i], "--gop") && i + 1 < argc) gop = strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--win") && i + 1 < argc) win = strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--size") && i + 1 < argc) size = strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--offall")) offall = 1;
+		else if (!strcmp(argv[i], "--onall")) onall = 1;
 		else if (!strcmp(argv[i], "--dry")) dry = 1;
 		else if (!strcmp(argv[i], "--no-latch")) latch = 0;
 		else if (!strcmp(argv[i], "--addr") && i + 1 < argc) addr = strtoul(argv[++i], NULL, 0);
@@ -101,6 +105,52 @@ int main(int argc, char **argv)
 	map = mmap(NULL, GOP_LEN, dry ? PROT_READ : PROT_READ | PROT_WRITE,
 		   MAP_SHARED, fd, GOP_BASE);
 	if (map == MAP_FAILED) { perror("mmap"); return 1; }
+
+	if (onall) {
+		static const unsigned int cbit[5] = { 12, 13, 14, 15, 4 };
+		int g, w;
+		for (g = 0; g < 5; g++) {
+			unsigned int bo = gop_bank[g] * 0x200;
+			for (w = 0; w < 8; w++) {
+				volatile uint32_t *c = (volatile uint32_t *)
+					((char *)map + 0x400 + bo + w * 0x20 * 4);
+				if (!(*c & 1u) && (*c & ~1u)) {
+					printf("  gop%d win%d: ctrl %#x -> ", g, w, *c);
+					*c |= 1u;
+					usleep(1000);
+					printf("%#x\n", *c);
+				}
+			}
+			*(volatile uint32_t *)((char *)map + 0x400 + (gop_bank[g] - 1) * 0x200 + 0x7f * 4) =
+				1u << cbit[g];
+			usleep(2000);
+		}
+		printf("onall done\n");
+		return 0;
+	}
+	if (!strcmp(argv[0], "x")) { }
+	if (offall) {
+		static const unsigned int cbit[5] = { 12, 13, 14, 15, 4 };
+		int g, w;
+		for (g = 0; g < 5; g++) {
+			unsigned int bo = gop_bank[g] * 0x200;
+			for (w = 0; w < 8; w++) {
+				volatile uint32_t *c = (volatile uint32_t *)
+					((char *)map + 0x400 + bo + w * 0x20 * 4);
+				if (*c & 1u) {
+					printf("  gop%d win%d: ctrl %#x -> ", g, w, *c);
+					*c &= ~1u;
+					usleep(1000);
+					printf("%#x\n", *c);
+				}
+			}
+			*(volatile uint32_t *)((char *)map + 0x400 + (gop_bank[g] - 1) * 0x200 + 0x7f * 4) =
+				1u << cbit[g];
+			usleep(2000);
+		}
+		printf("offall done\n");
+		return 0;
+	}
 
 	if (tog != -1) {
 		unsigned int toff = gop_bank[tgop > 4 ? 0 : tgop] * 0x200;
@@ -136,8 +186,10 @@ int main(int argc, char **argv)
 	*REG(W_OFF(win) + 6) = 0;
 	*REG(W_OFF(win) + 8) = h;
 	*REG(W_OFF(win) + 9) = pitch;
-	*REG(W_OFF(win) + 0x10) = (w * h * 2) & 0xffff;
-	*REG(W_OFF(win) + 0x11) = ((uint32_t)(w * h * 2) >> 16) & 0xffff;
+	if (!size)
+		size = w * h * 2;		/* what mboot programs: two bytes per pixel */
+	*REG(W_OFF(win) + 0x10) = size & 0xffff;
+	*REG(W_OFF(win) + 0x11) = (size >> 16) & 0xffff;
 	*REG(W_OFF(win) + 0) = ctrl;
 
 	if (latch) {
