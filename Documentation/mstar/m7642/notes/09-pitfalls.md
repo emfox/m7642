@@ -703,3 +703,16 @@ arm64 的 `xlate_dev_mem_ptr()` 就是 `__va()` 加 `copy_from_kernel_nofault()`
 `0x1f000000` 起读 **8 MB**，在 `0x1f01a2e0` 处整机停住（最后一行是 `0x1f01a2d0`），
 只能 `powercycle` 救回 ✗。**所以"读错地址不会挂总线"（`notes/07` §3.5）只对已知窗口成立**：
 一次只加一个窗口，别一把梭。证据：`artifacts/mmio/mmio-1f000000-hang.txt`。
+
+## 122. Android 侧 root 写不了块设备（没有 CAP_DAC_OVERRIDE）
+
+`/factory/su -p -c dd of=/dev/block/mmcblk0p8` 一律 `Permission denied`：
+设备节点是 `system:drmrpc 0660`，而那个 su 出来的 uid 0 **不带 `CAP_DAC_OVERRIDE`**。
+⟹ **boot/recovery 分区的写入只能在 Debian 里做**（那边是完整 root），
+Android 侧只适合读文件、push 文件（`/data/local/tmp` 可写）。
+
+## 123. 这个板子的 eMMC 写入只有 ~150 kB/s，而且重 I/O 之后会"假死"
+
+实测：16 MB → 96 s，32 MB → 221 s。写完/读回之后板子常进入
+"ping 通、`ssh` 15 s 拿不到 banner"的状态（进程在 D 态把系统拖住），
+`powercycle` 之后才恢复。⟹ 写 boot 槽这种操作**一次只做一件**，别和别的 eMMC 大 I/O 叠。
