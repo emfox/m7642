@@ -1618,3 +1618,50 @@ drivers/mstar2/drv/pnl_cust/       mdrv_pnl_cust.c (40 KB)
 1. 换仓库找 XC 源码（`mt9653ftv` / `mt9618` / `tc8000` 等同族仓库里可能有 `xc` 的完整实现，
    寄存器布局可能一致）；
 2. 或者从 mboot 反汇编里把 XC 的启动序列抠出来（现在有了 HAL 源码做参照，反推会快很多）。
+
+## 50. 16:4x —— 驱动层也拿到了，确认"GOP 侧我们已经做全了"
+
+抓到 mt9221 仓库里的 M7642 **驱动层**：
+
+```
+drivers/mstar2/drv/gflip/mdrv_gflip.c    (150 KB)
+drivers/mstar2/drv/graphic/mdrv_graphic.c (5.7 KB)
+```
+
+关键点：驱动层的初始化**只是转调 HAL**：
+
+```c
+void _MDrv_GRAPHIC_Init(MS_U8 u8GopIdx) { _HAL_GOP_Init(u8GopIdx); }
+MS_BOOL MDrv_GFLIP_Init(MS_U32 u32GopIdx) {
+    _MDrv_GFLIP_ResetFlipInfoPtr(u32GopIdx);
+    MHal_GFLIP_IntEnable(u32GopIdx, TRUE);      // 只是开中断 + 复位 flip 队列
+    return TRUE;
+}
+```
+
+⟹ **GOP 侧没有任何我们漏掉的步骤**（初始化、窗口、缩放、CSC、管道延迟、OSD 使能、
+提交、flip 全部已按源码实现）。
+
+### 50.1 缺口收敛到唯一一处：**XC（时序发生器）**
+
+| 证据 | 结论 |
+|---|---|
+| `drivers/mstar2/drv/xc/` 只有 Kconfig | 源码未发布 |
+| `hal/m7642/` 里没有 xc | 同上 |
+| 其它 TCL 仓库（mt9653/mt9618/tc8000/mt9655/mt9653ftv）均无 `drivers/mstar2` | 无处可取 |
+| GOP 侧已完全按厂方源码实现，画面仍不变 | 缺的就是 XC/TCON 的启动 |
+
+### 50.2 剩下的两条路（都需要耐心）
+
+1. **mboot 反汇编找 XC 启动序列**：现在有了 HAL 源码做参照，反推会快很多
+   （已知 XC 块 = `0x1F260000 + bank*0x200 + reg*4`；面板时序在 bank 0x10，
+   OSD 使能在 `0x1F260018`，`GOP_MUX` 在 `0x1F2405F8`）；
+2. **向 TCL 索取该机型的完整 GPL 源码**（`MT167B / 65S535D`）—— GPL 合规义务，
+   比逆向可靠得多。这可能是最省时间的路。
+
+### 50.3 本轮真正拿到的东西
+
+* **TCL 官方的 M7642 显示 HAL + 驱动层源码**（已归档 `reference/m7642-hal/`，GPL）；
+* 由它**证实**我们的寄存器地图完全正确，并**纠正**了三处细节
+  （每实例 3 个 bank 含 CSC、`_HAL_GOP_Init` 是清 bit10、`HSTR` 按字节）；
+* 我们的工具里已经有了**与厂方源码逐行等价的完整上屏序列**（`gop-show --full`）。
