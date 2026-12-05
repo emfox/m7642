@@ -192,14 +192,25 @@ macb 的 RX 一开 `RE` 就整机停；厂方的**使能尾部已逐条照抄**�
 3. 反向对照：**热重启**（Android 运行中 → 我们的镜像）能把面板"继承"过来，
    这是唯一已知能让我们的像素上屏的办法，也算一条可用的实验通道（不是产品方案）。
 
-### 9.6 下一步的四个候选（已按"信息量/风险"排过）
+### 9.6 ★ 关键观测（2026-12-05 17:1x，用户口述）——**mboot 会点亮面板**
 
-* **A（推荐）先回答一个问题**：冷启动 Android 时，**logo 是不是在内核起来之前就出现**？
-  * 若"一上电就有 logo" ⟹ mboot 确实会点亮面板（只是不走 `recoverycmd`）⟹
-    有戏：把镜像塞进 boot 槽即可（`mk-entry.py` 的 `+0xFA0000` 入口已探明；
-    备份在 `~/coding/m7642-build/backups/partitions/boot-stock-backup.bin`；
-    坏了走 U 盘强刷 `RESCUE-CARD.txt`，约 1 分钟，已验证）
-  * 若"要等几秒、跟动画一起出来" ⟹ logo 是**内核**画的 ⟹ 只能自己写面板初始化（见 9.5c 的三个来源）
+> 冷启动 Android：**上电 2 秒出 logo，logo 停 5 秒，然后出开机动画。**
+
+Android 的开机动画在内核 + `init` 起来之后（一般 ≥8 s），所以那个 2 秒的 logo
+**只能是 mboot（或 ATF 早期）画的** ⟹ **mboot 具备点亮面板的能力，并且在这条路上真的执行了**。
+
+⟹ 于是差别不在"mboot 会不会"，而在"**我们走的 `recoverycmd` 这条路会不会**"。
+我们的路：`mmc erase.p misc; mmc rescan; ext4load …; run stagecmd; bootm`
+—— **没有 logo/显示这一步，所以面板从来没被点亮** ✓ 全部观测都自洽了。
+
+**⟹ 下一步就是换路：让我们的镜像走 mboot 的 `bootcmd`（boot 槽）。**
+
+* 入口已经探明：`tools/host/mk-entry.py`（factory hook 证明入口在 `+0xFA0000`，且要 `x0=0x23000000`）
+* 原厂 boot 分区备份：`~/coding/m7642-build/backups/partitions/boot-stock-backup.bin` ✓
+* 坏了怎么救：`RESCUE-CARD.txt`，U 盘强刷，约 1 分钟，**已验证** ✓
+* **成功之后就多一个可测的东西**：面板在亮、GOP 在跑 ⟹ 这时候采 GOP/显存
+  才有意义（今天所有 GOP 数据都是"没在跑"的状态），也才能用 `gop-diff.sh` 和
+  Android 黄金态真正对比，把 simplefb 的地址定下来。
 * **B**：把 TCL GPL 的 `mt9653`（M7332）显示驱动扒下来，找 `MDrv_PNL_Init` 真正写的那组寄存器
 * **C**：`recoverycmd` 里 `run bootcmd` 之类只是"跳过我们的镜像"，
   mboot 的命令表里**没有任何显示命令**（`bootm/bootd/ext4load/setenv/itest/mmc/i2c/mw/sleep/...`，

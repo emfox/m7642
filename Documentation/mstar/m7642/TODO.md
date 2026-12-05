@@ -37,7 +37,9 @@
 * 屏幕上那张"半 logo / 半雪花"是**旧帧**（跨冷启动不变），不是本次启动画的 ✗
 * mboot 的 env 里写着候选：`MI_BOOTLOGO_BUF_ADR=0x24E00000`、`MI_GOP_GWIN_RB_ADR=0x2D100000` ✓
 * 我们**只走 `recoverycmd`**、从不走 `bootcmd` ⟹ mboot 正常启动路径的显示初始化从没执行过 ✓
-* 正在做：把 `simple-framebuffer` 指向 `0x24E00000`（一次一个变量）
+* 指到 `0x24E00000` 也**没用**（已 revert）✗
+* **但冷启动 Android 时 logo 在上电 2 s 就出现** ⟹ **mboot 会点亮面板**，
+  只是不走我们用的 `recoverycmd` ✓ ⟹ **下一步：把镜像走 boot 槽（`bootcmd`）**
 
 **macb 的 RX（冻结，不再投入）** ✓（详见 `notes/06-ethernet.md` 与 `notes/vendor-emac-regtrace.md`）：
 
