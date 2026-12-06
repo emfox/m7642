@@ -2308,3 +2308,55 @@ GOP_INT 在 0x00BB <-> 0x40BB 之间来回跳（bit14）
 
 **解 tvconfig 容器结构**，取出面板 gamma 表（以及 panel timing 参数），把 gamma 回放进
 `0x1F264xxx` 对应的 gamma 寄存器 —— 这是目前唯一与"画面全黑"直接因果相关的缺口。
+
+---
+
+## 52. 2026-12-06 20:5x（goal round 6）：输出通路被证明可用，但 GOP 窗口仍进不了 SC
+
+### 52.1 tvconfig 的结构（已解开，目标第 2 项的一半）
+
+`tvconfig.img` 是 **ext4**，`debugfs` 可直接读：
+
+```
+/board.ini                79 KB   ← 板级配置
+/  [PanelRelativeSetting]  m_u16BOARD_LVDS_CONNECT_TYPE = 0x04
+                           m_bPANEL_PDP_10BIT          = 1        ← 面板是 10bit 通路
+                           m_bPixelShiftStatus         = TRUE     ← 像素位移开启(H4/V2)
+  [DispoutConfig]          m_bTconOutput = 0 / m_bODEnable = 0 / m_bSupportLdm = 1
+/config/ID108_65S535D_pq/   HSY.bin 52 KB / Main_TMO.bin 13 KB   ← 本机型(65S535D)的 PQ 数据
+/config/Board.h            47 KB
+/config/PQ_general, ColorMatrix, HDR, EDID_BIN …
+```
+
+gamma 表**不在** `board.ini`/`HSY.bin`/`utpa2k.ko` 的常量区里（三处都扫过）；
+Android 运行态里 gamma 形状的数据在 `0x1F264840..`（`0x1000,0x3020,0x5040…` 递增 0x2020，4 组 = 4 通道），
+这部分已随 §50 的 505 条回放一并写入。
+
+### 52.2 ★ 输出通路确认可用：面板被整屏填充
+
+应用厂方 `Hal_SC_vop2_Set_TestPattern` 的 8 条位操作
+（`0x1F262004 &= ~BIT13`、`0x1F262064 &= ~BIT1/~BIT7`、`0x1F26208C/0x1F2621C0 &= ~BIT9/~BIT7`、
+`0x1F2620BC = 0x0104`）后：
+
+> **面板整屏变成均匀的淡草绿色。**
+
+这是本工程第一次让面板**全屏、均匀**地显示由我们写入所决定的内容 ⟹
+**SC → 面板的输出链路是通的**，之前所有"全是残留帧"的判断不再成立。
+
+### 52.3 但 GOP 窗口进不去
+
+随后把 gop0/window0 指向 `0x24E00000` 的四象限图并提交：
+
+* 面板**保持绿色不变**（`GOP_INT` 的 VS 位此时又是 idle）；
+* 也就是说：**SC 在"测试图案/内部生成"模式下能刷新面板，而"GOP 窗口"这条路没有被选中**。
+
+⟹ 缺的就是 SC 的**输入源选择**那一级（`Hal_SC2_mux_set_mainwin_ip_mux` /
+`Hal_SC_enable_window` 的每窗口基址表），而这些在 `utpa2k.ko` 里是 **UtopiaIoctl 的 RPC 分发**，
+没有可静态抽取的写序列。
+
+### 52.4 两个可复用的环境教训
+
+1. `CONFIG_MODULE_UNLOAD` 改动后必须**重建并重刷 p8**，否则内核与 `.ko` 的
+   `struct module` 布局不一致（`this_module section size must match`）；
+2. **BCB 未清**会走 recovery 路（`/boot/our.img`）——那是另一份旧内核，同样造成上面的错配。
+   （`dd if=/dev/zero of=/dev/mmcblk0p6 bs=1 count=64` 即可清 BCB。）
