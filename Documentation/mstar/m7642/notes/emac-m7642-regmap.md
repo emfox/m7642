@@ -1,0 +1,83 @@
+# m7642 EMAC 寄存器表（厂方真值）+ 上游化路径
+
+> 2026-12-07。来源：`drivers/net/ethernet/mstar/emac/mhal_emac_v3.h` 的 `REG_*` 常量，
+> 加上板上活体读数（厂方 `Mstar-emac` 驱动正常运行、RX/TX 都通）。
+
+## 一、地址换算（关键，之前搞错过）
+
+```c
+#define REG_EMAC0_BANK        0x1020
+EMAC0_XIU16_REG_ADDR_BASE = RIU_REG_BASE + ((REG_EMAC0_BANK*0x100) << 1)
+                          = 0x1F000000 + 0x204000 = 0x1F204000      ← 与 DT 节点一致
+寄存器字节地址 = BASE + offset * 2                                   ← 注意 ×2
+```
+
+并且 MStar 用 `WritReg32_XIU16()` 写 32 位值：**低 16 位写 `addr`，高 16 位写 `addr+4`**。
+
+⟹ **上一轮我写 `0x1F20413A` / `0x1F204104` 是错地址**：那两条常量是"半字偏移"，真实字节地址要 ×2。
+
+## 二、完整寄存器表（字节地址）
+
+| 字节 | 名称 | 说明 |
+|---|---|---|
+| `0x000` | `REG_ETH_CTL` | 控制（NCR 等价）|
+| `0x008` | `REG_ETH_CFG` | 配置（NCFGR 等价）|
+| `0x010` | `REG_ETH_SR` | 状态 |
+| `0x018` | `REG_ETH_TAR` | 发送地址（单帧 TX）|
+| `0x020` | `REG_ETH_TCR` | 发送控制 |
+| `0x028` | `REG_ETH_TSR` | 发送状态 |
+| **`0x030`** | **`REG_ETH_RBQP`** | **RX 描述符环基址（MIU 相对）** |
+| `0x038` | `REG_ETH_BUFF` | 缓冲控制（清/状态）|
+| `0x040` | `REG_ETH_RSR` | RX 状态 |
+| `0x048/0x050/0x058/0x060` | `ISR/IER/IDR/IMR` | 中断 |
+| `0x068` | `REG_ETH_MAN` | MDIO |
+| `0x130/0x138` | `SA1L/SA1H` | MAC 地址 #1（活体：`2c:e0:32:54:eb:a8`）|
+| `0x140/0x148` … `0x168` | `SA2..SA4` | 另外三份 MAC 地址 |
+| `0x170` | `REG_TAG_TYPE` | VLAN tag 类型（活体 `0x81`）|
+| **`0x200`** | **`REG_RW32_CFG2`**（=`EMAC_JULIAN_0100`）| 活体 `0x0000f011` |
+| **`0x208`** | **`REG_RW32_CFG3`**（=`EMAC_JULIAN_0104`）| 活体 **`0x000F`** |
+| `0x210` | `RX_DELAY_MODE_STATUS` | 活体 `0x7f00` |
+| `0x270` | `EMAC_JULIAN_0138` | 活体 `0` |
+| `0x288` | `REG_RW32_CFG4` | 活体 `0` |
+| `0x2B0` | `INT_MASK` | 活体 `0` |
+| `0x2BC` | `LOW_PRI_TX_DESC_BASE` | TX 描述符队列 0 基址 |
+| `0x2D0` | `HIGH_PRI_TX_DESC_BASE` | TX 描述符队列 1 基址 |
+| `0x300/0x304/0x308/0x30C` | `TX_DESC_TRANSMIT0/1` | **TX 触发（写即发）** |
+
+## 三、★ 关键发现：CFG3 的 bit0 就是"软件描述符"开关
+
+```c
+#define RX_DESC_MODE                  /* 编译期开启 */
+#define SOFTWARE_DESCRIPTOR_ENABLE  0x0001UL
+config3_Value |= SOFTWARE_DESCRIPTOR_ENABLE;     /* 写 REG_RW32_CFG3 */
+```
+
+板上活体：**`0x1F204208 = 0x000F`** ⟹ bit0=1（软件描述符）、bits1-3=0xE（RX 校验）。
+
+**这就是社区给 msc313 写的那两条之一的等价物**：
+他们写 `MSC313_JULIAN_104 = 1`，我们的表里 `REG_EMAC_JULIAN_0104` = `CFG3` = 字节 `0x208`，**同一个寄存器、同一个 bit**。
+上一轮"写不进去"纯粹是地址算错了（写了 `0x104` 而不是 `0x208`）。
+
+⟹ **对 macb 的含义**：任何 MAC 复位之后必须重新把 `CFG3` bit0 置 1，否则 MAC 退回"硬件描述符"模式，
+RX DMA 就会按错误的格式写内存 —— 正是社区注释里"controller corrupts the memory"、也是我们"一开 RE 就死"的原因。
+
+## 四、我们自己 macb 支持的现状（源码事实）
+
+`drivers/net/ethernet/cadence/macb_main.c` 里已有 `m7642_config`，判断是 **AT91-EMAC 路径**
+（`MACB_CAPS_MACB_IS_EMAC`，TX 走 TAR/TCR 单帧），并带 `m7642_no_rx` / `m7642_no_tx` 两个隔离开关。
+`CONFIG_MACB` 当前**未编入内核**（`is not set`），板上只有厂方 `Mstar-emac` 在跑。
+
+**寄存器表对不上**：本表里 `CFG=0x08`、`SR=0x10`、`TAR=0x18`、`RBQP=0x30`，
+而 mainline macb 用 `NCFGR=0x04`、`NSR=0x08`、`TAR=0x0C`、`RBQP=0x18` —— 全部错位。
+⟹ 直接用 mainline macb 的偏移访问这颗 MAC 是不可行的，**必须有 m7642 专用的偏移表**。
+
+## 五、上游化路径（三条，按可行性）
+
+| 路径 | 做法 | 工作量 |
+|---|---|---|
+| **A. macb 加"每 SoC 偏移表"** | 把 macb 里的 `MACB_*` 常量改成通过 `bp->reg_offsets[]` 间接访问，m7642 提供本表；再补 CFG3/TX 队列/`BUFF` 序列 | 中（改动面大但机械）|
+| **B. 复用社区 `MACB_CAPS_MSTAR_RIU` 思路** | 他们的 cap 就是为"寄存器布局不同"加的，可参照其实现，加 `MSTAR_M7642` 变体 | 中 |
+| **C. 独立 host 驱动** | 照本表写一个 ~800 行的 `mstar-emac` 驱动（macb 已不适合），再上游 | 中大，但最干净 |
+
+**建议顺序**：先把 **A/B 的偏移表**做出来并编译；运行时验证必须有人在场（切驱动会短暂失去 eth0，
+而 eth0 是我们唯一的 ssh 通道，无串口）。
