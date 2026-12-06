@@ -371,3 +371,40 @@ ipmux (0x1F205C04[7:4])  依次写 1..8，每个保持 1.5 s，最后恢复 0
 
 能在板子上盲试的字段已经穷尽。剩下唯一有判别力的数据是 **Android 运行态的真值**
 （`ipmux` / `capturesource` / SC 主配置的实际取值），只能从 Android 侧拿。
+
+---
+
+## 13. 23:2x 回 Android 取真值：**dmesg 通道是空的**
+
+板子冷启动回 Android 9（uptime 32 s，ring buffer 里启动打印应该还没被冲掉），
+用 `su -c dmesg` 抓厂方自己那几条打印：
+
+| 模式 | 命中 |
+|---|---|
+| `Set to New`（`"Set to New MVOP Mux GOP:%d"`）| **0** |
+| `Graphic Driver`（`mstar_fb_probe` 的解析失败打印）| **0** |
+| `fbdev` / `mstar_fb` / `ipmux` | **0 / 0 / 0** |
+
+⟹ **Android 正常运行时不走那些打印路径**：`mstar_fb_probe`/`pan_display` 受
+`comm == "recovery"` 门控（`display-vendor-seq.md` §4.2 已反汇编确认），
+而 Android 的投递走 `/dev/gflip` → `MHal_GFLIP_SetFlipToGop`，那条路不打印。
+所以"用 dmesg 白拿槽位值"这条便宜路子**不成立**。
+
+### 13.1 于是 Android 侧真值只剩"重建通道"
+
+已知约束：`flow §48.4` 记录 LD_PRELOAD 注入已失效（linker namespace + mount namespace + 0 字节文件三连）。
+可行的替代（都还没试）：
+
+1. **静态 aarch64 二进制**直连 `/dev/miomap` —— Android 是 32 位用户态但内核 64 位，
+   静态 aarch64 ELF 可直接跑；只需搞清 `/dev/miomap` 的 mmap 语义
+   （厂方 `MDrv_MMIO_Init` 做的就是这件事，可反汇编 `libutopia.so` 的该函数拿到参数）；
+2. **修 linker namespace**：把 `libutopia.so` 放到 `/system/bin/sh` 的搜索路径（需 remount `/vendor`，之前失败过）；
+3. 放弃 Android 侧读取，改为**拿厂方 `mhal_sc.c`**（用户提供的 4.9 树只有 m7322，不含 m7642 的 SC HAL）。
+
+### 13.2 今晚的终点状态
+
+* 板子：**Android 9，`boot_completed=1`，电视可用**（BCB 已空，冷启动走 `bootcmd`）。
+* 已排除：GOP 使能序列（delay/trigger/Fire/OSD 位）、内容直填、两个"源选择"字节的四个字段、
+  换实例（gop0 与 gop2 都指向同一缓冲）、pnl 干扰、格式位（清透明色）。
+* 仍未排除：GOP 之后那一级取数/分发；面板是否根本不由 GOP 供数。
+* 代码/文档：全部提交，`mstar-gflip` 的 HEAD 二进制上过机（md5 `62950ba7…`）。
