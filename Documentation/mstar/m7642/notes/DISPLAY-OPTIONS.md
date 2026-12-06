@@ -314,3 +314,54 @@ switch 表 + `gSrcInfo[MAIN_WINDOW]` 结构要回答的，仍是**纯离线**。
 
 > 注意：`w1`（写进 `0x1F205C04[7:4]` 的那个）在本函数里是"窗口号"，不是"源"。
 > 真正决定"SC 从哪个输入口取像素"的是 `0x1F201754[5:2]` 的 mux 槽位。
+
+### 8.5 为什么"槽位值"抽不出来（这是一条**结论**，不是一个待办）
+
+追到 `Hal_SC_mux_dispatch`（`utpa2k.ko` `0x22323c`）之后，槽位不是常量：
+
+```
+MDrv_XC_Mux_GetPort(inst, 0x10, &n, &buf)     @ 0x1c5550
+  base = UtopiaResourceGetPrivate(...)        // SC 实例的私有结构（内核堆，不是 .rodata）
+  entry = base + 0x3000 + port*12
+  *out  = ldw [entry + 0x61C]                 // 该 port 的字段
+  ...   = ldw [entry + 0x620]
+```
+
+⟹ **port→槽位 的映射是 init 期间填进 RAM 结构里的运行期数据**（`SC_priv+0x3000+12*port+0x61C/0x620`），
+`.ko` 的常量区、`.rodata`、任何符号表里都没有它。这和之前的"99 个 init 寄存器"是同一个缺口，
+只是这次把**位置**定位到了 12 字节步长的结构上。
+
+所以"纯离线逆出 GOP 的槽位值"**在这一点上不可能**：它是数据，不是代码。
+能离线拿到的只有 §8.3/§8.4 的候选集（槽位 0/2/7/8、窗口 0/1）和写入点（两个字节）。
+**决定性的那个数只能从硬件/运行期读出来。**
+
+### 8.6 我们自己这一侧的值（已有 dump，先记下来当基线）
+
+`~/coding/m7642-build/tmp/riu-0x1f200000.txt`（12-06 08:52，64 KB 整页）解码：
+
+```
+0x1F201750 = 0x00002120     0x1F201754 = 0x00000000   ← 主窗口 ip mux：我们这里恒 0
+0x1F201758 = 0x00001110     0x1F20175C = 0x00000108
+0x1F205C00 = 0x00000000     0x1F205C04 = 0x00000000   ← 窗口号字段：我们这里也是 0
+```
+
+⟹ 我们的内核**从来没写过这两个字节**（与 §4-③ 的"旧工具抽不到、回放表里没有"完全吻合）。
+Android 侧的值仍然未知。
+
+### 8.7 提醒：Android 侧的"注入通道"目前是坏的
+
+`display-android-flow.md` §48.4 记着：LD_PRELOAD 注入在 12-06 17:x 之后失效
+（linker namespace 报 `CANNOT LINK EXECUTABLE`、`su` 与 shell 的 mount namespace 互不可见、
+push 到 `/sdcard` 的文件会变 0 字节）。**所以"上机读两个字节"不是一条命令的事。**
+
+**但有一条免探针的通道**：厂方自己的代码会把我们要的数值打进 printk ——
+`.rodata` 里有 `"Set to New MVOP Mux GOP:%d"`、`"Only Support MAIN_WINDOW, eWindow = %d !!!"`
+（`Ioctl_GOP_SetDst+0x1600` 附近就在用第一条）。所以：
+
+```bash
+adb -s 192.168.10.61:5555 shell 'dmesg | grep -iE "MVOP Mux|MAIN_WINDOW|ipmux|eWindow"'
+adb -s 192.168.10.61:5555 shell 'logcat -b kernel -d | grep -iE "MVOP Mux|MAIN_WINDOW"'
+```
+
+**零写入、零注入、不用 /dev/miomap**。只要有那条打印，槽位值就直接到手；
+没有的话（ring 已冲掉）再谈修注入通道或换数据通道。
