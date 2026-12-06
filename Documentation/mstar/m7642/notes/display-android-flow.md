@@ -189,3 +189,70 @@ IRQ 52 "gop" ──► MDrv_GFLIPINT_IntHandler ──► MDrv_GFLIP_ProcessIRQ
 
 **归因纪律提醒（写给自己）**：C 那一批同时改了 ring 和提交位，事后无法分离 —— 这正是旧笔记 §87.5 记过的错误，本轮又犯了一次。
 后面每次只允许改**一个**寄存器。
+
+---
+
+## 11. ★★★ 两套机制的地址来源：`recovery_fbaddr`，以及 mboot env 里的完整显示内存图
+
+### 11.1 `recovery_fbaddr` 就是那条"另一套地址"
+
+全段扫描 `.init.setup` 表（`obs_kernel_param`）找到唯一注册项：字符串 **`recovery_fbaddr`**（VA `0xffffff8009180b03`）
++ 处理函数 `MDrv_SYS_SetGraphicAddr` @ `0x90decb8`：
+
+```c
+MDrv_SYS_SetGraphicAddr(char *s):
+    kstrtoll(s, 0, &g_946e5e8)              // 解析成 64 位，失败则 printk（该文件第 783 行）
+    g_fb_base = g_946e5e8                   // [0x92970EC0]，_fb_gwin_update 用的就是它
+```
+
+⟹ **机制差异（这正是之前记过的"recovery 和 boot 用不一样的东西"）**：
+
+| | framebuffer 地址来源 | 谁能编程窗口 |
+|---|---|---|
+| **recovery 内核** | bootargs `recovery_fbaddr=<十进制>` | `pan_display`（`comm=="recovery"` 才放行）|
+| **boot 槽 / Android** | 用户态 ION 缓冲，每次 flip 经 ioctl 传 | `/dev/gflip` → `SetFlipToGop` |
+| **我们的 Debian** | 用的是 DT `chosen` simplefb = `0x24E00000`；cmdline **没有** `recovery_fbaddr` ⟹ `g_fb_base = 0` | 无（fb 驱动未启用）|
+
+### 11.2 mboot env 里的显示内存图（Debian 侧直接读 eMMC `0x9E0000` 得到，只读）
+
+```
+GOP_SET_MUX     = 2:0:1:3                  ← mux0→gop2, mux1→gop0, mux2→gop1（与 GOP_MUX=0x42 完全吻合）
+GOPDst          = 3                        ← 注意：板上 gop0 的 CTRL1(dst) 是 2，与 env 不一致
+bootlogo_gopidx = 2                        ← 开机 logo 由 GOP2 出（= mux0）
+recovery_fbaddr = 0x2D100000
+MI_GOP_GWIN_RB_ADR        = 0x2D100000  len 0x1000000   ← GOP 窗口的 ring buffer
+MI_BOOTLOGO_BUF_ADR       = 0x24E00000  len 0x1000000   ← logo 图片缓冲（= 我们 DT 的 simplefb 地址）
+MI_DISP_AUTO_DOWNLOAD_ADR = 0x25E0C000  len 0x32E000
+MI_MENULOAD_BUF_ADR       = 0x23FB8000  len 0x20000
+MI_VE_FRAME_BUF_ADR       = 0x24A39000  len 0x260000
+MI_VDEC_AEON_ADR          = 0x24170000  len 0x840000
+MI_DISPOUT_DEMURA_ADR     = 0x2C93C000  len 0x300000
+BootlogoFile              = /tvconfig/bootlogo.jpg
+LX_MEM = 0x21600000 / LX_MEM2 = 0x54400000,0x49600000 / LX_MEM3 = 0x180000000,0x40000000
+```
+
+**第一个重要推论**：DT 的 `chosen:framebuffer@24e00000` = mboot 的 **logo 图片缓冲**；
+而 GOP 窗口的 ring buffer 是 **0x2D100000** —— **这是两块不同的内存**。
+Debian 的 console 一直画在"logo 图片缓冲"里，而不是"GOP 扫描的那块"。
+
+### 11.3 但把它写白也没用（本轮实测）
+
+| 地址 | 内容（实测）| 结果 |
+|---|---|---|
+| `0x24E00000` 16 MB 全填 `0xFF` | 全白 | 画面不变（仍是四横条）|
+| `0x2D100000` 8.29 MB 填 `0xFF` | 写前就已全 `0xFF` | 画面不变 |
+| env 列出的 11 个缓冲逐个采样 | 全部均匀（无图像结构）| 都找不到"屏幕上那个 logo" |
+
+⟹ 屏幕内容既不是 `0x24E00000`，也不是 `0x2D100000`，也不在 env 列出的任何缓冲里。
+而且本轮**看到过画面变化**（半 logo→四横条），所以也不是"面板重复旧帧"。
+**"屏幕上那个 logo 到底在内存哪一块、或者根本不是来自 DRAM" 是当前唯一的核心缺口。**
+
+### 11.4 下一步（优先级）
+
+1. **用 `recovery_fbaddr=0x2D100000` 启动我们的 Debian**（纯 cmdline 改动，不写任何寄存器）——
+   这是**最忠实地复刻厂方 recovery 环境**的做法：fb 的基址与 GOP ring buffer 同一块。
+   若这样 console 就出来，则说明我们之前一直把内容画错了地方。
+2. 对齐 `GOPDst`：env 是 **3**，我们板上 gop0 的 CTRL1 是 2；`_HAL_GOP_GWIN_SetDstPlane` 的 dst 表只认
+   `0, 9, 10, 14, 16`，**3 不在表里** ⟹ env 的 `GOPDst=3` 是另一套编号，需单独反汇编 mboot 侧才能对上（不可读，暂记）。
+3. 若 1 不行，则要回答"面板像素来自哪里"：只剩两个可能 ——
+   (a) OSD 内部 SRAM（`GOP_4G_SRAM_BORROW` bit14 打开时借用），(b) 面板/TCON 侧缓存。
