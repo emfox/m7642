@@ -29,6 +29,17 @@
 `p8` 是厂方镜像，BCB 干净。旧版显示交接 [`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)
 （2026-12-05）部分结论已被推翻，只作考古。
 
+**2026-12-06 23:2x 收尾状态**（细节见 [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) §15 与
+[`notes/gop-enable-protocol.md`](notes/gop-enable-protocol.md) §10–§14）：
+
+* 板子：**Android 9，`boot_completed=1`，电视可用**（BCB 空，冷启动走 `bootcmd`）。
+* 显示线：**7 条假设已被实测排除**（厂方使能三件套、pnl 干扰、换实例、两个源选择字节的四个字段、
+  透明色位、`mik.ko` 当写者、Android `dmesg` 取真值）。
+* 剩下三条都**需要新能力**：复刻 `MDrv_MMIO_Init` 的映射纪律（Android 侧读寄存器）、
+  修 LD_PRELOAD 注入通道、或拿厂方 `mhal_sc.c`。
+* 工具链已补：`ws.sh` 记内核 git 状态并警告脏树；`preflight.sh` 接受 `Debian 13.x + BCB 空`；
+  `tools/host/ko-writes-all.py`（含字节写）与两个 Android 读取器。
+
 ## 0.1 上一版状态（2026-12-05 15:4x，留档）
 
 **基线 = `base003`** ✓：Debian 13.8 以 **sysvinit** 起来、`/` **可读写**、eth0 `LOWER_UP`、
