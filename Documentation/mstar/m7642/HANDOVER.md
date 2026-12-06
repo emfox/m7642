@@ -108,6 +108,13 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin    # 必须 7e8ef7a725e163672af7fb82
 | 13 | bank 双缓冲切换（`BAK_SEL` bits 3:0）| ✗ |
 | 14 | `HS_PIPE` 管延迟公式 | ✗（公式已从厂方内核读出：`HStart + mux*6 + 0x7C`）|
 | 15 | 4K framebuffer | ✗ 方向错了（面板 ini 的 OSD 是 1920×1080 + 2× 缩放）|
+| 16 | 驱动在 vmlinux 里 | ✗ 显示驱动在 **`mik.ko` / `utpa2k.ko`** 两个可加载模块里（§40）|
+| 17 | 抄 Android 的 SC 配置即可出画面 | ✗ 解锁后 94.7% 逐字一致，画面仍非窗口内容（§59）|
+| 18 | `GOP_MUX` 决定取数源 | ✗ 两态对照（`0x81` vs `0x42`）完全一样（§68）|
+| 19 | SC 可切 DE 模式 | ✗ 目标地址 `0x1F2606xx`/`0x1F205xxx` 在 Android 真值表里也是 0 ⟹ 不存在（§62）|
+| 20 | TCON 停在自测/图案模式 | ✗ 面板内容随 SoC 的 SC 写入而变 ⟹ TCON 在正常接收（§62.2）|
+| 21 | 录 MDB 波形再回放 | ✗ 运行期三个接口寄存器 30 万次采样零变化（§69）|
+| 22 | 用厂方 SW-I2C 读 TCON | ✗ 16 条总线全部 rc=0 且缓冲区未被写入（§62.1）|
 
 ---
 
@@ -149,6 +156,8 @@ MIU：总线地址 = 物理 + 0x40000000（`ARM_MIU0_BUS_BASE`），但 GOP 窗�
 |---|---|
 | `Documentation/mstar/m7642/notes/display-write-path.md` | **主笔记 §1–§90（3224 行）**，每一步实验与依据 |
 | `Documentation/mstar/m7642/notes/display-vendor-seq.md` | **2026-12-06 反汇编取证**：厂方 probe/pan_display/GFLIP 的完整序列、mux 映射更正、现场快照 |
+| `Documentation/mstar/m7642/notes/display-android-report.md` | **结题报告（2026-12-06）**：通路拓扑、已达成项、排除清单、剩余缺口、要继续需要什么 |
+| `Documentation/mstar/m7642/notes/display-android-flow.md` | **18 轮自主推进的逐条实测记录 §1–§69**（含三次自我误判的更正、厂方模块结构、SC 写解锁、GPIO 表、MMIO 资源表）|
 | `Documentation/mstar/m7642/notes/01..09-*.md` | eMMC/网络/USB/启动/recovery 等分册 |
 | `Documentation/mstar/m7642/reference/m7642-hal/` | **TCL 的 GPL 源码**（gflip/graphic/miu/panel 的 HAL + driver 层）|
 | `Documentation/mstar/m7642/reference/tcon/` | 面板 ini（`ID183_UD_VB1_8LANE_CSOT_URSA.ini`）+ `TCON183.bin` |
@@ -234,23 +243,28 @@ tools/host/powercycle
 
 ## 十、下一步建议（具体）
 
-> 2026-12-06 重排：**先做 0，再做 3；1 已证明方向错，2 的假设已被 §3 的 mux 映射解释掉一半。**
+> **2026-12-06（18 轮自主推进后）状态：显示线已归档为研究结论，不再有可执行的软件步骤。**
+> 详细结题报告见 `notes/display-android-report.md`；逐条实测记录见 `notes/display-android-flow.md` §1–§69。
 
-0. **先问一句"屏幕现在是什么"**。现场只读快照（`notes/display-vendor-seq.md` §7）显示：
-   GOP0/1/2 三个窗口都已指向 `0x24E00000`、1920×1080、ARGB8888、使能；OSD 三路 mux 全开；
-   2× 放大 = 2048 已生效；而 `fb0` 是设备树 `chosen:framebuffer@24e00000` 的 **simple-framebuffer**，
-   fbcon 已接管并正在往那块内存画（前 1 MiB 有 49.7 万非零字节）。
-   **配置层面已经满足"显示"的全部条件** —— 有可能是画早就好了，只是没人确认过。
-1. ~~完整重放 `mstar_fb_probe` 序列~~ —— **方向错**：该 fb 路径受 `strncmp(current->comm,"recovery",8)`
-   门控（`0x88f28bc`），是 recovery 专用；Android 正常运行时走 GFLIP ioctl 且**只翻地址**。
-   要重放就重放 `pan_display → _fb_gwin_update → _HAL_GOP_SetGwinInfo` 的**数值**（已全部读出，见新笔记 §4）。
-2. "一帧后回滚"：先按 §3 的 mux 映射重做单 bit 实验（0x8000 / 0x4000 / 0x2000 各一次），
-   确认"到底哪一路在屏上"，再谈回滚。
-3. **对比 Android 运行时的寄存器快照**（现在最值得做）：只需正常重启到 Android（p8），
-   用 `mmio-dump` 取 GOP0/1/2 窗口 + `GOP_MUX` + OSD + 缩放，与 §7 快照逐字段 diff。
-4. 若以上都不成，把显示线作为"研究结论"存档 —— 本笔记已足够后来者少走全部弯路。
+**已经做到**：通路拓扑（模块级）完全查清；`utpa2k.ko` 的 1076 条寄存器操作已表化并能以内核模块回放；
+时序可稳定跑到 60 Hz（`REG_GOP_INT` 实测）；SC 的写解锁序列已找到（未落地项 511 → 99）；
+Android 运行态真值、GPIO 表、MMIO 资源表都已拿到。
 
----
+**为什么停**：GOP 窗口的内容始终没有到达面板（纯红 / 四象限 / 100×100 小块都无反应）。
+剩余缺口全部落在必须执行厂方 `utpa2k.ko` 内部逻辑的地方：
+
+1. SC/mixer 的**每窗口基址表** —— 经 `UtopiaIoctl` 的 RPC 分发，静态分析拿不到写序列；
+2. **init 阶段才写入的那 99 个寄存器** —— 运行期 MDB 接口零变化，只能在 init 时刻插入探针，
+   而这需要修改 Android 系统分区（用户已明确拒绝）；
+3. `utpa2k.ko` 是 **4.9 内核模块**，无法装入本 7.3 内核。
+
+**如果将来要继续**（按可行性排序）：
+
+* 拿到厂方 `kernel/fusion/mstar2/hal/m7642/` 下的 `mhal_sc.c` / `mhal_xc.c` / `mhal_gpio.c`（任何片段都有用）；
+* 或者允许修改 Android 系统分区，在 init 阶段插入采样探针（探针已写好：`probe32.so`）；
+* 或者把 `utpa2k.ko` 移植/仿真到本内核（工程量以月计）。
+
+> 本机无串口、用户不接受拆机接 JTAG —— **硬件调试通道不在选项内**，不要再提。
 
 ## 十一、关键教训（写给自己）
 
