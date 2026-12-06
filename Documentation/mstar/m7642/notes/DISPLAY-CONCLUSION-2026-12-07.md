@@ -249,3 +249,42 @@ ssh root@192.168.10.61 '/root/tools/fb-corners 0x24e00000 1920 1080 4; sh /root/
 ```
 
 判据：**画面是否从 logo 变成四角标记**（变了就二分那几十条）。
+
+---
+
+## 十二、第 35 轮：**捕获（capture）路真的存在，而且找到了实现**
+
+### 12.1 调用链
+
+```
+MApi_GOP_DWIN_CaptureOneFrame     (uapi, 走 UtopiaIoctl cmd 0x901，随后 MsOS_ReadMemory)
+  └─ GOPIoctl  (对比 cmd 0x901 于 0x36216c)
+       └─ Ioctl_GOP_Dwin_Capture   (0x35f504, 0x36C 字节)
+            ├─ MDrv_GOP_DWIN_SetDataFmt
+            ├─ MDrv_GOP_DWIN_SetSourceSel
+            ├─ MDrv_GOP_SetClkForCapture     ← **捕获时钟**
+            ├─ MDrv_GOP_GetMIULen / MDrv_GOP_GetDWINMIU
+            └─ …
+```
+
+⟹ **"把显示窗口的一帧抓到内存里"在厂方代码里是完整存在的**（DWIN = Display WINdow capture），
+而且 93 个 `DWIN` 函数都在 `utpa2k.ko` 里。
+
+### 12.2 一个意外发现：DWIN 寄存器在 `0x1F20Bxx`
+
+`MDrv_GOP_DWIN_SetSourceSel`（0x37a4d8）里算出的地址形如：
+
+```
+add x19, x19, #0x1, lsl #12     ; 0x1F20 基
+add x0,  x19, #0xb13
+add x0,  x19, #0xaeb
+```
+
+⟹ DWIN 的寄存器落在 **`0x1F200B13` / `0x1F200AEB`** 这一带 ——
+正是我们此前因为"读会挂总线"而**整块避开**的 `0x1F200xxx` 区域。
+
+### 12.3 下一轮
+
+小心地**只读** `0x1F200AE0..0x1F200B20` 这几个寄存器（单条 `riu16`，不要整段扫），
+看 DWIN 当前状态；若能读通，就把 capture 的配置（格式/源/目标缓冲）写进去，
+**实现"把屏上画面读回内存"** —— 那之后整条线就能闭环自动化。
