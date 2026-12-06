@@ -216,3 +216,63 @@ R1 的通道优先用 **`dmesg` 里的厂方打印**（免探针，见 §8.7）�
 | 面板到底读不读 GOP 缓冲 | `display-write-path.md` §56.1（全白缓冲 → 屏幕仍是雪花 ⟹ 不读）vs §22.2（60 Hz 踢地址 → 下半屏跟着变 ⟹ 在读）| W1 直接判：出现红块 = 读；完全没有 = 不读，转 §2-② 的 underflow 方向 |
 | `ipmux` 的真实槽位 | 我们 0（§8.6）vs Android 未知 | R1 |
 | GPIO 索引 `pad + 0x2ADA` vs `HANDOVER` §四.5 的 pad 143 → `0x2B86` | 按新式子 `0x2B86` 是 pad 172 | 只影响 TCON I2C（已被 §62.1 的"16 条总线 rc=0"独立排除），**不阻塞显示**；复核时读 GPIO 块两个候选索引即可 |
+
+---
+
+## 10. 2026-12-06 23:2x 上机实测：三条厂方步骤全齐，**仍然不上屏**
+
+镜像 `m7642-disp1.img`（md5 `df572210c5bfd95afb7102a9ff205ab3`，recovery 路，preflight PASS），
+40 s 进 Debian 13.8；手动 `insmod mstar-gflip.ko enable=1`，随后 `insmod mstar-pnl.ko`。
+用户全程看屏，唯一判据是"可核对的具体特征"。
+
+### 10.1 这一发做对了什么（驱动日志）
+
+```
+mstar-gflip: framebuffer 1920x1080 stride 3840 at 0x24e00000, format r5g6b5
+mstar-gflip: osd: gop2 serves mux0, raised bit15 (0x1f260018 |= 0x8000)
+mstar-gflip: scaler 1920x1080 -> 3840x2160 (ratios 0x800/0x800)
+mstar-gflip: GOP 2 window 0 at [mem 0x1f200000-0x1f27ffff] (banks 6/7/8)
+```
+
+寄存器现场（只读）：
+
+```
+0x1F2405F8 = 0x0042        GOP_MUX：gop2 确实服务 mux0 ✓（与 vendor-seq §3 一致）
+0x1F241200 = 0x0091        gop2/w0 CTRL0：bit0 使能 = 1，格式 9
+0x1F241204..08 = 0x0000 / 0x24E0   地址 = 0x24E00000 ✓
+0x1F241214 = 0x0780        HEND = 1920 ✓
+0x1F2411F0 = 0x0000        trigger 组（读回 0 → 写进去后被硬件自清，或没落地，**无法区分**）
+0x1F2411FC = 0x0040        BANK_SEL：ack/FWR 位同样自清，只剩 bit6
+0x1F260018 = 0xD800        OSD：mux0/1/3/4 开，mux2 关（Android 是 0xF800）
+0x1F264040 = 0x2001        **SC 主窗口 bit0 = 1（已使能）**，另有 bit13
+0x1F201754 = 0x0000        主窗口输入 mux = 0
+0x1F205C04 = 0x0000        窗口号字段 = 0
+0x1F241204 两次读 = 0x0002 / 0x0000   ← 驱动的翻转定时器在跑（每帧 ±1 像素）
+```
+
+### 10.2 四次实测（每次只动一个变量）
+
+| # | 动作 | 用户报告 |
+|---|---|---|
+| T1 | 完整厂方序列（`mdelay(1)` → 使能 → commit → trigger → fire）+ OSD bit15 | **旧 logo + 雪花，一点没变** |
+| T2 | **只改内存**：`fb-pattern 0x24e00000 1920 1080 16`（寄存器一个不动）| **一点没变** |
+| T3 | 输入选择 `0x1F201754[5:2] ← 2`，再 ← 7 | 出现两条黑竖条；槽位 2 与 7 **无差别** |
+| T4 | 输入选择改回 0（两态对照）| **竖条仍在** ⟹ 竖条来自 `mstar-pnl` 的 16 ms 周期提交，**与本字节无关**（归因纠正）|
+| T5 | 清 gop2 全局 `CTRL0` bit11（透明色使能，厂方是清、我们原来置）| **没变** |
+
+### 10.3 由此判定的两条
+
+1. **面板当前不读 GOP 窗口那块缓冲**：T2 是干净的单变量（内容变、寄存器不变，且窗口
+   `CTRL0.bit0=1`、地址正是被填的 `0x24E00000`、SC 主窗口 bit0=1、翻转定时器在跑）——
+   这支持 `display-write-path.md` §56.1，**推翻** §22.2"踢地址会让下半屏跟着变"的因果解释
+   （那多半是写地址时顺带扰动/撕裂，不是"在取数"）。
+2. **厂方那三条（delay / trigger / Fire 提交位）不是根因**：它们现在都做了，画面照样不动。
+   它们是"该做的对事"，但不能解释"内容不上屏"。
+
+### 10.4 还没被证伪的候选（按可信度）
+
+| 候选 | 依据 | 下手点 |
+|---|---|---|
+| GOP → SC 的**输入交叉**没有配置 | SC 主窗口已使能、`ipmux=0`，而 Android 的值我们始终没拿到 | `0x1F201754` / `0x1F205C04` 的真实值（需 Android 侧）；或 `HAL_SC_ip_set_capturesource` 对应寄存器 |
+| 面板根本不走 GOP，走的是另一条（post/SC 内部生成） | T2 全否；而 `Hal_SC_vop2_Set_TestPattern` 曾让整屏变纯色（flow §52.2）| 把"测试图"那条路反过来用：确认 SC 输出到面板的数据源 |
+| 格式/域不对：我们是 16bpp(YUV)，厂方是 ARGB8888 + CSC=0 | `CTRL0=0x91`（fmt 9、bit4 CSC=1）vs Android `0x51`（fmt 5、CSC=0）| 把 DT 的 simple-framebuffer 改成 32bpp/ARGB8888 再试（驱动已按 DT 的 bpp 配格式）|
