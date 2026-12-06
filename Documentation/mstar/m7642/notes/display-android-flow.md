@@ -1041,3 +1041,74 @@ pitch 1920、ring `0x3F4800`、1:1、`CSC bit4` 清零，`CTRL0` 依次取
 2. 若它能显示，则把 `mstar_fb_probe` / `pan_display` 的**完整序列**（含 `InitGopPart` 的强制调用、
    `_fb_gwin_update` 的 `g_fb_base` 与 `bits_per_pixel` 计算）原样落进我们的 `mstar-gflip.c`，
    以 `mstar-gflip.enable=1` 打开后逐条对比，而不是继续用 `riu16` 手工写。
+
+---
+
+## 27. ★★★★★ 正常启动路径（p8）拿到了"标准答案"，但它同样不是活的
+
+### 27.1 做了什么
+
+按用户提示（"厂方 recovery 从头到尾只显示固定 logo"）——这说明 recovery 路**不产生活画面**，
+参考对象只剩 **Android 的正常启动路径**。于是执行了 handover 里那条"有风险"的路：
+
+```
+preflight.sh                       → preflight: OK -- safe to flash   （要求 Android 在线，先冷启动进 Android）
+python3 mk-bootslot.py disp1       → bootslot-disp1.img, md5 8ddb211f…
+flash-bootslot.sh …                → 写入 p8，**回读校验 md5 一致**
+powercycle                         → bootcmd → p8 → 我们的内核（正常路径）
+```
+
+结果：板子正常起来（ssh 通），**走的是 `bootcmd` 而非 `recoverycmd`**。
+
+### 27.2 两条路的显示状态确实不同（第一手对比）
+
+| 寄存器 | recovery 路（§12）| **正常路径（本次）** |
+|---|---|---|
+| `gop0 STRCH_HSZ/VSZ`（0x4C0/C4）| 0 / 0 | **360 / 576** |
+| `gop0 HSTRCH/VSTRCH`（0x4D4/D8）| 0 / 0 | **0x1000 / 0x1000（1:1）** |
+| `gop0 HS_PIPE`（0x43C）| 0x011C | **0x1FF2** |
+| `gop0 GOP_INT`（0x420）| 0x40BB | **0x00BB** |
+| `gop2 全局 CTRL0`（0x1000）| 0x4009（**在复位**）| **0xC018（已退出复位）** |
+| `OSD 0x260018` | 0xD800 | **0xA000**（mux0+mux2）|
+| **`gop2 window0`（0x1200）** | **全 0** | **完整配置！** |
+
+### 27.3 ★ 标准答案就是 gop2 window0 的这组值
+
+```
+CTRL0  = 0x0091   ← clrType 9（16 bpp）+ 使能
+addr   = 0x24E00000  ← MI_BOOTLOGO_BUF，也就是我们 DT 原本用的地址
+HEND   = 0x0780 (1920)   VSTR = 0   VEND = 0x0438 (1080)
+pitch  = 0x0780 (1920)   alpha = 0x00FF
+ring   = 0（与 recovery 路的 0x3F4800 = 1920*1080*2 一致，都是 16 bpp 口径）
+```
+
+⟹ **可见实例 = gop2（mux0），16 bpp，地址 0x24E00000，1920×1080，pitch 1920。**
+这解释了此前所有 32 bpp 实验为何全部失败；也说明 §20 那次把 DT framebuffer 从
+`0x24E00000` 改到 `0x2D100000` 是**改错了方向**。
+
+### 27.4 但即使完全照抄，也**没有活画面**
+
+在正常路径上、窗口已是上面那组值（mboot 配好的），做两件事：
+
+1. 往 `0x24E00000` 写 16 bpp 四象限图 → **屏幕仍是原来的 logo，没变**；
+2. 以 60 Hz 反复写 gop2 窗口地址低位（`0x1F241204`，0↔4），同时把该缓冲在 16 bpp 红/绿之间
+   每 1.5 s 交替 → **仍然没变**。
+
+配合 `gop-poll` 在同样状态下 **127 万次采样 0 变化** ⟹
+
+> **两条启动路径下，SoC 的显示管线在交接后都是停的；面板上是 mboot 推上去的最后一帧（被 TCON 锁存）。**
+
+### 27.5 结论与下一步
+
+Android 里画面是活的 ⟹ **让管线跑起来的是运行时软件**。厂方内核 boot 阶段不碰显示（§21），
+所以那只能是**用户态**（`libfbdev` 的 `fbdev_init`、`Mstar-fb` 的 ioctl）或**内核里我们还没实现的那层驱动**。
+
+我们内核现状：`CONFIG_FB_MSTAR_GFLIP=n`，只有一个 414 行、默认禁用（`enable=1` 才生效）的 `mstar-gflip.c`。
+
+⟹ 下一步（明确的工程动作，不再是敲寄存器）：
+1. 把 DT 改回 **`framebuffer@24e00000` + 1920×1080 @ 16 bpp（stride 3840，`r5g6b5`）** ——
+   与厂方可见层完全一致；
+2. `CONFIG_FB_MSTAR_GFLIP=y` 并带 `mstar-gflip.enable=1` 重新构建；
+3. 走 p8 正常路径启动，让驱动按厂方 `mstar_fb_probe`/`pan_display` 的序列去"启动"管线，
+   看 console 是否出现。
+   （驱动会写显示寄存器，属于 handover 记录过的风险类；但此刻已有 `flash-bootslot` + 回读校验的成熟路径。）
