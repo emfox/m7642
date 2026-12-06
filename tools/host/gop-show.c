@@ -77,7 +77,7 @@ int main(int argc, char **argv)
 	int ckg_sel = -1;
 	unsigned int pt_off = 0, pt_val = 0;
 	int ckg2_sel = -1;
-	int full = 0, osd_mux = -1, dst_code = -1;
+	int full = 0, osd_mux = -1, dst_code = -1, rgbout = -1;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -103,6 +103,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--full")) full = 1;
 		else if (!strcmp(argv[i], "--osd") && i + 1 < argc) osd_mux = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--dst") && i + 1 < argc) dst_code = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--rgbout") && i + 1 < argc) rgbout = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--pt") && i + 2 < argc) {
 			pt_off = strtoul(argv[++i], NULL, 0);
 			pt_val = strtoul(argv[++i], NULL, 0);
@@ -153,6 +154,18 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (rgbout >= 0) {
+		/* CTRL0 bit10: the vendor comment says "Enable RGB output" but
+		 * _HAL_GOP_Init() clears it, so try both polarities. */
+		unsigned int old = *GREG(0x00);
+		printf("CTRL0 %#x -> ", old);
+		fflush(stdout);
+		if (rgbout) *GREG(0x00) = old | 0x0400u; else *GREG(0x00) = old & ~0x0400u;
+		usleep(2000);
+		printf("%#x (bit10=%d)\n", *GREG(0x00), rgbout);
+		return 0;
+	}
+
 	if (dst_code >= 0) {
 		/*
 		 * _HAL_GOP_GWIN_SetDstPlane(): which output the layer feeds.
