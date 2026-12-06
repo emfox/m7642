@@ -6,28 +6,15 @@
 
 ---
 
-## 一、一句话现状
+## 一、一句话现状（2026-12-07）
 
-**eMMC / 网络 / USB / 串口控制台都已工作并发布；显示是唯一未完成项** ——
-已把厂方的寄存器地图、GPL 源码、以及厂方内核（带 43,832 符号）全部拿到并读通。
+**eMMC / 网络 / USB / 串口控制台都已工作并发布；显示是唯一未完成项，现已暂停（blocked）。**
 
-**2026-12-06 更新（重要）**：反汇编厂方内核后，旧结论"可见图层 = mux2 = GOP0"已被更正 ——
-OSD 使能位是 `bit(15−opMux)`，mux→实例绑定在 `GOP_MUX(0x1F2405F8)`（本机 mux0→GOP2、mux1→GOP0、mux2→GOP1）；
-而且厂方 fb 驱动那条 `probe/pan_display` 路径是 **recovery 专用**（受进程名门控），Android 走的是只翻地址的 GFLIP 路径。
-现场只读快照显示**配置层面已经自洽**（三个 GOP 窗口都指向 `0x24E00000`、三路 mux 全开、2× 放大生效、
-`fb0` = 设备树 simple-framebuffer 且 fbcon 正在画）——**先确认屏幕上到底是什么**，见 §十-0 与
-`notes/display-vendor-seq.md`。
-
-> **2026-12-07 补（显示线已暂停）**：通宵 38 轮后仍未能让面板显示我们自己的数据。
-> **接手先读 §10.1**（8 条确定事实、排除清单、阻塞条件、三条解锁途径、板上已备好的实验）；
-> 完整证据见 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md)。
-
-> **2026-12-06 22:0x 补**：上面"先确认屏幕上到底是什么"**已经有答案**（`display-android-flow.md` §30：
-> 零干预时 console 已改写 `0x24E00000`，面板仍是原 logo ⟹ GOP 取数没到屏）。别再回到这一步。
-> 归档结论的两处前提当晚被推翻（"RPC 抽不出写序列"、"`0x1F205xxx` 地址不存在"），
-> **继续之前先读 [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md)**。
-
----
+* 板子：Debian 13.8 从 **boot 路**启动正常；面板能被 SoC 正常驱动（mboot 的 logo 每次都完美），
+  但我们自己的内核**至今没能让面板显示我们的数据** —— 原因、证据与解锁条件见 **§10.1**。
+* 12-06 的两处结论更正仍然有效：**OSD 使能位 = `bit(15 − opMux)`**、**mux→实例绑定在 `GOP_MUX(0x1F2405F8)`**
+  （本机 `0x42` ⟹ mux0→GOP2、mux1→GOP0、mux2→GOP1），见 §四。
+* 12-07 通宵 38 轮的完整证据链： [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md)。
 
 ## 二、板子与访问
 
