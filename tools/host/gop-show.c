@@ -77,7 +77,7 @@ int main(int argc, char **argv)
 	int ckg_sel = -1;
 	unsigned int pt_off = 0, pt_val = 0;
 	int ckg2_sel = -1;
-	int full = 0, osd_mux = -1;
+	int full = 0, osd_mux = -1, dst_code = -1;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -102,6 +102,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--ckg2") && i + 1 < argc) ckg2_sel = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--full")) full = 1;
 		else if (!strcmp(argv[i], "--osd") && i + 1 < argc) osd_mux = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--dst") && i + 1 < argc) dst_code = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--pt") && i + 2 < argc) {
 			pt_off = strtoul(argv[++i], NULL, 0);
 			pt_val = strtoul(argv[++i], NULL, 0);
@@ -152,6 +153,28 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (dst_code >= 0) {
+		/*
+		 * _HAL_GOP_GWIN_SetDstPlane(): which output the layer feeds.
+		 *   IP0=0, IP0_SUB=1, OP0=2, VOP=3, VOP_SUB=4, FRC=6, VE=7, DIP=8,
+		 *   OP_DUAL_RATE=0xB
+		 * It writes CTRL1 bits 3:0, SRAM_BORROW bit14 (b1pEnable) and CTRL0 bit14.
+		 */
+		static const unsigned int b1p[16] = { 0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0 };
+		unsigned int old;
+		old = *GREG(0x01);
+		printf("DST=%u: CTRL1 %#x -> ", dst_code, old);
+		fflush(stdout);
+		*GREG(0x01) = (old & ~0x000fu) | (dst_code & 0x000fu);
+		if (dst_code <= 15) {
+			if (b1p[dst_code]) *GREG(0x1d) |= 0x4000u; else *GREG(0x1d) &= ~0x4000u;
+		}
+		*GREG(0x00) |= 0x4000u;
+		usleep(2000);
+		printf("%#x (SRAM_BORROW=%#x)\n", *GREG(0x01), *GREG(0x1d));
+		return 0;
+	}
+
 	if (osd_mux >= 0) {
 		/*
 		 * MHal_GOP_SetOSDBEnable(): OSD enable lives in XC_BK00_06_L, which
