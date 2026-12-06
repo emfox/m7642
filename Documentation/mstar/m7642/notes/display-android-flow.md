@@ -1,0 +1,191 @@
+# Android 显示通路全景（反汇编合成）
+
+> 2026-12-06 12:1x。方法：厂方内核 `android-kernel.elf`（43,832 符号）全量反汇编 + 厂方 GPL 源码对照。
+> 输入：五路并行取证报告
+> `~/coding/m7642-build/tmp/dis/notes-ioctl.md`（用户态 ABI）、`notes-mhal.md`（寄存器引擎）、
+> `notes-drvcore.md`（驱动核心与运行时引擎）、`notes-miu.md`（MIU 层）、`notes-boot.md`（启动与面板）。
+> 本篇是**结构总图**；逐函数细节看上面五份。
+
+---
+
+## 0. 五条决定性结论
+
+1. **Android 的显示能力里没有"持续喂帧"这种东西。** 驱动**不按帧、也不按 vsync** 重写窗口寄存器；
+   只在用户态提交 flip 时写一次 `DRAM_RBLK_STR_L/H/EX` + `BAK_SEL`。驱动停跑，画面**静止在最后一帧、不黑屏**。
+   ⟹ "Android 有我们没有的保活机制"这个假设**可以彻底排除**；缺的一定是**配置状态**。
+2. **全链里没有任何 ioctl / 函数会启停面板、设时序、开关 OSD/TCON。** 时序发生器与 VBO 是 mboot 的自由运行硬件
+   （全段扫描：全内核仅 3 处引用 `0x262000`，全是读）。
+3. **窗口是双缓冲的，必须显式提交才进显示侧。** 唯一一次"我们的写真的改变了画面"，前提是
+   `GOP_BAK_SEL = 0x7000`（含实例提交位）；`BAK_SEL = 0` 时写下层寄存器**完全无效**（本轮实测）。
+4. **像素地址是 34 位的 PA（物理地址）**，不是虚拟地址、不是 TLB 索引：`DRAM_RBLK_STR_L/H/EX`
+   = 字节地址 [15:0]/[31:16]/[33:32]（EX 在 bits15:14）。TLB 模式下才降级为"页表项地址÷8 + 窗口内偏移"。
+5. **MIU 层不是拦路虎**：`MDrv_MIU_Kernel_Init` 一条写 MIU 的指令都没有（只把 mboot 现场读回影子）；
+   per-client 路由寄存器 `REG_MIU_SEL0..3` 全内核从未被写；GOP 客户端在保护白名单之外，但保护表 `EN` 位
+   并不覆盖我们的 framebuffer。默认 MIU 实例由 `GOP_4G_MIU_SEL`(bits[1:0]) 决定，`_fb_gwin_update` 写 0 = MIU0，
+   fb 在 2 GB 内属 MIU0（`MDrv_SYS_GetMIU0Length = 0x80000000`）——**正确**。
+
+---
+
+## 1. 模块与设备清单（符号实测）
+
+| 模块 | 符号数 | 设备/中断 | 作用 |
+|---|---|---|---|
+| `_MDrv_GFLIPIO_*` | 33 | `/dev/gflip`，char **major 234** / minor 0，class `gflip` | 用户态 ABI（34 条 ioctl）|
+| `MDrv_GFLIP_*` / `_MDrv_GFLIP_*` | ~150 | platform `Mstar-gflip`，IRQ **52** `"gop"`（VE 第二中断 148）| 驱动核心：队列、hrtimer、IRQ、suspend/resume |
+| `MHal_GFLIP_*` | 24 | — | 寄存器引擎：翻转、TLB、中断、vsync、VE 捕获 |
+| `_HAL_GOP_*` / `MHal_GOP_*` | 26 | — | GOP 寄存器块封装（窗口/缩放/CSC/OSD 使能）|
+| `_MDrv_GRAPHIC_*` / `MDrv_GRAPHIC_*` | 33 | — | 给 fb 路径用的薄封装 |
+| `mstar_fb_*` | ~12 | `/dev/fb0`，platform `Mstar-fb` | **仅 recovery 生效**（`comm=="recovery"`）|
+| `KApi_PNL_Cust_*` | 12 | — | 面板上电/背光（**不设时序**）|
+| `MDrv_MIU_*` / `HAL_MIU_*` | 64 | platform `Mstar-miu`，IRQ 66 | MIU 保护/影子（**不配 split**）|
+
+**规模常量**（反汇编实测）：`MAX_GOP_SUPPORT = 3`（只有 GOP0/1/2）、`MAX_GOP_GWIN = 2`（每实例 2 个窗口）、
+FIFO 16 项、`GFLIP_INFO = 40 B`、`GFLIP_ADDR_ALIGN_RSHIFT = 0`（地址不移位）。
+
+---
+
+## 2. 用户态 ABI（`/dev/gflip`，34 条 ioctl）
+
+命令按 `dir|size<<16|'2'|nr` 编码，实测关键值：
+
+| 命令 | 值 | 作用 |
+|---|---|---|
+| `INIT` | `0x80043200` | **唯一**把 GOP 中断（`REG_GOP_INT` VS1）打开的路径 |
+| `SETFLIPINFO` | `0xC0203202` | **唯一**的翻页；3D / TLB / Multi 都是它的变体 |
+| `SETGWININFO` | `0xC018320C` | 只把窗口信息存进 RAM 影子（`0x946BD00[gwin*48]`），**不写寄存器** |
+| `CLEARFLIPQUEUE` | `0xC00C320B` | 清队列 |
+| `GETVSYNC` | `0xC0043214` | 本 build 只返回 0/-14，无时间戳回写 |
+| `SET3DFLIP` / `TLBSETFLIP` / `MULTI` / `TLBMULTI` | `0xC028320F` / `0xC0283215` / `0xC0023213` / `0xC0023217` | 变体 |
+| 7 条废弃命令（nr 13/14/16/17/18/24/51）| — | 统一 `printk("This ioctl is obsolete now")` + `-1` |
+
+**HWC 实际只需 3 条**：`INIT`、`SETFLIPINFO`（+`GETVSYNC`）。
+⟹ **没有"启动面板/设时序/开 OSD"的 ioctl**（结论 2 的来源）。
+
+---
+
+## 3. 运行时流程（这是 Android 全部的动态行为）
+
+```
+用户态 HWC ──SETFLIPINFO──► _MDrv_GFLIPIO_IOCtl ──► _MDrv_GFLIP_SetFlipInfo
+                                                        │ 入队（16 项 FIFO，40 B/项）
+                                                        │ if (hrtimer 未在跑) hrtimer_start(2 ms, MONOTONIC, REL)
+                                                        ▼
+                                              _MDrv_GFLIP_FlipBufWithTimer（hrtimer 回调，2 ms）
+                                                        │ ReadPtr == WritePtr ？→ 直接返回（队列空：0 次寄存器写）
+                                                        ▼
+                                                 MHal_GFLIP_SetFlipToGop(gop, gwin, addr, sub, fire=0)
+                                                        │ bank1: reg 0x01/0x02/0x03 (+0x20*win) ← addr L/H/EX
+                                                        │ 可选 bank1: 0x1E/0x1F/0x1D ← 副地址
+                                                        ▼
+                                                 BAK_SEL(bank0 reg 0x7F) ← WR_ACK/FWR
+                                                        │ bContinueTimer==FALSE → HRTIMER_NORESTART（自停）
+                                                        ▼
+IRQ 52 "gop" ──► MDrv_GFLIPINT_IntHandler ──► MDrv_GFLIP_ProcessIRQ
+                                                        │ 只做：IsVSyncInt / GetVsync(纯软件) / GetGopDst / VECaptureEnable / CheckVEReady
+                                                        └ **不写任何翻转寄存器**（老逻辑被 CONFIG_MSTAR_NEW_FLIP_FUNCTION_ENABLE=1 编译掉）
+```
+
+要点：
+* **hrtimer 2 ms 是"ACK/Tag 轮询器"，不是刷新源**；队列空时零寄存器写。
+* **每 vsync 唯一必须做的是清 `REG_GOP_INT` 的 VS0 标志**（靠 mask/unmask，`ClearDWINIRQ` 是空函数）。
+* 硬件侧：GOP + TCON 自主按面板时序扫 DRAM 环形缓冲区（`mhal_graphic.c:432` 的 ring 语义），
+  **静止画面不需要任何软件动作**。若驱动停跑而上层覆写了那块内存 → 撕裂/花屏；未提交的队列项永久丢失。
+
+---
+
+## 4. 寄存器所有权（谁在什么时候写什么）
+
+| 时机 | 写的寄存器 | 说明 |
+|---|---|---|
+| **boot**（fb 驱动 probe，recovery 才真正生效）| bank0 `REG_GOP_INT`(0x08)；`_HAL_GOP_Init` 的 9 条 RMW；`InitGopPart`：CTRL0 \|=BIT15、MULTI_ALPHA \|=OP_VDE_SEL(bit10)、BANK_FWR \|=PIXEL_BASE_EN(bit7，脉冲)、清 `*_DISABLE_CLK`、按 `GOP_MUX` 开 opMux | 见 `notes-boot.md` |
+| **flip**（每次提交）| bank1 `0x01/0x02/0x03 (+0x20·win)`；`BAK_SEL` | **唯一的像素地址写入点** |
+| **IRQ** | 只 RMW `REG_GOP_INT` | 清中断 |
+| **suspend/resume** | `SC_Save_Bank(bank 0/15/16) → SC_Restore_Bank`（含 `0x262000` 时序块整块存档）| 仅此一处碰时序块 |
+| **窗口几何/格式/缩放** | 仅 fb（recovery）路径：`_HAL_GOP_SetGwinInfo`、`SetStretchWin/HScale/VScale`、`GWIN_Enable`、`UpdateReg` | Android 侧**没有**写几何的 ioctl |
+
+⟹ **Android 的窗口几何来自 mboot**；内核只在 flip 时改地址。这也解释了为什么 Android 能显示而我们对几何的写入被忽略：
+我们改的是"工作寄存器"，显示侧读的是被 latch 的那一份。
+
+---
+
+## 5. 地址语义（三个地址空间必须分清）
+
+| 名字 | 换算 | 用途 |
+|---|---|---|
+| PA（CPU 物理）| — | DT `chosen` framebuffer = **0x24E00000**；`/dev/fb0` 映射的就是它 |
+| BA（总线）| `BA = PA + 0x20000000`（`HAL_MIU_BA2PA` 逆向：`PA = BA − 0x20000000`，>32 位时只截高 32 位）| MIU 保护表/区间用 BA |
+| GOP `DRAM_RBLK_STR` | **PA，34 位**：`L=[15:0] H=[31:16] EX=bits[33:32]@15:14` | 像素源 |
+
+* 字段上限实测约 30 位：写 `0x44E00000` 曾把整机挂死 ⟹ 该值作为 PA 越界（作为 BA 则 PA=0x24E00000 恰好是我们的 fb，
+  但硬件不接受）。**所以"把 BA 写进窗口"这条路是错的，不必再试。**
+* TLB 模式（`_bEnableGOPTLB=1`）下语义降级：bank1 只放"窗口内偏移 (`addr % 0x8000`)"，
+  真正的页表项地址放 bank2 `0x58/0x59`（主）/`0x5A/0x5B`（副）= `(TLB基址 + (addr/0x1000)*4) >> 3`。
+  **当前板子是否处于 TLB 模式尚未确认** —— 这是唯一还没排除的"地址不生效"解释（见 §8）。
+
+---
+
+## 6. MIU 层（结论 5 的依据）
+
+* `MDrv_MIU_Kernel_Init`：**零写 MIU**，只 `ldrb/strb` 一个标志 + 调 `ParseOccupiedResource`（纯读 8 组
+  `ID_ENABLE`/`START`/`END`/两张白名单/`GROUP_SEL`）⟹ 它把 **mboot 留下的现场读回影子**，值不来自 DT。
+* `MDrv_MIU_Slits`（split）**零调用者**；`REG_MIU_SEL0..3`（真正的 per-client 路由）**全内核从未被写**。
+* 保护：8 个 4 KB 对齐区间 + 16 项 client 白名单；唯一主动配置者是 cma pool 内核映射，**白名单不含 GOP**。
+  现场读 `0x1F603400`：`EN = 0x1007`（bit 0/1/2/12），其余为 START/END/白名单。
+* GOP 客户端 HW ID：GOP0/1/2 = `0x68/0x69/0x6A`（`clientTbl@0x8d94c60`），GOP3/4 = 0（不存在）。
+* **判定**：不跑这段代码，GOP 从 PA `0x24E00000` 读像素**照常工作**（置信度 ~90%，待 `0x1F603400` 的区间解码闭环）。
+
+---
+
+## 7. 能力缺口表：Android 有、我们的内核没有
+
+| 能力 | 厂方内核 | 我们的 Debian 内核 |
+|---|---|---|
+| GOP 窗口几何/格式编程 | `_HAL_GOP_SetGwinInfo` 等全套 | 只有 `mstar-gflip.c`（414 行）里的一部分 |
+| 翻转引擎 + 提交（`BAK_SEL`）| `MHal_GFLIP_SetFlipToGop` | 无 |
+| `/dev/gflip` ioctl 34 条 | 有 | 无 |
+| IRQ 52 + hrtimer 2 ms | 有 | 无（且**不需要**，见结论 1）|
+| 面板上电/背光 `KApi_PNL_Cust_*` | 有 | 无 |
+| MIU 影子/保护 | 有（但不影响 GOP 取数）| 无（**也不需要**）|
+| 时序发生器/TCON | **没有**（mboot 自由运行）| **同样没有** |
+
+⟹ 真正"Android 有而我们没有、且**影响像素**"的，只有**窗口几何 + 提交**这两件事；
+其余的缺失（ioctl/hrtimer/IRQ/PNL/MIU）**都不影响"静态画面能否显示"**。
+
+---
+
+## 8. 因此"画面不跟随"只剩三个候选（按证据强度）
+
+1. **窗口配置未提交 / 提交后仍未 latch**（本轮新证据：把 `BAK_SEL` 写成含实例位后，画面**从"半 logo 半雪花"变成"四横条"**
+   ⟹ 提交确实改变了显示侧；但接着把 framebuffer 改成"上红下蓝"，画面**红蓝都不出现**，
+   ⟹ 改变了的是**布局**，不是**像素源**）。
+2. **GOP 处于 TLB 模式**（mboot 留下）：此时窗口里的地址被当成"窗口内偏移"，真实页来自 bank2 的 TLB 表项，
+   于是我们写 0x24E00000 完全无效，而**几何/ring 仍然有效** —— 这与全部观测**完全吻合**。
+   验证方法：读 bank2 `0x58/0x59`（gop0 = `0x240958/0x24095C`）与一个"TLB 使能"位；若 TLB 表项非 0 ⟹ 处于 TLB 模式。
+3. **面板/TCON 收不到新帧**（在重复最后一帧）：与"关 OSD 会黑屏"矛盾，优先级最低。
+
+---
+
+## 9. 下一步具体实验（按顺序，均可在电视前一次定性）
+
+| # | 实验 | 判据 | 风险 |
+|---|---|---|---|
+| A | 只读 `0x1F240958`、`0x1F24095C`、`0x1F241358`、`0x1F24135C`（bank2 TLB 主/副地址）| 非 0 ⟹ TLB 模式（候选 2 成立）| 无 |
+| B | 若 A 命中：把窗口 bank1 的地址改成 `0x24E00000 % 0x8000 = 0x0000`，并按 TLB 语义填 bank2 表项地址 | 出现我们的颜色 | 中（写 TLB 表项地址可能挂死）|
+| C | 若不命中：写 `BAK_SEL = FWR + 实例位` 后再改地址（地址 0x20200000/0x24000000 等候选）| 画面内容跟着变 | 低 |
+| D | 对照数据：正常启动到 Android，用 `/sys/kernel/debug` 之类无接口 ⟹ 只能靠串口/JTAG（不可得）| — | — |
+
+---
+
+## 10. 2026-12-06 12:2x 补测（电视前，逐条否定）
+
+| 编号 | 检查 | 结果 | 结论 |
+|---|---|---|---|
+| A | bank2 TLB 主/副表项（gop0 `0x240960`、gop1 `0x240F60`、gop2 `0x241560`，各 reg 0x58/0x59/0x5A/0x5B）| **三个实例全为 0** | **不是 TLB 模式**，候选 2 排除 |
+| B | **window 1**（`MAX_GOP_GWIN=2`，此前只动过 window 0）：gop0 `0x240680`、gop1 `0x240C80`、gop2 `0x241280` | gop0 window1 CTRL=`0x60`、其余全 0；gop1/gop2 window1 全 0 | window 1 也不是可见层 |
+| C | 提交位的持久性：写 `BAK_SEL = 0x7200`（FWR + gop0/1/2 实例位）后读回 | 读回 **`0x0200`**（只剩 FWR bit9，实例位全清） | 实例位是**自清零的交换脉冲**；`0x7200` 那次画面从"半 logo 半雪花"变成"四横条"，但同批还改了 ring，**归因不干净** |
+| D | 改 fb 内容为"上红下蓝"后仍见四横条 | **红蓝都不出现** | 布局受我们参数影响，**像素源仍不是我们的缓冲** |
+| E | `HAL_MIU_BA2PA` 逆向 | `PA = BA − 0x20000000`（>32 位时截高位）| 总线地址 = 物理 + 0x20000000；但窗口字段上限约 30 位，**BA 写不进去**，别再试 |
+| F | MIU 保护块现场（`0x1F603400`）| `EN = 0x1007`，另有 8 组 START/END + 16 项白名单 | 与 GOP 取数无冲突（见 §6）|
+
+**归因纪律提醒（写给自己）**：C 那一批同时改了 ring 和提交位，事后无法分离 —— 这正是旧笔记 §87.5 记过的错误，本轮又犯了一次。
+后面每次只允许改**一个**寄存器。
