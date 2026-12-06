@@ -10,6 +10,7 @@
 | [`../TODO.md`](../TODO.md) | 当前任务与下一步 |
 | [`SESSION-HANDOVER.md`](SESSION-HANDOVER.md) | **显示线的交接**：现状、已确立、不要重试、缺口 |
 | [`DISPLAY-OPTIONS.md`](DISPLAY-OPTIONS.md) | **显示线归档之后的"还剩什么可能"**：矛盾清单 + 未试项 + 最小实验序 |
+| [`gop-enable-protocol.md`](gop-enable-protocol.md) | **厂方 m7642 GPL 源码里的使能/提交协议**：`MUX_TRIGGER` 地址、提交位映射、使能前 1 ms |
 | [`../HANDOVER.md`](../HANDOVER.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
 | [`../WORKFLOW.md`](../WORKFLOW.md) | 工作区与工作流规范、`ws.sh` |
 | [`../BASELINE-STANDARD.md`](../BASELINE-STANDARD.md) | 基线标准、G0–G6 闸门、禁止事项 |
