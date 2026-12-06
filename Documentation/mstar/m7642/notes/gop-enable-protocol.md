@@ -890,3 +890,44 @@ MsApiDisplay_Logo(&rect, &src_info, &dst_info, ...);
 
 把 `MDrv_GFLIP_ProcessIRQ` / `MHal_GFLIP_SetFlipToGop` 的**完整寄存器动作**（含 VS 状态位的清除顺序）
 从 `utpa2k.ko` 里逐条读出来，在板上一比一复刻一次真正的"中断式翻转"。
+
+---
+
+## 29. 02:2x：翻转的四种做法都无效；vsync 只在 gop0
+
+### 29.1 厂方翻转的真实顺序（从 `android-kernel.elf` 反汇编）
+
+`MHal_GFLIP_SetFlipToGop`（`0xffffff80088f13dc`）：
+
+```
+ldrh  w1, [BAK_SEL]     ; 0x1F24x5FC
+orr   w1, w1, #0x200    ; bit9 = FWR
+strh  w1, [BAK_SEL]     ; ← 先脉冲 FWR
+...  6 次 MHal_GFLIP_WriteGopReg（地址低/高/高位等）
+bl    MHal_GFLIP_Fire   ; 再置各实例的 ack 位
+...  读 0x1F243xxx 一带（0x243000+0x7FC）确认
+```
+
+顺序是 **FWR → 地址 → Fire**（我们的驱动/工具此前是"地址 → 提交"，顺序反了）。
+
+### 29.2 四种翻转都无效
+
+| 做法 | 结果 |
+|---|---|
+| 60 Hz 微移地址 + 置 gop2 ack（`0x1F2411FC` bit14）| 仍纯粉红 |
+| 双缓冲交替（`0x2D100000` 色带 ↔ `0x2E000000` 纯绿，30 Hz）| 仍纯粉红 |
+| **每帧切窗口使能位**（`0x1F241200` 0x0090 ↔ 0x0091，60 Hz）| 仍纯粉红 |
+| gop0（有 vsync 的那个）配好 + 60 Hz 翻转 | **黑屏** |
+
+### 29.3 两条新事实
+
+* **`GOP_INT` 只有 gop0 会跳**（`0x40BB↔0x00BB`），gop2 恒 `0x00BB` ⟹ **vsync 只挂在 gop0**；
+* 在那个状态下**加载 `mstar-pnl`（含 16 ms `sw_db` 提交）把板子挂死了** —— 已断电恢复
+  （36 s 起来，无模块，mboot 原始状态 `0x0091 / 0x24E00000 / 0xA000`）。
+  ⟹ **不要在"窗口指向 0x2D100000 + OSD 单开"的状态下再叠 SC 回放**，这条要写进纪律。
+
+### 29.4 下一轮（离线优先）
+
+1. 把 `MHal_GFLIP_SetFlipToGop` 里那 **6 个 `WriteGopReg` 的具体寄存器与值**逐条解出来；
+2. 解 `MHal_GFLIP_IsVSyncInt` 的**状态位清除**方式（它决定了下一帧能不能来）；
+3. 按厂方顺序（FWR → 地址 → Fire → 清 VS）在板上一比一复刻**一次**，先不做 60 Hz 循环。
