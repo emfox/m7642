@@ -306,3 +306,58 @@ BAK_SEL = 0    GOP_MUX = 0x42（mux0→gop2, mux1→gop0, mux2→gop1）
 
 这条尚未验证（需要看厂方 Android 的 `/system/lib*/` 或 `libapiXC` 是否真的调用了这些导出符号）。
 如果成立，则"在 mainline 里靠寄存器把画面点亮"这件事本身就要改成"在用户态按同一序列初始化"。
+
+---
+
+## 13. ★★★★ 用户态显示栈扒到底：Android 是**用户态直接写像素**，内核不配几何
+
+方法：从 Debian 挂载 Android 分区（`p22` = system-as-root，`p23` = vendor，均 ext4，只读挂载），
+按"谁打开 `/dev/gflip`"倒查依赖与动态符号。全部离线，不碰板子状态。
+
+### 13.1 完整调用链（每一跳都有符号/依赖证据）
+
+```
+hwcomposer.m7642.so                     /vendor/lib/hw/
+  ├ opens /dev/gflip                     ← 唯一直接提到该设备节点的库之一
+  └ NEEDED: libfbdev libmmdisp libmi3 libmutils mstar.hardware.intertunnel@1.0
+      │
+libmmdisp.so                            exports MmDispWrapper::Open/Flip/Wait,
+      │                                  MS_HIDL_Video_Disp_Set_Cmd/Get_Cmd/Flip/Get_State
+      └ NEEDED mstar.hardware.mmdisp@1.0 → HIDL
+          │
+mstar.hardware.mmdisp@1.0-service       /vendor/bin/hw/  (user system, group graphics drmrp)
+      │  init rc: /vendor/etc/init/mstarmmdisp_service.rc
+      └ impl .so 用 dlopen+dlsym 调：MS_Video_Disp_Init / SysInit / Open / Flip /
+            │                        Resize / Set_Cmd / Get_Cmd / Get_State / Close / DeInit
+libvsyncbridge.so                       ← 实现上面这组 MS_Video_Disp_*
+      │ NEEDED: libfbdev libmi3 libmmdisp libsitatv libstagefrighthw_dip/yuv
+      ▼
+libfbdev.so                             fbdev_init / fbdev_ioctl / fbdev_munmap
+      │ 未定义: MI_SYS_Init, MI_SYS_GetMmapLayout, MI_SYS_GetConfigData,
+      │         MI_OS_Pa2CachedVa, MI_OS_Pa2NonCachedVa
+      └ 字符串: "Error: Invalid mmap layout E_MI_SYS_MMAP_ID_AN_FBDEV_GOP_BUF with id=%d, len=%zu"
+```
+
+### 13.2 由此得到的结论（这条改写了整个问题的前提）
+
+1. **Android 的像素是用户态直接写进 GOP 缓冲的**：先向 MI_SYS 要 mmap 布局
+   （id = `E_MI_SYS_MMAP_ID_AN_FBDEV_GOP_BUF`），拿到**物理地址**，用 `MI_OS_Pa2CachedVa()` 换成
+   用户态虚拟地址，然后 `memcpy`/直接渲染。写完后只发一个 **fbdev ioctl** 做翻转。
+2. **内核侧根本不参与窗口几何**：本工程前面证过"没有任何 ioctl 能设几何"，现在有了镜像侧的解释 ——
+   几何**不需要**由内核设，因为用户态压根不用内核描述符，它自己按 mmap 表算地址。
+3. ⟹ **可见层的扫描配置（几何/pitch/ring/格式）全部由 mboot 建立**，而且**不在我们读到的那些
+   GOP 窗口寄存器里**（干净的 mboot dump 里 gop0 窗口 pitch/ring/VEND 全 0、gop1/gop2 全 0，
+   一份这样的配置不可能扫出画面）。
+4. ⟹ 这台机器上"GOP 窗口寄存器"很可能只是 **OSD 叠加层**，而真正填满面板的是
+   **显示控制器/VOP 扫描的 fbdev 帧缓冲**（MI_SYS 的 `AN_FBDEV_GOP_BUF`）。这也解释了：
+   改 OSD 使能/几何会换来几种"残影"，但改任何 GOP 窗口地址/内容都不改变像素来源。
+
+### 13.3 下一步（唯一有决定性的动作）
+
+**把 MI_SYS 的 mmap 表读出来** —— 它给出 `AN_FBDEV_GOP_BUF` 的权威物理地址，那才是"面板扫的那块"。
+来源：env 的 `MI_MAP_PATH=config/MMAP_MI.h` + `MI_MAP_PARTITION=tvconfig`。
+（本轮在 `p19/p20/p21/p24/p25` 上 `blkid` 都显示同一个"空 ext4" UUID，`p22/p23` 里也没有 `MMAP_MI.h`，
+说明 tvconfig 是另外一个分区或镜像里的文件，需要再定位；也可直接从 `libmi3.so`/`libmutils.so`
+的默认表反推。）
+
+拿到地址后只需一条命令即可终判：**`mem-fill <那个地址> 8294400 <颜色>`，看屏幕是否变色。**
