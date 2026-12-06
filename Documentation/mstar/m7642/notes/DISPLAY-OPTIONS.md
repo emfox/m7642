@@ -372,3 +372,47 @@ adb -s 192.168.10.61:5555 shell 'logcat -b kernel -d | grep -iE "MVOP Mux|MAIN_W
 
 **零写入、零注入、不用 /dev/miomap**。只要有那条打印，槽位值就直接到手；
 没有的话（ring 已冲掉）再谈修注入通道或换数据通道。
+
+---
+
+## 15. 2026-12-06 深夜状态汇总（写给下一个人）
+
+### 15.1 今晚新增的"已排除"（都有实测，别再试）
+
+| 假设 | 依据 |
+|---|---|
+| 厂方使能三件套（`mdelay(1)` / `MUX_TRIGGER` / 提交位）是根因 | 全部实现后上机，画面不动（`gop-enable-protocol.md` §10）|
+| 面板不读 GOP 缓冲是 `mstar-pnl` 干扰造成的 | 只加载 gflip 重测，仍不动（§11）|
+| 换实例（gop0 而不是 gop2）| 现场显示两个实例的 window0 都指向 `0x24E00000` 且都使能，都没反应（§11.1）|
+| `0x1F201754` 的 mux 槽位（0/2/7）| 试过，无差别（§10 T3/T4）|
+| `0x1F205C04` 的 ipmux 值（1..8）| 逐个写、各 1.5 s，全程无变化（§12）|
+| 透明色位 | 清掉无变化（§10 T5；代码已按厂方改为清）|
+| 改 `mik.ko` 的写序列 | `mik.ko` 的 MMIO 写 = 0（§14.3）|
+| 用 Android `dmesg` 白拿真值 | 厂方那几条打印在 Android 运行态**从不执行**（§13）|
+
+### 15.2 今晚新增的"已知陷阱"
+
+1. **Android 侧读寄存器会把整机读挂**：`/dev/miomap` 能开（0666），但自己 `MAP_FIXED` 两次都触发重启；
+   厂方是经 `MDrv_MMIO_Init` / `HAL_MMIO_GetBase` 逐区登记的。工具已入库
+   （`tools/host/riu-read-and.c`、`riu-read-one.c`），但**先复刻厂方映射再试**（§14）。
+2. **要读的那两个字节就在"读即挂"区间里**（白名单见 `flow §53.2`）。
+3. **脏树构建**：`ws.sh build` 现在把 `kernel git: <sha> [clean|DIRTY(n)]` 写进 `.meta` 并告警（§1.1）。
+4. **preflight 只认 Android** 的时代结束：`Debian 13.x + misc 全零` 也算 PASS（`RULES.md` §8）。
+
+### 15.3 还剩三条路（都需要新能力，不是新实验）
+
+1. **复刻厂方映射纪律**，在 Android 上读出 `0x1F201754` / `0x1F205C04` 的真实值
+   （最便宜，但要照着 `MDrv_MMIO_Init` 的 11 次区域登记来写）；
+2. **修好 LD_PRELOAD 注入通道**（linker/mount namespace 三连，见 `flow §48.4`），
+   然后用 `probe*.so` 调厂方 getter（`HAL_SC_ip_get_ipmux` 之类，可能读的是影子副本、不碰危险地址）；
+3. **拿厂方 `mhal_sc.c`**（用户提供的 4.9 树只有 m7322）。
+
+### 15.4 今晚交付的代码/工具
+
+| 路径 | 作用 |
+|---|---|
+| `tools/host/ko-writes-all.py` | 按宽度抽 MMIO 写（字节/半字/整字 + RMW 识别），1076 → 9008 条 |
+| `tools/host/riu-read-and.c` / `riu-read-one.c` | Android 侧寄存器读取（安全区优先 / 单地址带标记）|
+| `ws.sh` | `.meta` 记录内核 git 状态；脏树告警 |
+| `preflight.sh` | 增加 Debian 等价分支 |
+| `drivers/video/fbdev/mstar-gflip.c` | trigger / `mdelay(1)` / 提交位 bank / OSD mux / 透明色 / 对齐 / RMW |
