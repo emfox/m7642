@@ -582,15 +582,16 @@ code1 探针写 0x23080000–0x230F0000 八页（每页 64 B，同一份记录�
 | `ref/` | `m7642-dt/`（TWRP 设备树）、`emmcboot/`、`hal-dumps/`、`mboot-src/`、`vendor-wifi/` |
 | `scripts/` | 主机侧小工具：`tvrun.sh`、`precheck.sh`、`scan5555.sh`、`wait-dmesg.sh`、`build-probe.sh` |
 
-### 8.3 ⚠ DTS 有三份副本，已经不同步
+### 8.3 DTS 的唯一真相源，以及已经清掉的副本
 
-| 副本 | 状态 | 差异 |
+| 位置 | 状态 | 说明 |
 |---|---|---|
-| `~/coding/m7642-build/kernel/linux-main/arch/arm64/boot/dts/mstar/` | **权威（最新）** | 含 `ttyS0` 双控制台、`ramoops.*` 四个参数、reserved-memory **无** `no-map`、`framebuffer@2d100000` 已在 `/chosen` 下 |
-| `~/coding/m7642/arch/arm64/boot/dts/mstar/` | 快照，**落后** | bootargs 缺 `ttyS0`/`ramoops`；节点仍在根下 |
+| `~/coding/m7642-build/kernel/linux-git/arch/arm64/boot/dts/mstar/` | **唯一真相源** | `tools/host/ws.sh` 的 `SRC` 就是这棵树；有完整 git 历史（`e73038d73`/`a9eaa6aec` 等）；2026-12-06 起 `framebuffer@2d100000` + `recovery_fbaddr=0x2D100000` |
+| `~/coding/m7642-build/kernel/linux-main/arch/arm64/boot/dts/mstar/` | 旧树，**落后** | 104 行（权威那份 300+ 行）；不再用于构建 |
+| `~/coding/m7642/arch/arm64/boot/dts/mstar/` | **已于 2026-12-06 删除** | 原来是 2026-11-17 的 87 行快照，与内核树漂移 256 行，容易误读；仓库现在不再存放 DTS 副本 |
 | `~/coding/m7642/patches/0003-arm64-mstar-platform-and-dts.patch` | 上游化草稿，**最旧** | bootargs 只有 `console=tty0 earlycon ignore_loglevel maxcpus=1`；reserved-memory 仍带 `no-map` |
 
-**构建只用编译树那份。** 仓库副本与 patch 草稿的差异是有历史的
+**构建只用 `linux-git` 那份。** 其余副本与 patch 草稿的差异是有历史的
 （去掉 `no-map` 是因为 bring-up beacon 要经线性映射写），**不要拿它们当构建源**。
 
 ### 8.4 设备与远程操作

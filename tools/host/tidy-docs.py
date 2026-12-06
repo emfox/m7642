@@ -77,7 +77,6 @@ edit("Documentation/mstar/m7642/discipline.md", f_disc)
 def f_readme(s):
     old_struct = """```
 Documentation/mstar/m7642/     研究文档（按子系统一份，结论 + 证据 + 待办）
-arch/arm64/boot/dts/mstar/     板级 DTS
 drivers/                       计划中的移植代码（当前只有占位说明）
 patches/                       git format-patch 序列
 probes/                        内核探针模块源码 + 构建输入
@@ -88,7 +87,6 @@ fw/                            固件（.bin）分析脚本
 ```"""
     new_struct = """```
 Documentation/mstar/m7642/     研究文档（按子系统一份，结论 + 证据 + 待办）
-arch/arm64/boot/dts/mstar/     板级 DTS
 drivers/                       计划中的移植代码（当前只有占位说明）
 patches/                       git format-patch 序列
 probes/                        探针与注入器的源码（.c/.S），不带构建产物
@@ -100,7 +98,7 @@ fw/                            固件（.bin）分析脚本
 
 ### 这个仓库收什么、不收什么
 
-- **收**：结论与方法论、可复用源码、脚本、补丁、DTS，以及少量必需的参照数据。
+- **收**：结论与方法论、可复用源码、脚本、补丁，以及少量必需的参照数据。
 - **不收**：设备分区导出的 `.bin`/`.img`、构建产物（`.elf`/`.ko`/`.o`/`.out`）、
   一次性实验代码、作废的读数日志。
 - 不收的东西**没有删**，平移到仓库外的 `~/coding/m7642-attic/<原路径>`，
