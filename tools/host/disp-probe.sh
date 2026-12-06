@@ -1,60 +1,35 @@
 #!/bin/sh
-# disp-probe -- paint the whole framebuffer with unmistakable solid colours,
-# in a printed, timed sequence, so that ONE glance at the panel tells us
-# whether the GOP window is really feeding the panel from our buffer.
+# disp-probe.sh -- one display experiment per boot.
 #
-# Usage:
-#   disp-probe            # red, green, blue, white, black, 3 s each
-#   HOLD=5 disp-probe     # 5 s each
-#   disp-probe once red   # paint one colour and exit (leaves the screen as is)
+# The engine accepts a single frame per boot (docs: gop-enable-protocol.md 44),
+# so every probe needs a fresh boot and must draw its content before the one
+# commit.  This script does: power cycle, wait for ssh, run the given draw
+# command, set the window (address + 0x80000), pulse FWR, then stop.
 #
-# Reading the result (what to report back):
-#   "I saw red, then green, then blue"   -> the whole path works
-#   "nothing / still logo / still snow"  -> the panel is not reading our buffer
-#   "only black, or only white"          -> 32-bit format/alpha is off
-#
-# It only writes into /dev/fb0 (DRAM).  It never touches a display register.
-
+# usage: disp-probe.sh "<draw command>" <window-addr> [<lo> <hi>]
+#   e.g. disp-probe.sh "memfill4 0x25000000 0x3F4800 0xF800F800" 0x25080000
 set -e
-FB=${FB:-/dev/fb0}
-HOLD=${HOLD:-3}
-SZ=$(sed 's/,/*/' /sys/class/graphics/fb0/virtual_size | awk '{print $1*4}')
-BLK=/tmp/disp-probe.blk
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+DRAW=$1
+WIN=${2:-0x25080000}
+KEY=$HOME/coding/m7642-build/keys/id_m7642
+SSH="ssh -F /dev/null -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=8 root@192.168.10.61"
 
-mkblk() { # $1 = printf escape sequence for one 4-byte ARGB8888 pixel (LE: B G R A)
-	: > "$BLK"
-	i=0
-	while [ $i -lt 256 ]; do printf "$1"; i=$((i + 1)); done > "$BLK"
-}
+[ -n "$DRAW" ] || { echo "usage: $0 \"<draw command>\" <window-addr>" >&2; exit 2; }
 
-fill() {
-	mkblk "$1"
-	dd if="$BLK" of="$FB" bs=1024 count=$((SZ / 1024)) conv=notrunc 2>/dev/null
-}
-
-colour() {
-	case "$1" in
-	red)   fill '\000\000\377\377' ;;
-	green) fill '\000\377\000\377' ;;
-	blue)  fill '\377\000\000\377' ;;
-	white) fill '\377\377\377\377' ;;
-	black) fill '\000\000\000\000' ;;
-	*)     echo "unknown colour: $1" >&2; return 1 ;;
-	esac
-}
-
-if [ "$1" = "once" ]; then
-	colour "${2:-white}"
-	echo "painted ${2:-white}; left on screen"
-	exit 0
-fi
-
-echo "disp-probe: ${HOLD}s per colour, watch the panel now"
-for c in red green blue white black; do
-	echo "$(date +%H:%M:%S) -> $c"
-	colour "$c"
-	sleep "$HOLD"
+"$ROOT/tools/host/powercycle" >/dev/null 2>&1 || true
+i=0
+while [ $i -lt 30 ]; do
+	sleep 6
+	if $SSH true 2>/dev/null; then break; fi
+	i=$((i+1))
 done
-colour white
-echo "$(date +%H:%M:%S) -> left white"
-echo "order was: red green blue white black"
+sleep 20
+
+echo "== draw: $DRAW"
+$SSH "/root/tools/$DRAW" || $SSH "$DRAW"
+echo "== window $WIN"
+lo=$(printf "0x%04x" $(( $WIN & 0xffff )) )
+hi=$(printf "0x%04x" $(( ($WIN >> 16) & 0xffff )) )
+$SSH "/root/tools/riu16 0x1F241204 $lo; /root/tools/riu16 0x1F241208 $hi; /root/tools/riu16 0x1F2411FC 0x0200; /root/tools/riu16 0x1F2411FC 0x0000"
+echo "== done (one frame taken)"
