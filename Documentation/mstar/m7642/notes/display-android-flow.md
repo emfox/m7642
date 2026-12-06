@@ -1525,3 +1525,45 @@ mboot 最多解释"第一帧从哪来"。据此重排：
 * 代码：`mstar-gflip.c` 现可**在线 `insmod`**（`CONFIG_MODULES=y` 已进 ws.conf），
   含 16bpp/缩放/软件翻转，且不再挂机；
 * 板子：recovery 路、可自愈（p8 = 同镜像）、`/root/mstar-gflip.ko` 就位。
+
+---
+
+## 35. 精确界定"我们复刻了什么、没复刻什么" —— 以及唯一剩下的真值通道
+
+### 35.1 不能说"完全复刻"
+
+| 已复刻（有依据）| 依据来源 |
+|---|---|
+| gop2 窗口 = `CTRL0 0x91` / `0x24E00000` / 1920×1080 / pitch 1920 / ring 0x3F4800 | **mboot 交接后**的寄存器快照（§27.3）|
+| 翻转 = 写窗口地址 + `BAK_SEL`(FWR)，60 Hz | 厂方 `MHal_GFLIP_SetFlipToGop` 反汇编 + 实测地址位在交替 |
+| 缩放 `STRCH 960/1080` + 12-bit 比例 `0x800` | 厂方 `SetStretchWin/SetHScale` 源码 |
+| `CSC bit4 = 0` | 厂方 `_HAL_GOP_SetGwinInfo` 源码 |
+
+| **没复刻**（这才是关键）| 影响 |
+|---|---|
+| **从未读过 Android 运行中的寄存器** | "标准答案"其实是 **mboot 交接态**，不是 Android 运行态 —— 属推断，不是测量 |
+| 未跑过厂方 `INIT` ioctl（唯一置 `REG_GOP_INT` VS1 的路径）| 我们只写了 mask |
+| 未复刻厂方翻转的**真序列**（`Fire` 实例位、addr L/H/EX 次序、`WR_ACK`）| 我们是手工等价物 |
+
+⟹ 准确表述：**"配置与交接态一致、翻转同频；缺 Android 运行态真值"**。
+
+### 35.2 唯一剩下的真值通道（本次新发现）
+
+`libutopia.so` 里有一整套用户态寄存器框架：
+
+```
+*RegisterToUtopia        （ACE/AVD/CEC/DEMURA/… 各模块把自己的 RIU base 注册进去）
+_XXX_RIU_BASE
+MDrv_MMIO_GetBASE(MS_MODULE_EXTRIU)   ← 经 /dev/miomap 取 MAP_NONPM_BANK
+[BDMA]Get IOMAP Base faill!   /dev/miomap
+```
+
+⟹ **厂方用户态本来就能读 RIU**。要在 Android 里 dump 我们的 GOP/OSD/TG 寄存器，需要一个 Android arm64 小程序：
+
+1. `open("/dev/miomap")`，用它的 ioctl 取 `MAP_NONPM_BANK`（RIU 窗口）的映射；
+2. **`/dev/miomap` 的 ioctl ABI 未知** —— 先反汇编 `libmi3.so`（`MI_SYS_GetMmapLayout`/`MI_SYS_MappingMmapLayout`）
+   与 `libutopia.so` 的 `MDrv_MMIO_GetBASE` 把 ABI 解出来；
+3. 在 Android 运行中 dump `gop0/1/2 的 global+window+CSC`、`0x260018`、`0x2620x0`，
+   与我们的配置逐字段 diff —— 这一步能一次性回答"到底差哪一位"。
+
+（旁证：`/vendor/bin/sitadebug` 不是寄存器工具 —— 1 MB 带 setuid，符号全在 OpenSSL，属安全/升级类。）
