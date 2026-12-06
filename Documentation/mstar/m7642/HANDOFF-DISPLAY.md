@@ -1,5 +1,9 @@
 # 交接：显示适配（2026-12-05，给新会话）
 
+> ⚠️ **已被 [`HANDOVER.md`](HANDOVER.md) 取代（2026-12-06）**。本文保留作历史；
+> 其中"内核零驱动、TCON 全由 mboot 做完""颜色判据"等结论**部分已被推翻或细化**，
+> 以 `HANDOVER.md` 与 [`notes/display-write-path.md`](notes/display-write-path.md) §1–§90 为准。
+
 > 前置：先读 [`HANDOFF.md`](HANDOFF.md) §12（现状）与 [`RULES.md`](RULES.md) §13（上机/观测规矩）。
 
 ## 0. 一句话
