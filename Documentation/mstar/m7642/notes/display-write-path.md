@@ -2979,3 +2979,30 @@ mstar-gflip: GOP 2 window 0 at [mem 0x1f200000-0x1f27ffff] (banks 6/7/8)
   寄存器序列全部有据可查）；后续只要补上缺失的那一环就能用；
 * 本笔记 §1–§83 + `reference/m7642-hal/` 的厂方 HAL 源码；
 * 工具链：`gop-show`（十余种寄存器操作）、`vmlinux-to-elf` + `android-kernel.elf`（43,832 符号）。
+
+## 84. 26:3x —— `UtopiaIoctl` 在 Android 内核里也是空壳
+
+反汇编 `mstar_utopia2k_str_ioctl`（0xffffff800892c708）：**直接 `return -EINVAL`**（`mov x0, #-22`）。
+
+⟹ Android 内核里也没有通过 Utopia 提供 OSDC 能力 —— 那条路是 mboot 阶段用的（预编译服务），
+内核里显示内容走的是**另一条**：`/dev/gflip`（`_MDrv_GFLIPIO_IOCtl`）✓
+
+### 84.1 于是内核侧的显示投递路径就是我们已经读过的那个
+
+```
+用户态 ioctl → _MDrv_GFLIP_SetFlipInfo(队列) → vsync 中断 → MHal_GFLIP_SetFlipToGop(地址+FWR)
+```
+
+我们复刻了寄存器写入（同步方式），**但没有复刻"双缓冲 bank 切换"**：
+
+* `GOP_BAK_SEL`（0x7F）的 **bits 3:0 = GOP_BANK_SEL**，选择 **CPU 访问哪个 bank**；
+* 厂方的 flip 是"写非活动 bank → vsync 时切换 bank"，而我们是**直接写当前 bank**。
+
+**这是目前最具体的一个未验证点**：如果硬件对"正在被扫描的 bank"的写入会被忽略或撕裂，
+那我们的写入虽然能读回，却不会生效 —— 这恰好能解释"寄存器读回正确、画面不变"。
+
+### 84.2 下一步（具体、可做）
+
+1. 读 `GOP_BAK_SEL` 的 bits 3:0，看当前 CPU bank；
+2. 写"另一个 bank"的窗口寄存器（bank 号 ±1），再把 CPU bank 切过去 + FWR 提交；
+3. 观察画面是否随缓冲变化。
