@@ -80,3 +80,37 @@ checkpatch --strict（988117cc1..m7642-emac-clean 的净差异）→ 仅剩 1 �
 1. 把 282 个历史提交**压成 5 个逻辑补丁**（`git format-patch` 前先 squash）；
 2. 硬件实测 RX（需人在场）；
 3. 发 netdev + 抄 Daniel Palmer。
+
+---
+
+## 七、第 6 轮：**补丁系列已产出并验证**
+
+分支 `m7642-emac-series`（基于 `988117cc1`），两个补丁：
+
+```
+out/emac-patches/0000-cover-letter.patch                                         2.7 KB
+out/emac-patches/0001-dt-bindings-net-cdns-macb-document-mstar-m7642-emac.patch 1.6 KB
+out/emac-patches/0002-net-macb-add-support-for-the-MStar-MediaTek-M7642-EM.patch 56 KB
+```
+
+| 检查 | 结果 |
+|---|---|
+| `checkpatch --strict` 每个补丁 | **0 findings**（补丁 1 和 2 都是 0）|
+| 在基线 `988117cc1` 上 `git apply --check` | **两个都 OK** |
+| 独立编译（`CONFIG_MSTAR_EMAC=n` + `CONFIG_MACB=y`）| **rc=0，0 error / 0 warning** |
+| `nm -u` 查未定义符号里的厂方符号 | **0 个** ✓ |
+
+cover letter 里已写明：寄存器表/上电序列/CFG 值都在真实板子上验证过、
+驱动不再引用任何厂方符号；**RX/TX 尚未在本驱动下实测**（同一 MAC 目前由厂方模块占用，
+交班需要控制台），并说明本系列不含板级 DTS。
+
+### 7.1 还差最后一步
+
+1. **硬件实测**（需人在场）：交班脚本见 `emac-m7642-regmap.md` §七；
+2. 实测通过后把结果补进 cover letter，发 `netdev@vger.kernel.org`，抄 Daniel Palmer
+   （`daniel@0x0f.com`，linux-chenxing，维护 MStar macb 补丁）与 `davem@/kuba@`。
+
+### 7.2 工作区状态
+
+`disp1` 的配置已恢复到**与板上镜像一致**（`ARCH_MSTAR=y`、`MSTAR_EMAC=y`、`MACB` 不选），
+避免下次 `ws.sh build` 产出与板上不同的镜像。
