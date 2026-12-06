@@ -129,3 +129,37 @@ MHal_GFLIP_WriteGopReg(i, GFLIP_GOP_BANK_IDX_1, REG_GOP4G_GWIN_CTRL0(0),
 | `REG_CHIP_BASE` | `mstar_pm_base + 0x203C00` ⟹ **`0x1F203C00`**（chip-top / PADMUX，字访问 `addr<<2`）| 我们从未碰过这块 |
 | `PADMUX_REG_BASE` | `0x151E00`，每 pad 2 字节 | 与 chip-top 结合才能定位 pad 复用 |
 | GPIO 索引 | ≈ `pad + 0x2ADA`（m7322 上 4 例验证：95→0x2B39、172→0x2B86、173→0x2B87、181→0x2B8F）| ⚠ **与 `HANDOVER.md` §四.5 的 GPIO 表冲突**（那里 pad 143 → `0x2B86`，而按此式 `0x2B86` 是 pad 172）⟹ TCON I2C 那条"排除"要复核 |
+
+---
+
+## 7. 反面发现：GPL 包**不完整**，但它指向了一块我们从未看过的寄存器区
+
+`mdrv_gflip.c` 里在 `#ifdef SUPPORT_GOP_MIXER` 下有一段"恢复 GOP 混合器"：
+
+```c
+for (i = 0; i < GOP_MIXER_NUMBER; i++) {
+    MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, MIXER_SWRST(i),     ...);
+    MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, MIXER_VALID_NUM(i), ...);
+    MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, MIXER_SRC_SEL(i),   ...);   ← 混合器的源选择
+}
+MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, REG_GOP_BANK_SEL_EX, GOP_MIXER_WR_ACK, GOP_MIXER_WR_ACK);
+MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_2G,    BANK0, GOP_SC0_ZORDER_REG, GOP_SC0_ZORDER_TRIGGER, ...);
+```
+
+* `MIXER_SRC_SEL` / `MIXER_VALID_NUM` / `MIXER_SWRST` / `GOP_MIXER_WR_ACK` / `GOP_SC0_ZORDER_*`
+  的**宏定义不在这份 GPL 包里**（包只给了 13 个文件，头文件被裁过）⟹ 地址要从 `.ko` / 厂方内核反推。
+* 从 `.ko` 反推的第一批结果（`utpa2k.ko` `0x3874c0` 附近，`HAL_GOP_Write16Reg` 的寄存器索引）：
+
+```
+mixer 相关寄存器索引：0xB80 (RMW，值来自结构 +20)、0xB82 (+22)、0xB86 (+24，掩码 0x300)
+另一个入口：HAL_GOP_MIXER_SetGOPEnable2Mixer(0x38752c) —— "把某个 GOP 使能进混合器"
+调用链：MDrv_GOP_MIXER_SetMux → HAL_GOP_MIXER_SetMux(0x387548) → GOP_GWIN_UpdateReg(..., 5)
+```
+
+按 `GOP_REG(bank,reg) = 0x20200 + (bank<<8) + reg*2` 换算，索引 `0xB80` ⇒ **`0x1F219000` 一带**
+（`0x20200 + 0xB80*2 = 0x21900`）。这一页**我们从来没 dump 过**
+（历史上只看了 `0x1F240xxx/0x1F260xxx/0x1F2010xx`，且 `0x1F200000..0x1F210000` 被列为读即挂的禁区）。
+
+⟹ **新线索**：`MIXER_SRC_SEL` 可能才是"把 GOP 输出接进 SC/面板"的那一级 ——
+它与 §8.3 的 `ipmux`（SC 输口）是两级不同的东西，我们之前只找过后者。
+先单点读 `0x1F219xxx` 与本机 `GOP_MIXER_NUMBER`，再决定要不要写。
