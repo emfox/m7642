@@ -1270,3 +1270,68 @@ Android 之所以是活的，因为它的**用户态每一帧都在驱动这条�
 走 p8 正常路径、跑安全镜像（驱动关闭）、console 在 `0x24E00000`（16bpp）、
 `p8` 里是我们的安全镜像（要回厂方 Android 只需刷回 `ANDROID!` 镜像或跑一次 U 盘救援流程之外的
 `flash-bootslot` 替代路径；`recoverycmd` 仍指向 p26 的镜像文件，随时可回到 recovery 路）。
+
+---
+
+## 31. 完整反汇编清点：显示到底需要哪些模块，以及"移植 MI_SYS 是否有效"的判定
+
+方法：对每个显示相关 RIU 块，扫全段 `add xN, xM, #imm12, lsl #12`（§5.1），把每处引用按**紧随的访存指令**
+（`ldrh` vs `strh`）分类为读/写，再归属到函数（`syms.txt` 二分查表）。
+
+### 31.1 审计结果：显示块的**全部**写者
+
+| 块 | 写者（全部） |
+|---|---|
+| `0x240000` GOP 实例基 | `_HAL_GOP_UpdateReg`(7)、`_HAL_GOP_Init`(4)、`MHal_GFLIP_IsGOPACK`、`MHal_GFLIP_SetMultiFire`、`MHal_GFLIP_IsVSyncInt`、`MHal_GFLIP_GetIntGopIdx` |
+| `0x260000` OSD/mux bank | `MHal_GOP_SetOSDBEnable`(5)、`MDrv_GFLIP_Suspend`(2)、`MDrv_GFLIP_Resume`(3) |
+| `0x262000` TCON/TG | 无写者（引用全是 `ldrh` 读：`_HAL_GOP_GettXCTiming`、`MHal_GOP_SetPipeDelay`）|
+| `0x266000` / `0x267000` / `0x2C4000` | 仅 `MDrv_GFLIP_Suspend` / `MDrv_GFLIP_Resume` 的整块存档回放 |
+| `0x20E000` AFBC / `0x230F00` SC_BWP / `0x2F00` SC_REG / `0x30200` SC_IP | **零引用**（`SC_R2BYTE`/`SC_W2BYTE` 亦零调用者，见 §23.1）|
+
+（注：`0x241000`/`0x242000` 的"写者"里出现 SDIO/USB 函数是扫描噪声 ——
+它们用同一个 `imm12` 但基址不同，不是 GOP；真正碰 GOP 实例块的只有上表第一行。）
+
+### 31.2 `MI_SYS` 到底是什么（内核侧 83 个符号）
+
+`MDrv_SYS_*` 全部是**杂项系统层**：电源域（`PD_VD/PD_VE/PD_SVD/PD_ADC_*`）、UART（`ChangeUart/GetRawUART`）、
+MMAP（`GetMMAP/MMAP_Dump`）、面板信息（`GetPanelInfo/GetPanelRes/GetPanelHStart`）、
+MIU 信息（`GetMIU0Length/GetMIU1Base/GetMIU1BusBase`）、GPIO IR、Aeon/AES 等。
+
+**在 §31.1 的写者表里，`MDrv_SYS_*` 一个都没有出现。**
+它的用户态部分（`libmi3.so` 的 `MI_SYS_GetMmapLayout`）只是**地址簿**（哪个 buffer 在哪），
+不驱动任何显示硬件。
+
+⟹ **判定：移植 `MI_SYS` 不会让面板活起来。**它既不是显示通路的一环，也不写任何显示寄存器。
+
+（顺带否掉一个猜测：`MDrv_SYS_GetGFXGOPPipelineDelay` / `GetGFXGOPIndex` 只是 sysfs/proc 的
+"取变量到用户缓冲"处理器 —— 有 `access_ok`/`copy_to_user` 那套检查，**不是 `HS_PIPE` 的来源**
+（§28.3 那条错误公式至今没有替代公式，唯一正确处理是"不要写它"）。）
+
+### 31.3 那么"到底需要哪些模块"
+
+按"是否真的能影响像素"分三类：
+
+| 类别 | 模块 | 对像素的作用 |
+|---|---|---|
+| **会写窗口/OSD** | GOP HAL（`_HAL_GOP_*`、`MHal_GOP_SetOSDBEnable`）、GFLIP（`SetFlipToGop`/`UpdateReg`）| **是**（已能手工复刻）|
+| 只做簿记/门控 | `Mstar-fb`（recovery 专用）、MI_SYS、MIU、PNL（多数是空桩）、PWM（背光）| 否 |
+| 从不初始化 | TCON/TG、VBO、AFBC、SC/BWP/VOP2 | 无写者（mboot 才动）|
+
+⟹ **需要移植的只有"会写窗口"那一类**，也就是我们已有的 `mstar-gflip.c` 那 400 行。
+但即便移植它，也只能得到"每写一次地址出一帧"（§22.2 实测，且只有下半屏响应）。
+
+### 31.4 所以要"活"，还差一个**每帧的调用者**，而不是另一个模块
+
+Android 里那个调用者就是用户态（每帧 `SetFlipInfo` → `SetFlipToGop`）。
+我们可以在**内核里**自己做这件事：一个 per-vsync/定时器的 flip 循环，每帧写一次窗口地址。
+这与厂方 `_MDrv_GFLIP_FlipBufWithTimer` 的 hrtimer 结构完全同构（§notes-drvcore），
+只是我们的队列里永远有"当前帧"。
+
+### 31.5 下一步（最小、可验证、不刷机）
+
+1. 在 `mstar-gflip.c` 里：**删掉 `set_pipe_delay` 的 `HS_PIPE` 写入**（§28.3 的元凶）；
+2. 加一个 **per-frame flip**：定时器/hrtimer 每帧写一次 `DRAM_RBLK_STR_L/H`（内容不变也写），
+   并把 `BAK_SEL` 的 FWR 脉冲放在写地址之后；
+3. **先在 recovery 路验证**：`mstar-gflip.enable=1` 通过 cmdline 传入、用 `boot-file.sh` 启动
+   （不刷 p8、不碰启动槽），若 console 出现（哪怕是半屏）再考虑刷 p8；
+4. 若半屏，说明还差"另一半"的通路 —— 那时再回 §22.3 的三个实例/两个窗口做定点实验。
