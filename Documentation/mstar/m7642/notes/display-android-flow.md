@@ -528,3 +528,30 @@ MIUx_ARB_REG(GOP_SC_MIU_ARBITOR) |= GOP_MIU_CLIENT;               // MIU 仲裁
    `GOP_MIU_CLIENT` 宏），然后再提交窗口。这是厂方自己"从休眠回来"时的完整序列，最值得照抄。
 3. `SC_REG(0)=0xFF00` 的含义要先在源码里查清（`GOP_SC_GOPEN` 与 `GOP_SC_BANKSEL` 共用 0x0，
    0xFF00 很可能是"各 GOP 打开 + bank 选择"的位图）。
+
+---
+
+## 17. 2026-12-06 12:2x 收尾：`SC_BWP` 测试无效果，试验暂停
+
+* 新工具 `tools/host/riu16.c`（已编译部署到板子 `/root/tools/riu16`）：
+  RIU 窗内 `0x1F000000-0x1F800000` 的 16 位读/写，支持 `--orb/--andb` 读改写。
+  自检通过（`0x1F240600` 读回 `0x0051`）。这补上了 `gop-show --poke` 只到 `0x1F24FFFF` 的缺口。
+* 现场读数（16 位）：`SC_BWP(1) 0x1F661E04 = 0x0020`、`SC_REG(0) 0x1F205E00 = 0x00FF`、
+  `SC_REG(0x28 OCMIXER_ALPHA) = 0x0000`、`SC_REG(0x37 OCBANKSEL) = 0x0000`。
+  （注：`mmio-dump` 打印的是 32 位字，`SC_REG(0)` 是 `0x000000FF` 而非 `0xFF00` —— 此前读错过一次，已按 16 位更正。）
+* 把 `SC_BWP(1)` 从 `0x20` 改成 `0xE0`（补开 GOP1/GOP2 使能）→ **用户报告：没变化**。
+
+**试验在此暂停（家人要用电视，板子已恢复 Android 状态）。**
+
+### 17.1 下次继续时的起点（按顺序，不用重新调研）
+
+1. 按 §16.2 的 `MDrv_GFLIP_Resume` 顺序**逐项**重放，一次只改一项，用 `riu16` 写入：
+   `CKG_REG(GOP_GOPCLK/GOP2CLK/GOP3CLK/SRAMCLK)` → `GOP_SC_GOPBLENDING_L/H/EX` →
+   `GOP_SC_IP2SC`/`GOP_SC1_GOPEN` → `GOP_SC_OCMIXER_ALPHA`/`GOP_SC_OCBANKSEL` →
+   `MIU_ARB_REG(GOP_SC_MIU_ARBITOR) |= GOP_MIU_CLIENT` → 再提交窗口。
+   （每项的值都从厂方源码的 save 结构里取"当时读到的值"，即先读后写同值，看哪一项让画面**不再只出一帧**。）
+2. 若仍不行，回到 §15.3 的第 1 号候选：显示控制器/VOP 的连续刷新使能 —— 这次要从
+   `libfbdev.so` 的 `fbdev_init` 反汇编里找它到底发了哪个 ioctl（`FBIOPAN_DISPLAY`? `FBIOPUT_VSCREENINFO`?），
+   再看内核 `Mstar-fb` 的 `mstar_fb_blank/pan_display` 对同一请求做了什么。
+3. 已知可复现的最短路径（§15.4）：窗口 → `0x2D100000`、`0x51`、1920×1080、ring `0x7E9000`、
+   `BAK_SEL=0x7200`、OSD `0xD800` ⇒ 面板显示"我们缓冲的一帧"。
