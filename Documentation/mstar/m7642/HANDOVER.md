@@ -156,6 +156,7 @@ MIU：总线地址 = 物理 + 0x40000000（`ARM_MIU0_BUS_BASE`），但 GOP 窗�
 |---|---|
 | `Documentation/mstar/m7642/notes/display-write-path.md` | **主笔记 §1–§90（3224 行）**，每一步实验与依据 |
 | `Documentation/mstar/m7642/notes/display-vendor-seq.md` | **2026-12-06 反汇编取证**：厂方 probe/pan_display/GFLIP 的完整序列、mux 映射更正、现场快照 |
+| **`Documentation/mstar/m7642/notes/SESSION-HANDOVER.md`** | **新会话请先读这一份**：现状、已确立的事实、不要再试的、真正的缺口、常用命令、踩过的坑、资产清单 |
 | `Documentation/mstar/m7642/notes/display-android-report.md` | **结题报告（2026-12-06）**：通路拓扑、已达成项、排除清单、剩余缺口、要继续需要什么 |
 | `Documentation/mstar/m7642/notes/display-android-flow.md` | **18 轮自主推进的逐条实测记录 §1–§69**（含三次自我误判的更正、厂方模块结构、SC 写解锁、GPIO 表、MMIO 资源表）|
 | `Documentation/mstar/m7642/notes/01..09-*.md` | eMMC/网络/USB/启动/recovery 等分册 |
