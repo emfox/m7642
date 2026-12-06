@@ -726,3 +726,65 @@ riu16 0x1f2405fc 0x7200     # 提交
 追一下 `libmmdisp` 的 `MmDispWrapperFlip(format)` 往这个字段填的是什么
 （AOSP 的 `native_handle` 里可能有 buffer 句柄/ION fd，而不是裸物理地址）。
 若它填的是 **ION 句柄或 IOMMU/MMU 的 IOVA**，那"写物理地址"永远不可能对 —— 这就能一次性解释全部现象。
+
+---
+
+## 21. 2026-12-06 15:2x 反汇编续：内核里**没有第二条显示通路**，bank 选择位也不是答案
+
+### 21.1 先确认：内核里显示相关的块只有 GOP 这一套
+
+用 §5.1 的「全段扫 `add x, x, #imm12, lsl#12`」把 0x200–0x2ff 之间所有被引用的 RIU 块逐个反查所属函数，
+确认那些"引用量很大"的块**都与显示无关**：
+
+| 块 | 引用数 | 实际归属（符号为证） |
+|---|---|---|
+| `0x222000` | 1805 | **NAND 控制器**（`NC_PageCopy2P`、`NC_ReadSectors_MTD`、`NC_Hynix_*GetRegDefaultValue` …）|
+| `0x247000` | 267 | **eMMC/NAND pad 切换**（`eMMC_pads_switch`、`nand_pll_clock_setting` …）|
+| `0x27e000` | 118 | **PWM**（`HAL_PWM_Period/DutyCycle/Div/IMPULSE_EN` …）⟹ 背光 |
+| `0x225000` | 91 | **ALSA**（`_mhal_alsa_pcm_*`）|
+
+⟹ **厂方内核里唯一的显示输出通路就是 GOP + OSD 使能 + TG**，不存在"第二条扫描通路"。
+背光是内核 PWM 在管（`pwm-bl`），与画面内容无关。
+
+### 21.2 双缓冲"bank 选择"不是答案（实测）
+
+`GOP_BAK_SEL`（`0x1F2405FC`）低 4 位 = `GOP_BANK_SEL`。此前只验证过"改它不影响 CPU 读到的寄存器"（§85），
+没验证过"它是否决定**显示侧**读哪个 bank"。本轮补上：
+
+缓冲 = 均匀红 `0xFFFF0000`、窗口指向它（32bpp / 1:1）、把 `BAK_SEL` 依次写成 `0x0000/0x0001/0x0002/0x0003` 各 5 秒
+⟹ **用户报告：四步完全没变化**。
+
+⟹ bank 选择位不改变显示侧取数。
+
+### 21.3 反汇编 ARM32 用户态库的方法（可复用，记进纪律）
+
+```bash
+OD=~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-objdump
+# 这个 binutils 支持 elf32-littlearm：objdump -i | grep arm
+$OD -i | grep -i arm                     # elf32-littlearm / arm ✓
+R=~/coding/m7642-build/toolchain/gcc13/bin/aarch64-buildroot-linux-gnu-readelf
+$R --dyn-syms -W lib.so                  # 拿 st_value
+# ★ 坑一：Thumb 函数的 st_value 是奇数，真入口 = st_value - 1；从 st_value 开始解会得到垃圾
+# ★ 坑二：--start-address 用的是 vaddr；这些 .so 里 vaddr == 文件偏移（段表 Addr == Off）
+$OD -d --start-address=$((st_value-1)) --stop-address=… lib.so
+```
+
+已用它确认 `libmmdisp.so` 的 `MmDispWrapperFlip/Open/Wait` 都是围绕 **HIDL 调用**
+（`mstar.hardware.mmdisp@1.0`）展开的转发层 —— 地址不是由它直接写进内核，而是经那个 vendor daemon。
+（PLT 桩未命名，调用点在反汇编里显示成 `__aeabi_llsl@@Base+0x3c` 之类；要精确命名需按 `.rel.plt`
+把 GOT 槽映射回导入符号，留待下次。）
+
+### 21.4 现在的处境（诚实记录）
+
+* 内核侧：只有 GOP 一条路，参数已按厂方 HAL 逐条对齐；
+* 用户态侧：地址经 HIDL 进内核，我们没有证据表明它是 IOVA（`libfbdev` 用的是
+  `MI_SYS_GetMmapLayout` + `MI_OS_Pa2CachedVa`，即**物理地址**语义）；
+* 实测：改内容不显示、改地址会换画面、改 bank 选择/提交位不换画面。
+
+⟹ 下一步应当**直接观测"显示侧到底在读哪"**，而不是继续改配置。
+可行的两个手段：
+1. `GOP_4G_RDMA_HT`（bank0 reg 0x0E，`0x240438`）：`SetStretchWin` 会写它 `(width+3)/2 & 0x7ff`，
+   但源码里它叫 "RDMA head/tail" —— 若它随扫描变化，就能反推当前读指针；
+   需要在**扫描期间高频采样**（超过一次 mmio 读的开销，需写个小工具在板上循环读）。
+2. 让面板显示**已知的分割图**（左右两半不同色），再对照窗口的 HEND/pitch —— 位置对得上说明取数正确、
+   只是内容来源不对；对不上则说明几何解释错了。
