@@ -448,3 +448,53 @@ ipmux (0x1F205C04[7:4])  依次写 1..8，每个保持 1.5 s，最后恢复 0
 用 `ko-writes-all.py` 扫 `mik.ko`（6.7 MB）：**字节 0 / 半字 0 / 整字 0**。
 ⟹ 它只是 `MI_DISP_*` → `MApi_*` 的转发器，**显示寄存器写全部在 `utpa2k.ko` 里**。
 以后要追"谁把某个显示寄存器写成这个值"，只需要看 `utpa2k.ko`（或者厂方内核 ELF）。
+
+---
+
+## 16. ★ 23:2x 拿到 Android 运行态真值（注入通道成功）
+
+### 16.1 怎么做到的（附带两个否证）
+
+| 尝试 | 结果 |
+|---|---|
+| 自己 `mmap("/dev/miomap")`（`MAP_FIXED` 或 offset=PA）| **三次三次整机重启** ⟹ 驱动是单一所有者，外来映射会把它弄挂 |
+| 蹭厂方进程已有的映射：`/proc/<pid>/mem` + `PTRACE_PEEKDATA`（64 位与 32 位 tracer 都试）| **全部 EIO** ⟹ 那些映射是 `VM_IO / VM_PFNMAP`，内核不允许跨进程读 |
+| **进程内注入**（`LD_PRELOAD` + freestanding `.so`）| ✅ **成功** |
+
+新探针 `probe20.c`（`~/coding/m7642-build/tmp/andprobe/probe20.so`）：
+`dlopen("/data/local/tmp/libutopia.so")` → `MDrv_MMIO_Init()` → 在 `/proc/self/maps` 里按
+`offset=0x1f200000` 找到厂方的映射 → 读。安全区先读、可疑地址后读，全部用裸 `write` 输出（无缓冲）。
+
+一条命令：`tools/host/and-inject.sh <probe.so>`（自动补 `libutopia.so`、push 与运行在**同一次 adb 调用**里完成）。
+
+### 16.2 读数（Android 9，`boot_completed=1`）
+
+```
+0x1F260018 = 0xF800     OSD：mux0/1/2 三路全开（与 10:51 快照一致）
+0x1F2405F8 = 0x0081     GOP_MUX：0b1000_0001 ⟹ mux0→gop1、mux1→gop0、mux2→gop2
+0x1F264040 = 0x2C01     SC 主窗口：bit0 使能 + 0x2C00
+0x1F201754 = 0x000C     ★ 主窗口输入 mux[5:2] = 3
+0x1F205C04 = 0x0630     ★ 窗口号[7:4] = 3，另 bits 9,10 置位
+```
+
+### 16.3 这直接解释了为什么之前的试写全无效
+
+| 我们试过 | Android 实际 |
+|---|---|
+| `0x1F201754[5:2]` = **0 / 2 / 7** | **3** |
+| `0x1F205C04[7:4]` = **1..8**（把整个值当 ipmux 写）| 窗口号 = **3**，低位还有 `0x600` |
+
+⟹ 我们**从来没有同时**把这两个字节配成 (3,3)。而且 `0x1F205C04` 的正确写法是
+**只改 bits[7:4]，保留低位与 bits 9,10**，我们之前是整字覆盖。
+
+### 16.4 另一条重要观测：`GOP_MUX` 是**运行期可变的**
+
+这一发读到 `0x81`，而 12-06 10:51 的快照是 `0x42`：
+
+| 快照 | GOP_MUX | mux0 | mux1 | mux2 |
+|---|---|---|---|---|
+| 10:51 | `0x42` | gop2 | gop0 | gop1 |
+| 现在 | `0x81` | **gop1** | gop0 | **gop2** |
+
+⟹ 驱动按 `GOP_MUX` **读出来**再决定置哪一位 OSD 使能（`mstar_gflip_osd_mux_enable()`）是对的，
+硬编码某一位就会在另一次启动里指错。这条也说明"gop2 服务 mux0"只是 10:51 那次的事实，不是常数。
