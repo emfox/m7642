@@ -2943,3 +2943,39 @@ mask 0x0200 val 0
    直接注册一个平台设备（地址写死 `0x1F200000` 在驱动的 `resource` 里），
    这样无需改 DT 就能 probe ✓（对 bring-up 完全够用，后续再改成 DT 形式）；
 3. 绑定后再验证"控制台是否上屏"。
+
+## 83. 26:1x —— mainline 驱动**已能 probe 并接管 framebuffer**，但画面仍不变
+
+### 83.1 现在的状态（实测 dmesg）
+
+```
+mstar-gflip: framebuffer 1920x1080 stride 7680 at 0x0000000024e00000, format a8r8g8b8
+mstar-gflip: GOP 2 window 0 at [mem 0x1f200000-0x1f27ffff] (banks 6/7/8)
+```
+
+⟹ 驱动：**绑定成功、拿到 framebuffer、按厂方序列把 GOP 指向了它** ✓
+（用 `platform_device_register_simple()` 绕开了"DT 来自 bootloader"的问题）
+
+### 83.2 但屏幕没变
+
+⟹ 与我们之前从用户态做同样写入的结果一致 ⟹ **说明缺的不是"谁去写这些寄存器"**。
+
+### 83.3 现在的完整认知
+
+| 层面 | 状态 |
+|---|---|
+| 寄存器地图 | ✅ 与厂方源码/机器码逐项核对 |
+| 厂方 probe/pan_display/commit 序列 | ✅ 已复刻进 mainline 驱动 |
+| 驱动能跑、能接管 framebuffer | ✅ 实测 |
+| **画面显示我们的内容** | ❌ 仍不成立 |
+
+⟹ **结论**：这条链路上还有一处我们尚未识别的条件，它既不在 GOP 寄存器配置里，
+也不在"谁写"上；最可能仍在 **OSDC/TCON 的内容选择**（Utopia 内部），
+而厂方内核里那部分是通过 `UtopiaIoctl(0x111)` 交给封闭服务的。
+
+### 83.4 交付物
+
+* `drivers/video/fbdev/mstar-gflip.c`：**mainline GOP 显示驱动**（可 probe、可接管 fb、
+  寄存器序列全部有据可查）；后续只要补上缺失的那一环就能用；
+* 本笔记 §1–§83 + `reference/m7642-hal/` 的厂方 HAL 源码；
+* 工具链：`gop-show`（十余种寄存器操作）、`vmlinux-to-elf` + `android-kernel.elf`（43,832 符号）。
