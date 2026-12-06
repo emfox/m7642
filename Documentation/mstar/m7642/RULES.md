@@ -14,10 +14,14 @@
 
 ## 1 跑镜像（唯一路径）
 
-- **`tools/host/build-image.sh <out-tree> <tag>` 编，`tools/host/boot-file.sh <tag>` 上机**：
-  它把镜像放到 userdata 的 `/boot/our.img`（mboot 视角 `/local/root/boot/our.img`，Android 视角
-  `/data/local/root/boot/our.img`）→ 打 BCB → 切插座 → 等 Debian 起来，**约 2–3 min**。
-  两个脚本 Debian / Android 两种状态都能跑（`--state` 自己判断）。
+- **镜像用 `tools/host/ws.sh build/image <ws>` 产出**（§4，唯一构建路径；2026-12-04 起不再手工拼），
+  **上机用 `tools/host/boot-file.sh <img>`**：它把镜像放到 userdata 的 `/boot/our.img`（mboot 视角
+  `/local/root/boot/our.img`，Android 视角 `/data/local/root/boot/our.img`）→ 打 BCB → 切插座 →
+  等 Debian 起来，**约 2–3 min**。两个脚本 Debian / Android 两种状态都能跑（`--state` 自己判断）。
+  电源只有 `tools/host/powercycle`（智能插座 + IR）这一条路。
+- **另一条启动路（boot 槽）**：`tools/host/mk-bootslot.py <ws>` + `tools/host/flash-bootslot.sh <img>`
+  把镜像写进 **p8**（= Android 平时那条 `bootcmd`），**不碰 env**；要测"Android 那条路"才用它，
+  有风险，先 `preflight.sh`。测完要回到 recovery 路。
 - **recovery 槽永远是原厂的**，不再往里写镜像。启动靠 mboot 自己的 `ext4load`
   （mboot 是 U-Boot 同族，`setenv`/`saveenv`/`itest`/`bootm` 都有）：
   `recoverycmd = mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x45000000`
@@ -349,8 +353,11 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 |---|---|
 | [`WORKFLOW.md`](WORKFLOW.md) | **工作区与工作流规范**：四个区域、`ws.sh` 命令、硬约束 |
 | [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方构成、G0–G6 闸门、16 条禁止事项 |
-| [`baseline.md`](baseline.md) | 当前唯一基线 `exact1` 的登记 |
+| [`baseline.md`](baseline.md) | 当前唯一基线 `base003` 的登记（**`CONFIG_MODULES` 关着**，display 实验不能用它直接派生）|
 | [`TODO.md`](TODO.md) | 当前任务与下一步 |
+| [`HANDOVER.md`](HANDOVER.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
+| [`notes/SESSION-HANDOVER.md`](notes/SESSION-HANDOVER.md) | **显示线交接**：现状 / 已确立 / 不要重试 / 缺口 |
+| [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) | **显示线归档后还剩什么可能**：硬矛盾清单 + 未试项 + 最小实验序 |
 | `TODO-history.md` / `baseline-history.md` | 已被取代的历史记录，仅作考古 |
 
 **旧的"基线存档"一节已并入 `BASELINE-STANDARD.md`**；本文件只保留与"动手前必读"有关的部分。

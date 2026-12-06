@@ -8,7 +8,7 @@
 > ⚠️ `linux-git` 的历史在 2026-12-05 16:1x **被拆分过**（每个提交只动一个子系统），
 > 所以本文里早些时候写下的 commit 哈希已不是原值；原历史保留在 tag `presplit-2026-12-05` ✓
 
-## 0. 一句话状态（2026-12-06 06:1x）
+## 0. 一句话状态（2026-12-06 22:0x）
 
 **eMMC 高速化完成** ✓（见 [`notes/emmc-speed.md`](notes/emmc-speed.md) §33、补丁包
 [`patches/emmc-speed/`](../../../patches/emmc-speed/)）：写 16 MiB `conv=fsync` 从
@@ -16,13 +16,18 @@
 完整性与断电持久性都验证过；总线上确实跑在 **52 MHz / 8-bit / mmc high-speed**
 （`/sys/kernel/debug/mmc0/ios`）。四条改动全部通用、无私有开关。
 
-**下一步只剩显示** ✓ —— **交接入口：[`HANDOVER.md`](HANDOVER.md)**（2026-12-06 27:3x 重写，
-含板子访问/两条启动路/U 盘救援/显示已确认事实与已排除假设/资产路径/下一步）。
-旧版显示交接：[`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)（2026-12-05，部分结论已被推翻，见其顶部提示）。
+**显示线已经归档（用户决定），但归档结论有两处前提在当晚被推翻** ⟹ **读显示相关的内容请按这个顺序**：
 
-**显示最新进展（2026-12-06）**：已定位 **可见图层 = mux2（`0x1F260018` bits 15/14/13）、
-可见实例 = GOP0**；窗口寄存器是**影子/双缓冲**（配置后内容只出现一帧即回滚）；
-格式必须 ARGB8888 + CSC=0（否则绿底）。仍未让面板稳定显示我们的缓冲。
+| 顺序 | 文件 | 作用 |
+|---|---|---|
+| 1 | [`notes/SESSION-HANDOVER.md`](notes/SESSION-HANDOVER.md) | 显示线交接：现状 / 已确立 / 不要重试 / 缺口 |
+| 2 | [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) | **归档之后还剩什么可能**：四条硬矛盾 + 五条未试项 + 最小实验序 |
+| 3 | [`notes/display-android-report.md`](notes/display-android-report.md) | 结题报告（结论仍成立，但其中"RPC 抽不出写序列""`0x1F205xxx` 地址不存在"两条已被更正）|
+| 4 | [`HANDOVER.md`](HANDOVER.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
+
+板子当前状态（按交接文档，**本会话未核验**）：**Android 运行中**（`boot_completed=1`），
+`p8` 是厂方镜像，BCB 干净。旧版显示交接 [`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)
+（2026-12-05）部分结论已被推翻，只作考古。
 
 ## 0.1 上一版状态（2026-12-05 15:4x，留档）
 
@@ -43,22 +48,10 @@
 
 ## 2. 现在卡在哪
 
-**显示**（macb 冻结、emac 可用）✓ —— 交接见 [`HANDOFF-DISPLAY.md`](HANDOFF-DISPLAY.md)，
-本轮实测见 [`notes/07-display-gop.md`](notes/07-display-gop.md) §8 与 `HANDOFF-DISPLAY.md` §9。
-
-2026-12-05 17:0x 的确切状态：
-
-* 内核侧**不是瓶颈**：simplefb probe、fb0、fbcon 全 OK，文字确实写进了 `0x2d100000` ✓
-* **但整块 `0x2d100000` 填白，屏幕一点没变** ⟹ 那块**不是**面板在扫的显存 ✗
-* 屏幕上那张"半 logo / 半雪花"是**旧帧**（跨冷启动不变），不是本次启动画的 ✗
-* mboot 的 env 里写着候选：`MI_BOOTLOGO_BUF_ADR=0x24E00000`、`MI_GOP_GWIN_RB_ADR=0x2D100000` ✓
-* 我们**只走 `recoverycmd`**、从不走 `bootcmd` ⟹ mboot 正常启动路径的显示初始化从没执行过 ✓
-* 指到 `0x24E00000` 也**没用**（已 revert）✗
-* **boot 槽路已经打通** ✓：`mk-bootslot.py` + `dd /dev/mmcblk0p8`，我们的内核经 `bootcmd` 起、
-  Debian 在线 ✓；**用户确认 boot 路屏幕是"完整 logo"、recovery 路是"半 logo+雪花"**
-  ⟹ **mboot 在 boot 路会重画面板** ✓
-* 但 `0x2d100000`（面板亮着时填白）和 `0x24e00000`（fbcon 指过去）**都不上屏** ✗，
-  GOP 窗口里也依旧没有任何地址字段 ⟹ **下一步：反 `mboot.bin` 找它真正的扫描地址**（静态，不占板子）
+**显示 —— 已归档（12-06 晚），但归档依据的两处前提当晚被推翻。**
+现状与"还剩什么可能"见 [`notes/SESSION-HANDOVER.md`](notes/SESSION-HANDOVER.md) 与
+[`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md)。**本节以下是 12-05 的过程记录，只作考古**
+（它描述的"下一步：反 mboot.bin 找扫描地址"已被后续 18 轮取代）：
 
 **macb 的 RX（冻结，不再投入）** ✓（详见 `notes/06-ethernet.md` 与 `notes/vendor-emac-regtrace.md`）：
 
@@ -108,7 +101,7 @@
 | **L7** | **`adb` 极不稳**：连续两次命令之间经常掉设备（"no devices/emulators found"）| ⚠️ **每次都要绕** | push/cat 前先 `adb kill-server && start-server && connect && sleep 2`，并在**同一条命令里**紧接着做操作 ✓（2026-12-05 实测：不加这一套，push 十次九败）|
 | **L8** | **`/init` 里"先探测后挂根"会自毁**：`sw_reset()` 在 `/data` 挂载前就被调用，异步生效后把健康的 Debian 收掉（约 2 min）| ✅ **已修（base003）** | 挂根 + `switch_root` 提到一切探测之前 ⟹ `sw_reset` 计数恒 0 ✓；改回去会复发 |
 | **L9** | **Debian 标准件不许手抄进仓**：`.depend.start`、`rc/rcS`、`.ko` 之类会被当成"我们的修复"存档，然后随发行版漂移 | ✅ 规矩已立 | 标准件走 **apt**（`sysvinit-core`/`sysv-rc`/`initscripts`）；仓里只留 `m7642-net` + `init.m7642` ✓ |
-| **L5** | 文档归并（`notes/` 49 → 9 个主题文件）进行中 | 🔄 子代理在跑 | 完成后按映射表删原件 ✓，并处理 L1 ✓ |
+| **L5** | 文档归并（`notes/` → 9 个主题文件）| ✅ **已停在这里** | 9 个 `0X-*.md` 已生成；**原件不删**（它们仍是"某天到底测出了什么"的唯一出处，见 L1）。当时的子代理会话已不存在，状态行不再更新 |
 | **L6 ✅ 已闭** | `init.c` 的挂载修复（devtmpfs 只挂一次 / devpts / `/run` tmpfs 0755 / `/tmp` 1777 / `ensure_pseudo_fs()`）**已并入 base003** ✓ | ✅ | 无（`base003/initramfs/init.c` 就是它，`probes/initramfs-init.c` 是同源）|
 
 ## 5. 常用命令

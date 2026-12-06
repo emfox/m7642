@@ -18,6 +18,11 @@ OSD 使能位是 `bit(15−opMux)`，mux→实例绑定在 `GOP_MUX(0x1F2405F8)`
 `fb0` = 设备树 simple-framebuffer 且 fbcon 正在画）——**先确认屏幕上到底是什么**，见 §十-0 与
 `notes/display-vendor-seq.md`。
 
+> **2026-12-06 22:0x 补**：上面"先确认屏幕上到底是什么"**已经有答案**（`display-android-flow.md` §30：
+> 零干预时 console 已改写 `0x24E00000`，面板仍是原 logo ⟹ GOP 取数没到屏）。别再回到这一步。
+> 归档结论的两处前提当晚被推翻（"RPC 抽不出写序列"、"`0x1F205xxx` 地址不存在"），
+> **继续之前先读 [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md)**。
+
 ---
 
 ## 二、板子与访问
@@ -65,7 +70,7 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin    # 必须 7e8ef7a725e163672af7fb82
 | USB（xHCI/PHY）| ✅ 工作 | `notes/03-usb-phy.md` |
 | 串口控制台 | ✅ `ttyS0` | `notes/04-boot-mboot.md` |
 | 启动链 / recovery | ✅ 已摸清并工具化 | `notes/04-boot-mboot.md`、`notes/05-recovery.md` |
-| **显示** | ⚠ **待确认**（配置自洽，见 §十-0）| `notes/display-write-path.md`（§1–§90）+ `notes/display-vendor-seq.md`（2026-12-06 取证）|
+| **显示** | ⚠ **已归档（12-06），但有未试项** —— 见 [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) | `notes/display-write-path.md`（§1–§93）+ `notes/display-android-flow.md`（§1–§69）+ `notes/display-vendor-seq.md` |
 
 ---
 
@@ -261,6 +266,10 @@ Android 运行态真值、GPIO 表、MMIO 资源表都已拿到。
 
 **如果将来要继续**（按可行性排序）：
 
+* **先读 [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md)**（2026-12-06 22:0x）：那里列出了
+  归档后被推翻的两条前提、四条硬矛盾、以及三条**不需要厂方源码、不需要改 Android 分区、不需要串口**
+  的未试项（核心：`HAL_SC_ip_set_ipmux` 等函数其实是普通 `ldrb/strb`，源选择寄存器在
+  `0x1F205C04[7:4]` 与 `0x1F201754[5:2]`，而它们从未被回放过 —— 旧 `ko-writes.py` 只收 `strh`）；
 * 拿到厂方 `kernel/fusion/mstar2/hal/m7642/` 下的 `mhal_sc.c` / `mhal_xc.c` / `mhal_gpio.c`（任何片段都有用）；
 * 或者允许修改 Android 系统分区，在 init 阶段插入采样探针（探针已写好：`probe32.so`）；
 * 或者把 `utpa2k.ko` 移植/仿真到本内核（工程量以月计）。
