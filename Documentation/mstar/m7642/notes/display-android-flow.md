@@ -1335,3 +1335,61 @@ Android 里那个调用者就是用户态（每帧 `SetFlipInfo` → `SetFlipToG
 3. **先在 recovery 路验证**：`mstar-gflip.enable=1` 通过 cmdline 传入、用 `boot-file.sh` 启动
    （不刷 p8、不碰启动槽），若 console 出现（哪怕是半屏）再考虑刷 p8；
 4. 若半屏，说明还差"另一半"的通路 —— 那时再回 §22.3 的三个实例/两个窗口做定点实验。
+
+---
+
+## 32. 2026-12-06 16:2x–16:3x：驱动改造完成，但"启用即起不来"——已排除寄存器因素
+
+### 32.1 改了什么（提交在 linux-git：`20bbe48b7`）
+
+1. **不再写 `HS_PIPE`**（§28.3 的元凶；保留 mboot 的值）；
+2. **按实际位深编程窗口**：从 `stride/width` 推出 bpp，16bpp 用 clrType 9（= mboot 的 `0x91`），
+   ring = pitch × height × bpp；
+3. **编程放大器**：`STRCH_HSZ/VSZ` + 12-bit 定点比例 `ceil(src*4096/panel_active)`
+   （1920 → 3840 正好 2×），因为 `STRCH = 0` 会让输出完全停摆（§24.1）；
+4. **软件每帧翻转**：`flips_per_sec`（默认 60）的 hrtimer，每 tick 重写 `DRAM_RBLK`
+   （交替 1 像素以保证"值真的变了"）再打 FWR 脉冲 —— 与厂方 hrtimer 结构同构；
+5. **修好参数名**：内建驱动的参数前缀取自 `KBUILD_MODNAME`，正确写法是 **`mstar_gflip.enable`**
+   （连字符→下划线）；并且 `module_param(enable, ...)` 曾在一次编辑中被弄丢，导致开关完全无效。
+
+### 32.2 现象：启用即起不来（两次）
+
+| 试验 | 结果 |
+|---|---|
+| `mstar_gflip.enable=1` | 200 s 内没回到 Debian（不可达） |
+| `mstar_gflip.enable=1 mstar_gflip.flips_per_sec=0`（不踢帧）| **同样不可达** ⟹ 不是定时器的锅 |
+
+两次都靠**断电重启自动恢复**（`bootcmd` → p8 里的安全镜像），没有用到 U 盘救援 ——
+这验证了 §30.5 那条"p8 放安全镜像"的自愈设计。
+
+### 32.3 逐条排除：驱动写的每个可疑寄存器都是安全的
+
+在恢复后的 Debian 上用 `riu16` 逐条写入（每次写后检查 `cat /proc/uptime`）：
+
+| 写入 | 结果 |
+|---|---|
+| `G_INT (0x1F241020) ← 0x0002` | 不粘（只读状态），**不挂** |
+| `reg 0x7C (0x1F2411F0) ← 0x4000` | 不可写，**不挂** |
+| `CTRL1 (0x1F241004) ← 0x4100` | 写入不粘（读回 0），**不挂** |
+| `BW (0x1F241064) ← 0x00D0` | 生效，**不挂** |
+| `OLDADDR (0x1F2410EC) &= ~3` | 生效（0x8123→0x8120），**不挂** |
+| `SRAM_BORROW (0x1F241074) &= ~BIT14` | 无变化，**不挂** |
+| `RATE (0x1F241008) ← 0x18` | 不粘，**不挂** |
+
+⟹ **"启用驱动就起不来"不是某条寄存器写入值的问题**，更可能是驱动里的一次**内核 oops**
+（`panic=10` 会把它变成重启循环，表现就像"起不来"），而我们没有可读的日志通道。
+
+### 32.4 下一步（明确的调试方案，而不是再盲刷）
+
+把驱动从 `=y` 改成 **`=m`（模块）**，在**联网之后**手工 `insmod mstar-gflip.ko enable=1`：
+
+* 若只是 oops，`dmesg` 能直接从 ssh 读到，定位到行；
+* 若真 panic，此时网络已起，`pstore`/ramoops（cmdline 已配 `ramoops.*` 与
+  `m7642_dump_to_keep` 的 keep page `0x23090000`）也能在重启后取回日志；
+* 这条路径**不碰 p8、不碰启动槽**，风险最低。
+
+### 32.5 当前状态
+
+板子：recovery 路（`boot-file.sh`）、跑安全镜像（驱动 `=y` 但未启用，`dmesg` 里会有一行
+`mstar-gflip: not enabled`）、console 在 `0x24E00000` 16bpp；`p8` 是同一个安全镜像；
+`sanity`：`CTRL1`/`BW`/`OLDADDR` 都已恢复为原值。
