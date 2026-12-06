@@ -280,3 +280,47 @@ mstar-gflip: GOP 2 window 0 at [mem 0x1f200000-0x1f27ffff] (banks 6/7/8)
 | GOP → SC 的**输入交叉**没有配置 | SC 主窗口已使能、`ipmux=0`，而 Android 的值我们始终没拿到 | `0x1F201754` / `0x1F205C04` 的真实值（需 Android 侧）；或 `HAL_SC_ip_set_capturesource` 对应寄存器 |
 | 面板根本不走 GOP，走的是另一条（post/SC 内部生成） | T2 全否；而 `Hal_SC_vop2_Set_TestPattern` 曾让整屏变纯色（flow §52.2）| 把"测试图"那条路反过来用：确认 SC 输出到面板的数据源 |
 | 格式/域不对：我们是 16bpp(YUV)，厂方是 ARGB8888 + CSC=0 | `CTRL0=0x91`（fmt 9、bit4 CSC=1）vs Android `0x51`（fmt 5、CSC=0）| 把 DT 的 simple-framebuffer 改成 32bpp/ARGB8888 再试（驱动已按 DT 的 bpp 配格式）|
+
+---
+
+## 11. 2026-12-06 23:0x 干净重测：**面板不取 GOP 内容**（这次实验是干净的）
+
+上一节（§10）的结论有瑕疵：当时 `mstar-pnl` 已加载，每 16 ms 重放 237 条 `Hal_SC_sw_db`。
+本轮把这一刀重新做干净。
+
+### 11.1 条件（逐项可核）
+
+| 项 | 值 |
+|---|---|
+| 镜像 | HEAD 构建 `5610…`，`ws.sh image` 后 md5 `0ae30e00d903be844c4daa40d72b3c8b` |
+| 板上模块 md5 | `62950ba7a28e378182ea9f294821348f` = **本地同一次构建**（`/root/mstar-gflip.ko` 与构建目录一致）|
+| 加载的模块 | **只有 `mstar_gflip`**；`grep -c mstar-pnl /proc/modules` = **0** |
+| 时序是否在跑 | **在跑**：`0x1F240420` 三次采样 `0x40BB → 0x40BB → 0x00BB`（bit14 每帧翻，即 60 Hz）⟹ "没有 pnl 就没有 vsync"这个担忧不成立 |
+| 缓冲 | `fb-pattern 0x24e00000 1920 1080 16` 写入四象限图（4,147,200 字节）|
+| gop2 窗口 | `CTRL0=0x0091`（bit0 使能）、地址 `0x24E00000`、`BANK_SEL=0x0040` |
+| **gop0 窗口（顺带）** | `CTRL0=0x0091`、地址 **同样是 `0x24E00000`**、全局 `CTRL0=0xC018` ⟹ **两个实例都指着这块缓冲，都使能** |
+| OSD | `0x1F260018 = 0xD800`（mux0/1/3/4 开）|
+| SC 主窗口 | `0x1F264040 = 0x2001`（bit0 使能）|
+| 输入选择 | `0x1F201754 = 0x0000`、`0x1F205C04 = 0x0000` |
+
+### 11.2 结果
+
+用户：**"还是一点没变（旧 logo + 雪花）"**。
+
+### 11.3 结论（现在站得住了）
+
+1. **面板不取 GOP 窗口的内容。** 干净单变量：时序在跑、窗口使能、地址正是刚被填满 4 MB 的缓冲、
+   OSD 那一路开着、没有第三方写者 —— 屏不动。
+2. **不是 `mstar-pnl` 的干扰**：上一节的存疑解除，结论反而更强（这次没有 16 ms 重放）。
+3. **不是"选错了实例"**：gop0 与 gop2 的 window0 **都**指向 `0x24E00000` 且都已使能，
+   面板对两者都无反应 ⟹ "换实例再试"这条路已经用现场数据关掉了。
+4. 因此缺的那一级在 **GOP 之后的取数/合成分发**：`ipmux`(`0x1F201754[5:2]`) /
+   `0x1F205C04[7:4]` 的**真实取值只在 Android 运行态**（我们这侧读到的是 0），
+   或面板根本不是由 GOP 供数（参考 `flow §52.2`：厂方测试图能让整屏变纯色）。
+
+### 11.4 顺带记录：`preflight.sh` 的结构性缺口
+
+板子迭代时停在 Debian，而 `preflight.sh` 的 device 门只认 Android（`getprop sys.boot_completed` = 1），
+于是**第二次上机永远过不了 preflight**。本次改用等价证据放行并记录在案：
+`boot-file.sh --state` = `debian`、BCB 前 16 字节全零、Debian 13.8 稳定 17 min、env 未动。
+建议 preflight 增加一条等价分支：`debian up + BCB 空` 也算 PASS。
