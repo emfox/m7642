@@ -79,3 +79,30 @@
 
 ⟹ 若假设成立，正确做法是**按环形语义推进写指针**，而不是反复改基址。
 下一轮可以离线在驱动里找 `SIZE`/`RING` 相关寄存器与厂方的 ring 用法（`SetGwinInfo` 里 `ring = pitch*height*bpp` 的语义）。
+
+---
+
+## 七、第 30 轮：更新动作是 **ioctl 路径**，不是裸寄存器
+
+`MApi_GOP_GWIN_UpdateRegOnceEx2`（`utpa2k.ko` @0x3657d8）里没有任何 `strh`，它做的是：
+
+```
+ldr  x0, [x20, #8]        ; 设备句柄
+mov  w1, #0xc00           ; ioctl 命令 0xC00
+bl   UtopiaIoctl          ; → 内核模块
+```
+
+⟹ **厂方的"更新一次寄存器"是通过 ioctl 交给内核模块完成的**，序实在
+`Ioctl_GOP_*` 一族里（模块里能看到 `Ioctl_GOP_FB_GetProperty`、`GFXMdbIoctl`、`POSTPROCESSMdbIoctl` 等）。
+
+这解释了为什么我们"按寄存器逐条复刻"总差一点：**内核侧在写寄存器之外还做了别的事**
+（加锁、等 vsync、推进 ring、清状态），而这些不在寄存器写点清单里。
+
+### 7.1 下一轮（离线）
+
+1. 在 `utpa2k.ko` 里找 **`0xC00` 命令的 dispatch**（从 `UtopiaIoctl` 的 cmd 表或 `switch` 反推）；
+2. 追到最终写 GOP 窗口/`BAK_SEL` 的那个函数，把它**前后文**（等 vsync、清状态）一起解出来；
+3. 这才是"正确的屏显方法"里我们唯一缺的那一段。
+
+> 若这条路也要很久，那就回到**路线 B（DIP capture）**：先把"能看到屏上是什么"做出来，
+> 后面所有几何/颜色问题都能自动收敛。
