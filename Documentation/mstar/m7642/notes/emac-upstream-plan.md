@@ -49,3 +49,34 @@
 2. `git format-patch` 出 5 个补丁，自查 `checkpatch.pl --strict`；
 3. 硬件实测（需人在场，交班脚本见 regmap 文档 §七）；
 4. 发 netdev，抄 Daniel Palmer（他在 linux-chenxing 里维护 MStar macb 补丁，是最合适的评审人）。
+
+---
+
+## 六、第 5 轮进展：可提交分支已建好，checkpatch 基本清零
+
+**分支**：`m7642-emac-clean`（`m7642-dev` 保留全部诊断，供板上测试用）
+
+做的事：
+
+| 项 | 结果 |
+|---|---|
+| 删除厂方 HAL 回放整块（含 5 个 `extern` + `mstar_pm_base` 依赖）| ✓ |
+| `m7642_self_init` 默认改为 **true**（内联路径成为唯一路径）| ✓ |
+| 删除只有本板 DT 用的裸 `"mstar-emac"` compatible | ✓ |
+| `m7642_bb_log()` 改为本地 `vprintk` 版本（保留调用点，去掉对板级 eMMC 写盘的依赖）| ✓ |
+| 删除最后一个黑盒 `extern`、三处行尾 `*/`、两条超长日志调用及其死代码 | ✓ |
+| `%zu` 修正（`size_t` 的格式符）| ✓ |
+
+**验证**：
+
+```
+make drivers/net/ethernet/cadence/macb_main.o   → rc=0，0 error / 0 warning
+checkpatch --strict（988117cc1..m7642-emac-clean 的净差异）→ 仅剩 1 条
+    "DT binding docs ... should be a separate patch"
+    —— 而我们的系列本来就是独立补丁（38b80e21f）
+```
+
+⟹ **代码侧已经达到"可以发出去评审"的状态**；剩下的只有：
+1. 把 282 个历史提交**压成 5 个逻辑补丁**（`git format-patch` 前先 squash）；
+2. 硬件实测 RX（需人在场）；
+3. 发 netdev + 抄 Daniel Palmer。
