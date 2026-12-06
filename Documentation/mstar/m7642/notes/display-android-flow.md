@@ -2131,3 +2131,34 @@ recovery 路（BCB）启动我们自己的镜像；VS 当前 idle（被 505 条�
 2. 两侧（Android 探针 / Debian `mmio-dump`）都按页产出"非零表"，再程序化 diff；
 3. 差异按块归类后，优先看 `0x1F201xxx`（时钟/PQ）、`0x1F204xxx/0x1F205xxx`（未知块）、
    `0x1F260xxx`（SC 剩余）、`0x1F261xxx`（bank15）。
+
+---
+
+## 48. 2026-12-06 19:4x（goal round 2）：Android 侧环境已不可靠；离线线索也到边界
+
+### 48.1 环境问题（阻塞进一步对比）
+
+* 本机存在 **三份 adb**（`/usr/bin/adb`、`/bin/adb`、项目内 `tools/tv/adb/...`），
+  adb server 在每次调用之间被反复杀/重启 ⟹ 连接随机失效；
+* 更严重的是**设备侧文件不稳定**：同一路径下，`cp` 后立刻 `ls` 可见，
+  下一次调用就 `No such file or directory`；`/sdcard` 上的文件从 67352 字节变成 0 字节。
+  （设备 uptime 连续递增，**不是重启**。）
+* 结果：`LD_PRELOAD` 注入式探针（此前多次成功的通道）现在**无法稳定运行**，
+  Android 侧"差异页"对比（probe19，已内嵌 Debian 的 28 页校验和）**跑不起来**。
+
+### 48.2 离线分析的边界
+
+继续在 `utpa2k.ko` 里找"面板/TCON 启动"：
+* 没有 `TCON_*`/`VBO_*`/`LVDS_*` 命名的导出函数（只有 `MDrv_PNL_TCON_Set_PanelConig`，0 常量写）；
+* `0x262000`（TG）与 `0x266000/0x267000` 在 Android 与我们的启动里**完全相同**（§38/§42 已证）；
+* 常量写抽取器（`tools/host/ko-writes.py`）对"查表/带参"的函数无效（0 条）。
+
+### 48.3 本轮结论
+
+* 已达成：**时序启动/提交动作**（`Hal_SC_ip_Init_for_internal_timing` / `Hal_SC_sw_db`）的定位与实测，
+  以及 1298 条寄存器操作的表化与回放工具；
+* 未达成：**面板显示我们的内容**；
+* 阻塞点：面板输出级对可达的寄存器动作无响应，且**用于继续对比的 Android 侧通道目前不可用**。
+
+下一轮优先事项：恢复一条**不依赖 adb** 的 Android 侧数据通道（例如把探针结果写入
+Debian 可挂载的 FAT 分区，或用 pstore/ramoops 落盘），再继续全域 diff。
