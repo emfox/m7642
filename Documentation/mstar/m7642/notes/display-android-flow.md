@@ -2898,3 +2898,51 @@ PM51 那篇给出另一条路径：`vendor/mediatek/proprietary_tv/apollo/linux_
 在 `0x1F000000..0x1F002000` 扫"可写的三连寄存器"（相隔 2/4 字节、形态像 OEN/OUT/IN），
 据此定位 m7642 的 GPIO 表；再用 PAD 143/144（TCON 的 SCL/SDA）做位翻转，
 向 `0xE0` 发 I2C —— 目标是把面板从"SC 送出的固定图案"状态里解救出来。
+
+---
+
+## 65. ★★★★ 2026-12-06 23:2x：**从 Android 内核镜像里 dump 出完整的 GPIO 表**
+
+### 65.1 定位
+
+厂方 GPIO HAL 就在 Android 内核 Image 里（不在 .ko）：
+
+```
+MDrv_GPIO_Set_High   0x88cb10 -> MHal_GPIO_Set_High   0x88d994
+MDrv_GPIO_WriteRegBit 0x88c8b0 -> MHal_GPIO_WriteRegBit 0x88d55c
+```
+
+`MHal_GPIO_Set_High` 的算式揭示了表结构：
+
+```
+gpio_table 基址 = 0xffffff8008d8bc70
+entry = base + pad * 24                 ← 每个 GPIO 24 字节
+每 8 字节一组：{ u32 index ; u32 bit-mask }  × 3   （OEN / OUT / IN）
+访问方式：addr = RIU_BASE + ((index << 1) & ~3) + (index & 1)
+```
+
+### 65.2 dump 结果（ELF 文件偏移 0xd0be30）
+
+```
+pad  89: (0x0F68,b0) (0x0F68,b1) (0x0F68,b2)
+pad  90: (0x0F6A,b0) (0x0F6A,b1) (0x0F6A,b2)
+pad  66: (0x322B18,b2) (0x322B18,b1) (0x322B18,b4)
+pad 143: (0x322B86,b2) (0x322B86,b1) (0x322B86,b4)     ← TCON 的 SCL
+pad 144: (0x322C10,b2) (0x322C10,b1) (0x322C10,b4)     ← TCON 的 SDA
+```
+
+* `0x0Fxx` 一族：**PM bank**，地址 = `0x1F000000 + 2*idx − (idx&1)`（如 pad 89 → `0x1F001ED0`）；
+* `0x32xxxx` 一族：**扩展 bank（EXT）**，与我们 TCON 的 pad 143/144 同族；
+* 位分配也与 m7221 的写法一致（OEN=b0、OUT=b1、IN=b2），EXT 口则是 b2/b1/b4。
+
+### 65.3 这意味着什么
+
+1. **GPIO 编号 = pad 号**（gpiolib 报 `gpiochip0: GPIOs 0-305`，与 pad 表一一对应）；
+2. PM bank 的 GPIO 我们**现在就能从 Debian 直接读写**（地址已算出，`0x1F000000` 区已在我们的映射内）；
+3. TCON 的两个引脚在 **EXT bank**，只差 **EXT 基址**这一个未知量 ——
+   而 `HAL_GPIO_SetIOMapBase_EXT` 把它存在全局变量里（运行期注入）。
+
+### 65.4 下一步
+
+找 EXT 基址：在 `0x1F200000..0x1F400000`（我们 miomap 窗口的其余部分）里扫"可写三连寄存器"，
+与 pad 143/144 的 `idx=0x322B86/0x322C10` 对齐即可推断 EXT 基址；随后即可位翻转 I2C 与 TCON 通信。
