@@ -214,3 +214,38 @@ ssh root@… '/root/tools/fb-corners 0x24e00000 1920 1080 4; sh /root/android-mi
 
 > 之所以排除 gop0 段：Android 的可视实例是 gop0，而我们现场是 gop2（`GOP_MUX=0x42`），
 > 直接抄会把两套窗口配置混在一起。
+
+---
+
+## 十一、第 34 轮：MDB 找错了门；实验已按块拆分
+
+### 11.1 p14 不是数据库
+
+`p14` 头部：`32 00 00 00 4d 56 58 23 … [BR:g]m7642/Makefile_melo#XVM`
+⟹ 是**固件镜像**（分支标签 `m7642/Makefile_melo`），不是 MI 数据库。
+扫遍 p9/p10/p11/p13/p14/p16/p18–p21 的 `MI_` 特征，**没有找到运行时配置库**。
+
+⟹ **路线 A（拿厂商真实配置数据）在当前可见的分区里没有入口**。
+
+### 11.2 实验已按块拆好（都在板上，已 sync）
+
+| 脚本 | 条数 | 内容 |
+|---|---|---|
+| `/root/and-tg-262.sh` | 60 | TG/时序块 |
+| `/root/and-sc-261.sh` | 36 | SC 块 |
+| `/root/and-dip-267.sh` | 72 | DIP 块 |
+| `/root/and-scwin-264.sh` | 23 | SC 窗口/系数 |
+| `/root/and-rest.sh` | 17 | 其余 |
+| `/root/android-missing.sh` | 244 | 以上全部 |
+
+**推荐顺序**（每发一次只需一眼）：
+`and-tg-262` → `and-sc-261` → `and-scwin-264` → `and-dip-267` → 最后再试 `android-missing`。
+
+每发的标准动作：
+
+```sh
+tools/host/powercycle
+ssh root@192.168.10.61 '/root/tools/fb-corners 0x24e00000 1920 1080 4; sh /root/and-XXX.sh'
+```
+
+判据：**画面是否从 logo 变成四角标记**（变了就二分那几十条）。
