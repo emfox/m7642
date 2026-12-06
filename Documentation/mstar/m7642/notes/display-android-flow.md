@@ -1941,3 +1941,52 @@ Debian 1763 个非零     Android 1873 个非零
 * **B（务实）**：接受现实 —— 这台机器的显示由厂方 4.9 内核模块独占，
   mainline 7.x 无法在不移植那套模块的前提下点亮面板。
   已有成果（eMMC/网络/串口等子系统 + 完整文档化的诊断）仍然成立。
+
+---
+
+## 43. 选项 A 的移植计划（2026-12-06 18:1x 立项）
+
+### 43.1 已建立的分析工具（都在 `tools/host/`）
+
+| 工具 | 作用 |
+|---|---|
+| `ko-writes.py <ko> <fn>` | 解析 objdump 文本，抽取**常量写序列** `(寄存器地址, 值)`（必须走 objdump：`.ko` 是 ET_REL，符号值≠文件偏移）|
+| `kocalls.py <ko> <fn>` | 反向/正向**调用图**：用 `readelf -rW` 的 `R_AARCH64_CALL26` 把 `bl 0` 解析成符号名 |
+| (`kow2.py` / `kocallers.py` 为同源开发版，逻辑已并入上面两个) |
+
+### 43.2 面板初始化的调用链（实测）
+
+```
+MApi_PNL_SetPowerState_U2           2368 B   0 常量写
+  → MDrv_PNL_SetPanelType           1752 B   0 常量写
+      → MHal_PNL_Init_MOD           8096 B   0 常量写（查表驱动）
+      → (间接) MHal_PNL_Init_XC_Clk         26 常量写  ← 面板时钟
+MApi_XC_InitIPForInternalTiming_U2          0 常量写
+  → Hal_SC_ip_Init_for_internal_timing      26 常量写  ← 内部时序
+MApi_PNL_Init / MApi_PNL_Exit       224 B / —  32 常量写
+MDrv_XC_3D_LoadReg                          195 常量写
+Hal_SC_sw_db                                 73 常量写
+```
+
+要点：
+* **入口是"面板电源状态"**（`MApi_PNL_SetPowerState_U2`），不是某个单独使能位；
+* 主体 `MHal_PNL_Init_MOD`（8 KB）**查表驱动**，参数表很可能来自 **tvconfig**
+  （`~/coding/m7642-build/backups/tvconfig.img` 有备份）；
+* 外围（时钟/SC/XC）的写值是常量，可直接抄。
+
+### 43.3 里程碑（建议按此顺序）
+
+| # | 目标 | 判据 |
+|---|---|---|
+| M1 | 从 `tvconfig.img` 定位面板参数表（PNL_MOD），确认 `MHal_PNL_Init_MOD` 读的是哪一段 | 能把表的字段与函数里的偏移对上 |
+| M2 | 用 `ko-writes.py` 把 5 个"常量写"函数全部导出成表（26+32+26+73+195 条） | 生成可直接回放的 C 数组 |
+| M3 | 在 Debian 侧先做**用户态回放**（M2 的表 + M1 的表驱动部分手工仿写） | `GOP_INT` bit8 出现 ~53 Hz 跳变（§39.1 自验证）|
+| M4 | 把验证过的序列写成内核驱动（`mstar-pnl.c`），按厂方顺序执行 | console 出现在面板上 |
+
+M1–M3 **不需要刷机**（recovery 路 + userspace 回放即可验证），只有 M4 才动内核。
+
+### 43.4 已知风险
+
+* 表驱动部分依赖 `MHal_PNL_Init_MOD` 的内部逻辑（8 KB，分支多）；
+* 面板上下电时序若顺序错，可能黑屏但不损坏（历史上反复写过这些块，未造成硬件问题）；
+* 若某一步必须由 MCU 配合（§39.3 的可能性仍未完全排除），M3 的判据会失败 —— 那也是一个明确的止损点。
