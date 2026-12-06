@@ -1990,3 +1990,40 @@ M1–M3 **不需要刷机**（recovery 路 + userspace 回放即可验证），�
 * 表驱动部分依赖 `MHal_PNL_Init_MOD` 的内部逻辑（8 KB，分支多）；
 * 面板上下电时序若顺序错，可能黑屏但不损坏（历史上反复写过这些块，未造成硬件问题）；
 * 若某一步必须由 MCU 配合（§39.3 的可能性仍未完全排除），M3 的判据会失败 —— 那也是一个明确的止损点。
+
+---
+
+## 44. ★★★★★ 2026-12-06 18:3x：**找到了"动作"** —— `Hal_SC_sw_db` 的 237 条写把 VS 启动起来
+
+### 44.1 客观测量（不是看屏幕）
+
+在 Debian（recovery 路）上分阶段回放 `utpa2k.ko` 抽出的表，每阶段后轮询 `REG_GOP_INT`：
+
+```
+=== stage 1  Hal_SC_ip_Init_for_internal_timing    35 ops
+    vsync changes in 2s:   0        （idle）
+=== stage 2  Hal_SC_sw_db                         237 ops
+    GOP_INT after: 0x00bb
+    vsync changes in 2s: 120        *** RUNNING ***   ← 60 Hz
+=== stage 3  MDrv_XC_3D_LoadReg                   804 ops
+    vsync changes in 2s: 120        *** RUNNING ***
+=== stage 4  MHal_PNL_Init_XC_Clk                （执行后板子不可达 → 时钟块写挂机器）
+```
+
+⟹ **`Hal_SC_sw_db` 就是那个"动作"**：它是 **SC 的 software double-buffer 提交**
+（先把配置写进影子寄存器，再一次性提交生效）。此前所有"抄寄存器值"的尝试都失败，
+正是因为缺了这次**提交**；而提交之后 VS 立刻以 60 Hz 跑起来。
+
+同一时刻用户观测：**面板出现彩色竖条纹** —— 与"VS 在跑"一致（条纹是格式/几何不对的活画面，
+不是残留）。这一点由 §39.1 的 VS 判据客观确认。
+
+### 44.2 顺带的风险结论
+
+`MHal_PNL_Init_XC_Clk`（时钟块 `0x1F2017xx`）**会挂机器** —— 不要单独执行；
+后续实现里时钟应按厂方顺序、与其余初始化一起做，或干脆沿用 mboot 留下的时钟状态。
+
+### 44.3 下一步
+
+1. `Hal_SC_sw_db` 之后，按 §36.2 的 Android 真值配置 **gop0/window0**（我们的缓冲、16bpp、1920×1080），
+   把"彩色条纹"变成 console；
+2. 把 stage 1 + stage 2（+ 按需 stage 3）固化成一个用户态程序 → 再移植进内核驱动。
