@@ -781,3 +781,53 @@ HAL_XC_DIP_SetWinProperty        0x1F2660DA
 1. 反汇编 mboot，找它的 **logo 显示例程**（画 logo、设窗口、开时钟的完整顺序）；
 2. 与我们的驱动逐条比对，缺哪步补哪步；
 3. 这条完全是离线工作，不占板子、不需要看屏。
+
+---
+
+## 26. 01:5x：**mboot 的 bootlogo 源码找到了** —— 它是 YUV422，走 `MsApiDisplay_Logo`
+
+源码：`~/coding/m7642/ref/mstar-mboot/MstarApp/src/bootlogo/MsBootLogo.c`（另有一份精简的
+`~/coding/m7642-build/ref/mboot-src/MsOSD.c`）。
+
+### 26.1 mboot 自己的 env 就是一套完整的显示内存表
+
+从 eMMC 的 MPOOL env 块里读出来（`dd /dev/mmcblk0p2 bs=4096 skip=736 count=16`）：
+
+```
+BootlogoFile=/tclconfig/ffalcon/boot0.jpg     ← logo 原图（JPEG）
+MI_BOOTLOGO_BUF_ADR=0x24E00000  LEN=0x1000000
+MI_GOP_GWIN_RB_ADR =0x2D100000  LEN=0x1000000 ← "GOP 图形窗口 ring buffer"
+MI_JPD_OUT_ADR     =0x32E90000  LEN=0x1000000 ← JPEG 解码输出
+MI_JPD_INTER_BUF_ADR=0x33E90000
+MI_DISP_AUTO_DOWNLOAD_ADR=0x25E0C000
+GOP_SET_MUX=2:0:1:3                          ← 与实测 GOP_MUX=0x42 完全一致
+```
+
+### 26.2 关键：**格式是 YUV422，不是 RGB**
+
+`MsBootLogo.c` 的 blit 明确写着：
+
+```c
+src_info.u32ColorFmt = GFX_FMT_YUV422;   // JPEG 解码输出
+dst_info.u32ColorFmt = GFX_FMT_YUV422;   // 目标 = E_DFB_FRAMEBUFFER
+dst_info.u32Pitch    = (width & 0xFFFFF0) << 1;   // 每像素 2 字节
+...
+MsApiDisplay_Logo(&rect, &src_info, &dst_info, ...);
+```
+
+⟹ 我们一直用 **RGB565 / ARGB** 去填一个**按 YUV422 解读**的帧 ——
+这正是"洋红/绿底/条纹"的来历（而不是通路不通）。
+
+### 26.3 但用正确的 YUV422 红去填，画面仍不变
+
+按 BT.601 算：红 = Y 0x4C / U 0x55 / V 0xFF ⟹ 32 位字 `0xFF4C554C`，
+填满 `0x24E00000` 起 4 MB（1012/1012 页验证），窗口仍是 mboot 的 `0x91 / 0x24E0`：
+
+**屏幕仍然没有变化。** ⟹ 即便格式对了，这条 GOP 窗口也不是面板在看的那一层
+（与 §20/§23 的结论一致：mux0 的 logo 来自别处，mux1 归我们但是空的）。
+
+### 26.4 下一轮
+
+从 **`MsApiDisplay_Logo`** 入手：它在预编译库 `MstarCore/bsp/*/lib/libapiGOP.a` 里，
+头文件是 `MstarCore/bsp/*/include/apiGOP.h`。反汇编这个函数（先按字符串/符号选对 BSP），
+就能拿到 mboot **真正用来送 logo 的完整寄存器序列** —— 这是唯一一份"确实把画面上过这块屏"的代码。
