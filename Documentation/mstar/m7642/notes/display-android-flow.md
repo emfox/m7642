@@ -1773,3 +1773,66 @@ pitch 1920、ring 0x7E9000、`CTRL0 0x4018`、`OSD 0xF800`、STRCH 960/1080、1:
 * 若还要突破，只有两条：**(a)** 逆出 `UtopiaIoctl` 的通道 5 / 命令 0x900 协议（用户态→固件），
   **(b)** 让 mboot 在交接时就把扫描跑起来（例如让我们的镜像走 Android 那条 `bootcmd` 路，
   且不让内核触碰任何会停掉它的东西）。
+
+---
+
+## 40. ★★★★★ 2026-12-06 17:5x：**显示驱动在厂方内核模块里** —— 之前的"内核零写者"是漏的
+
+### 40.1 找到模块（关键纠正）
+
+`/vendor/lib/modules/` 里有真正的驱动模块（AArch64 可重定位 ELF，带完整符号表）：
+
+```
+mik.ko      6.7 MB   ← 导出 MI_DISP_*（MI 显示 API）
+utpa2k.ko    25 MB   ← 导出 MApi_GOP_*（Utopia 2K）
+misck.ko   895 KB    kdrv_xc.ko 1.6 MB   kdrv_platform.ko  kdrv_alg.ko  devnode.ko …
+```
+
+完整调用链（**这才是 Android 的真实显示通路**）：
+
+```
+Android 用户态 (libmmdisp / HWC / HIDL mmdisp)
+   → MI_DISP_Init/EnableWindow/Flip/ApplySetting/DisableBootLogo   [mik.ko]
+      → MApi_GOP_GWIN_* / MApi_GOP_DWIN_* / MApi_PNL_*               [utpa2k.ko]
+         → 显示寄存器
+```
+
+**此前 §31 的"内核里没有显示写者"结论只对 `vmlinux` 成立** —— 因为显示驱动根本不在 Image 里，
+而在这些 `.ko` 里（`mik.ko` 的 1481 个未定义符号里就有 `MApi_GOP_GWIN_Enable`、
+`MApi_GOP_GWIN_Create32FB`、`MApi_GOP_GetInfo` …）。
+
+### 40.2 `utpa2k.ko` 里到底谁在写显示寄存器（第一次看到）
+
+| 块 | 引用数 | 主要写者 |
+|---|---|---|
+| `0x262000` TG | **1034** | `MDrv_XC_3D_LoadReg`(168)、`MApi_PNL_Exit`(38)、`MHal_PNL_OverDriver_Init`(55)、`Hal_SC_sw_db`(56) |
+| `0x260000` OSD | 401 | **`Hal_SC_ip_Init_for_internal_timing`**(12)、`Hal_SC_sw_db`(15)、`MDrv_XC_3D_LoadReg`(24) |
+| `0x261000` bank15 | 236 | `Hal_SC_set_write_limit`(15)、`MHal_XC_PixelShiftStatusChange`(15)、`Hal_XC_SetPixelInfo`(12) |
+| `0x201000` 时钟 | 217 | **`MHal_PNL_Init_XC_Clk`(49)**、`MDrv_XC_Set420ModeUserEnable`(24)、`Hal_SC_ip_software_reset`(14) |
+| `0x266000` | 316 | `HAL_XC_DIP_SetWinProperty`(64)、`HAL_XC_DIP_Init`(18) |
+| `0x267000` | 353 | `HAL_XC_DIP_SetWinProperty`(92)、`HAL_XC_DIP_SetDataFmt`(30) |
+
+而 `0x240000`（GOP 实例）在这个模块里**零直接引用** —— 说明 GOP 那层走的是
+`MApi_GOP_*` 里另一条路（可能与 mik.ko 的 MI_DISP 层配合），或者通过指针基址 + 偏移。
+
+### 40.3 结论：缺的那一级 = **面板/时序初始化（PNL/SC internal timing）**
+
+命名与引用密度都指向同一处：
+
+* `MHal_PNL_Init_XC_Clk` —— 面板时钟初始化（49 处写 `0x201000` 块）；
+* `Hal_SC_ip_Init_for_internal_timing` —— **用内部时序初始化 SC**（写 `0x260000`）；
+* `MApi_PNL_Init/Exit`、`MHal_PNL_OverDriver_Init` —— 面板上下电/时序。
+
+这就是 §39 测到的"VS 只在 Android 里跑"的实现位置：**它在 `utpa2k.ko` 的 PNL 初始化里**，
+Android 启动时由 `MI_DISP_Init` 调用，我们的启动完全没有这一层。
+
+### 40.4 下一步（可执行）
+
+1. 反汇编 `MHal_PNL_Init_XC_Clk`、`Hal_SC_ip_Init_for_internal_timing`、
+   `MApi_PNL_Init`、`MApi_PNL_Exit`，**把其中的"地址+值"写序列提取成一张表**；
+2. 在我们 Debian 启动后，用 `riu16` 按表回放（或写成一个用户态小程序）；
+3. 判据**不需要看屏幕**：回放后轮询 `REG_GOP_INT`（`0x1F240420`）的 bit8 ——
+   若出现 ~53 Hz 跳变，说明时序真的跑起来了（§39.1 的测量方法），然后画面才可能出来。
+
+注：`utpa2k.ko` 与 `mik.ko` 是 4.9 内核的模块，无法装进我们的 7.x mainline，
+但**它们的写序列可以照抄** —— 这正是本工程一直在做的事，只是这次对象终于找对了。
