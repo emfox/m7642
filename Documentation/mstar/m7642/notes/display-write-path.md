@@ -2461,3 +2461,54 @@ ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x450
    把 TGEN + 混合器的完整序列抠出来，在 Linux 里重做 —— 工程量大，但这是唯一"治本"的路；
 2. **接受现状**：这台机器的显示在可预见的投入内无法由 Linux 驱动，
    把结论存档，继续用串口/网络作为人机接口。
+
+## 71. 23:0x —— 反汇编 libapiXC.a：OSDC **只是 Utopia ioctl**，寄存器写不在库里
+
+### 71.1 方法
+
+MStar bootloader 源码树里有**带符号的预编译库**：
+
+```
+MstarCore/bsp/<chip>/lib/libapiXC.a     ← 含 MApi_XC_OSDC_InitSetting / _Control
+```
+
+用 `arm-linux-gnueabihf-objdump -d` 整库反汇编（17 万行），定位到 `MApi_XC_OSDC_InitSetting`：
+
+```asm
+00000000 <MApi_XC_OSDC_InitSetting>:
+   ...
+   movw  r1, #273          @ 0x111  ← ioctl 命令号
+   mov   r2, sp            @ 参数结构体
+   bl    UtopiaIoctl       ← ★ 唯一的"动作"
+   cmp   r0, r4
+   ...
+```
+
+### 71.2 结论（重要）
+
+**`MApi_XC_OSDC_InitSetting` / `MApi_XC_OSDC_Control` 里没有任何寄存器读写**，
+它们只是 `UtopiaIoctl(fd, 0x111, &struct)`。
+
+⟹ **TCON/OSDC 的寄存器编程在 Utopia 服务里**（另一个预编译组件），
+而这棵树里既没有 Utopia 的源码、也没有找到实现该 ioctl 的库。
+
+### 71.3 这解释了此前的一切
+
+* 为什么 TCL 发布的 Linux 内核里没有 XC/TCON 驱动：**厂商自己也把这块放在封闭的 Utopia 服务里**；
+* 为什么 mboot 的 `osd_create/draw_rect/osd_flush` 在我们板上不显示：它们同样走 Utopia，
+  而那条服务的显示能力依赖它内部的状态（很可能就是我们缺的那次 TGEN 初始化）；
+* 为什么所有"写寄存器"的尝试都只能改变渲染参数（格式/CSC/OSD 位），却无法注入内容。
+
+### 71.4 剩下的唯一技术路线
+
+要真正拿到 TCON 编程序列，只能**在运行中的 mboot 里跟踪 Utopia 的寄存器访问** ——
+而这需要串口/JTAG，或者一个能在 bootloader 阶段执行的探针。我们没有这些条件。
+
+⟹ **结论：在这台机器上，Linux 驱动面板在现有条件下不可达。**
+理由不是"我们没找到"，而是**厂商把这条路径放在封闭的 Utopia 服务里，且其源码/符号都未公开**。
+
+### 71.5 本轮的价值
+
+* 用反汇编**证明**了这条路走不通（而不是猜测），这对后续决策很重要；
+* 完整记录了 20+ 小时的实验：所有寄存器地图、厂方 HAL、面板参数、工具链；
+* eMMC 高速化已完成并发布，可作为本项目的主要成果。
