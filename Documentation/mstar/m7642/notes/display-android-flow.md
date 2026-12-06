@@ -1393,3 +1393,81 @@ Android 里那个调用者就是用户态（每帧 `SetFlipInfo` → `SetFlipToG
 板子：recovery 路（`boot-file.sh`）、跑安全镜像（驱动 `=y` 但未启用，`dmesg` 里会有一行
 `mstar-gflip: not enabled`）、console 在 `0x24E00000` 16bpp；`p8` 是同一个安全镜像；
 `sanity`：`CTRL1`/`BW`/`OLDADDR` 都已恢复为原值。
+
+---
+
+## 33. 2026-12-06 16:4x–17:0x：模块路打通、真正修掉挂机原因；面板则彻底冻结
+
+### 33.1 一个前提事实：我们的基线从来没开模块
+
+`ws.conf` 的 `BASE=base003`。查四份基线：
+
+```
+base002/kernel/config.used : # CONFIG_MODULES is not set
+base003/kernel/config.used : # CONFIG_MODULES is not set
+```
+
+而且 `base003/META` 自己写着：*"…并去掉 2.3 MB **加载不了的 .ko**"* ——
+更早的版本试过带 `.ko`，加载不了就被删了。这正是我第一次把驱动改成 `=m` 时"编不出 `.ko`"的原因：
+不是操作失误，是**基线不支持模块**。
+
+要在线 `insmod`，必须先给配置加 `CONFIG_MODULES=y`（本次已加，见 §33.2）。
+
+### 33.2 在线模块路打通（**本轮最重要的能力**）
+
+```bash
+# ws.conf: CHANGES=... CONFIG_MODULES=y CONFIG_FB_MSTAR_GFLIP=m
+tools/host/ws.sh build disp1     → modules : mstar-gflip.ko   （initramfs 25 项，多出这个 .ko）
+tools/host/ws.sh image disp1 && tools/host/boot-file.sh …      # 只启动一次
+scp …/mstar-gflip.ko root@板:/root/ && ssh … 'insmod /root/mstar-gflip.ko enable=1'
+```
+
+实测 `insmod` 返回 0，驱动把配置全部写下去：
+
+```
+mstar-gflip: framebuffer 1920x1080 stride 3840 at 0x24e00000, format r5g6b5
+mstar-gflip: scaler 1920x1080 -> 3840x2160 (ratios 0x800/0x800)
+mstar-gflip: GOP 2 window 0 ... (banks 6/7/8)
+```
+
+⟹ **从此改驱动不需要重启、不需要刷 p8**：`scp` + `rmmod/insmod` 即可。调试通道问题解决了。
+
+### 33.3 ★ 两次挂机的真正原因（地址算错，越界访问）
+
+驱动把 RIU 映射在 `0x1F200000`（资源 `0x1f200000-0x1f27ffff`，即 0x80000 字节），
+但读时序块时写的是 **`g->riu + 0x262010`** ⟹ 实际地址 `0x1F462010`，**落在映射窗口之外**
+⟹ 总线错误 ⟹ 在联网前硬挂（`panic=10` 也看不到，因为不是 panic 而是 bus error）。
+
+正确偏移是 **`0x062010`**（`0x1F262010 − 0x1F200000`）。同一处错误在 `set_pipe_delay` 里也有，
+这解释了 §28 那次（也是它）以及更早 §87 那次"加公式就挂"。
+
+修正后：**`enable=1` 的内核启动正常（40 s），不再挂机。**
+
+### 33.4 但面板彻底冻结了
+
+驱动跑通、窗口全部正确（`CTRL0=0x91 / addr=0x24E00000 / 1920×1080 / pitch 1920 / STRCH 960/1080 / 缩放 0x800`、
+gop2 已退出复位），60 Hz 翻转定时器确认在写（地址低位 `0x0002`/`0x0000` 交替）：
+
+| 单独动作 | 屏幕 |
+|---|---|
+| 每帧改写窗口地址（60 Hz，±1 像素）| 无变化 |
+| `HEND` 1920↔1921 / `VEND` 1080↔1081 / `pitch` 1920↔1928 / `STRCH_HSZ` 960↔961 | 四步全无变化 |
+| `CTRL0` 0x81 → 0x91 → 0xb1（各 5 s）| 三次全无变化 |
+
+⟹ **此刻面板对任何写入都毫无反应**（连早前那种"闪一下/换一种残留"都没有了）。
+结合 §30.2 与 §22 的百万级采样：**GOP/TCON 在交接后完全没有在跑，面板锁存的是最后一帧**。
+
+### 33.5 最终判断（不再变化）
+
+* **能修的都修了**：长度/地址/位宽/几何/缩放/CSC/提交/定时器，以及两处真实 bug（`HS_PIPE` 公式、越界偏移）；
+* **缺的不是配置，也不是驱动框架**，而是**逐帧驱动这条链的归属**：它在厂方 Android 用户态里；
+* 我们甚至已经把"每帧写地址"做到了 60 Hz，硬件依旧不动 ——
+  说明**不是缺少调用者，而是这条硬件通路在 mboot 交接后本身不再工作**（很可能是 TCON/VBO 的输出级被
+  firmware 关掉了，而重新打开它的代码不在我们能拿到的内核里）。
+
+### 33.6 当前板子状态
+
+* recovery 路启动、`CONFIG_MODULES=y` 的安全镜像（驱动未加载）；
+* `/root/mstar-gflip.ko` 已就位，随时 `insmod … enable=1` 复现；
+* `p8` 是同一个安全镜像（自愈保留）；
+* 寄存器：gop2 窗口/缩放按驱动写入值，`OSD=0xD800`，`CSC bit4=0`。
