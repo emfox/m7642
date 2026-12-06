@@ -50,3 +50,32 @@
 - boot 路（p8 = 我们的内核），无模块加载，窗口 = mboot 原样（`0x0091 / 0x24E00000`）；
 - 屏幕显示 logo 或旧帧；
 - 恢复 Android：`~/coding/m7642-build/backups/partitions/boot-stock-backup.bin`（33 MB，md5 `6272b10d…`）。
+
+---
+
+## 六、补充（第 29 轮）：分区勘察 + 一个新假设
+
+### 6.1 分区勘察（为路线 C 做准备）
+
+板凳上有 p1..p23。按头部特征识别：
+
+| 分区 | 头部 | 结论 |
+|---|---|---|
+| p7 | `41 4e 44 52 4f 49 44` | 文本 "ANDROID"，Android boot 分区 |
+| p12 | `d0 0d fe ed` | **FDT/DTB** |
+| p15 | `00 24 00 00` | **mboot 镜像**（与 `mboot.bin` 首字节一致）|
+| p17/22/23 | — | `cache` / `/` / `vendor`（有 LABEL）|
+
+`/tclconfig/ffalcon/boot0.jpg` 不在这些未挂载分区的前 2 MB 里（grep `tclconfig|ffalcon` 全为 0），
+很可能在 **根分区（p22）或 vendor（p23）** 里 —— 若走路线 C，需要挂载后替换（**会改动系统分区，需你同意**）。
+
+### 6.2 新假设：**GOP 用的是环形缓冲，"偏移"来自环形写指针**
+
+窗口寄存器里有 `SIZE_L/H`（我们一直在写 `pitch*height*bpp`）与 `RBLK_L/H`。
+若引擎实际读的是 **ring 基址 + 环形写指针**，而不是 RBLK 本身，那么：
+
+* 观察到"读到的地址 = 写入值 − 0x80000"就能解释为**环形指针停在 −0x80000 处**；
+* 也解释了"每次启动只认一帧"：**指针只在特定事件（vsync/提交）推进一次**。
+
+⟹ 若假设成立，正确做法是**按环形语义推进写指针**，而不是反复改基址。
+下一轮可以离线在驱动里找 `SIZE`/`RING` 相关寄存器与厂方的 ring 用法（`SetGwinInfo` 里 `ring = pitch*height*bpp` 的语义）。
