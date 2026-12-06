@@ -1567,3 +1567,67 @@ MDrv_MMIO_GetBASE(MS_MODULE_EXTRIU)   ← 经 /dev/miomap 取 MAP_NONPM_BANK
    与我们的配置逐字段 diff —— 这一步能一次性回答"到底差哪一位"。
 
 （旁证：`/vendor/bin/sitadebug` 不是寄存器工具 —— 1 MB 带 setuid，符号全在 OpenSSL，属安全/升级类。）
+
+---
+
+## 36. ★★★★★ 2026-12-06 17:1x–17:2x：**拿到 Android 运行态真值**（用户态注入成功）
+
+### 36.1 通道：freestanding armv7 `.so` + `LD_PRELOAD`（不需要 NDK）
+
+所有厂方库都是 **ELF32/ARM**（32 位），本机有 `arm-linux-gnueabihf-gcc`（glibc），
+而 Android 是 bionic —— 解法是**不碰 libc**：用 `-nostdlib -shared` 编一个 freestanding `.so`，
+构造函数里 `dlopen("/data/local/tmp/libutopia.so")` 再 `dlsym`，输出走 raw `svc 0` 的 `write(2)`。
+验证：
+
+```
+[p4] MDrv_MMIO_Init 0xf211e3cc
+[p4] MDrv_MMIO_Init() = 0x00000001          ← 成功
+##### 以下为最终可用的取址方式 #####
+[p8] /proc/self/maps 里 MDrv_MMIO_Init 建立的映射：
+  f5280000-f5480000 rw-s 1f200000 /dev/miomap   ← ★ RIU 非 PM bank（我们要的）
+  f5480000-f5880000 rw-s 1f000000 /dev/miomap   ← PM bank
+  f3e80000-f4080000 rw-s 1f800000 /dev/miomap
+  f4080000-f4280000 rw-s 1f600000 /dev/miomap
+  f4280000-f5280000 rw-s 14000000 /dev/miomap
+```
+⟹ **读寄存器 = `VA(1f200000) + (addr − 0x1F200000)`**，无需任何 ioctl ABI。
+（`_HAL_REG_ReadByte` 那条路是死胡同：它用的 GOT 基址在我们的进程里没被初始化，会段错误。）
+
+工具落在 `~/coding/m7642-build/tmp/andprobe/probe*.c`（probe9 为可用版）。
+
+### 36.2 ★ Android 运行态的真值（第一次实测）
+
+```
+gop0 全局 CTRL0 = 0x4018        GOP_INT = 0x00BA
+gop0 window0:  W_CTRL0 = 0x4051  ← bit14 + 格式 **5 = 32bpp** + 使能
+               W_ADDRH = 0x3024  → 物理地址 **0x30240000**
+               HEND 1920  VEND 1080  PITCH 1920
+gop1 window0:  W_CTRL0 = 0x0060  → 未用
+gop2 window0:  W_CTRL0 = 0x0060  → **禁用**（我们之前一直在配它！）
+gop2 全局      CTRL0 = 0xC018, CTRL1 = 2
+OSD 0x260018 = 0xF800           ← **5 路 mux 全开**（我们一直用 0xD800）
+MUX 0x2405F8 = 0x0081           （此前实测是 0x42）
+TG: HStart 0xA8 / HEnd 0xFA7 → H=3840 ✓；VStart 0x27 / VEnd 0x896 → V=2160 ✓
+STRCH = 960 / 1080 ✓            BAK_SEL = 0
+```
+
+**由此纠正了两个长期错误判断：**
+1. 真正的显示实例是 **gop0/window0（32bpp）**，不是 gop2；
+2. `gop2 / 16bpp / 0x24E00000` 那套"标准答案"（§27.3）其实是 **mboot 的开机 logo 配置**，
+   所以它只会显示那张冻结的 logo —— 与 §30 的结论一致。
+
+### 36.3 但照抄真值，我们这边仍然是黑屏
+
+在 Debian 侧把 **同一组值** 全部写下去（`W_CTRL0 0x4051`、地址 `0x30240000`、
+pitch 1920、ring 0x7E9000、`CTRL0 0x4018`、`OSD 0xF800`、STRCH 960/1080、1:1），
+并先把 `0x30240000` 起 8.29 MB 填成纯红：
+
+> **结果：整屏黑。**
+
+⟹ **同一套寄存器值，Android 出画面、我们黑屏** —— 差别**不在 GOP 配置**。
+可疑对象因此收敛到我们从未看过写者的那几个块：
+`0x266000`、`0x267000`、`0x2C4000`（全段扫描只有 suspend/resume 存档）、`0x261000`，
+以及 MIU/DRAM 侧。
+
+（注：写 `0x4091` + `OSD 0xF800` 时画面**从 logo 变成黑屏**，说明我们的写入现在**确实能影响面板**，
+不再是被锁存帧挡住 —— 这是本次相较 §30 的实质进步。）
