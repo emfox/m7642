@@ -269,8 +269,16 @@ PYIMG
 		echo "image_size: $(python3 -c "import struct;print(hex(struct.unpack_from('<Q',open('$d/build/arch/arm64/boot/Image','rb').read(),16)[0]))")"
 		echo "kimage    : md5 $(md5sum "$d/build/arch/arm64/boot/Image" | cut -d' ' -f1)"
 		echo "init      : $INIT_SOURCE"
+		# 2026-12-06: a build from a dirty kernel tree cannot be reproduced from
+		# git, and tonight one such binary was tested on the board without any
+		# commit matching it.  Record the state, and say so loudly.
+		echo "kernel git: $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)$( \
+			n=$(git -C "$SRC" status --porcelain 2>/dev/null | wc -l); [ "$n" -gt 0 ] && echo " DIRTY($n files)" || echo " clean")"
 		echo "built     : $(date -Is)"
 	} > "$d/out/$ws.meta"
+	if [ "$(git -C "$SRC" status --porcelain 2>/dev/null | wc -l)" -gt 0 ]; then
+		warn "kernel tree is dirty -- this image is not reproducible from git (see .meta)"
+	fi
 	cat "$d/out/$ws.meta"
 	;;
 

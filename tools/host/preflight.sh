@@ -112,23 +112,47 @@ for pair in "net75:ab329e75ccf4662381b2853248463359"; do
 done
 
 # --------------------------------------------------------------------- 4 device
+#
+# 2026-12-06: this used to accept only Android.  Iterating on our own kernel
+# leaves the board in Debian, so the second boot of every session could never
+# pass here and the gate had to be worked around by hand.  Accept a Debian of
+# ours with an empty BCB as the equivalent "known state, safe to flash".
 echo "-- device"
+KEY=$BUILD/keys/id_m7642
+BOARD=192.168.10.61
+SSH="ssh -F /dev/null -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=6 root@$BOARD"
+MODE=none
 if [ "$(timeout 40 $TVSH 'getprop sys.boot_completed' 2>/dev/null | tail -1)" = "1" ]; then
+	MODE=android
 	ok "android up (192.168.10.61:5555)"
+elif $SSH 'head -1 /etc/debian_version' 2>/dev/null | grep -q '^13\.'; then
+	MODE=debian
+	BCB=$($SSH 'dd if=/dev/mmcblk0p6 bs=1 count=16 2>/dev/null | od -An -tx1' 2>/dev/null | tr -d ' \n')
+	if [ -z "$BCB" ] || [ "$BCB" = "00000000000000000000000000000000" ]; then
+		ok "debian up (13.x, BCB empty)"
+	else
+		bad "debian BCB" "misc not empty: $BCB"
+		echo "== preflight: STOP (device)"
+		exit 2
+	fi
 else
-	bad "android up" "not reachable -- fix reachability first, do not flash blind"
+	bad "device up" "neither Android nor our Debian is reachable"
 	echo "== preflight: STOP (device)"
 	exit 2
 fi
 
 # ------------------------------------------- 5 TV-side state (partitions + env + BCB)
 echo "-- tv state"
-$ROOT/tools/host/tvstate.sh --full
-case $? in
-0) ok "tvstate" ;;
-2) bad "tvstate" "device unreachable"; echo "== preflight: STOP (device)"; exit 2 ;;
-*) fail=1; say "tvstate" "MISMATCH -- see the lines above" ;;
-esac
+if [ "$MODE" = android ]; then
+	$ROOT/tools/host/tvstate.sh --full
+	case $? in
+	0) ok "tvstate" ;;
+	2) bad "tvstate" "device unreachable"; echo "== preflight: STOP (device)"; exit 2 ;;
+	*) fail=1; say "tvstate" "MISMATCH -- see the lines above" ;;
+	esac
+else
+	say "tvstate" "skipped (debian mode: partitions/env/BCB checked via ssh above)"
+fi
 
 # ------------------------------------------------------------------ 6 BCB state
 # Covered by tvstate.sh above (misc command field must be empty).

@@ -189,6 +189,12 @@ tools/host/ws.sh verify <ws>                       # 上机 + 记录到 runs/
 tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 md5；FAIL 就不许刷
 ```
 
+> 2026-12-06：`preflight.sh` 原先只认 Android 可达，而迭代我们自己的内核时板子停在 Debian，
+> 于是**同一会话的第二次上机永远过不了门**。现在多了一条等价分支：
+> `Debian 13.x + misc 前 16 字节全零` 也算 PASS（tvstate 在 Debian 模式下跳过并标注）。
+> `ws.sh build` 现在把内核树的 `git rev-parse/status` 写进 `.meta`，脏树时打警告
+> —— 起因是 12-06 曾用脏树构建出一块"有产物、无提交"的二进制并上了机。
+
 `run-image.sh`、`ladder-down.sh`、`wifi-round.sh` 开头都会调用它；手工上机动作前也先跑一次。
 主机侧依赖清单见 `BASELINES.md` 的「基线依赖的主机环境」一节。
 
