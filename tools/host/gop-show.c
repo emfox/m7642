@@ -77,7 +77,10 @@ int main(int argc, char **argv)
 	int ckg_sel = -1;
 	unsigned int pt_off = 0, pt_val = 0;
 	int ckg2_sel = -1;
-	int full = 0, osd_mux = -1, dst_code = -1, rgbout = -1, osd_val = -1;
+	int full = 0, osd_mux = -1, dst_code = -1, rgbout = -1, osd_val = -1, alpha_val = -1;
+	const char *restore_path = NULL;
+	unsigned long poke_addr = 0;
+	unsigned int poke_val = 0;
 	unsigned int bankoff = 0, gbankoff = 0, gop = 1, win = 0;
 	uint32_t size = 0;
 	int stretch = 0;
@@ -105,6 +108,12 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--dst") && i + 1 < argc) dst_code = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--rgbout") && i + 1 < argc) rgbout = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--osdval") && i + 1 < argc) osd_val = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--alpha") && i + 1 < argc) alpha_val = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--restore") && i + 1 < argc) restore_path = argv[++i];
+		else if (!strcmp(argv[i], "--poke") && i + 2 < argc) {
+			poke_addr = strtoul(argv[++i], NULL, 0);
+			poke_val = strtoul(argv[++i], NULL, 0);
+		}
 		else if (!strcmp(argv[i], "--pt") && i + 2 < argc) {
 			pt_off = strtoul(argv[++i], NULL, 0);
 			pt_val = strtoul(argv[++i], NULL, 0);
@@ -155,6 +164,83 @@ int main(int argc, char **argv)
 		printf("onall done\n");
 		return 0;
 	}
+	if (poke_addr) {
+		/* Confined 16-bit poke for registers the named options do not cover;
+		 * refused outside the GOP block (0x1F240000-0x1F24FFFF). */
+		unsigned long off;
+		volatile uint32_t *r;
+		unsigned int old;
+		if (poke_addr < 0x1f240000UL || poke_addr >= 0x1f250000UL) {
+			fprintf(stderr, "poke outside the GOP block refused\n");
+			return 2;
+		}
+		off = poke_addr - GOP_BASE;
+		r = (volatile uint32_t *)((char *)map + off);
+		old = *r;
+		printf("poke %#lx: %#x -> ", (unsigned long)poke_addr, old);
+		fflush(stdout);
+		*r = poke_val;
+		usleep(2000);
+		printf("%#x\n", *r);
+		return 0;
+	}
+
+	if (restore_path) {
+		/*
+		 * Replay an mmio-dump text file back into the block it came from, so the
+		 * GOP registers can be put back exactly as the bootloader left them and
+		 * a single later change can be judged against a real known-good state.
+		 */
+		FILE *f = fopen(restore_path, "r");
+		char line[1024];
+		unsigned int wrote = 0;
+		if (!f) { perror(restore_path); return 1; }
+		while (fgets(line, sizeof(line), f)) {
+			char *colon = strchr(line, ':');
+			unsigned long addr;
+			char *q;
+			int i, n;
+			unsigned int bytes[256];
+			if (!colon) continue;
+			if (sscanf(line, "%16lx:", &addr) != 1) continue;
+			q = colon + 1;
+			n = 0;
+			{
+				int used = 0;
+				while (n < 256 && sscanf(q, " %2x%n", &bytes[n], &used) == 1) {
+					n++;
+					q += used;
+				}
+			}
+			for (i = 0; i + 3 < n; i += 4) {
+				unsigned long off = addr + i - GOP_BASE;
+				unsigned int val;
+				volatile uint32_t *r;
+				if (off >= 0x4000) continue;
+				val = bytes[i] | (bytes[i + 1] << 8);
+				r = (volatile uint32_t *)((char *)map + off);
+				*r = (*r & 0xffff0000u) | val;
+				wrote++;
+			}
+		}
+		fclose(f);
+		printf("restored %u registers into %#lx\n", wrote, (unsigned long)GOP_BASE);
+		return 0;
+	}
+
+	if (alpha_val >= 0) {
+		/* window ALPHA01 at window offset 0x0A: the boot state has 0x00FF
+		 * (opaque); a zero here makes the layer fully transparent and only
+		 * the background shows. */
+		unsigned int old = *REG(W_OFF(win) + 0x0a);
+		printf("ALPHA01 %#x -> ", old);
+		fflush(stdout);
+		*REG(W_OFF(win) + 0x0a) = alpha_val;
+		usleep(2000);
+		printf("%#x\n", *REG(W_OFF(win) + 0x0a));
+		return 0;
+	}
+
 	if (osd_val >= 0) {
 		/* Write the OSD enable register outright, for A/B on which mux wins. */
 		void *xmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x1f260000UL);
