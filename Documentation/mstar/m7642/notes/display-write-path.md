@@ -2096,3 +2096,46 @@ gop2 时钟源   : 0x1F201704 = 0x104 (IDCLK2)
 
 先做 (1)：Android 侧取证属于"读"操作、风险低、信息量大。
 本轮的寄存器实验到此为止，避免继续无假设地排列组合。
+
+## 63. 20:3x —— 整体静态分析的结果（用户建议）
+
+### 63.1 把厂方 HAL 的**全部寄存器写**梳理了一遍（68 + 3 处）
+
+按函数归类的清单见本轮分析（`_HAL_GOP_Init` / `SetPipeDelay` / `SetGwinInfo` / `SetStretchWin` /
+`SetHScale` / `SetVScale` / `GWIN_Enable` / `SetDstPlane` / `SetBlending` / `EnableTransClr_EX` /
+`UpdateReg` / `MHal_GRAPHIC_InitGopPart` / `SetOSDBEnable`）。
+
+**新发现一个我们从未执行过的函数**：`MHal_GRAPHIC_InitGopPart()`，它写：
+
+| 寄存器 | 位 | 含义 |
+|---|---|---|
+| `GOP_4G_CTRL0` | bit15 | （置位）|
+| `GOP_4G_MULTI_ALPHA` | **GOP_OP_VDE_SEL** | 选 VOP 时序 |
+| **`GOP_4G_BANK_FWR`** | **GOP_PIXEL_BASE_EN** | **使能 pixel 模式**（该寄存器只写，读回恒 0）|
+| `GOP_GOP0CLK/GOP_GOP2CLK` | 清 disable 位 | 开时钟 |
+| 之后 | — | `SetPipeDelay` + `SetOSDBEnable` |
+
+已在板上补执行 **→ 画面无变化**。
+
+### 63.2 另一个假设：透明色把图层吃掉
+
+`_HAL_GOP_GWIN_Enable()` 会置 `CTRL0` **bit11 = Enable Transparent Color**。
+若透明色恰好命中我们的像素值（如黑），整层会全透明 ⟹ 只剩背景。
+**实测：清掉 bit11 → 画面无变化**（假设不成立）。
+
+### 63.3 Android 取证的结果（此路也不通）
+
+在 Android 用 `su` 挂 debugfs 后：
+
+* `/sys/kernel/debug/xc/` 存在，但内容全是 **HDR/CFD 色彩相关**（`cfd_*`、`dv_*`、`hdrlut_*`）
+  ⟹ **`xc` 是色彩引擎，不是时序发生器**（修正我之前的一个假设）；
+* `/sys/kernel/debug/dri/` **为空** ⟹ Android 不用 DRM，走 MI_DISP/fbdev；
+* `/dev/mem` 仍无法创建（SELinux）⟹ 读不到寄存器。
+
+### 63.4 静态分析后的可能性排序（供下一步）
+
+1. **`pnl_cust`/面板侧**：`mdrv_pnl_cust.c` 里有 PMIC/gamma/上电时序，可能含"面板是否使能"的状态机；
+2. **`mhal_gflip.c` 的 `MHal_GFLIP_IsGOPACK` / `IsTagIDBack` 握手**：如果硬件要求先返回 tag，
+   引擎可能一直"等确认"而不取新帧 —— 这是唯一还没试过的**握手类**条件；
+3. mboot 里的时序发生器初始化（XC 偏移 `0x60000` 附近，但注意 `xc` 实为色彩模块，
+   时序可能在 `0x1F262000` 那块的驱动里）。
