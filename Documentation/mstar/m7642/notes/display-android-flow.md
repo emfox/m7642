@@ -2853,3 +2853,48 @@ Android 有值、我们写不进（解锁后仍无效）的那批，集中在 `0
 **在不移植厂方 SC/mixer 逻辑、也拿不到那条文本命令协议的前提下，通过黑盒寄存器操作让面板显示
 GOP 窗口内容这条路，已被系统性实验否证。** 本目标的剩余部分不是"再试几个寄存器"，
 而是需要**厂方源码或仿真其模块**。
+
+---
+
+## 64. 2026-12-06 23:1x：**网上找到 GPIO 寄存器结构** —— 每口三寄存器（OEN/OUT/IN）+ 位号
+
+### 64.1 来源
+
+* [makeafree：Android TV Mstar 平台 GPIO 调试](https://makeafree.github.io/2020/05/30/Android%20TV%20%20Mstar%e5%b9%b3%e5%8f%b0%20GPIO%20%e8%b0%83%e8%af%95/)
+* [CSDN：mstar 平台 GPIO 在线调试](https://blog.csdn.net/kehyuanyu/article/details/105011910)
+
+两篇都直接抄了 `vendor/mstar/kernel/linaro/mstar2/hal/<soc>/gpio/mhal_gpio.c` 的写法（示例是 m7221）：
+
+```c
+#define GPIO0_PAD  PAD_IRIN
+#define GPIO0_OEN  0x0f26, BIT0
+#define GPIO0_OUT  0x0f26, BIT1
+#define GPIO0_IN   0x0f26, BIT2
+#define GPIO1_OUT  0x0f2a, BIT1
+#define GPIO1_IN   0x0f2a, BIT2
+#define GPIO2_OEN  0x0f28, BIT0
+#define GPIO3_PAD  PAD_DDCA_CK
+#define GPIO3_OEN  0x0494, BIT1
+#define GPIO3_OUT  0x0494, BIT2
+...
+gpio_table[] = { __GPIO(0), __GPIO(1), ... }
+```
+
+**含意（本工程可直接用）**：
+
+1. 每个 GPIO 有 **OEN（输出使能）/ OUT（输出值）/ IN（输入值）三个寄存器 + 各自位号**；
+2. 地址是 **RIU 的 u16 索引**：`0x0f26` → 字节偏移 `0x1E4C` → **`0x1F001E4C`**；`0x0494` → `0x1F000928`；
+3. 因此 GPIO 块位于 **PM bank `0x1F000xxx`**，而这一带我们已有 `/dev/mem` 映射，**可直接读写**；
+4. `gpio_table[]` 的顺序与"GPIO excel 里的 PAD 名"一一对应（也就是 **GPIO 号 ↔ PAD 号** 的映射来自生成的板级头文件）。
+
+### 64.2 平台命名确认
+
+MT9652 = **m7642**（[ZNDS](https://www.znds.com/archiver/tid-1222306.html?page=1)：TCL/海信/小米等的 MT9652 机芯"均属于代号 m7642"），
+厂方内核源码树为 `kernel/fusion/mstar2/hal/m7642/`（[MT9669 GPIO 文章](https://mp.weixin.qq.com/s?__biz=MzI0MDE4MzA2NA==&mid=2650375660&idx=1&sn=38ae39603df5b6fc1031a1d687400e63)引用；正文需验证码，未能读到）。
+PM51 那篇给出另一条路径：`vendor/mediatek/proprietary_tv/apollo/linux_core/misdk/pm/...`。
+
+### 64.3 下一步（可执行）
+
+在 `0x1F000000..0x1F002000` 扫"可写的三连寄存器"（相隔 2/4 字节、形态像 OEN/OUT/IN），
+据此定位 m7642 的 GPIO 表；再用 PAD 143/144（TCON 的 SCL/SDA）做位翻转，
+向 `0xE0` 发 I2C —— 目标是把面板从"SC 送出的固定图案"状态里解救出来。
