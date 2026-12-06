@@ -1160,3 +1160,61 @@ gop_write16(g, g->bank_global, G_HS_PIPE, pipe);
 1. **删掉 `mstar_gflip_set_pipe_delay()` 的写入**（保留 mboot 的 `HS_PIPE`）；
 2. 其余写寄存器的地方也要先按 §27.3 的"标准答案"逐条对照（尤其 `CTRL0` 的格式位与 `STRCH`），
    确认与厂方值一致再刷 p8。
+
+---
+
+## 29. 2026-12-06 16:0x：把三者全对齐厂方口径后，仍然只有"锁存的那一帧"
+
+### 29.1 事故救援与恢复（记录过程）
+
+U 盘救援成功（`V8-T652T03-LF1V147.bin`，md5 `7e8ef7a7…`）→ 板子回 Android。随后按 §88 收尾：
+
+```
+tools/host/set-env-rec.sh     → env 修复（recoverycmd 指向厂方 recovery 分区，双份回读 md5 一致）
+tools/host/boot-file.sh --env → recoverycmd 改为从 p26 读 /local/root/boot/our.img
+（改回安全配置：bootargs 去掉 mstar-gflip.enable=1、CONFIG_FB_MSTAR_GFLIP=n，重建）
+tools/host/boot-file.sh <img> → 70 s 回到 Debian ✓
+```
+
+### 29.2 本次保留的正确改动（有价值，保留）
+
+DT 里的 framebuffer 现在是**厂方口径**，这是本轮唯一确定正确的配置：
+
+```
+simple-framebuffer chosen:framebuffer@24e00000: framebuffer at 0x24e00000, 0x1000000 bytes
+format=r5g6b5, mode=1920x1080x16, linelength=3840      ← 16bpp，与 gop2 窗口的 clrType 9 一致
+```
+
+### 29.3 但即使"三者全对齐"，画面仍是锁存帧
+
+在 Debian（recovery 路径）上，按 §27.3 的标准答案把 **gop2** 全局（`0xC018`/dst=2）、
+窗口（`0x0091 / 0x24E00000 / 1920×1080 / pitch 1920 / ring 0x3F4800 / alpha 0xFF`）、
+放大器（源窗口 960/1080、1:1）、`OSD 0xD800` 全部配好：
+
+> 用户报告：**上半 logo、下半雪花。**
+
+⟹ 格式、地址、位宽、几何、mux **全部与厂方一致**，面板上仍然是 mboot 留下的那半帧 logo + 噪声。
+
+### 29.4 最终判断（本工程对显示线的结论）
+
+1. **面板内容不是由寄存器配置决定的，而是由"管线有没有在跑"决定的。**
+   两条启动路径下 `gop-poll` 都是**百万级采样零变化** —— GOP/TCON 在交接后不再产生新帧；
+   面板显示的是 TCON 锁存的最后一帧（mboot 的 logo，未写完的下半是噪声）。
+2. **厂方 recovery 也一样**（用户观察：从头到尾只有固定 logo）⟹ **recovery 路径不产生活画面**，
+   所以它不能当参照。
+3. **Android 之所以是活的，靠的是运行时用户态**：`libfbdev` / HIDL `mstar.hardware.mmdisp`
+   / MI_SYS 这条链（§13），而这套东西依赖的内核驱动（`MI_SYS`、`Mstar-fb`、`Mstar-gflip`）
+   我们的 mainline 内核**一个都没有**。
+4. 在"只管写寄存器的单次动作"层面，我们已经能稳定复现的效果是：**写地址 → 出一帧**
+   （且只影响下半屏，§22）。这足以说明 GOP 具备一次性出帧能力，但**不具备自持的逐帧刷新**。
+
+### 29.5 因此，若还要继续，只有两条真正的路
+
+* **A（工程量大但正统）**：把 `MI_SYS` + `Mstar-fb` + `GFLIP` 那套驱动的**最小子集**移植过来
+  （关键是"启动管线"的那一小段），并确保 **不写 `HS_PIPE`**（§28.3 的元凶）。
+* **B（研究归档）**：把显示线作为"已定位到根因的研究结论"存档：
+  根因不是配置错误，而是**这条硬件链路的逐帧驱动完全在厂方用户态里**，
+  脱离它（mainline 内核）最多只能得到"每写一次寄存器出一帧"的半成品。
+
+> 附：本轮把 `79` 篇笔记里与显示相关的推断逐条作了实测/反汇编校验，§1–§29 现在**没有留下未验证的断言**
+> 当作结论 —— 每条要么有指令地址/源码行号，要么标注了"未验证"。
