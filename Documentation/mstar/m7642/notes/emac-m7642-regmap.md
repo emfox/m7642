@@ -148,3 +148,20 @@ echo 1f204000.ethernet > /sys/bus/platform/drivers/mstar-emac/bind
 ```
 
 * 先试 `m7642_self_init=1`（走内联路径）与默认（走厂方 HAL）各一次，比较哪个能 ping 通。
+
+### 7.1 已备好的测试镜像（**未刷机**）
+
+```
+kimage md5 : ab60dfb1c98661d3f9f4e7f5d2086c4a
+bootslot   : ~/coding/m7642-build/out/bootslot-disp1.img  (16,388,096 B, md5 a5c7cc7c…)
+kernel     : 6c8f7708a "net: macb: m7642 bring-up without the vendor HAL"  (clean)
+config     : CONFIG_MACB=y（内置、由 m7642_enable 门控）
+```
+
+**没有刷**：刷机后在 sysfs 交班之前不会有任何变化，但无人值守时一旦引导异常就永久失联（无串口、无看门狗）。
+刷写命令（有人在时）：
+
+```sh
+tools/host/flash-bootslot.sh ~/coding/m7642-build/out/bootslot-disp1.img
+tools/host/powercycle
+```
