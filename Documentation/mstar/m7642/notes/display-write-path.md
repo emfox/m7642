@@ -3049,3 +3049,36 @@ mstar-gflip: GOP 2 window 0 at [mem 0x1f200000-0x1f27ffff] (banks 6/7/8)
 * `drivers/video/fbdev/mstar-gflip.c`：mainline GOP 驱动（能 probe、接管 fb、序列有据）；
 * 本笔记 §1–§85：完整的寄存器地图、厂方 HAL 源码、每一个被排除的假设；
 * 工具：`gop-show`（十余种寄存器操作 + `--restore`）、`vmlinux-to-elf` + `android-kernel.elf`。
+
+## 86. ★ 更正（用户指出）：mboot 退出后，显示由 **Android 内核**驱动
+
+我此前说"TCON/OSDC 的所有者是 mboot 阶段的封闭服务"是**错的**。
+Android 正常运行时 mboot 早已退出，画面持续更新（视频、UI）⟹ **必然是 Android 内核在驱动**。
+
+### 86.1 但读 Android 内核后发现一件更有意思的事
+
+| 查找 | 结果 |
+|---|---|
+| TCON / TGEN / LPLL / VbyOne 符号 | **没有** |
+| 显示用 Mixer 符号 | **没有**（"Mixer" 全是 ALSA 声卡）|
+| 面板相关 | 只有 `KApi_PNL_Cust_*`（上电/背光时序）和 `MDrv_SYS_GetPanel*` |
+| GOP 相关 | 齐全：`_HAL_GOP_*`、`MDrv_GFLIP_*`、`mstar_fb_probe` 等 |
+
+⟹ **Android 内核并不初始化 TCON/时序发生器**。它只做两件事：
+1. 面板上电/背光（`KApi_PNL_Cust_*`）；
+2. **配 GOP 窗口**（`mstar_fb_probe` → `_HAL_GOP_*`），让 GOP 从 framebuffer 取数。
+
+而 TCON/时序之所以还在跑，是因为 **mboot 退出后它留下的硬件状态继续存在**
+（PLL、时序发生器都是自由运行的硬件状态，"mboot 退出"≠"配置消失"）。
+
+### 86.2 所以真正的差异只能在"GOP 窗口怎么配"
+
+Android 的 `mstar_fb_probe` 先调 **`_MDrv_GRAPHIC_GetXCTiming`** 读面板时序，
+再据此计算窗口参数（`HS_PIPE` 管延迟、`HSTR` 等）。反汇编里能看到它用到
+`0x30F`(783)、`0x32A`(810) 这类**来自时序的值**。
+
+而**我们的驱动完全没算这些**：`HS_PIPE` 根本没写（实测三个实例分别是
+gop2=`288`、gop0=`8178`、gop1=`63`，各不相同，说明它是按实例/面板算出来的）。
+
+⟹ **下一步（明确）**：把 `mstar_fb_probe` 里 `GetXCTiming → HS_PIPE/HSTR/…` 的
+计算过程完整读出来，照它在我们的驱动里实现 —— 这是目前唯一还没复刻、且厂方明确做了的部分。
