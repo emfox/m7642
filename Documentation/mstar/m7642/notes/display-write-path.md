@@ -2875,3 +2875,35 @@ vmlinux-to-elf       在工作区 tmp/pylibs 下，可对其它镜像复用
 **这是继续工作的关键工具**：任何"厂方到底怎么做"的问题，现在都可以反汇编得到答案，
 不必再猜。下一步应当围绕 `MDrv_GFLIP_ProcessIRQ`（vsync 中断里到底对窗口做了什么）
 和 `mstar_fb_probe` 的完整调用链，把厂方的 gflip 驱动行为逐函数复刻到 mainline 里。
+
+## 81. 25:1x —— vsync 中断里做的是**调色板**，不是地址提交
+
+反汇编 `MDrv_GFLIP_ProcessIRQ`，它调用的顺序：
+
+```
+MHal_GFLIP_IsVSyncInt → VECaptureEnable → MDrv_GFLIP_GetVsync → GetGopDst
+→ CheckVEReady → SC_Save_Bank ×3 → ReadGopReg/WriteGopReg …
+```
+
+其中的写操作**全部落在 `GOP` bank0 的 reg 0x05（= `GOP_4G_PALCTRL`，调色板控制）**：
+
+```
+mask 0x3000 val 0
+mask 0x00FF val <idx>
+mask 0x0200 val 0x0200
+mask 0x0200 val 0
+```
+
+⟹ **中断里做的是调色板更新（palette），不是"把新地址装进硬件"**。
+
+### 81.1 因此"地址提交"确实只在 `SetFlipToGop` 里
+
+而 `SetFlipToGop` 的两条路径（`GOP_FWR` 脉冲 / `Fire` 每实例位）**我们都执行过**。
+
+### 81.2 结论：剩下的不是"某个寄存器"，而是一整套驱动行为
+
+厂方的可用显示 = GOP 寄存器编程 **+ 用户态通过 `/dev/gflip` 持续 fl​ip** + vsync 中断 + OSD 合成。
+我们的 mainline 内核缺的是**整套驱动**，不是某一个位。
+
+⟹ **下一步的正确工作**：把厂方行为写成 mainline 驱动（probe / pan_display / vsync IRQ / flip 队列），
+而不是继续在运行中的系统里逐位试探。
