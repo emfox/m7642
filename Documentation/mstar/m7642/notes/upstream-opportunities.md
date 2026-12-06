@@ -80,8 +80,17 @@ MAC 寄存器块确认在 **`0x1F204000`**（`ethernet@1f204000`，偏移 `0x130
 
 ### 3.2 状态
 
-**编译通过**（`make drivers/mmc/host/mstar-fcie.o`：`CC [M] ... mstar-fcie.o`，无 warning）。
-Kconfig 默认不选，所以**不会影响现有镜像**。
+**已完整构建成模块**：
+
+```
+drivers/mmc/host/mstar-fcie.o        CC [M]，无 warning
+drivers/mmc/host/mstar-fcie.ko       19,184 字节
+~/coding/m7642-build/out/mstar-fcie.ko   ← 留档一份
+```
+
+验证通过后已把 `CONFIG_MMC_MSTAR_FCIE` 恢复为**未选**并重建 `disp1` 的 Image（`ws.sh build`，rc=0），
+所以**工作区与已刷镜像保持一致，不受这次移植影响**。
+内核提交：`f5a72e1c0`。
 
 ### 3.3 还缺什么（按顺序）
 
