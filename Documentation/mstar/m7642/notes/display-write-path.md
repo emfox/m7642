@@ -2512,3 +2512,49 @@ MstarCore/bsp/<chip>/lib/libapiXC.a     ← 含 MApi_XC_OSDC_InitSetting / _Cont
 * 用反汇编**证明**了这条路走不通（而不是猜测），这对后续决策很重要；
 * 完整记录了 20+ 小时的实验：所有寄存器地图、厂方 HAL、面板参数、工具链；
 * eMMC 高速化已完成并发布，可作为本项目的主要成果。
+
+## 72. ★ 23:2x —— 回答"为什么串口/JTAG 能而 ssh 不能"，并实测出一个新能力
+
+### 72.1 区别在**时机**，不在权限
+
+| 通道 | 能力 | **什么时候** |
+|---|---|---|
+| ssh（Debian 里）| root、`/dev/mem`、MMIO 读写 —— 权限完全够 | **只在 Linux 起来之后** |
+| 串口（mboot 控制台）| 跑 mboot 命令、看输出 | **mboot 运行期间** |
+| JTAG | 停机/单步/看总线 | 同上 |
+
+**Utopia（TCON/OSDC 的所有者）只活在 mboot 阶段**；等 ssh 可用时那套服务已退场，
+我们摸到的都是它留下的闸门。所以串口/JTAG 的价值是"**在它活着的时候动手**"，不是更大权限。
+
+### 72.2 而且 —— 我们已经有这个能力：`recoverycmd` + `mw`
+
+U-Boot 2011.06 的 `md`/`mw` 都在，`recoverycmd` 能执行任意控制台命令。实测：
+
+```
+recoverycmd = "mmc erase.p misc; mmc rescan; mw.l 0x1f260018 0xf800; ext4load …; bootm …"
+```
+
+启动后从 Linux 读回：**`0x1F260018 = 0xF800`** ✓
+⟹ **bootloader 阶段的寄存器写入确实生效**（新能力，之前没用过）。
+
+### 72.3 但同一个写入在 mboot 时刻**没有视觉变化**
+
+同样把 OSD 使能写成 `0xF800`：从 Linux 写 → 屏幕变蓝；从 mboot 写 → 屏幕无变化（值确实写进去了）。
+
+⟹ 说明：**显示内容是在某个"帧提交"时刻被锁定的**，寄存器值变化本身不足以改变画面 ——
+这与 §68 的"GOP 收不到 vsync"完全一致。
+
+### 72.4 这个新能力打开了什么
+
+现在我们可以在 **mboot 阶段**（Utopia 还活着、TGEN 还在跑）执行**任意寄存器写序列**，
+包括厂方 `MDrv_GFLIP_Resume()` 的完整顺序：
+
+```
+复位脉冲 → mdelay(1) → 使能 GWIN → REG_GOP_MUX_TRIGGER bit14 → Fire()
+```
+
+之前这类"有时序要求"的序列在 Linux 里做不了（做不到精确的 1 ms 延时、
+也可能被 Utopia 的状态覆盖），**现在可以在 mboot 里用 `mw` + `sleep` 精确复刻**。
+
+**这是下一步最值得做的实验**：把 Resume 序列写成 `recoverycmd` 里的一串 `mw`，
+让 bootloader 在交棒前重新初始化一遍 GOP→OSDC，看面板是否开始跟随我们的缓冲。
