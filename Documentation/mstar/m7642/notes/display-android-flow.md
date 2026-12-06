@@ -2265,3 +2265,46 @@ GOP_INT 在 0x00BB <-> 0x40BB 之间来回跳（bit14）
 2. 重点检查 `Hal_SC_enable_window` 的**每窗口基址表**（`*(u32*)(table+win*4)` 决定窗口寄存器偏移），
    把窗口 0 的真实基址算出来；
 3. 判据：面板出现与缓冲一致的纯色/四象限图。
+
+---
+
+## 51. 2026-12-06 20:4x（goal round 5）：`0x1F264xxx` 主要是**面板 gamma 表**，且是查表驱动
+
+### 51.1 谁在写这一页（离线统计）
+
+对 `utpa2k.ko` 统计 `add x,x,#0x264,lsl #12` 的写者：
+
+```
+45x MDrv_XC_3D_LoadReg        38x Hal_SC_sw_db
+20x MDrv_SC_3D_Adjust_PstScaling
+15x MHal_PNL_SetPanelGammaTbl   ← ★ 面板 gamma 表
+14x MDrv_XC_3D_CfgSubWin      14x MHal_PNL_GetPanelGammaTbl_From_Reg
+13x MHal_XCMdbIoctl_EchoCmd   11x MHal_XC_SetLockPoint   8x MHal_XC_SetBOBMode
+```
+
+⟹ 这一页 = **SC 主配置 + 面板 gamma 表**。
+
+**关键推论**：gamma 表若全 0，则**无论喂什么数据，面板都是黑的** —— 与"时序在跑、窗口指向正确缓冲、画面仍黑"完全吻合；
+而 §50 我们把这一页按 Android 填上后画面**立刻变了**（logo 移位/雪花分叉/彩横条），也与此吻合。
+
+### 51.2 但 gamma 表抽不出来（查表驱动）
+
+`MHal_PNL_SetPanelGammaTbl`： **0 条常量写**，由 `MDrv_PNL_SetPanelGammaTbl` 调用，
+数据来自 **tvconfig 的面板参数表** —— 正是目标里"locate the panel parameter tables in tvconfig"这一项。
+
+在 `backups/tvconfig.img`（32 MB）里扫描 256×u16 的 10-bit 单调 gamma ramp：
+命中 1000+ 个候选（多数是"前面全 0、末尾 771/1028"的非 ramp 区域），
+说明该 img 很可能是 **FAT 容器**，面板数据在其中的文件里，需先解出目录再定位。
+
+### 51.3 本轮其余结果
+
+* `mstar-pnl.ko` 已能在匹配的内核上 `insmod` 成功（`rc=0`），日志显示 6 次 `sw_db` 提交；
+* **踩到一个环境坑**：`CONFIG_MODULE_UNLOAD` 改动后必须重建并重新刷 p8 ——
+  否则跑的是旧内核（`#189/16:51`）而 `.ko` 是新 ABI，报
+  `this_module section size must match`；另外 **BCB 未清会走 recovery 路的旧镜像**，也会造成同样错配；
+* 状态位 `0x1F260438`：Android `0x8010`、我们恒为 `0x0001`，**不随配置变化** ⟹ 不能当"画面有效"判据。
+
+### 51.4 下一轮
+
+**解 tvconfig 容器结构**，取出面板 gamma 表（以及 panel timing 参数），把 gamma 回放进
+`0x1F264xxx` 对应的 gamma 寄存器 —— 这是目前唯一与"画面全黑"直接因果相关的缺口。
