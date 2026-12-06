@@ -18,6 +18,11 @@ OSD 使能位是 `bit(15−opMux)`，mux→实例绑定在 `GOP_MUX(0x1F2405F8)`
 `fb0` = 设备树 simple-framebuffer 且 fbcon 正在画）——**先确认屏幕上到底是什么**，见 §十-0 与
 `notes/display-vendor-seq.md`。
 
+> **2026-12-07 补（显示线已暂停）**：通宵 38 轮后仍未能让面板显示我们自己的数据。
+> **接手先读 [`notes/PAUSE-2026-12-07-display.md`](notes/PAUSE-2026-12-07-display.md)**（一页纸交接：
+> 8 条确定事实、已排除清单、阻塞条件、三条解锁途径、板上已备好的分块实验）。
+> 完整结论见 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md)。
+
 > **2026-12-06 22:0x 补**：上面"先确认屏幕上到底是什么"**已经有答案**（`display-android-flow.md` §30：
 > 零干预时 console 已改写 `0x24E00000`，面板仍是原 logo ⟹ GOP 取数没到屏）。别再回到这一步。
 > 归档结论的两处前提当晚被推翻（"RPC 抽不出写序列"、"`0x1F205xxx` 地址不存在"），
@@ -70,7 +75,7 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin    # 必须 7e8ef7a725e163672af7fb82
 | USB（xHCI/PHY）| ✅ 工作 | `notes/03-usb-phy.md` |
 | 串口控制台 | ✅ `ttyS0` | `notes/04-boot-mboot.md` |
 | 启动链 / recovery | ✅ 已摸清并工具化 | `notes/04-boot-mboot.md`、`notes/05-recovery.md` |
-| **显示** | ⚠ **已归档（12-06），但有未试项** —— 见 [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) | `notes/display-write-path.md`（§1–§93）+ `notes/display-android-flow.md`（§1–§69）+ `notes/display-vendor-seq.md` |
+| **显示** | ⛔ **已暂停（12-07，38 轮后 blocked）** —— 先读 [`notes/PAUSE-2026-12-07-display.md`](notes/PAUSE-2026-12-07-display.md) | `notes/display-write-path.md`（§1–§93）+ `notes/display-android-flow.md`（§1–§69）+ `notes/display-vendor-seq.md` |
 
 ---
 
@@ -248,6 +253,10 @@ tools/host/powercycle
 ---
 
 ## 十、下一步建议（具体）
+
+> **2026-12-07 状态：显示线已暂停（blocked）。** 阻塞条件是：厂方 88.7% 的写是运行期计算的、
+> 分区里没有配置库、DWIN 捕获是空桩 ⟹ "数据有没有上屏"只能靠人眼判断。
+> 解锁条件与已备好的实验见 [`notes/PAUSE-2026-12-07-display.md`](notes/PAUSE-2026-12-07-display.md)。
 
 > **2026-12-06（18 轮自主推进后）状态：显示线已归档为研究结论，不再有可执行的软件步骤。**
 > 详细结题报告见 `notes/display-android-report.md`；逐条实测记录见 `notes/display-android-flow.md` §1–§69。

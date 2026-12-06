@@ -10,6 +10,8 @@
 | [`../TODO.md`](../TODO.md) | 当前任务与下一步 |
 | [`SESSION-HANDOVER.md`](SESSION-HANDOVER.md) | **显示线的交接**：现状、已确立、不要重试、缺口 |
 | [`DISPLAY-OPTIONS.md`](DISPLAY-OPTIONS.md) | **显示线归档之后的"还剩什么可能"**：矛盾清单 + 未试项 + 最小实验序 |
+| [`PAUSE-2026-12-07-display.md`](PAUSE-2026-12-07-display.md) | ⛔ **显示线暂停交接（一页纸）**：8 条确定事实、已排除清单、阻塞条件、三条解锁途径、板上已备好的实验 |
+| [`DISPLAY-CONCLUSION-2026-12-07.md`](DISPLAY-CONCLUSION-2026-12-07.md) | 通宵 38 轮的完整收敛结论（含 FWR/帧标志/洋红=无效信号等）|
 | [`gop-enable-protocol.md`](gop-enable-protocol.md) | **厂方 m7642 GPL 源码里的使能/提交协议**：`MUX_TRIGGER` 地址、提交位映射、使能前 1 ms |
 | [`../HANDOVER.md`](../HANDOVER.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
 | [`../WORKFLOW.md`](../WORKFLOW.md) | 工作区与工作流规范、`ws.sh` |
