@@ -2162,3 +2162,16 @@ recovery 路（BCB）启动我们自己的镜像；VS 当前 idle（被 505 条�
 
 下一轮优先事项：恢复一条**不依赖 adb** 的 Android 侧数据通道（例如把探针结果写入
 Debian 可挂载的 FAT 分区，或用 pstore/ramoops 落盘），再继续全域 diff。
+
+### 48.4 Android 侧注入通道现在失效的具体机制（已定位）
+
+1. **linker 命名空间**：`/system/bin/sh` 的 linker 只搜索系统目录，
+   `LD_PRELOAD=/data/local/tmp/xx.so` 现在直接报
+   `CANNOT LINK EXECUTABLE ... library ... not found`（此前能用的原因不明，可能当时的 namespace 不同）；
+2. **`su` 与 shell 的 mount namespace 不同**：adb push 到 `/data/local/tmp` 的文件，`su -c "ls"` 看不到；
+   反之 `su` 拷到 `/data/local/` 的文件，shell 也读不到；
+3. **写入出现 0 字节**：`/sdcard` 上刚 push 的 67 KB 文件，下一次 `ls` 变 0 字节；
+   `cp` 到 `/vendor/lib/` 得到 0 字节文件（`mount -o rw,remount /vendor` 未真正生效）。
+
+⟹ 在这个状态下，**任何"在 Android 里跑探针读寄存器"的方案都不可行**，
+需要一条新的数据通道（例如改 init 脚本/预置到系统分区，或从 Debian 侧直接读取 Android 的 DRAM 快照）。
