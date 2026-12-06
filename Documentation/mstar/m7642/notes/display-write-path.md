@@ -3283,3 +3283,34 @@ GOP0 窗口的 ring buffer size 寄存器（`0x1F240640`/`644`）实测是 **`0x
 * 或者等有串口/JTAG 时在 Android 里 dump。
 
 ⟹ 在这之前，继续盲试寄存器不会有新信息。
+
+## 93. 28:3x —— Android 侧寄存器通道**全部关闭**（逐条实测）
+
+| 通道 | 结果 |
+|---|---|
+| `/dev/mem` | 不存在；`mknod /dev/mem c 1 1` 后 `dd` 报 **"No such device or address"** ⟹ 厂方内核 **没编 `CONFIG_DEVMEM`** ✗ |
+| `/proc/kcore` | **不存在**（`CONFIG_PROC_KCORE=n`）✗ |
+| `/sys/kernel/debug/dri` | **空** ✗ |
+| `/sys/kernel/debug/xc` | 只有 CFD/HDR 颜色调试节点，无寄存器 dump ✗ |
+| `/sys/kernel/debug/regmap` | 空 ✗ |
+| `/sys/devices/platform/Mstar-fbdev.0/` | 只有标准 sysfs（power/uevent/modalias）✗ |
+| `/proc/mstar` | 不存在 ✗ |
+
+（`setenforce 0` 成功、`su` 有 root，但**内核根本没提供接口**。）
+
+### 93.1 因此"用厂方内核取 ground truth"这条路也不成立
+
+我之前提出"厂方内核 + 最小 initramfs 读寄存器"——**自相矛盾**：厂方内核没有 `/dev/mem`，
+initramfs 里同样读不到。已作废。
+
+### 93.2 剩下的唯一取真值手段
+
+1. **串口 / JTAG**（能在 Android 运行时 halt 并读总线）；
+2. **厂方内核源码**（能自己编一个带 `/dev/mem` 的版本）；
+3. 或者接受"这台机器的显示不由 mainline 驱动"。
+
+### 93.3 当前结论（与 §92 一致，且更硬）
+
+* 窗口寄存器**影响**显示（`size` 改了条带就变）；
+* 但**填充缓冲不改变画面**（纯白填充无反应）；
+* ⟹ **像素不是从该窗口地址取的**，而取真值的手段在现有条件下**全部关闭**。
