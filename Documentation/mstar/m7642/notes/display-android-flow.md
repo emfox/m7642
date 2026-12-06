@@ -2027,3 +2027,43 @@ M1–M3 **不需要刷机**（recovery 路 + userspace 回放即可验证），�
 1. `Hal_SC_sw_db` 之后，按 §36.2 的 Android 真值配置 **gop0/window0**（我们的缓冲、16bpp、1920×1080），
    把"彩色条纹"变成 console；
 2. 把 stage 1 + stage 2（+ 按需 stage 3）固化成一个用户态程序 → 再移植进内核驱动。
+
+---
+
+## 45. 2026-12-06 18:4x：时序能起停的完整因果（本轮结论）
+
+### 45.1 实测到的因果链
+
+| 操作 | VS 状态 |
+|---|---|
+| 启动后（mboot 状态） | idle |
+| `Hal_SC_ip_Init_for_internal_timing`（35 条）| **RUNNING，60 Hz** |
+| `Hal_SC_sw_db`（237 条）| 保持 RUNNING（可重复提交）|
+| 窗口配置后再 `sw_db` | 保持 RUNNING |
+| **Android 的 505 条 SC/OSD 真值**（§42 那份）| **把 VS 停掉** |
+
+⟹ 两个关键动作都找到了：
+* **`Hal_SC_ip_Init_for_internal_timing` = 启动时序**；
+* **`Hal_SC_sw_db` = 提交/翻页**（可反复执行，是"让配置生效"的那一步）。
+
+而 Android 运行态那 505 个 SC 值**不能直接抄** —— 它们属于 Android 自己的内存/时序上下文，抄过来反而停掉我们的时序。
+
+### 45.2 "彩色竖条纹"最可能的解释：**SC 的内部测试图**
+
+条纹出现的时机是"刚执行完 `internal_timing` 初始化"，而**无论窗口指向什么缓冲它都一样** ——
+这与"SC 在 internal timing 模式下输出自带测试图案（彩条）"完全吻合。
+
+⟹ 也就是说：**管线已经点亮，但当前显示的是 SC 的测试图，而不是 GOP 窗口的内容。**
+下一步要做的不是改窗口参数，而是**把 SC 的输入从"内部时序/测试图"切到"GOP 窗口"路径**。
+
+### 45.3 下一轮的具体动作
+
+1. 在 `utpa2k.ko` 里找 SC 输入源选择的函数（命名类似 `Hal_SC_ip_set_*`、`*_source*`、`*_sel*`），
+   用 `tools/host/ko-calls.py` + 常量写抽取定位到具体寄存器；
+2. 复现"条纹态"（boot + stage1 + stage2），**当场 dump 全量寄存器**作为参照态；
+3. 逐步把输入源切到 GOP 窗口，判据仍是 VS 在跑 + 用户看到 console。
+
+### 45.4 当前板子状态
+
+recovery 路（BCB）启动我们自己的镜像；VS 当前 idle（被 505 条回放停掉）；窗口 = `0x0091`/`0x24E00000`；
+面板显示 mboot 残留帧（半 logo 半雪花）。`p8` 里是厂方 Android（用于 adb 置 BCB）。
