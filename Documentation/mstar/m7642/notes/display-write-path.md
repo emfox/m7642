@@ -3125,3 +3125,29 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin
 1. 先跑 `preflight.sh`；
 2. 驱动默认关闭，用参数开启；
 3. 每次只改一个寄存器，且改完立刻确认板子还活着（本次我把公式和刷机一起做了 ✗）。
+
+## 88. 26:2x —— 已恢复（U 盘救援成功），并定下后续安全流程
+
+### 88.1 恢复过程（记录，供下次参考）
+
+1. 用户用 U 盘救援（`rescue-fast.bin` → `V8-T652T03-LF1V147.bin`）刷回厂方镜像 ✓
+2. 板子回到 **Android**（5555 通、`sys.boot_completed=1`）
+3. `tools/host/set-env-rec.sh` 修复 env（preflight 报的 MISMATCH）✓
+4. `tools/host/boot-file.sh --env` 把 recoverycmd 设为"从 p26 载入 our.img" ✓
+5. `tools/host/boot-file.sh <image>` 推送镜像 + 置 BCB + 重启 → **70 s 回到 Debian** ✓
+
+### 88.2 当前状态（实测）
+
+```
+up 108s；dmesg 里 mstar-gflip 0 条（驱动未加载 ✓）
+fb0 = 1920×1080 ✓
+HS_PIPE(gop2) = 0x1FF2（救援后 mboot 的新状态）
+```
+
+### 88.3 后续纪律（这次真的写死）
+
+1. **任何寄存器写入，先在用户态用 `gop-show --poke` 验证**，每次只写一个，
+   写完立刻确认板子还活着（ssh 有响应）+ 画面变化；
+2. **验证过的序列才进驱动**，且驱动保持 `mstar-gflip.enable=1` 才生效；
+3. **不再把"改代码"和"刷机"捆在一次操作里** —— 这次就是捆在一起导致无法判断是谁挂的；
+4. 刷机前跑 `preflight.sh`，且只在用户明确要求时刷。
