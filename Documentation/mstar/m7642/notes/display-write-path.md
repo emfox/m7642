@@ -2838,3 +2838,40 @@ bl   MHal_GFLIP_WriteGopReg(gop, bank=0, addr=8, val=w3)
 2. 反汇编 `MDrv_GFLIP_ProcessIRQ`（vsync 中断处理）看它**在中断里对窗口做了什么**
    —— 很可能"真正把新地址装进硬件"的动作发生在中断里，而不是在我们以为的提交点；
 3. 把这条路径在 mainline 里实现（这正是"移植 gflip 驱动"的核心工作）。
+
+## 80. 25:0x —— 读厂方提交路径（`MHal_GFLIP_SetFlipToGop`）
+
+反汇编确认了它的两个提交方式（与 HAL 源码一致，但现在是从**厂方内核机器码**读出来的）：
+
+```
+reg = RIU + (0x20200 + 0x7F)*2         ← GOP_BAK_SEL
+if (bForceWriteIn) {
+    val &= 0xFDFF                     ← 清 bit9 (GOP_FWR)
+    val = 0x0200                      ← 置 bit9，脉冲提交
+    val = 0x0000 (mask 0xFFFFC000)    ← 清回
+} else {
+    MHal_GFLIP_Fire(mask)             ← 按实例写 bit12/13/14（1G = bit14）
+}
+```
+
+⟹ **两条提交路径都真实存在**：
+* `GOP_FWR`（bit9）—— 强制写，立即生效；
+* `Fire`（每实例一位）—— 常规路径。
+
+我们两种都试过。所以提交不是问题。
+
+### 80.1 当前状态的诚实结论
+
+显示仍未打通。但**调查已经极其完整**：寄存器地图、厂方 HAL 源码、厂方内核（43,832 符号）、
+面板参数、工具链、以及**每一个被排除的假设**都在本笔记里。
+
+### 80.2 给后续接手的人：现在已有"能读厂方代码"的能力
+
+```
+android-kernel.elf   厂方 ARM64 内核，43,832 符号（_HAL_GOP_*、MDrv_GFLIP_*、KApi_PNL_Cust_* 等）
+vmlinux-to-elf       在工作区 tmp/pylibs 下，可对其它镜像复用
+```
+
+**这是继续工作的关键工具**：任何"厂方到底怎么做"的问题，现在都可以反汇编得到答案，
+不必再猜。下一步应当围绕 `MDrv_GFLIP_ProcessIRQ`（vsync 中断里到底对窗口做了什么）
+和 `mstar_fb_probe` 的完整调用链，把厂方的 gflip 驱动行为逐函数复刻到 mainline 里。
