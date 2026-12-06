@@ -931,3 +931,40 @@ bl    MHal_GFLIP_Fire   ; 再置各实例的 ack 位
 1. 把 `MHal_GFLIP_SetFlipToGop` 里那 **6 个 `WriteGopReg` 的具体寄存器与值**逐条解出来；
 2. 解 `MHal_GFLIP_IsVSyncInt` 的**状态位清除**方式（它决定了下一帧能不能来）；
 3. 按厂方顺序（FWR → 地址 → Fire → 清 VS）在板上一比一复刻**一次**，先不做 60 Hz 循环。
+
+---
+
+## 30. 02:3x：厂方 GFLIP 那段代码**寄存器布局与本机不符**（这就是黑屏的原因）
+
+把 `MHal_GFLIP_WriteGopReg.part.1`（`0xffffff80088f0b2c`）的地址换算解出来：
+
+```
+w19 = regIdx*2
+w19 += 0x20000 + 0x200                 ; 0x20200
+idx  = 0x20200 + 2*regIdx + 0x100*bankIdx + 0x300*gop
+byte = 0x40400 + 4*regIdx + 0x200*bankIdx + 0x600*gop
+```
+
+代入 gop=2 / bankIdx=1 / regIdx=0 ⟹ **`0x1F241200`**，而那正是 **CTRL0**（本机实测 `0x0091`）。
+
+⟹ **GFLIP 的 `regIdx 0` 在这颗芯片上不是"地址低半字"，而是 CTRL0。**
+厂方那段 GFLIP 代码用的是**另一套寄存器布局**（旧笔记 `display-vendor-seq.md` §6.1 记的"两条路径布局冲突"就是它）。
+所以我按它的顺序复刻时，把 `0x0000` 写进了 CTRL0 → **窗口被关掉 → 黑屏**。已还原（`0x0091 / 0x2D10`）。
+
+### 30.1 由此确认
+
+| 路径 | 布局 | 与本机硬件 |
+|---|---|---|
+| GFLIP（`MHal_GFLIP_SetFlipToGop`）| `+0=addr_lo, +2=addr_hi, +3=bits47:46` | ❌ 不符（+0 是 CTRL0）|
+| fb（`_HAL_GOP_SetGwinInfo`）| `+0=CTRL0, +4=addr_lo, +8=addr_hi` | ✅ 与实测一致 |
+
+⟹ 翻转/刷新只能按 **fb 布局**来；而 fb 路径的 `pan_display` 在厂方代码里被
+`comm == "recovery"` 门控（`display-vendor-seq.md` §4.2），正常运行时走的是 GFLIP —— 一条**布局不符**的路。
+
+### 30.2 下一轮
+
+刷新很可能来自 **SC 的 `sw_db`（软件双缓冲提交）**：早先整份 `mstar-pnl` 回放时画面**确实变过**（竖条/移位），
+说明 sw_db 是让面板取新帧的那一步。但整份 pnl 在当前状态下会把板子挂死。
+
+⟹ 下一轮只放 **`tbl_hal_sc_sw_db` 这一张表（237 条）**，不碰时钟表、不碰其它两张，
+在"窗口指向 0x2D100000 + 8 条色带"的状态下试一次，看画面是否刷新。
