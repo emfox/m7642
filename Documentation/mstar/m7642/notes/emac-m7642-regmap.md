@@ -165,3 +165,46 @@ config     : CONFIG_MACB=y（内置、由 m7642_enable 门控）
 tools/host/flash-bootslot.sh ~/coding/m7642-build/out/bootslot-disp1.img
 tools/host/powercycle
 ```
+
+---
+
+## 八、第 3 轮：最后一步也内联了 —— **macb 已能完全脱离厂方驱动编译**
+
+### 8.1 `m7642_vendor_phy_up()` 的真身
+
+```c
+MHal_EMAC_write_phy(0, MII_BMCR, 0x1000);  udelay(100);
+MHal_EMAC_write_phy(0, MII_BMCR, 0x1000);
+```
+
+而内部 PHY **不在 MDIO 上**，是内存映射的（`REG_ALBANY0_BANK = 0x32`）：
+
+```
+INTERNEL_PHY_REG_BASE = RIU + (0x32 << 9) = 0x1F006400，每个 PHY 寄存器占 4 字节
+BMCR (reg 0) = 0x1F006400
+```
+
+板上回读：**BMCR = 0x3100**（AN 使能 + 100M + 全双工）、**BMSR = 0x78ED** ✓
+
+现内联为 `m7642_emac_phy_up()`：向 `0x1F006400` 写 `0x1000`，`udelay(100)`，再写一次。
+
+### 8.2 里程碑：无厂方驱动也能编译
+
+```
+CONFIG_MSTAR_EMAC=n + CONFIG_MACB=y  ⟹  macb_main.o 编译通过、零告警
+```
+
+（两个只有厂方路径才用的辅助函数加了 `__maybe_unused`。）
+
+⟹ **macb 的 m7642 支持已经不再依赖 `MHal_EMAC_*` / `mstar_pm_base` 任何符号** ——
+这是"可上游"的硬前提。`m7642_self_init` 默认仍是"没有厂方驱动时才走内联路径"，
+所以现有板子的行为未变，等硬件实测过再切换默认值。
+
+### 8.3 当前镜像
+
+```
+kernel : f386c00ee "net: macb: m7642: inline the internal PHY power-up…" (clean)
+kimage : b059194bd328b252387af56a81819342
+config : CONFIG_MACB=y（内置 + m7642_enable 门控）、CONFIG_MSTAR_EMAC=y
+```
+（仍未刷机，等你上机。）
