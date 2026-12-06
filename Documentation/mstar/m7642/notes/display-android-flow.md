@@ -473,3 +473,58 @@ gop-show --poke 0x1f2405fc 0x7200     # 提交 FWR + gop0/1/2
 gop-show --osdval 0xd800
 # 3) 观察：画面变化后，再改内容不会跟随；每次写寄存器会闪一帧
 ```
+
+---
+
+## 16. 本次新发现的四套寄存器空间（`mhal_gflip_reg.h` 尾部），以及"让它持续出帧"的机器在哪
+
+厂方头文件末尾定义了四套主流内核完全不知道的寄存器空间（宏里的基址是**半字**索引，所以字节 = `0x200000 + 2*base`）：
+
+| 空间 | 宏 | 字节地址 | 用途 |
+|---|---|---|---|
+| `SC_DIR` | `RIU[(addr<<1)+0x30000+(bk<<8)]` | `0x260000 + 4*addr + 0x200*bk` | **就是 0x260000 那套 bank**：bank0=OSD、bank15=`0x261E00`、bank16=`0x262000`（TG）|
+| `SC_IP` | `+0x30200` | `0x1F240400`? 独立窗 | `REG_GOP_XCIP_TIMING = 0x5F` |
+| `SC_REG` | `RIU[(addr<<1)+0x2F00]` | **`0x1F205E00` + 4*addr** | `GOP_SC_GOPEN`(=BANKSEL, 0x0)、`VOP2BLENDING_L/H`(0x6)、`OCMIXER_ALPHA`(0x28)、`OCBANKSEL`(0x37) |
+| `AFBC` | `RIU[(addr<<1)+0x20E00]` | **`0x1F241C00` + 4*addr + 0x80*id** | **帧缓冲压缩**：CORE_EN=BIT0、ADDR_L/H/MSB、FMT(0x0C)、WIDTH(0x0A)、HEIGHT(0x0B)、CROP_* |
+| `SC_BWP` | `RIU[(addr<<1)+0x230F00]` | **`0x1F661E00` + 4*addr** | `SC_BWP_ENABLE`(reg 1)：**GOP0=BIT5、GOP1=BIT7、GOP2=BIT6** |
+
+### 16.1 现场实测值（只读）
+
+```
+SC_REG(0)  [0x1F205E00] = 0xFF00          ← GOP_SC_GOPEN / BANKSEL
+SC_BWP(1)  [0x1F661E04] = 0x0020          ← 只开了 GOP0 的 BWP 使能（GOP1/GOP2 的 BIT7/BIT6 = 0）
+AFBC id0   [0x1F241C00] = 0x0400 (core bit0=0 → 未启用)
+           ADDR_H=0x24E0 (0x24E00000)、WIDTH-1=0x77F(1919)、HEIGHT-1=0x437(1079)、FMT=0x65
+GOP_MIU_SEL [0x1F24047C] = 0x0000         ← GOP_AFBC_EN(BIT12) = 0
+```
+
+⟹ **AFBC 只是"配好了但没启用"**（0x24E00000/1920×1080 那套参数是 mboot 为开机 logo 解的压缩帧留下的），
+不是我们画面不跟随的原因。但 **`SC_BWP` 只给 GOP0 开了使能**，而 `SC_REG(0)` 是 `0xFF00` ——
+这两套是"GOP 出图使能"的最强候选。
+
+### 16.2 `MDrv_GFLIP_Resume` 恢复的东西 = "让画面活过来"的清单（厂方源码原文）
+
+```c
+CKG_REG(GOP_GOPCLK)   = save;   CKG_REG(GOP_GOP2CLK) = save;
+CKG_REG(GOP_GOP3CLK)  = save;   CKG_REG(GOP_SRAMCLK) = save;     // Palette SRAM
+SC_W2BYTE(GOP_SC_GOPBLENDING_L/H/EX, GOP_SC_GOPBLENDING_BK, …);   // VOP2 混合
+SC_W2BYTE(GOP_SC_IP2SC, GOP_SC1_GOPEN, …);                        // ★ GOP 打开
+SC_W2BYTE(GOP_SC_OCMIXER_ALPHA, GOP_SC_OCBANKSEL, …);             // ★ OC 混合器 alpha
+SC_Restore_Bank(0x00/0x0f/0x10, …);                               // OSD bank0 / 0x261E00 / TG(0x262000)
+MIU0/1/2_REG(GOP_MIU_REG) = save;                                 // MIU 侧
+MIUx_ARB_REG(GOP_SC_MIU_ARBITOR) |= GOP_MIU_CLIENT;               // MIU 仲裁
+```
+
+⟹ **这就是"无缝"所需的成套动作，全在 `SC` / `AFBC` / `BWP` / `MIU 仲裁` 这几个空间里**，
+而我们的 mainline 内核与之前所有实验**从未碰过其中任何一个**。这就是"Android 有、我们没有"的
+能力的**精确位置**——它不是一段周期性代码，而是一次性的**输出通路使能 + MIU 仲裁**。
+
+### 16.3 下一步（明确、可执行）
+
+1. **把 `SC_BWP` 的 GOP1/GOP2 使能也打开**（`0x1F661E04: 0x20 → 0xE0`）——
+   需要给 `gop-show` 加一个能写 `0x1F661xxx` 的选项（现有 `--poke` 只允许 `0x1F240000-0x1F24FFFF`）。
+2. **按 Resume 的顺序做一遍**：`CKG` 四个时钟寄存器 → `GOP_SC_GOPEN`/`VOP2BLENDING` →
+   `OCMIXER_ALPHA`/`OCBANKSEL` → `MIU_ARB |= GOP_MIU_CLIENT`（值取 `mhal_gflip.h` 里的
+   `GOP_MIU_CLIENT` 宏），然后再提交窗口。这是厂方自己"从休眠回来"时的完整序列，最值得照抄。
+3. `SC_REG(0)=0xFF00` 的含义要先在源码里查清（`GOP_SC_GOPEN` 与 `GOP_SC_BANKSEL` 共用 0x0，
+   0xFF00 很可能是"各 GOP 打开 + bank 选择"的位图）。
