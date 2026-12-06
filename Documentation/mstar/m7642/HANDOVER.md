@@ -9,8 +9,14 @@
 ## 一、一句话现状
 
 **eMMC / 网络 / USB / 串口控制台都已工作并发布；显示是唯一未完成项** ——
-已把厂方的寄存器地图、GPL 源码、以及厂方内核（带 43,832 符号）全部拿到并读通，
-定位到"可见图层 = mux2 = GOP0"，但**仍未能让面板稳定显示我们 framebuffer 的内容**。
+已把厂方的寄存器地图、GPL 源码、以及厂方内核（带 43,832 符号）全部拿到并读通。
+
+**2026-12-06 更新（重要）**：反汇编厂方内核后，旧结论"可见图层 = mux2 = GOP0"已被更正 ——
+OSD 使能位是 `bit(15−opMux)`，mux→实例绑定在 `GOP_MUX(0x1F2405F8)`（本机 mux0→GOP2、mux1→GOP0、mux2→GOP1）；
+而且厂方 fb 驱动那条 `probe/pan_display` 路径是 **recovery 专用**（受进程名门控），Android 走的是只翻地址的 GFLIP 路径。
+现场只读快照显示**配置层面已经自洽**（三个 GOP 窗口都指向 `0x24E00000`、三路 mux 全开、2× 放大生效、
+`fb0` = 设备树 simple-framebuffer 且 fbcon 正在画）——**先确认屏幕上到底是什么**，见 §十-0 与
+`notes/display-vendor-seq.md`。
 
 ---
 
@@ -59,17 +65,21 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin    # 必须 7e8ef7a725e163672af7fb82
 | USB（xHCI/PHY）| ✅ 工作 | `notes/03-usb-phy.md` |
 | 串口控制台 | ✅ `ttyS0` | `notes/04-boot-mboot.md` |
 | 启动链 / recovery | ✅ 已摸清并工具化 | `notes/04-boot-mboot.md`、`notes/05-recovery.md` |
-| **显示** | ❌ **未完成** | `notes/display-write-path.md`（§1–§90，3224 行）|
+| **显示** | ⚠ **待确认**（配置自洽，见 §十-0）| `notes/display-write-path.md`（§1–§90）+ `notes/display-vendor-seq.md`（2026-12-06 取证）|
 
 ---
 
 ## 四、显示：已确认的事实（都可复现）
 
-1. **可见图层 = mux2**。OSD 使能寄存器 `0x1F260018` 逐位实测：
-   - 只开 bit12 → 黑屏；只开 bit11 → 黑屏；
-   - **只开 bits 15/14/13（= mux2）→ logo 出现** ✓
-2. **可见实例 = GOP0**（"4G"，bank 0/1/2）。把 GOP0 指向我们的缓冲，画面**立刻**从
-   "半 logo 半雪花"变成"四横条"；配 GOP2（"1G"）从来没有这种效果。
+1. **【2026-12-06 更正】OSD 使能位 = `bit(15 − opMux)`**（反汇编 `MHal_GOP_SetOSDBEnable` 确认）：
+   mux0=bit15、mux1=bit14、mux2=bit13、mux3=bit12、mux4=bit11。
+   旧说法"bit12=mux0、bit11=mux1、bits15/14/13=mux2"**是错的** —— 那三位其实是 opMux0+1+2 **同时开**
+   （错因：`orr #0xffff8000` 是 32 位立即数，紧跟 `uxth` 截断，净效果只有 bit15）。
+   逐位实测仍然成立，但要重新解释：0x1000/0x0800 黑屏是因为那两路（opMux3/4）本来没内容。
+2. **【2026-12-06 新】mux→实例绑定在 `GOP_MUX`（`0x1F2405F8`）**，3 个 3-bit 字段，字段 *i* = "mux *i* 属于哪个 gop"。
+   本机实测 `0x42` ⟹ **mux0→GOP2、mux1→GOP0、mux2→GOP1**。
+   这解释了"配 GOP0 画面会变"（它承载 mux1）和"配 GOP2 无效"（mux0 从未被单独打开过）。
+   详见 `notes/display-vendor-seq.md` §3。
 3. **窗口寄存器是影子/双缓冲**：配置后内容曾出现**一帧**（用户看到一秒的暗红 = 我们的红象限），
    随后被回滚。提交位按厂方试过（`GOP_BAK_SEL` bit9 + 实例位）**仍不能锁存**。
 4. **格式必须是 ARGB8888（ctrl bits 7:4 = 5）+ CSC bit4 = 0**，否则绿底（ARGB 被当 YUV422）。
@@ -122,7 +132,8 @@ GOP 实例布局：GOP_REG(off, bank) = RIU + (0x20200 + bank*0x100 + off*2)*2  
   0x0E RDMA_HT（只读）
   0x0F HS_PIPE（= HStart + mux*6 + 0x7C）
   0x7F GOP_BAK_SEL（bit9=FWR、bit12..15/4 = 各实例提交位）
-OSD 使能：0x1F260018，bit12=mux0, bit11=mux1, bits15/14/13=mux2, bit14=mux3
+OSD 使能：0x1F260018，**bit = 15 − opMux**（mux0=bit15 … mux4=bit11）
+GOP_MUX：0x1F2405F8，3 个 3-bit 字段，字段 i = "mux i 属于哪个 gop"（本机 0x42 → mux0=gop2, mux1=gop0, mux2=gop1）
 时钟：0x1F201700（gop0）、0x1F201704（gop2），bits4:2：0=ODCLK、1=IDCLK2、2=IDCLK1
 时序块：0x1F262000（+0x10 = HStart，实测 0xA8=168）
 MIU：总线地址 = 物理 + 0x40000000（`ARM_MIU0_BUS_BASE`），但 GOP 窗口用的是 MIU0 偏移
@@ -137,6 +148,7 @@ MIU：总线地址 = 物理 + 0x40000000（`ARM_MIU0_BUS_BASE`），但 GOP 窗�
 | 路径 | 内容 |
 |---|---|
 | `Documentation/mstar/m7642/notes/display-write-path.md` | **主笔记 §1–§90（3224 行）**，每一步实验与依据 |
+| `Documentation/mstar/m7642/notes/display-vendor-seq.md` | **2026-12-06 反汇编取证**：厂方 probe/pan_display/GFLIP 的完整序列、mux 映射更正、现场快照 |
 | `Documentation/mstar/m7642/notes/01..09-*.md` | eMMC/网络/USB/启动/recovery 等分册 |
 | `Documentation/mstar/m7642/reference/m7642-hal/` | **TCL 的 GPL 源码**（gflip/graphic/miu/panel 的 HAL + driver 层）|
 | `Documentation/mstar/m7642/reference/tcon/` | 面板 ini（`ID183_UD_VB1_8LANE_CSOT_URSA.ini`）+ `TCON183.bin` |
@@ -222,17 +234,20 @@ tools/host/powercycle
 
 ## 十、下一步建议（具体）
 
-按价值排序：
+> 2026-12-06 重排：**先做 0，再做 3；1 已证明方向错，2 的假设已被 §3 的 mux 映射解释掉一半。**
 
-1. **完整重放厂方的调用序列**，而不是只重放几步：
-   读 `mstar_fb_probe` 的完整反汇编（`0xffffff80090dea00`），把
-   `GetXCTiming` 的返回值、`SetGwinInfo` 的**每一个参数**、`UpdateReg` 的**调用时机**
-   逐条在 Linux 里实现。目前驱动只实现了其中一部分。
-2. **弄清"一帧后回滚"**：配置写入后立即（微秒级）读回并截屏，确认影子寄存器的重载时机；
-   然后找真正的提交路径（厂方 `MDrv_GFLIP_ProcessIRQ` 里对窗口做的事值得再读一遍）。
-3. **对比 Android 运行时的寄存器快照**：Android 能显示时，其 GOP 窗口的完整状态是"标准答案"。
-   取到它的办法：在 Android 内核里没有 `/dev/mem` 权限，但可以
-   **改厂方 boot.img 的 cmdline 加 `init=/bin/sh`**，或利用 mboot 的 `md` 命令在启动早期 dump。
+0. **先问一句"屏幕现在是什么"**。现场只读快照（`notes/display-vendor-seq.md` §7）显示：
+   GOP0/1/2 三个窗口都已指向 `0x24E00000`、1920×1080、ARGB8888、使能；OSD 三路 mux 全开；
+   2× 放大 = 2048 已生效；而 `fb0` 是设备树 `chosen:framebuffer@24e00000` 的 **simple-framebuffer**，
+   fbcon 已接管并正在往那块内存画（前 1 MiB 有 49.7 万非零字节）。
+   **配置层面已经满足"显示"的全部条件** —— 有可能是画早就好了，只是没人确认过。
+1. ~~完整重放 `mstar_fb_probe` 序列~~ —— **方向错**：该 fb 路径受 `strncmp(current->comm,"recovery",8)`
+   门控（`0x88f28bc`），是 recovery 专用；Android 正常运行时走 GFLIP ioctl 且**只翻地址**。
+   要重放就重放 `pan_display → _fb_gwin_update → _HAL_GOP_SetGwinInfo` 的**数值**（已全部读出，见新笔记 §4）。
+2. "一帧后回滚"：先按 §3 的 mux 映射重做单 bit 实验（0x8000 / 0x4000 / 0x2000 各一次），
+   确认"到底哪一路在屏上"，再谈回滚。
+3. **对比 Android 运行时的寄存器快照**（现在最值得做）：只需正常重启到 Android（p8），
+   用 `mmio-dump` 取 GOP0/1/2 窗口 + `GOP_MUX` + OSD + 缩放，与 §7 快照逐字段 diff。
 4. 若以上都不成，把显示线作为"研究结论"存档 —— 本笔记已足够后来者少走全部弯路。
 
 ---
