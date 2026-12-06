@@ -78,7 +78,7 @@
 | `BASELINE-STANDARD` | 基线存档只读 | ✓ `baseline/base003` 未被改动 |
 | `RULES.md` §11 | 改完先编译干净（0 error/warning）| ✓ 三次构建均 0 warning 0 error |
 | 仪器回归 | `/init` 不许随意改 | ✓ 与基线 `init.c` 仅差 **3 个空行**；`init` 二进制指纹 `4140642593ed` 与 `base003/fingerprints.txt` 记录一致 |
-| `SESSION-HANDOVER` §5.3 | 模块 scp 到 `/root` 再 `insmod` | ✓ 与本次做法一致（未用 `push-kmods.sh`，属可选路径）|
+| `HANDOVER.md` §10.1 | 模块 scp 到 `/root` 再 `insmod` | ✓ 与本次做法一致（未用 `push-kmods.sh`，属可选路径）|
 | **`RULES.md` §4 硬约束** | `CONFIG_INITRAMFS_SOURCE` 只能指向工作区 | ⚠ **基线归档本身不符**：`baseline/base003/kernel/config.used` 里是 `"/home/emfox/coding/w250-initramfs"`。工作区里被 `ws.sh` 改对了，但任何人从归档直接复现都会踩坑 → 建议 `base004` 里修掉并写进 `META` |
 
 ## 4. 我这两小时里说错的三处（自纠，都影响结论）

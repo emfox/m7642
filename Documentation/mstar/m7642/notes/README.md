@@ -7,10 +7,8 @@
 | 文件 | 作用 |
 |---|---|
 | [`../RULES.md`](../RULES.md) | 动手前必读（唯一规则文件） |
-| [`../TODO.md`](../TODO.md) | 当前任务与下一步 |
-| [`SESSION-HANDOVER.md`](SESSION-HANDOVER.md) | **显示线的交接**：现状、已确立、不要重试、缺口 |
+| [`../HANDOVER.md`](../HANDOVER.md) | **唯一交接入口**：状态、下一步 / TODO、待办的雷、归档索引（原 `TODO.md` 与两份显示交接已并入 §10）|
 | [`DISPLAY-OPTIONS.md`](DISPLAY-OPTIONS.md) | **显示线归档之后的"还剩什么可能"**：矛盾清单 + 未试项 + 最小实验序 |
-| [`PAUSE-2026-12-07-display.md`](PAUSE-2026-12-07-display.md) | ⛔ **显示线暂停交接（一页纸）**：8 条确定事实、已排除清单、阻塞条件、三条解锁途径、板上已备好的实验 |
 | [`DISPLAY-CONCLUSION-2026-12-07.md`](DISPLAY-CONCLUSION-2026-12-07.md) | 通宵 38 轮的完整收敛结论（含 FWR/帧标志/洋红=无效信号等）|
 | [`gop-enable-protocol.md`](gop-enable-protocol.md) | **厂方 m7642 GPL 源码里的使能/提交协议**：`MUX_TRIGGER` 地址、提交位映射、使能前 1 ms |
 | [`../HANDOVER.md`](../HANDOVER.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
@@ -23,7 +21,7 @@
 > （见 `baseline.md` 的 initramfs 一节："无 `.ko`"）。显示实验需要 `.ko`，
 > 因此从 `exact1` 派生工作区并显式 `ws.sh set <ws> CONFIG_MODULES=y`；
 > 而**改动 `CONFIG_MODULES` 之后必须重建并重刷 p8**，否则 `.ko` 报 `this_module section size must match`
-> （`SESSION-HANDOVER.md` §6.1）。
+> （§10.1）。
 
 ## 这里有价值的（按用途）
 

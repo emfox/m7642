@@ -19,9 +19,8 @@ OSD 使能位是 `bit(15−opMux)`，mux→实例绑定在 `GOP_MUX(0x1F2405F8)`
 `notes/display-vendor-seq.md`。
 
 > **2026-12-07 补（显示线已暂停）**：通宵 38 轮后仍未能让面板显示我们自己的数据。
-> **接手先读 [`notes/PAUSE-2026-12-07-display.md`](notes/PAUSE-2026-12-07-display.md)**（一页纸交接：
-> 8 条确定事实、已排除清单、阻塞条件、三条解锁途径、板上已备好的分块实验）。
-> 完整结论见 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md)。
+> **接手先读 §10.1**（8 条确定事实、排除清单、阻塞条件、三条解锁途径、板上已备好的实验）；
+> 完整证据见 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md)。
 
 > **2026-12-06 22:0x 补**：上面"先确认屏幕上到底是什么"**已经有答案**（`display-android-flow.md` §30：
 > 零干预时 console 已改写 `0x24E00000`，面板仍是原 logo ⟹ GOP 取数没到屏）。别再回到这一步。
@@ -75,56 +74,28 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin    # 必须 7e8ef7a725e163672af7fb82
 | USB（xHCI/PHY）| ✅ 工作 | `notes/03-usb-phy.md` |
 | 串口控制台 | ✅ `ttyS0` | `notes/04-boot-mboot.md` |
 | 启动链 / recovery | ✅ 已摸清并工具化 | `notes/04-boot-mboot.md`、`notes/05-recovery.md` |
-| **显示** | ⛔ **已暂停（12-07，38 轮后 blocked）** —— 先读 [`notes/PAUSE-2026-12-07-display.md`](notes/PAUSE-2026-12-07-display.md) | `notes/display-write-path.md`（§1–§93）+ `notes/display-android-flow.md`（§1–§69）+ `notes/display-vendor-seq.md` |
+| **显示** | ⛔ **已暂停（12-07，38 轮后 blocked）** —— 见 **§10.1** | `notes/display-write-path.md`（§1–§93）+ `notes/display-android-flow.md`（§1–§69）+ `notes/display-vendor-seq.md` |
 
 ---
 
-## 四、显示：已确认的事实（都可复现）
+## 四、显示：历史结论（**以 §10.1 与结论文档为准**）
 
-1. **【2026-12-06 更正】OSD 使能位 = `bit(15 − opMux)`**（反汇编 `MHal_GOP_SetOSDBEnable` 确认）：
-   mux0=bit15、mux1=bit14、mux2=bit13、mux3=bit12、mux4=bit11。
-   旧说法"bit12=mux0、bit11=mux1、bits15/14/13=mux2"**是错的** —— 那三位其实是 opMux0+1+2 **同时开**
-   （错因：`orr #0xffff8000` 是 32 位立即数，紧跟 `uxth` 截断，净效果只有 bit15）。
-   逐位实测仍然成立，但要重新解释：0x1000/0x0800 黑屏是因为那两路（opMux3/4）本来没内容。
-2. **【2026-12-06 新】mux→实例绑定在 `GOP_MUX`（`0x1F2405F8`）**，3 个 3-bit 字段，字段 *i* = "mux *i* 属于哪个 gop"。
-   本机实测 `0x42` ⟹ **mux0→GOP2、mux1→GOP0、mux2→GOP1**。
-   这解释了"配 GOP0 画面会变"（它承载 mux1）和"配 GOP2 无效"（mux0 从未被单独打开过）。
-   详见 `notes/display-vendor-seq.md` §3。
-3. **窗口寄存器是影子/双缓冲**：配置后内容曾出现**一帧**（用户看到一秒的暗红 = 我们的红象限），
-   随后被回滚。提交位按厂方试过（`GOP_BAK_SEL` bit9 + 实例位）**仍不能锁存**。
-4. **格式必须是 ARGB8888（ctrl bits 7:4 = 5）+ CSC bit4 = 0**，否则绿底（ARGB 被当 YUV422）。
-5. **VSYNC 是有的**（`GOP_INT` bit8 会置位）；"没有 vsync"是早期错误结论，已撤回。
-6. **GOP 地址字段是 MIU0 相对偏移**，`0x24E00000` 就是对的；
-   `0x44E00000` 会**挂死整机**（越界总线错误）。
+> 本节原是 12-06 的"已确认事实/已排除假设"清单。12-07 通宵 38 轮后，
+> **最新、最准确的版本是 §10.1** 与 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md)。
+> 这里只保留仍然有效的寄存器语义，其余已合并过去。
 
----
+- **OSD 使能位 = `bit(15 − opMux)`**（mux0=bit15、mux1=bit14、mux2=bit13、mux3=bit12、mux4=bit11），逐位实测成立。
+- **mux→实例绑定在 `GOP_MUX`（`0x1F2405F8`）**，3 个 3-bit 字段，本机 `0x42` ⟹ **mux0→GOP2、mux1→GOP0、mux2→GOP1**。
+- **`GOP` 地址字段是 MIU0 相对偏移**，`0x24E00000` 就是对的；`0x44E00000` 会**挂死整机**（越界总线错误）。
+- **格式**：12-06 那版"必须 ARGB8888 + CSC bit4=0"只是现象描述；12-07 查明 16bpp 走的是 **fmt 9 = YUV422**，
+  把 RGB565 喂进去必然变色（见 §10.1 事实 2）。
 
-## 五、显示：已排除的假设（不要再试）
+## 五、显示：已排除（历史清单，**最新见 §10.1**）
 
-| # | 假设 | 结论 |
-|---|---|---|
-| 1 | 窗口未使能 | ✗ 它是闸门（关掉画面会黑）|
-| 2 | 地址形式（物理/MIU/总线）| ✗ 三种都试过，其中一种挂机 |
-| 3 | 几何 / 尺寸 / pitch | ✗ |
-| 4 | 颜色格式 / CSC | 会变画面，但不决定"内容是不是我们的" |
-| 5 | 提交（FWR / Fire / 两者同置）| ✗ |
-| 6 | VSYNC | ✓ 有，不是瓶颈 |
-| 7 | 时钟源（ODCLK/IDCLK2）| 会变画面，不决定内容 |
-| 8 | OSD 使能位 | ✓ 已定位 mux2（见上），但不决定内容 |
-| 9 | 厂方 `InitGopPart` 等初始化 | ✗ |
-| 10 | 透明色 / blending | ✗ |
-| 11 | 驱动写 vs 用户态写 | 结果相同 |
-| 12 | 启动路（recovery / boot 槽）| 结果相同 |
-| 13 | bank 双缓冲切换（`BAK_SEL` bits 3:0）| ✗ |
-| 14 | `HS_PIPE` 管延迟公式 | ✗（公式已从厂方内核读出：`HStart + mux*6 + 0x7C`）|
-| 15 | 4K framebuffer | ✗ 方向错了（面板 ini 的 OSD 是 1920×1080 + 2× 缩放）|
-| 16 | 驱动在 vmlinux 里 | ✗ 显示驱动在 **`mik.ko` / `utpa2k.ko`** 两个可加载模块里（§40）|
-| 17 | 抄 Android 的 SC 配置即可出画面 | ✗ 解锁后 94.7% 逐字一致，画面仍非窗口内容（§59）|
-| 18 | `GOP_MUX` 决定取数源 | ✗ 两态对照（`0x81` vs `0x42`）完全一样（§68）|
-| 19 | SC 可切 DE 模式 | ✗ 目标地址 `0x1F2606xx`/`0x1F205xxx` 在 Android 真值表里也是 0 ⟹ 不存在（§62）|
-| 20 | TCON 停在自测/图案模式 | ✗ 面板内容随 SoC 的 SC 写入而变 ⟹ TCON 在正常接收（§62.2）|
-| 21 | 录 MDB 波形再回放 | ✗ 运行期三个接口寄存器 30 万次采样零变化（§69）|
-| 22 | 用厂方 SW-I2C 读 TCON | ✗ 16 条总线全部 rc=0 且缓冲区未被写入（§62.1）|
+12-06 记下的"不要再试"条目已全部并入 §10.1 的排除清单；另有两条仍值得单独记住：
+
+- `0x44E00000` 作为窗口地址会**挂死整机**；
+- "没有 vsync"是早期错误结论，已撤回（12-07 还找到了 60 Hz 帧标志 `0x1F262148` bit9）。
 
 ---
 
@@ -166,7 +137,6 @@ MIU：总线地址 = 物理 + 0x40000000（`ARM_MIU0_BUS_BASE`），但 GOP 窗�
 |---|---|
 | `Documentation/mstar/m7642/notes/display-write-path.md` | **主笔记 §1–§90（3224 行）**，每一步实验与依据 |
 | `Documentation/mstar/m7642/notes/display-vendor-seq.md` | **2026-12-06 反汇编取证**：厂方 probe/pan_display/GFLIP 的完整序列、mux 映射更正、现场快照 |
-| **`Documentation/mstar/m7642/notes/SESSION-HANDOVER.md`** | **新会话请先读这一份**：现状、已确立的事实、不要再试的、真正的缺口、常用命令、踩过的坑、资产清单 |
 | `Documentation/mstar/m7642/notes/display-android-report.md` | **结题报告（2026-12-06）**：通路拓扑、已达成项、排除清单、剩余缺口、要继续需要什么 |
 | `Documentation/mstar/m7642/notes/display-android-flow.md` | **18 轮自主推进的逐条实测记录 §1–§69**（含三次自我误判的更正、厂方模块结构、SC 写解锁、GPIO 表、MMIO 资源表）|
 | `Documentation/mstar/m7642/notes/01..09-*.md` | eMMC/网络/USB/启动/recovery 等分册 |
@@ -252,38 +222,105 @@ tools/host/powercycle
 
 ---
 
-## 十、下一步建议（具体）
+## 十、下一步 / TODO（**唯一入口**，2026-12-07 整理）
 
-> **2026-12-07 状态：显示线已暂停（blocked）。** 阻塞条件是：厂方 88.7% 的写是运行期计算的、
-> 分区里没有配置库、DWIN 捕获是空桩 ⟹ "数据有没有上屏"只能靠人眼判断。
-> 解锁条件与已备好的实验见 [`notes/PAUSE-2026-12-07-display.md`](notes/PAUSE-2026-12-07-display.md)。
+> 原 `TODO.md`、`notes/SESSION-HANDOVER.md`、`notes/PAUSE-2026-12-07-display.md` 已并入本节后删除；
+> 已完成/过期条目见 [`notes/TODO-history.md`](notes/TODO-history.md)。
 
-> **2026-12-06（18 轮自主推进后）状态：显示线已归档为研究结论，不再有可执行的软件步骤。**
-> 详细结题报告见 `notes/display-android-report.md`；逐条实测记录见 `notes/display-android-flow.md` §1–§69。
+### 10.1 显示线：⛔ 已暂停（blocked，2026-12-07）
 
-**已经做到**：通路拓扑（模块级）完全查清；`utpa2k.ko` 的 1076 条寄存器操作已表化并能以内核模块回放；
-时序可稳定跑到 60 Hz（`REG_GOP_INT` 实测）；SC 的写解锁序列已找到（未落地项 511 → 99）；
-Android 运行态真值、GPIO 表、MMIO 资源表都已拿到。
+**一句话**：面板能被 SoC 正常驱动（mboot 的 logo 每次都完美），但我们自己的内核至今没能让面板显示我们的数据。
+缺的不是缓冲、格式、颜色或刷新，而是 **"让 GOP/SC 开始扫描并持续出帧"的那套厂方运行期初始化**。
 
-**为什么停**：GOP 窗口的内容始终没有到达面板（纯红 / 四象限 / 100×100 小块都无反应）。
-剩余缺口全部落在必须执行厂方 `utpa2k.ko` 内部逻辑的地方：
+**确定的事实**（完整证据见 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md)）
 
-1. SC/mixer 的**每窗口基址表** —— 经 `UtopiaIoctl` 的 RPC 分发，静态分析拿不到写序列；
-2. **init 阶段才写入的那 99 个寄存器** —— 运行期 MDB 接口零变化，只能在 init 时刻插入探针，
-   而这需要修改 Android 系统分区（用户已明确拒绝）；
-3. `utpa2k.ko` 是 **4.9 内核模块**，无法装入本 7.3 内核。
+| # | 事实 |
+|---|---|
+| 1 | 面板/链路本身没问题（每次断电重启 mboot 的 logo 都正常）|
+| 2 | mboot 的窗口 = `0x24E00000`，格式 = **YUV422 / 16bpp**（CTRL0 fmt 9；mboot 源码 `GFX_FMT_YUV422`）|
+| 3 | `BAK_SEL` bit9（**FWR**）= "提交/取帧"位：单独脉冲它 logo 会变斜线；单独改地址/置 ack 位无害 |
+| 4 | **60 Hz 帧标志 = `0x1F262148` bit9**（`0x2202 ↔ 0x2002`，200 万次采样 13 次变化）|
+| 5 | 基于它的 **vsync 同步提交可安全跑 180 帧**（`tools/host/vsync-flip.c`，`rc=0`，不挂机）|
+| 6 | **60 Hz 盲脉冲约 10 秒整机死机**（两次复现，断电 36 s 恢复）|
+| 7 | 洋红/黑/白是**面板的"无效/无信号"状态**，不是我们的数据（用从未显示过的纯蓝验证过）|
+| 8 | 我们内核下整个显示块 **45 万次采样无周期性活动**（`tools/host/reg-poll.c`）|
 
-**如果将来要继续**（按可行性排序）：
+**已排除（不要再试）**：换 GOP 实例 / 换 OSD mux / 开关窗口使能 / AFBC 位 / 各种窗口地址（含 −0x80000 补偿）/
+抄 Android 的 gop0 全局块、时钟页、DIP 块 / 回放 `sw_db` 与 `XC_Clk` 表 / 用户态 60 Hz 连续翻转、
+双缓冲交替、使能位翻转 / 直接写 DFB / "把厂方寄存器写抄过来"这条整体思路。
 
-* **先读 [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md)**（2026-12-06 22:0x）：那里列出了
-  归档后被推翻的两条前提、四条硬矛盾、以及三条**不需要厂方源码、不需要改 Android 分区、不需要串口**
-  的未试项（核心：`HAL_SC_ip_set_ipmux` 等函数其实是普通 `ldrb/strb`，源选择寄存器在
-  `0x1F205C04[7:4]` 与 `0x1F201754[5:2]`，而它们从未被回放过 —— 旧 `ko-writes.py` 只收 `strh`）；
-* 拿到厂方 `kernel/fusion/mstar2/hal/m7642/` 下的 `mhal_sc.c` / `mhal_xc.c` / `mhal_gpio.c`（任何片段都有用）；
-* 或者允许修改 Android 系统分区，在 init 阶段插入采样探针（探针已写好：`probe32.so`）；
-* 或者把 `utpa2k.ko` 移植/仿真到本内核（工程量以月计）。
+**阻塞条件**
 
-> 本机无串口、用户不接受拆机接 JTAG —— **硬件调试通道不在选项内**，不要再提。
+1. 厂方写点里 **88.7% 的值是运行期计算的**（4777 条里仅 538 条为常量；**GOP 窗口段 0 条**）⟹ 静态回放原理上配不出显示；
+2. 可见分区里**没有配置数据库**（`p14` 其实是固件镜像 `m7642/Makefile_melo`）；
+3. **DIP/DWIN 捕获是空桩**（`HAL_GOP_DWIN_*` 只有 `mov w0,#9; ret`）⟹ 读不回屏上内容；
+4. 所以"我们的数据有没有上屏"**只能靠人眼判断**，而这是唯一剩下的判据。
+
+**要继续，需要下面三选一**
+
+| 条件 | 能做什么 |
+|---|---|
+| 允许**修改系统分区**（替换 `/tclconfig/ffalcon/boot0.jpg` 等）| 让 mboot 显示我们准备的图，低成本拿到"屏上是我们的内容" |
+| 厂商**初始化数据/源码**（SC/GOP/DIP 的 DB 或对应版本代码）| 根治：直接补上运行期配置 |
+| 一台**已跑通 Linux 显示的同型机** | dump 全表做参照，反推差异 |
+
+**已备好的一发实验**（板上 `/root/`，已 `sync`）
+
+```sh
+tools/host/powercycle
+ssh root@192.168.10.61 '/root/tools/fb-corners 0x24e00000 1920 1080 4; sh /root/and-tg-262.sh'
+```
+
+| 脚本 | 条数 | 内容 |
+|---|---|---|
+| `and-tg-262.sh` | 60 | TG/时序 |
+| `and-sc-261.sh` | 36 | SC |
+| `and-scwin-264.sh` | 23 | SC 窗口/系数 |
+| `and-dip-267.sh` | 72 | DIP |
+| `and-rest.sh` | 17 | 其余 |
+| `android-missing.sh` | 244 | 以上全部 |
+
+推荐顺序：`tg-262 → sc-261 → scwin-264 → dip-267 → 全部`。判据：**画面是否从 logo 变成四角标记**。
+
+### 10.2 以太网 macb RX（冻结，但两条具体路径）
+
+不开 `RE`：活 360 s、`tx_pkts=9` ✓；开 `RE`：几秒内整机停 ✗ ⟹ 死在"第一帧被 DMA 进缓冲区"。
+描述符、地址、几何、`0x1c/0x15e/0x166`、cache 清理、`NCFGR=0x843`、**整个使能尾部**都已对齐 ✗，
+⟹ **差异在 probe 阶段**（`MDev_EMAC_init` 的 `HW_Reg_init` + `MemInit`，含 probe 期 `CTL=0x1c` 自检）。
+
+1. **抓 probe 阶段的厂方寄存器序列**（最有信息量）：同一个 `WritReg32` 钩子，上限放到 2000，
+   窗口从 `MDev_EMAC_init` 开始 —— 现在只覆盖 `open` 之后那一段。
+2. 或：**把 macb 的 ring 换成厂方 `MemInit` 的布局**（厂方 `RBQP=0x01700000`，我们 `0x0169xxxx`；
+   厂方 1 MiB carve-out 里描述符/缓冲区/ring 的相对位置固定，macb 是唯一没对齐的东西之一）。
+
+### 10.3 下一份基线（`base004`）的硬性要求
+
+1. 补丁序列用"拆分后"的新树导出：`git format-patch --no-signature -o baseline/base004/kernel/patches 988117cc1..HEAD`
+   （= **243** 条），**不要**沿用 `base003` 的 198 条；原 200 条历史在 tag `presplit-2026-12-05`。
+2. 按驱动的送审包继续用 `patches/base003/`（8 个桶，每桶可独立 `git am` 到 `988117cc1`），
+   新基线 README 要点明它与 `kernel/patches/`（时序序列）的分工。
+3. `base004` 的 `META` / `source.md` 写清：内核树 tip `6d8520bcc`、序列 243 条、原历史的 tag。
+4. 判据照 `base003`（Debian 13.8 / `/` rw / PID 1 = sysvinit / eth0 `LOWER_UP` / 在线 > 4 min 不自复位），
+   另外**重跑 8 个桶的独立 `git am` 验证**。
+
+### 10.4 待处理的雷
+
+| # | 雷 | 状态 | 怎么处理 |
+|---|---|---|---|
+| **L1** | 两个大日志归属未定：`notes/confirmed-facts.md`（930 KB）、`notes/UPSTREAM.md`（396 KB），不可再生的原始记录 | ⚠️ 未处理 | 倾向留档到 `notes/logs/`（不读但保命）—— 它们是"某天到底测出了什么"的唯一出处 |
+| **L2** | `0x23090000` 被 4 处共用（交接桩 FDT、`M7642_KEEP_PA`、`WTEST_PA`、SMP spin table）| ⚠️ 未修 | 给 SMP spin table 单独一页（覆盖它次核起不来）|
+| **L3** | `HANDOVER_PA` 硬编码默认 `0x21680200` 与桩实际落点 `max(len(kern), 0x1400000)` 分歧 | ⚠️ 未修 | 镜像 >20.97 MB 时桩入口变野地址；改成从 `_end` 算 |
+| **L4** | **initramfs 大 1 MB 就起不来**（`0x1010000` 起 ✓ / `0x1110000` 不起 ✗），机制未明 | ⚠️ 未解 | 已排除对齐/边界、PA 冲突、`free_initmem`、异步解包；死在 `late_initcall` 之前 ⟹ 需 UART/earlycon。当前靠 `ws.sh` 的 `0x1080000` 守卫兜住 |
+| **L7** | `adb` 极不稳（连续两次命令之间常掉设备）| ⚠️ 每次都要绕 | `adb kill-server && start-server && connect && sleep 2`，并在**同一条命令里**紧接着操作 |
+| **L8** | `/init` 里"先探测后挂根"会自毁（`sw_reset()` 在 `/data` 挂载前调用）| ✅ 已修（base003）| 挂根 + `switch_root` 提到一切探测之前；改回去会复发 |
+| **L9** | Debian 标准件不许手抄进仓（`.depend.start`、`rc/rcS`、`.ko` 等）| ✅ 规矩已立 | 标准件走 apt；仓里只留 `m7642-net` + `init.m7642` |
+| **L5** | 文档归并（`notes/` → 9 个主题文件）| ✅ 已停 | 9 个 `0X-*.md` 已生成；原件不删（见 L1）|
+| **L6** | `init.c` 的挂载修复已并入 base003 | ✅ 已闭 | — |
+
+### 10.5 命令与工作流
+
+见 §八（`ws.sh` 全套、刷 boot 槽、电源）；电源/上机脚本：`tools/host/powercycle`、
+`tools/host/session-start.sh`。
 
 ## 十一、关键教训（写给自己）
 
@@ -292,3 +329,16 @@ Android 运行态真值、GPIO 表、MMIO 资源表都已拿到。
 * 我曾基于错误的判据（找状态位跳变）得出"没有 vsync"，后来推翻。
   锁存型状态位要用"清状态→看是否再置位"来判断。
 * 把"改代码"和"刷机"捆在一次操作里，导致无法归因 —— 必须分开。
+
+---
+
+## 十二、历史与归档索引
+
+| 想查什么 | 去哪 |
+|---|---|
+| 显示线完整结论（38 轮）| [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md) |
+| 显示逐轮实测记录 | [`notes/gop-enable-protocol.md`](notes/gop-enable-protocol.md)（§34 之后是后半场）、[`notes/display-android-flow.md`](notes/display-android-flow.md) |
+| 显示"还剩什么可能"（12-06 归档时）| [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) |
+| 已完成的 TODO 条目与旧状态 | [`notes/TODO-history.md`](notes/TODO-history.md) |
+| 全部笔记索引 | [`notes/README.md`](notes/README.md) |
+| 规范与基线 | [`RULES.md`](RULES.md)、[`BASELINES.md`](notes/BASELINES.md) |

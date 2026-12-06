@@ -2,7 +2,7 @@
 
 > 这份文件写给"归档之后还想再想一步"的人。
 > 它**不是**结题报告（那是 [`display-android-report.md`](display-android-report.md)），
-> 也**不是**交接（那是 [`SESSION-HANDOVER.md`](SESSION-HANDOVER.md)）。
+> 也**不是**交接（交接在 [`../HANDOVER.md`](../HANDOVER.md) §10）。
 > 它的唯一职责是：把"已排除"里那些**证据不足**的项挑出来，并给出可判定的实验。
 >
 > 纪律照 `RULES.md`：一次一个变量、判据要可核对、上机前先静态。
@@ -34,7 +34,7 @@
 |---|---|---|
 | `notes/display-vendor-seq.md` §7 | 12-06 11:0x | 「配置层面已经自洽（三窗口→`0x24E00000`、三路 mux 全开、2× 放大生效），**先确认屏幕上到底是什么**」 |
 | `notes/display-android-flow.md` §1–§69 | 12-06 21:58 | 那个问题**已经回答了**：零干预状态下 console 已改写 `0x24E00000`（前 1 MiB 497,366 非零字节），面板仍是原 logo（§30）⟹ GOP 取数确实没到屏 |
-| `notes/SESSION-HANDOVER.md` / `display-android-report.md` | 12-06 22:04 | 「18 轮否证，归档」 |
+| `display-android-report.md`（原 `SESSION-HANDOVER.md`，已并入 `../HANDOVER.md` §10.1）| 12-06 22:04 | 「18 轮否证，归档」 |
 | `HANDOVER.md` §十 | 12-06 22:04 | 「归档为研究结论，不再有可执行的软件步骤」 |
 
 ⟹ 以后不要再回到 vendor-seq §7 的"先看看屏幕"——那一问已有答案（§30），**屏幕是旧的、且不随我们的缓冲变**。
@@ -65,7 +65,7 @@
 
 ### ③ "SC 输入源地址不存在"是**盲区**，不是结论
 
-`SESSION-HANDOVER.md` §3 与报告 §4 都把"SC 的 DE 模式寄存器"判为不存在，依据是
+原 `SESSION-HANDOVER.md` §3（现 `../HANDOVER.md` §10.1）与报告 §4 都把"SC 的 DE 模式寄存器"判为不存在，依据是
 「目标地址 `0x1F2606xx`/`0x1F205xxx` 在 Android 真值表里也是 0」。
 但同一批文档的 `display-android-flow.md` §53.2 明确记着：
 **`0x1F200000..0x1F210000` 属于"读即挂总线、被 Android 看门狗重启"的禁区**，只允许读白名单三个区间。
