@@ -665,3 +665,64 @@ riu16 0x1f2405fc 0x7200     # 提交
 2. **查清 `GOP_BAK_SEL` 的双缓冲语义**（`GOP_BANK_SEL = BMASK(3:0)` 在 reg 0x7F 的低 4 位，
    `GOP_OFFSET_WR/FWR = 8/9`）：厂方的 `_HalGopWriteDoubleBuffer` 在源码里可以逐行读，
    它能回答"为什么写 BAK_SEL 不触发取帧、而改地址会"。
+
+---
+
+## 20. 2026-12-06 15:0x 按用户提醒，把启动环境改成厂方 recovery 布局 —— 仍然不显示
+
+### 20.1 用户的提醒是对的，而且是我们一直缺的一环
+
+厂方 recovery 路要求 cmdline 带 **`recovery_fbaddr=<十进制/十六进制地址>`**：
+`__setup("recovery_fbaddr")` → `MDrv_SYS_SetGraphicAddr` → `g_fb_base`；
+`mstar_fb_probe` 若拿不到它就直接 `-ENOTTY` 退出（打印
+`[Graphic Driver] parsing recovery buffer address error in bootargs`）。
+而 mboot 的 `bootargs` **本来就带** `recovery_fbaddr=0x2D100000`（见 env 全文）。
+我们的 Debian 两样都没有：cmdline 没这个参数，内核也没实现解析。
+
+### 20.2 已做的改动（DTS，已提交）
+
+```diff
+- framebuffer@24e00000 { compatible = "simple-framebuffer"; memory-region = <&bootlogo>; ... }
++ framebuffer@2d100000 { compatible = "simple-framebuffer"; memory-region = <&framebuffer>; ... }
+- bootargs = "console=tty0 ignore_loglevel fbcon=nodefer ...
++ bootargs = "console=tty0 ignore_loglevel fbcon=nodefer recovery_fbaddr=0x2D100000 ...
+```
+
+`framebuffer@2d100000` 这个预留节点本来就在（`reg = 0x2D100000, 0x7E9000, no-map`），
+正好等于 `MI_GOP_GWIN_RB` 与 `recovery_fbaddr`。
+
+重新构建、打包、启动后实测：
+
+```
+[0.073288] simple-framebuffer chosen:framebuffer@2d100000: framebuffer at 0x2d100000, 0x7e9000 bytes
+[0.073309] simple-framebuffer chosen:framebuffer@2d100000: format=a8r8g8b8, mode=1920x1080x32, linelength=7680
+/proc/cmdline: recovery_fbaddr=0x2D100000 ✓
+```
+
+于是 **console 现在真的画在厂方 recovery 用的那块内存上**，窗口也按厂方 32bpp 参数
+（`CTRL 0x51 / addr 0x2D100000 / 1920×1080 / pitch 1920 / ring 0x7E9000 / CSC bit4=0 / 1:1`）指过去并提交。
+
+### 20.3 结果：仍然不是我们的内容（否定证据）
+
+* 缓冲实测内容：`00 00 00 FF` 重复 —— 即 **黑底、alpha=0xFF**（console 的空白屏）。
+* 面板显示：**"左上四分之一 上半纯白 / 下半黑白竖条纹"** —— 与缓冲内容无关。
+
+⟹ 即使把 framebuffer 放到厂方指定的地址、窗口参数完全按厂方 HAL，
+**面板依然没有在读这块内存**。这是本工程最硬的一条否定证据。
+
+### 20.4 现在的状态
+
+* 镜像已更新（`m7642-disp1.img`，md5 `1980ce9a…`），板子跑在新镜像上，**fb 位于 `0x2D100000`**（建议保留）。
+* 寄存器已按 §19.4 的方式还原（窗口回到 mboot 原值、`CSC=0x001D`、`BAK_SEL=0`、`OSD=0xD800`）。
+
+### 20.5 由此可以确定的一件事
+
+瓶颈**不在"我们把内容画到哪个地址"**——厂方地址也试过了。
+瓶颈在"**GOP 从哪个地址取数**"：它能被地址变化触发（画面会换），但换出来的内容
+与我们对那个地址的写入无关。
+
+⟹ 下一次最该做的不是继续改窗口，而是**反汇编厂方内核里"GOP 取数"那一段真正用到的地址源**：
+`MHal_GFLIP_SetFlipToGop` 的 `u32MainAddr` 是从用户态 `_MS_DispFrameFormat` 里来的，
+追一下 `libmmdisp` 的 `MmDispWrapperFlip(format)` 往这个字段填的是什么
+（AOSP 的 `native_handle` 里可能有 buffer 句柄/ION fd，而不是裸物理地址）。
+若它填的是 **ION 句柄或 IOMMU/MMU 的 IOVA**，那"写物理地址"永远不可能对 —— 这就能一次性解释全部现象。
