@@ -1112,3 +1112,51 @@ Android 里画面是活的 ⟹ **让管线跑起来的是运行时软件**。厂
 3. 走 p8 正常路径启动，让驱动按厂方 `mstar_fb_probe`/`pan_display` 的序列去"启动"管线，
    看 console 是否出现。
    （驱动会写显示寄存器，属于 handover 记录过的风险类；但此刻已有 `flash-bootslot` + 回读校验的成熟路径。）
+
+---
+
+## 28. ⚠ 事故（2026-12-06 15:5x）：刷 p8 启用显示驱动后**板子起不来**，需 U 盘救援
+
+### 28.1 做了什么
+
+按 §27.5 的计划：
+1. DT 改回厂方可见层：`framebuffer@24e00000`（`memory-region = <&bootlogo>`）、
+   `1920×1080`、**`r5g6b5`（16bpp）**、`stride = 3840`；bootargs 加 `mstar-gflip.enable=1`；
+2. `CONFIG_FB_MSTAR_GFLIP=y`（改 `work/disp1/ws.conf` 的 `CHANGES`）；
+3. 构建通过 → `mk-bootslot.py` → `flash-bootslot.sh`（回读 md5 一致）→ `powercycle`。
+
+### 28.2 现象
+
+冷启动后**完全不可达**：ping 丢包、ssh `No route to host`、adb 也 `No route to host`。
+再冷启动一次仍不可达 ⟹ **启动阶段挂死**（在联网之前）。
+`p8` 里就是那个挂死的镜像，所以每次冷启动都重复挂死；**能救的只有 U 盘救援（需物理操作）**。
+
+### 28.3 元凶（与 §87 那次是同一处）
+
+`mstar-gflip.c` 的 `mstar_gflip_set_pipe_delay()`：
+
+```c
+u16 pipe = hstart + g->mux * G_PIPE_MUX_STEP + G_PIPE_PD;   /* 0x0A8 + 0 + 0x7C = 0x124 */
+gop_write16(g, g->bank_global, G_HS_PIPE, pipe);
+```
+
+而**在正常启动路径上 mboot 自己的 `HS_PIPE` = `0x1FF2`**（本次第一手 dump 实测）。
+我们按笔记里的"`HS_PIPE = HStart + mux*6 + 0x7C`"算出的 `0x124` 与硬件实际值差了两个数量级 ——
+写下去就把 GOP 的取数管道配坏，机器在联网前挂死。
+
+⟹ **结论：那条公式是错的，`HS_PIPE` 不能由内核计算并覆盖；它不是"从 HStart 推出来的管道延迟"。**
+（两个实例的实测值：正常路径 `0x1FF2`、recovery 路径 `0x011C` —— 同一块板子、同一面板，
+两条路的取值完全不同，更说明它承载的是"启动路径相关的状态"，不是可计算的常量。）
+
+### 28.4 恢复手段（handover §2 记录的唯一解药）
+
+1. FAT32 的 U 盘，根目录放 **`V8-T652T03-LF1V147.bin`**（= `~/coding/m7642-build/backups/fix/rescue-fast.bin`，
+   md5 `7e8ef7a725e163672af7fb824b066abc`，47,263,776 B —— 本机两份副本都已核对一致）；
+2. 关机（智能插座断电）→ **按住机身电源键** → 插电 → **按住 10–15 秒** → 出现进度条即开始救援；
+3. 救完回 Android（p8 也恢复成厂方 boot 槽），再按 §88 的收尾：`set-env-rec.sh`、`boot-file.sh --env`。
+
+### 28.5 下次再试驱动时必须先改这两处
+
+1. **删掉 `mstar_gflip_set_pipe_delay()` 的写入**（保留 mboot 的 `HS_PIPE`）；
+2. 其余写寄存器的地方也要先按 §27.3 的"标准答案"逐条对照（尤其 `CTRL0` 的格式位与 `STRCH`），
+   确认与厂方值一致再刷 p8。
