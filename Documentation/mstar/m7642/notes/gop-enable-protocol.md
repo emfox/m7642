@@ -132,34 +132,87 @@ MHal_GFLIP_WriteGopReg(i, GFLIP_GOP_BANK_IDX_1, REG_GOP4G_GWIN_CTRL0(0),
 
 ---
 
-## 7. 反面发现：GPL 包**不完整**，但它指向了一块我们从未看过的寄存器区
+## 7. 【已撤回】"GOP 混合器"那条推论是错的
 
-`mdrv_gflip.c` 里在 `#ifdef SUPPORT_GOP_MIXER` 下有一段"恢复 GOP 混合器"：
+初稿在这里写过"MIXER_SRC_SEL 在 `0x1F219000` 一带，是我们从未看过的寄存器区"。
+**算清楚之后撤回**，两个独立原因：
 
-```c
-for (i = 0; i < GOP_MIXER_NUMBER; i++) {
-    MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, MIXER_SWRST(i),     ...);
-    MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, MIXER_VALID_NUM(i), ...);
-    MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, MIXER_SRC_SEL(i),   ...);   ← 混合器的源选择
-}
-MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_MIXER, BANK0, REG_GOP_BANK_SEL_EX, GOP_MIXER_WR_ACK, GOP_MIXER_WR_ACK);
-MHal_GFLIP_WriteGopReg(GFLIP_GOP_IDX_2G,    BANK0, GOP_SC0_ZORDER_REG, GOP_SC0_ZORDER_TRIGGER, ...);
+1. `HAL_GOP_MIXER_SetGOPEnable2Mixer` / `SetMux` / `EnableOldBlendMode`
+   （`utpa2k.ko` `0x38752c`/`0x387548`/`0x387564`）**全是空桩**：
+   ```
+   38753c: mov w0, #0x9
+   387544: ret
+   ```
+   ⟹ 这个 build 根本没编进 GOP 混合器（对应 GPL 里的 `#ifdef SUPPORT_GOP_MIXER` 未开）。
+2. 我一度把 `0xB80/0xB82/0xB86` 当成混合器寄存器，其实是 **`HAL_GOP_SetClock` 的时钟寄存器**。
+   依据是访问器的完整分派（`HAL_GOP_Write16Reg`，`0x385598`）：
+
+   ```
+   38560c: and w1, w19, #0xff00
+   385614: cmp w1, #0x1200  → 0x385708      （0x2800 同）
+   3856f8: cmp w1, #0x0600  → 0x385708
+   385700: cmp w1, #0x0b00  → 0x385708      ← 就是这一类
+   385708-0x385710:  strh w21, [x0, w19, uxtw #1]    ; x0 = *(inst+8) = RIU 基址
+   ```
+   ⟹ 这一类下标的地址 = `RIU + 2*idx`：
+   `0xB80 → 0x1F201700`、`0xB82 → 0x1F201704`、`0xB86 → 0x1F20170C`
+   —— 正好是 `HANDOVER.md` §六 早就记下的 **GOP 时钟寄存器**（`0x1F201700` gop0 / `0x1F201704` gop2）。
+
+⟹ 结论：**没有第二级"混合器"路由**。源选择仍然只有 §8.3 的 `ipmux`
+（`0x1F205C04[7:4]` + `0x1F201754[5:2]`）。这一条撤回，免得下次有人真去 dump `0x1F219000` 白烧一发。
+
+---
+
+## 8. 地址数学（算死，两个独立锚点互校）
+
+两条寻址公式，**不要混用**：
+
+| 访问方式 | 公式 | 校验 |
+|---|---|---|
+| 参考源码 `GOP_REG(bank, reg)` | 索引 = `0x20200 + (bank<<8) + reg*2`；`RIU[i]` 是 16 位单位 ⟹ 字节 = `0x200000 + 2*i` | 化简 = **`0x240400 + bank*0x200 + reg*4`** |
+| `utpa2k.ko` 的 `HAL_GOP_{Read,Write}16Reg(inst, idx, …)` | 按 `idx & 0xff00` 分派；`0x0B00` 这一类 = `RIU + 2*idx` | `0xB80 → 0x1F201700` ✓ 与实测时钟地址一致 |
+
+用实测值反代上面第一条：
+
+```
+reg 0x7E (GOP_MUX)         → 0x240400 + 0x7E*4 = 0x2405F8   实测 0x1F2405F8 ✓
+reg 0x7F (BANK_SEL)        → 0x2405FC                        实测 0x6210 ✓
+reg 0x7C (MUX_TRIGGER/EX)  → 0x2405F0                        ← 本次要写的
+bank1 word0 (WIN_CTRL0)    → 0x240400+0x200+0 = 0x240600     实测 0x51 ✓
 ```
 
-* `MIXER_SRC_SEL` / `MIXER_VALID_NUM` / `MIXER_SWRST` / `GOP_MIXER_WR_ACK` / `GOP_SC0_ZORDER_*`
-  的**宏定义不在这份 GPL 包里**（包只给了 13 个文件，头文件被裁过）⟹ 地址要从 `.ko` / 厂方内核反推。
-* 从 `.ko` 反推的第一批结果（`utpa2k.ko` `0x3874c0` 附近，`HAL_GOP_Write16Reg` 的寄存器索引）：
+⟹ **trigger = `0x1F2405F0`，bit14；gop4 提交位 = 同址 bit4。** 这一条现在是"算死"的，
+不再是"很可能"。
 
-```
-mixer 相关寄存器索引：0xB80 (RMW，值来自结构 +20)、0xB82 (+22)、0xB86 (+24，掩码 0x300)
-另一个入口：HAL_GOP_MIXER_SetGOPEnable2Mixer(0x38752c) —— "把某个 GOP 使能进混合器"
-调用链：MDrv_GOP_MIXER_SetMux → HAL_GOP_MIXER_SetMux(0x387548) → GOP_GWIN_UpdateReg(..., 5)
-```
+## 9. 上机清单：先测矛盾，再测新序列
 
-按 `GOP_REG(bank,reg) = 0x20200 + (bank<<8) + reg*2` 换算，索引 `0xB80` ⇒ **`0x1F219000` 一带**
-（`0x20200 + 0xB80*2 = 0x21900`）。这一页**我们从来没 dump 过**
-（历史上只看了 `0x1F240xxx/0x1F260xxx/0x1F2010xx`，且 `0x1F200000..0x1F210000` 被列为读即挂的禁区）。
+### 9.1 只读（不动任何寄存器，先拿到三个数）
 
-⟹ **新线索**：`MIXER_SRC_SEL` 可能才是"把 GOP 输出接进 SC/面板"的那一级 ——
-它与 §8.3 的 `ipmux`（SC 输口）是两级不同的东西，我们之前只找过后者。
-先单点读 `0x1F219xxx` 与本机 `GOP_MIXER_NUMBER`，再决定要不要写。
+| # | 读什么 | 在哪读 | 为什么 |
+|---|---|---|---|
+| R1 | `0x1F201754`、`0x1F205C04` | **Android 运行态** | 我们这侧两者都是 0（§8.6）；Android 的真实槽位未知，是 §3-A 的输入 |
+| R2 | 同上两个 + `0x1F2405F0` | 我们的内核 | 确认我们这侧基线（预期 0 / 0 / 0）|
+| R3 | `0x1F219000` 一页（**可选、单点**）| 任一侧 | 只为坐实"没有混合器块"（§7 已撤回，故不必做）|
+
+R1 的通道优先用 **`dmesg` 里的厂方打印**（免探针，见 §8.7）：
+`Set to New MVOP Mux GOP:%d`、`Only Support MAIN_WINDOW, eWindow = %d`。
+
+### 9.2 写入（一次只改一处，判据永远是"左上是不是红块"）
+
+| 步 | 动作 | 若成立 |
+|---|---|---|
+| W1 | 修好的驱动 + 四象限缓冲 + 完整序列（`mdelay(1)` → 使能 → `commit` → `trigger` → `fire`）| 显示线当场结束 |
+| W2 | 撤 trigger（其余同 W1）| 证明 trigger 是必要条件 |
+| W3 | 撤 `mdelay(1)`（其余同 W1）| 证明"抓垃圾"那条注释 |
+| W4 | trigger + `ipmux` 两组值（`0x1F201754[5:2] ∈ {0,2,7,8}` × `0x1F205C04[7:4] ∈ {0,1}`）| 定位源选择 |
+
+> 顺序是先 W1（全对）；只有 W1 失败才做 W2/W3 的二分。W4 放在最后 ——
+> 因为 `0x1F205C04/0x1F201754` 在"读即挂"区间内，写它的风险高于写 `0x1F2405F0`。
+
+### 9.3 尚未解决的矛盾（留给上机判）
+
+| 矛盾 | 两侧证据 | 判定方式 |
+|---|---|---|
+| 面板到底读不读 GOP 缓冲 | `display-write-path.md` §56.1（全白缓冲 → 屏幕仍是雪花 ⟹ 不读）vs §22.2（60 Hz 踢地址 → 下半屏跟着变 ⟹ 在读）| W1 直接判：出现红块 = 读；完全没有 = 不读，转 §2-② 的 underflow 方向 |
+| `ipmux` 的真实槽位 | 我们 0（§8.6）vs Android 未知 | R1 |
+| GPIO 索引 `pad + 0x2ADA` vs `HANDOVER` §四.5 的 pad 143 → `0x2B86` | 按新式子 `0x2B86` 是 pad 172 | 只影响 TCON I2C（已被 §62.1 的"16 条总线 rc=0"独立排除），**不阻塞显示**；复核时读 GPIO 块两个候选索引即可 |
