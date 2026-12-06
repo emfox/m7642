@@ -212,3 +212,91 @@ return ((ldrh[0x1F2077C0] >> 14) & 3) != 0;       // 与 GetFrameIdx 同一个 2
 
 ⟹ 这条属于 **VE（视频编码/捕获）** 子系统（`0x1F207000` 块），**不在 OSD 出屏路径上**，
 是 `MDrv_GFLIP_ProcessIRQ` 里"顺手"检查的旁路，不要拿它当"是否出帧"的判据。
+
+---
+
+## 8. 厂方寄存器**头文件**给出的官方命名（本次最大的信息源）
+
+`reference/m7642-hal/mhal_graphic_reg.h`（176 行）与 `mhal_graphic.c` 就是我们在反汇编里读的那份代码的**源码**。
+`GOP_REG(bk, reg) = 0x20200 + (bk<<8) + reg*2`（**`reg` 是半字索引，相邻寄存器差 4 字节**），
+所以 `reg 0x50 → 字节 +0x140`。据此把 global bank 的**官方名字**列全（gop0 绝对地址）：
+
+| reg | 字节 (gop0) | 官方名 | 备注 |
+|---|---|---|---|
+| 0x00 | `0x240400` | `GOP_4G_CTRL0` | |
+| 0x01 | `0x240404` | `GOP_4G_CTRL1` | 目标平面 |
+| 0x02 | `0x240408` | `GOP_4G_RATE` | |
+| 0x0E | `0x240438` | `GOP_4G_RDMA_HT` | **不是只读**：`SetStretchWin` 会写 `(width+3)/2 & 0x7ff` |
+| 0x0F | `0x24043C` | `GOP_4G_HS_PIPE` | 管延迟 |
+| 0x19 | `0x240464` | `GOP_4G_BW` | |
+| 0x1D | `0x240474` | `GOP_4G_SRAM_BORROW` | bit14 = 借 SRAM（1-plane 时） |
+| 0x1F | `0x24047C` | `GOP_4G_MIU_SEL` | |
+| 0x30/0x31 | `0x2404C0`/`C4` | `STRCH_HSZ` / `STRCH_VSZ` | 源窗口 W/2、H |
+| 0x32/0x34 | `0x2404C8`/`D0` | `STRCH_HSTR` / `STRCH_VSTR` | |
+| 0x35/0x36 | `0x2404D4`/`D8` | `HSTRCH` / `VSTRCH` | **放大比**（12-bit 定点） |
+| 0x38/0x39 | `0x2404E0`/`E4` | `HSTRCH_INI`/`VSTRCH_INI` | 恒清 0 |
+| 0x3B | `0x2404EC` | `GOP_4G_OLDADDR` | bit1:0 = 时钟动态门控 |
+| 0x3C | `0x2404F0` | `GOP_4G_MULTI_ALPHA` | **bit10 = `GOP_OP_VDE_SEL`**（选 VOP 时序）|
+| 0x50 | `0x240540` | `GOP_4G_BANK_FWR` | **bit7 = `GOP_PIXEL_BASE_EN`（"enable pixel mode"，脉冲型）**|
+| 0x7E | `0x2405F8` | `GOP_MUX` | 3×3-bit：mux i 属于哪个 gop |
+| 0x7F | `0x2405FC` | `GOP_BAK_SEL` | |
+| (bk+2,0x20) | `0x240880` | `GOP_4G_CTRL_CSC` | 非 YUV 时 **bit4 清零** |
+
+窗口 bank（`GOP_4G_OFST+1`，id 步长 0x20 半字 = 0x80 字节）：
+`0x00 GWIN0_CTRL` / `0x01 DRAM_RBLK_L` / `0x02 DRAM_RBLK_H`（**RBLK = read block**，即像素源基址）/
+`0x04 HSTR` / `0x05 HEND` / `0x06 VSTR` / `0x08 VEND` / `0x09 DRAM_RBLK_HSIZE`（pitch）/
+`0x0A GWIN_ALPHA01` / `0x0C-0x0D DRAM_VSTR_L/H` / `0x0E DRAM_HSTR` / `0x10-0x11 DRAM_RBLK_SIZE_L/H`（ring）/ `0x14-0x15 HVSTOP`。
+
+**时钟那两个寄存器是"禁用"位，不是使能位**（`mhal_graphic_reg.h` 末尾）：
+`GOP_GOP0CLK` = `0x201700`，`GOP_G0_DISABLE_CLK = BIT0`、`GOP_G1_DISABLE_CLK = BIT8`；
+`GOP_GOP2CLK` = `0x201704`，`GOP_G2_DISABLE_CLK = BIT0`。
+现场两位都是 0 ⟹ **GOP0/GOP2 时钟一直是开的**（此前的"时钟源"猜测可以彻底排除）。
+
+### 8.1 厂方 `_HAL_GOP_SetGwinInfo` 的源码原文（与我们的做法逐条一致）
+
+```c
+clrType<<4 → GWIN0_CTRL (mask 0x00f0)
+Write32(DRAM_RBLK_L, ALIGN_CHECK(addr, 32))
+DRAM_RBLK_HSIZE ← pitch
+HSTR ← HStart * bpp          // pixel mode 时 HStart 按 2 对齐
+HEND ← HEnd ; VSTR ← VStart ; VEND ← VEnd
+Write32(DRAM_RBLK_SIZE_L, pitch * (VEnd - VStart) * bpp)     // ring
+CTRL_CSC ← 0 (mask BIT4)     // 非 YUV422 一律清 bit4
+```
+随后 `GWIN_Enable`：`GWIN0_CTRL ← bEnable, mask 0x1`；最后 `_HAL_GOP_UpdateReg`。
+⟹ **我们手写的 `0x51 / 0x24E00000 / 1920 / 1080 / pitch 1920 / ring 0x7E9000 / CSC bit4=0` 全部符合原文。**
+
+`MHal_GRAPHIC_InitGopPart` 原文（"enable pixel mode" 就在这里）：
+
+```c
+CTRL0      |= BIT15
+MULTI_ALPHA|= GOP_OP_VDE_SEL        // 0x2404F0 bit10
+BANK_FWR   |= GOP_PIXEL_BASE_EN     // 0x240540 bit7 —— 脉冲，读回恒 0
+switch(gop) 清对应的 *_DISABLE_CLK 位
+for (i=0;i<3;i++) if (GOP_MUX 字段 i == gop) SetOSDBEnable(i)
+```
+
+### 8.2 2026-12-06 11:5x–12:0x 在电视机前做的一轮实测（用户报告）
+
+前提：gop0/gop1/gop2 三个窗口**都**按上面的正确参数配成"白缓冲 0x24E00000 / 1920×1080 / ARGB8888"，
+`fb0` 前 1 MiB 全 `0xFF`（确认为白），三路实例的 PIXEL_BASE_EN 脉冲都打过。
+
+| 操作 | 屏幕（用户原话） |
+|---|---|
+| `disp-probe`（红→绿→蓝→白→黑，各 4 s）| **一点反应都没有** |
+| 只开 mux1（gop0）| 黑；随后自行回到"半 logo 半雪花" |
+| 只开 mux2（gop1）| **黑** |
+| 只开 mux0（gop2）| **黑** |
+| 全开（0xD800，默认）| "半 logo 半雪花" |
+| 全关（0）| 黑 |
+| gop0 ring 从 `0x3F4800` 改 `0x7E9000` | **完全没变** |
+
+**读法**：任何单路都只能得到黑；只有"多路同时开"才出现 logo+雪花。而且缓冲区内容（白/红/绿/蓝）**从不影响画面**。
+
+⟹ **可见内容不来自任何我们能编程的 GOP DRAM 窗口**。厂方源码侧的参数我们已逐条对齐，所以剩下的嫌疑只在下面三者：
+1. **MIU 客户端保护/配置**：头文件里有 `GOP_MIU_CLIENT_GOP0..GOP4 = 0x5,0x6,0x7,0x8,0xFF`；
+   `mhal_miu.c` 里有 `clientTbl` / `clientId_KernelProtect`（客户端保护组）。
+   若 GOP 客户端不被允许读那块保留区（DTS `memory@20200000` 128 MB，`0x24E00000` 正在其中），
+   取到的就不是我们写的数据 —— 这是目前**唯一还没排除、且有源码依据**的一级。
+2. 显示前端（`disp_fe_int` / `disp_mfdec_int`，DTS 里确有这两个中断节点）在往面板送内容。
+3. 面板/TCON 收不到有效 VBO 帧，在重复最后一帧（"半 logo 半雪花"很像一路 VBO 正常、一路未训练）。
