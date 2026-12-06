@@ -25,11 +25,14 @@
 #define SPAN 0x800
 
 static const unsigned int regs[] = {
-	0x000, /* CTRL0        */
-	0x008, /* GOP_INT (VS0 status = bit8) */
-	0x00c, /* */
-	0x00e, /* RDMA_HT */
-	0x00f, /* HS_PIPE */
+	0x000, /* CTRL0 (reg 0x00) */
+	0x020, /* GOP_INT (reg 0x08): the VS status bit lives here.  The vendor
+		* lays every named register out 4 bytes apart, so reg n is at
+		* byte 4*n -- the old 0x008 here was reading reg 0x02 and made
+		* every "vsync idle" measurement in these notes wrong. */
+	0x030, /* reg 0x0c */
+	0x038, /* RDMA_HT (reg 0x0e) */
+	0x03c, /* HS_PIPE (reg 0x0f) */
 	0x200, /* window0 CTRL */
 	0x204, /* window0 addr lo */
 	0x208, /* window0 addr hi */

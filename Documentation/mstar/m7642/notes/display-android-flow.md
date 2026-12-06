@@ -2175,3 +2175,50 @@ Debian 可挂载的 FAT 分区，或用 pstore/ramoops 落盘），再继续全�
 
 ⟹ 在这个状态下，**任何"在 Android 里跑探针读寄存器"的方案都不可行**，
 需要一条新的数据通道（例如改 init 脚本/预置到系统分区，或从 Debian 侧直接读取 Android 的 DRAM 快照）。
+
+---
+
+## 49. 2026-12-06 20:0x（goal round 3）：修正一个根本性测量错误；时序其实一直在跑
+
+### 49.1 ★ `gop-poll` 一直在读错的寄存器
+
+厂方寄存器布局是 **每个命名寄存器 4 字节**（`GOP_REG(bk,reg)=0x20200+(bk<<8)+reg*2`，单位是半字）。
+`tools/host/gop-poll.c` 里却按 2 字节写了偏移：`0x008` 实际读到的是 **reg 0x02**，
+而不是 **`GOP_INT`（reg 0x08，字节偏移 0x20）**。
+
+用正确地址（`0x1F240420`）测量：
+
+```
+GOP_INT 在 0x00BB <-> 0x40BB 之间来回跳（bit14）
+2 秒内 120 次变化 = 60 Hz ⟹ 时序一直在跑
+```
+
+**⟹ 本文件中所有基于 `gop-poll` 的"0 变化 / idle"结论都是无效的**，包括 §22.1、
+§30、§39.1 的对照测量。已修正工具（`0x008→0x020`、`0x00c→0x030`、`0x00e→0x038`、`0x00f→0x03c`）
+并重新验证：修正后 `gop-poll 2` 直接显示 120 次变化。
+
+### 49.2 新的内核模块（本轮交付）
+
+`drivers/video/fbdev/mstar-pnl.c` + `mstar-pnl-tables.h`（由 `tools/host/ko-writes.py` 从
+`utpa2k.ko` 抽取的 1076 条写，外加 `MHal_PNL_Init_XC_Clk` 的 26 条，默认不启用）：
+
+* `CONFIG_FB_MSTAR_PNL=m`；`insmod mstar-pnl.ko` 即按厂方顺序回放
+  **`Hal_SC_ip_Init_for_internal_timing` → `MDrv_XC_3D_LoadReg` → `Hal_SC_sw_db`**；
+* `sw_db` 用 **16 ms hrtimer 周期提交**（与厂方"每帧一次 flip"同构）；
+* 顺带开启 `CONFIG_MODULE_UNLOAD=y`，使后续迭代不必重启（此前模块只能装不能卸）。
+
+实测：模块加载后 `GOP_INT` 稳定 60 Hz 跳变（120 次/2 秒）。
+
+### 49.3 仍未达成的：面板显示我们的内容
+
+在 **VS 确认运行** 的前提下配置 gop0/window0（16bpp、`0x24E00000`、1920×1080、OSD 0xF800）
+⟹ 面板 **全黑**；换 Android 的 32bpp 同构配置（`0x4051`、`0x30240000`、ring 0x7E9000）⟹ 也黑；
+退回 mboot 的配置 ⟹ 半 logo 半雪花（残留帧）。
+
+⟹ 结论：**时序在跑，但 GOP 窗口没有被混合器（SC）选中/合成**。剩下的工作是 SC 路由，
+即 `Hal_SC_enable_window`（`0x1F264040` bit0 及其带窗索引的变体）那一段的逐条移植。
+
+### 49.4 当前状态
+
+板子：recovery 路、镜像含 `mstar-gflip.ko`/`mstar-pnl.ko`；
+模块已加载（VS 60 Hz），gop0 窗口 = `0x0091`/`0x24E00000`，OSD `0xF800`；面板全黑。
