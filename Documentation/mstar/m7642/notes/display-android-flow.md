@@ -3088,3 +3088,47 @@ RIU VA = 0xf4580000（由 /proc/self/maps 中含 "1f200000" 的那行取起始�
 | 时序启动/提交（内核模块 + 用户态）| 成功（60 Hz）但画面不变 |
 | Android 侧注入（SW-I2C / MDB / MMIO 资源表）| 均成功调用，但**运行期无相关活动**（§62/§69）|
 | 全域/逐页 diff | 已完成；差异集中在写不进的 99 项 |
+
+---
+
+## 70. 2026-12-06：全网检索 `m7642 mhal_gpio.c` 的结果
+
+**结论：没有公开源码。** 三轮检索（`m7642 mhal_gpio.c`、`mhal_gpio_reg.h`、`fusion/mstar2/hal`、
+github/gitee 变体）只命中同一篇微信文章
+（[【MT9669】GPIO IRQ 功能在驱动中使用说明](https://mp.weixin.qq.com/s?__biz=MzI0MDE4MzA2NA==&mid=2650375660&idx=1&sn=38ae39603df5b6fc1031a1d687400e63)），
+它只是**摘引**了两处：
+
+```
+kernel/fusion/mstar2/hal/m7642/gpio/mhal_gpio.c
+bootable/bootloader/mboot-mtk/mboot/sboot/inc/M7642/board/BD_MT167B_10AT_MT5888_M7642.h
+```
+
+文件本身不在任何公开代码托管站上。其余 "M7642" 命中均为无关器件。
+
+### 70.1 但搜到了同一份代码的 **m7221** 版本（结构与 m7642 一致）
+
+[CSDN](https://blog.csdn.net/kehyuanyu/article/details/105011910)、
+[makeafree](https://makeafree.github.io/2020/05/30/Android%20TV%20%20Mstar%e5%b9%b3%e5%8f%b0%20GPIO%20%e8%b0%83%e8%af%95/)：
+
+```c
+#define GPIO999_OEN 0, 0            /* 0 号不用 */
+#define GPIO0_PAD PAD_IRIN
+#define GPIO0_OEN 0x0f26, BIT0
+#define GPIO0_OUT 0x0f26, BIT1
+#define GPIO0_IN  0x0f26, BIT2
+#define GPIO1_PAD PAD_CEC0
+#define GPIO1_OEN 0x0f2a, BIT0
+#define GPIO2_PAD PAD_PWM_PM
+#define GPIO2_OEN 0x0f28, BIT0
+...
+gpio_table[] = { __GPIO(0), __GPIO(1), ... }
+```
+
+`mhal_gpio_reg.h`：`PAD_IRIN 0` / `PAD_CEC0 1` / `PAD_PWM_PM 2` / `PAD_DDCA_CK 3` …
+—— **pad 是密集枚举**，与我们从 m7642 内核镜像 dump 出的"24 字节/项、按 pad 索引"的结构一致
+（m7221 的 gpiochip0 是 0-115，本机 m7642 是 **0-305**）。
+
+### 70.2 因此
+
+**缺的不是这张表**（本机的表已经从内核镜像里 dump 出来，§65），而是 **EXT bank 的基址**
+（运行期由 MMAP 资源号 `0x2001` 给出）。所以"找不到 mhal_gpio.c 源码"对本工程**不构成新的阻塞**。
