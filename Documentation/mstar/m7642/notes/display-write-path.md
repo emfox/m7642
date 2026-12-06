@@ -2618,3 +2618,44 @@ recoverycmd = "mmc erase.p misc; mmc rescan; mw.l 0x1f260018 0xf800; ext4load �
 ### 74.5 已恢复
 
 `recoverycmd` 已恢复常规值；板子正常启动。
+
+## 75. ★★★ 用户的提醒打开了新路：**Android 内核就在我们手里**
+
+用户指出："封闭的源总有接口吧，厂方 Android 也是 Linux，它总要显示吧。"
+
+完全正确。而且那份内核**已经在这台机器的 eMMC 里**（p8 的 boot 分区），我们一直在用它启动 Android，
+却没想到把它当"文档"来读。
+
+### 75.1 已经做到的第一步：把 Android 内核取出来
+
+```
+.work/vendor-boot.img        Android boot 镜像（ANDROID!，kernel 19,745,280 B @ page 2048）
+  → 解出 android-kernel.bin   ARM64 Image（magic 0x644d5241 @ 0x38，4K pages）
+```
+
+### 75.2 里面有哪些线索
+
+| 线索 | 结果 |
+|---|---|
+| 驱动名字符串 | **`Mstar-gflip`** ✓（还有一处 `mstar-gflip`）|
+| kallsyms | 有 `kallsyms` 相关字符串 ✓ ⟹ **符号表很可能在内核里**（内核自带的压缩符号表）|
+| `0x1F200000`（RIU 基址）| 出现 4 次，但都是**数据表**（一处是 `0x1f200000 / 0x1f210000 …` 的区域列表），不是代码里的立即数 |
+| `0x1F240400` / `0x1F262000` | 没有字面量 ⟹ 驱动用"基址 + 偏移"计算，基址来自变量/表 |
+
+### 75.3 所以正确做法是：**从 Android 内核里恢复符号，再反汇编显示驱动**
+
+内核自带 kallsyms（压缩格式：`kallsyms_num_syms` / `offsets` / `names` / `token_table` / `token_index`），
+把它解出来就能得到 `mstar_gflip_probe`、`MI_DISP_*` 这些函数的地址，然后反汇编出
+**TGEN/OSDC 的完整寄存器写序列** —— 这正是我们在 Utopia 里拿不到的东西，而它就在这个二进制里。
+
+### 75.4 下一步（具体）
+
+1. 写一个最小的 kallsyms 解析器（不依赖 pip，纯 Python）：
+   定位 `kallsyms_token_table`（256 个以 0 结尾的短串）→ 反推 `token_index`/`names`/`num_syms` → 还原符号表；
+2. 用符号表找 `gflip`/`disp`/`pnl`/`osdc` 相关函数（ARM64 Image 的 VA 基址可用
+   `__START_KERNEL_map` 约定或 `Image` 头里的 `text_offset` 推算）；
+3. 反汇编这些函数 → 提取寄存器写序列 → 与我们的 `0x1F262000`/`0x1F260018`/`0x1F241xxx` 对照；
+4. 把得到的序列在 Linux 里实现（或继续用 mboot 的 `mw` 复刻）。
+
+**这是目前最有希望、且完全在我们掌握之中的路径** —— 不需要串口、不需要厂商配合，
+只需要读我们自己磁盘上的那个内核。
