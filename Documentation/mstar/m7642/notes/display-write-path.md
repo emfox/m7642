@@ -2754,3 +2754,50 @@ KApi_PNL_Cust_*            一批面板上电/背光时序函数
 3. 用 `gop-show` / mboot `mw` 把该步骤补上再验证。
 
 这是目前信息量最大的路径：**不再猜，直接读厂商在能工作的系统里到底做了什么。**
+
+## 78. 24:5x —— 用符号读厂方 probe/pan_display：**它们和我们做的一样**；boot 路也一样
+
+### 78.1 厂方 fb 驱动的 probe 序列（从带符号的 ELF 反汇编得到）
+
+```
+framebuffer_alloc
+_MDrv_GRAPHIC_GetXCTiming        ← 从 XC 读面板时序
+MDrv_GRAPHIC_GetPixelModeSupport
+_MDrv_GRAPHIC_Init
+_MDrv_GRAPHIC_SetHMirror / SetVMirror
+_MDrv_GRAPHIC_OutputColor_EX
+_MDrv_GRAPHIC_SetGOPDst
+_MDrv_GRAPHIC_EnableTransClr_EX
+_MDrv_GRAPHIC_SetBlending
+MDrv_GRAPHIC_IsInit
+MDrv_GRAPHIC_InitGopPart
+fb_alloc_cmap / register_framebuffer
+```
+
+⟹ **与我们已经实现的完全一致**（Init、mirror、output color、dst、transclr、blending、InitGopPart）。
+
+`mstar_fb_pan_display`（翻页）= `SetGwinInfo` → `GWIN_Enable` → `UpdateReg`，也与我们的做法一致。
+
+### 78.2 于是"厂商也这么做却不显示"说明：差异不在 GOP 侧
+
+### 78.3 实测：换到 **boot 槽路**（Android 平时走的那条）结果一样
+
+| 路 | mboot 留下 | 我们配置后屏幕 |
+|---|---|---|
+| recovery | win ctrl 0x91、addr 0x24E00000、OSD 0xA000 | 四块颜色/条纹（非我们的图）|
+| **boot 槽** | 同上（win 0x91、addr 0x24E00000、OSD 0xA000、fb 1920×1080）| **上绿底 logo / 下黑竖条纹**（仍非我们的四象限）|
+
+⟹ **两条路的初始状态基本相同，结果也都不显示我们的内容** ⟹ 启动路不是关键变量。
+
+### 78.4 结论与最后一条可行路线
+
+* GOP 侧：厂方怎么配，我们就怎么配，**已验证一致**；
+* 差异只可能在"谁在什么时候把内容喂进去"——而 Android 是通过**用户态的 `/dev/gflip` ioctl**
+  持续投递帧的（`MDrv_GFLIP_SetFlipInfo` 队列 + vsync 中断），我们的 mainline 内核里没有这套东西；
+* 因此**最实际的路线仍是 §76.3**：**用厂方内核 + 我们的 Debian 用户态**。
+  这样显示由"已经在工作的驱动 + 用户态投递"负责，我们立刻得到能显示的系统；
+  之后再逐步把 mainline 子系统换上去。
+
+⟹ 静态分析到此已经"读完"了：厂方代码能读、路径能看清、与我们的实现一致，
+**缺的是用户态的帧投递机制 + vsync 驱动**，那需要在 Linux 里重写一套 gflip 驱动，
+或者直接用厂方内核。
