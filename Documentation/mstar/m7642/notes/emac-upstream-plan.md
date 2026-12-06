@@ -1,0 +1,51 @@
+# m7642 以太网上游化：补丁系列与清理清单（2026-12-07）
+
+> 目标：把 m7642（MT9652）的 EMAC 支持做成**能发到 netdev 的补丁系列**。
+> 现状见 `emac-m7642-regmap.md`；硬件事实全部已在板上验证过。
+
+## 一、已经具备的前提
+
+1. **不再依赖厂方符号**：`CONFIG_MSTAR_EMAC=n` 时 `macb_main.o` 编译通过、零告警（第 3 轮）。
+2. **寄存器表完整且有活体验证**：CTL/CFG/SR/TAR/TCR/RBQP/BUFF/RSR/SA/CFG2/CFG3/JULIAN/TX 队列（见 regmap 文档）。
+3. **厂方初始化已内联**：54 条字符写 + CFG2/CFG3 + PHY BMCR + 两个 patch 字，值均与板上回读一致。
+4. `macb_config->readl/writel` 这个钩子**上游本来就有**，所以"每 SoC 访问器"不需要改 macb 核心。
+
+## 二、补丁系列（建议顺序）
+
+| # | 补丁 | 状态 |
+|---|---|---|
+| 1 | `dt-bindings: net: cdns,macb: document mstar,m7642-emac` | ✅ **已提交** `38b80e21f` |
+| 2 | `net: macb: m7642: XIU16 read / XIU32 write accessors` | 待清理 |
+| 3 | `net: macb: m7642: RX without SOF, single-frame TX, delay interrupt` | 待清理 |
+| 4 | `net: macb: m7642: bring-up (PHY power, CFG2/CFG3, descriptor format)` | 待清理 |
+| 5 | `net: macb: m7642: DMA constraints (32-bit, 16 KiB-aligned rings)` | 待清理 |
+
+## 三、提交前必须清掉的脚手架
+
+| 项 | 现状 | 处置 |
+|---|---|---|
+| `m7642_bb_log()`（写 eMMC 黑盒）| **19 处** | 全删；调试信息走 `netdev_dbg` |
+| 模块参数 `m7642_enable` / `m7642_no_rx` / `m7642_no_tx` / `m7642_self_init` | 4 个 | 全删；上游不需要运行时开闸 |
+| `m7642_cmdline_has()`（bootargs 开关）| 1 处 | 删 |
+| `m7642_early*` / `m7642_note()` 早期日志 | 若干 | 删或降级为 `netdev_dbg` |
+| 厂方 HAL 回放块 + `mstar_pm_base` extern | `#if IS_ENABLED(CONFIG_MSTAR_EMAC)` 整块 | 删（内联路径已就绪）|
+| `m7642_set_dma_window()` | 2 处 | 删；用 DT 的 `dma-ranges`（已在板上验证）|
+| 硬编码 `0x1f204000` / `0x1f3a4200` | 2 个宏 | 改成从 DT 取：`reg` 给 XIU16 基址，`reg-names` 或第二组 `reg` 给 XIU32 基址 |
+| `m7642_skip_init_dflt` / `m7642_at91` / `m7642_is_bp` / `m7642_irq_dbg` / `m7642_wr32_dbg_left` | 调试残留 | 删 |
+| 超长 WIP 注释（解释为什么曾尝试某写法）| 大量 | 压缩成"是什么/为什么"，删掉实验史 |
+
+## 四、上游一定会问的三个问题（先准备好答案）
+
+1. **为什么不用 GEM 路径？** 因为本 MAC 是 AT91-EMAC 风格：TAR `0x18`/TCR `0x20`，`0x38` 是 `REG_ETH_BUFF` 而不是 TBQP；
+   实测走 GEM 路径会在 `0x38` 写 TX 环指针、随后 halt tx 超时。
+2. **为什么寄存器是 16 位、4 字节步进？** 它挂在 MStar 的 RIU 上（16 位寄存器、32 位步进），
+   32 位值由 XIU32 视窗一次写入；读用 XIU16 拼高低半字。
+3. **为什么 RX 要用"软件描述符"模式？** CFG3 bit0（`SOFTWARE_DESCRIPTOR_ENABLE`）决定描述符格式；
+   复位后必须重设，否则 MAC 按另一种格式 DMA，会写坏内存（厂方驱动同样这么做）。
+
+## 五、下一步
+
+1. 按第三节清理 → 编译（`CONFIG_MSTAR_EMAC=n`、零告警）；
+2. `git format-patch` 出 5 个补丁，自查 `checkpatch.pl --strict`；
+3. 硬件实测（需人在场，交班脚本见 regmap 文档 §七）；
+4. 发 netdev，抄 Daniel Palmer（他在 linux-chenxing 里维护 MStar macb 补丁，是最合适的评审人）。
