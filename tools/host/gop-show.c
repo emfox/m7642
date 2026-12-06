@@ -77,6 +77,7 @@ int main(int argc, char **argv)
 	int ckg_sel = -1;
 	unsigned int pt_off = 0, pt_val = 0;
 	int ckg2_sel = -1;
+	int ckgx_idx = -1, ckgx_sel = 0;
 	int full = 0, osd_mux = -1, dst_code = -1, rgbout = -1, osd_val = -1, alpha_val = -1;
 	const char *restore_path = NULL;
 	unsigned long poke_addr = 0;
@@ -101,8 +102,12 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--commit-only")) commit_only = 1;
 		else if (!strcmp(argv[i], "--init")) init = 1;
 		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
-		else if (!strcmp(argv[i], "--gopclk") && i + 1 < argc) ckg_sel = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--gopclk") && i + 1 < argc) ckgx_sel = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--ckg2") && i + 1 < argc) ckg2_sel = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--ckg") && i + 2 < argc) {
+			ckgx_idx = (int)strtol(argv[++i], NULL, 0);
+			ckgx_sel = (int)strtol(argv[++i], NULL, 0);
+		}
 		else if (!strcmp(argv[i], "--full")) full = 1;
 		else if (!strcmp(argv[i], "--osd") && i + 1 < argc) osd_mux = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--dst") && i + 1 < argc) dst_code = (int)strtol(argv[++i], NULL, 0);
@@ -409,6 +414,26 @@ int main(int argc, char **argv)
 		       *GREG(0x0e), *GREG(0x0f));
 	}
 
+	if (ckgx_idx >= 0) {
+		/* CKG_REG(addr) = RIU[(addr<<1) + 0xB00], so register index 0x40 ->
+		 * 0x1F201700 (GOP0/2G clock), 0x41 -> 0x1F201704 (GOP1/1G), 0x42 ->
+		 * 0x1F201708 (1GX).  Bits 4:2 select 0 = ODCLK, 1 = IDCLK2,
+		 * 2 = IDCLK1. */
+		unsigned long a = 0x1f200000UL + 2UL * (((unsigned long)ckgx_idx << 1) + 0xB00);
+		void *cm = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, a & ~0xfffUL);
+		volatile uint32_t *r;
+		unsigned int old;
+		if (cm == MAP_FAILED) { perror("mmap ckg"); return 1; }
+		r = (volatile uint32_t *)((char *)cm + (a & 0xfffUL));
+		old = *r;
+		printf("CKG %#lx (%#lx): %#x -> ", (unsigned long)ckgx_idx, a, old);
+		fflush(stdout);
+		*r = (old & ~0x1Cu) | ((unsigned int)ckgx_sel << 2);
+		usleep(2000);
+		printf("%#x\n", *r);
+		return 0;
+	}
+
 	if (ckg2_sel >= 0) {
 		/*
 		 * The GOP clock-source registers are inside the GOP block, not in the
@@ -461,7 +486,7 @@ int main(int argc, char **argv)
 		old = *r;
 		printf("GOP2CLK: %#x -> ", old);
 		fflush(stdout);
-		*r = (old & ~0x1Cu) | ((unsigned int)ckg_sel << 2);
+		*r = (old & ~0x1Cu) | ((unsigned int)ckgx_sel << 2);
 		usleep(2000);
 		printf("%#x\n", *r);
 		return 0;
