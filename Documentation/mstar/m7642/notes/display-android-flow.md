@@ -361,3 +361,54 @@ libfbdev.so                             fbdev_init / fbdev_ioctl / fbdev_munmap
 的默认表反推。）
 
 拿到地址后只需一条命令即可终判：**`mem-fill <那个地址> 8294400 <颜色>`，看屏幕是否变色。**
+
+---
+
+## 14. ★★★★★ MMAP 权威表（厂方配置文件，p5=tvconfig）与一个致命的前提错误
+
+### 14.1 表找到了
+
+Debian 里挂 `p5` 只读即得：`/config/MMAP/MMAP_MI_m7642_3G_AN_KERNEL_MODE_IOMMU_UMA_UI4K.h`
+（env: `MI_MAP_PARTITION=tvconfig`、`MI_MAP_PATH=config/MMAP_MI.h`、`total_memory=3145728`、`MMAP_ONE_BIN_SUPPORT=1`）。
+关键条目（**这就是这台机器显示内存的权威地图**）：
+
+| MI 缓冲 | ADR | LEN | 用途 |
+|---|---|---|---|
+| `MI_AN_FBDEV_GOP_BUF` | **0x32300000** | 0x8400000 (132 MB) | Android HWC 的 GOP 帧缓冲 |
+| `MI_AN_HWC_GOP_BUF` | 0x28F3A000 | 0x1800000 | HWC 辅助 |
+| `MI_LINUX_FBDEV_BUF` | **0x2E100000** | 0x4200000 (66 MB) | **专门留给 Linux fbdev 的缓冲** |
+| `MI_GOP_GWIN_RB` | 0x2D100000 | 0x1000000 | GOP 窗口 ring buffer |
+| `MI_BOOTLOGO_BUF` | 0x24E00000 | 0x1000000 | 开机 logo 图片（= 我们 DT 现在用的地址）|
+| `MI_DISP_AUTO_DOWNLOAD` | 0x25E0C000 | 0x32E000 | |
+| `MI_DISP_OD_BUF` | 0x2613A000 | 0x800000 | |
+| `MI_GOP_REGDMA_BASE` | 0x24010000 | 0x2000 | GOP 寄存器 DMA 区 |
+
+### 14.2 致命的前提错误：这些缓冲在我们 DT 里**没有 reserved**
+
+* `mem-fill 0x32300000 …` / `0x2E100000 …` → 工具直接拒绝：**"not one of the two reserved buffers"**
+  （即我们此前**从未**写过这两块，只在 `0x24E00000` 与 `0x2D100000` 上做过实验）。
+* 更糟的是：`0x2E100000` 的内容在两次读取之间从 `FF…` 变成了 `00…`；
+  `0x28F3A000` 读出来是 **ARM 机器码**（`0500a0e1 f11f0fe3 …`）。
+* 原因很简单：我们的 DTS 把 **`0x20200000 + 0x21600000`（到 `0x41800000`）整段声明为 Linux memory**，
+  于是上面所有 MI 缓冲都落在 Linux 的普通内存里，**被内核/页缓存随意占用**。
+
+⟹ **本工程前面所有"在某个地址填颜色看画面变不变"的实验都不可靠**：
+面板要扫的那块内存（不管它是 0x32300000、0x2E100000 还是 0x2D100000）在 Debian 下是普通 RAM，
+里面随时是页缓存/内核数据 —— 面板上那幅"半 logo 半雪花"很可能就是**把 Linux 内存当位图扫出来的结果**
+（这也能解释为什么它既像 logo 又像雪花、且改寄存器只换来不同的残影）。
+
+### 14.3 于是真正该做的事（第一次有了明确的工程方案）
+
+1. **把 MI 显示缓冲在我们的 DTS 里声明为 reserved-memory**（至少
+   `MI_LINUX_FBDEV_BUF`、`MI_AN_FBDEV_GOP_BUF`、`MI_GOP_GWIN_RB`、`MI_BOOTLOGO_BUF`、`MI_DISP_OD_BUF`），
+   让 Linux 不再占用它们。
+2. **把 simplefb 指向 `MI_LINUX_FBDEV_BUF = 0x2E100000`** —— 这是厂方**专门给 Linux fbdev 预留**的缓冲，
+   stride 7680、1920×1080、`a8r8g8b8` 都可以原样保留。
+3. 然后（且只有在这之后）再谈窗口寄存器：如果面板扫的正是这块，console 应当直接出现。
+
+### 14.4 新增的工具限制（记进纪律）
+
+* `mem-fill` 只允许**两块** reserved 缓冲（当前编译进去的是 `0x24E00000` 与 `0x2D100000`），
+  其它地址一律拒绝 —— 所以要测新地址，必须先改 DT 或改工具。
+* 用 `mmio-dump` 读 DRAM 区域时，**末尾那 16 字节前的"全 FF"不能当作"未使用"的证据**：
+  同一地址两次读可以不同（页缓存），必须做"写-读回"验证。
