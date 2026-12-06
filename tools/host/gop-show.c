@@ -76,6 +76,7 @@ int main(int argc, char **argv)
 	unsigned int tcon_off = 0, tcon_val = 0;
 	int ckg_sel = -1;
 	unsigned int pt_off = 0, pt_val = 0;
+	int pt_set = 0;
 	int ckg2_sel = -1;
 	int ckgx_idx = -1, ckgx_sel = 0;
 	int poll_int = 0;
@@ -124,6 +125,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--pt") && i + 2 < argc) {
 			pt_off = strtoul(argv[++i], NULL, 0);
 			pt_val = strtoul(argv[++i], NULL, 0);
+			pt_set = 1;
 		}
 		else if (!strcmp(argv[i], "--tcon") && i + 2 < argc) {
 			tcon_off = strtoul(argv[++i], NULL, 0);
@@ -479,7 +481,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
-	if (pt_off) {
+	if (pt_set) {
 		/* Panel timing block at 0x1F262000 (XC bank 0x10): probe writability. */
 		void *pmap = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x1f262000UL);
 		volatile uint32_t *r;

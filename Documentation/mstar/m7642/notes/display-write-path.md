@@ -2350,3 +2350,61 @@ gop2: GOP_INT=0x40BB  (bit0 屏蔽=1, VS0=0, VS1=0)   跳变: VS0=0 VS1=0 DWIN=0
 ⟹ 关键在 **SC/面板时序那块（`0x1F262000`）是否真的在产生帧同步**。
 下一步应当对着 `MDrv_GFLIP_Resume()` 逐行复刻（它才是厂方"从零点亮"的权威顺序），
 而不是继续单个寄存器试探。
+
+## 69. ★★★★ 22:2x —— 两个子代理的结论（本轮最大的收获）
+
+### 69.1 网上调查（子代理 1）
+
+**最重要的发现：MStar 的 bootloader 源码是公开的，而且已经克隆到本地**：
+
+```
+/home/emfox/coding/rastack/web/mboot   （494 MB，含 MstarCore / MstarApp / MstarCustomer）
+  MstarCore/src/drivers/xc/MsDrvXC.c        ← OSDC/TGEN 驱动（我们要的"启动 TCON"）
+  MstarCore/src/drivers/panel/panel_INX_vb1.c  ← V-by-One 面板驱动（含 DDC/I2C 面板 TCON 命令）
+  MstarCore/bsp/*/include/apiXC.h           ← OSDC/TGEN 的完整字段定义
+  MstarCore/src/drivers/gop/MsDrvGop.c      ← GOP 初始化 + Show 的参考序列
+```
+
+**关键洞察**：厂方 `MsDrv_OSDC_init()`（真正启动时序发生器的地方）是这样被调用的：
+
+```c
+if (IsPanelReady() == 0) { ... MsDrv_OSDC_init(); } else { printf("Do not set OSDC init\n"); }
+```
+
+⟹ **只要 bootloader 已经把面板点亮（我们正是这种），内核/bootloader 后续就再也不碰 TGEN**。
+这就是为什么所有厂商 Linux 树都没有 TCON 驱动 —— **TCON 的所有权一直在 bootloader 手里**。
+
+其它确认：
+* `linux-chenxing/uboot_msc313e`（公开的 MStar U-Boot）里，`GOP_CTRL1` 的 **`GOP_DST` 编码**是
+  0=IP_MAIN/1=IP_SUB/**2=OP**/3=MVOP/4=SUB_MVOP/6=FRC；`HalGopBindOsd()` 还会置
+  `GOP_00` bit8（OUTPUTSEL）、`CTRL1` bit6（VS_SEL）、`GOP_10` 的时钟选择（0x7000：0=DIP/1=SCX）；
+* 同一份 U-Boot 里还有 **TGEN 寄存器表**（OP2 基址 + Htt/Vtt/HSync/VSync/Hfde/Vfde/FrameColor…）；
+* Amazon Fire TV（MTK T31，2022+）的 GPL 内核里**同样没有** XC/TCON 驱动 ⟹ 两个独立现代树都证明：
+  **这个平台类的 TCON 不由 Linux 驱动**。
+
+### 69.2 静态分析（子代理 2）—— 并已实测验证
+
+**（a）实测：GOP 根本没有 vsync**（见 §68）。这解释了"格式/CSC/使能立刻生效、地址永不生效"。
+
+**（b）纠正的几处事实**（已采纳）：地址是 **MIU0 相对偏移**（`0x24E00000` 一直是对的）；
+**4K framebuffer 是错误方向**（ini 里 OSD 固定 1920×1080，boot 状态已有 2× 缩放）；
+窗口字段偏移表此前错位一格（工具本身正确，实验结论仍有效）。
+
+**（c）新增可疑点**：`RDMA_HT` 在 boot 是 0（厂方公式要 `0x3C1`）且**写不进**；
+`GOP_4G_BANK_FWR` bit7（pixel 模式）**只写、读回恒 0**，无法确认是否生效。
+
+### 69.3 本轮实测的新线索
+
+| 实验 | 结果 |
+|---|---|
+| **GOP_CTRL0 bit8 = OUTPUTSEL**（MStar U-Boot HAL 的 `HalGopBindOsd` 会置它）| **画面从"左侧 1/3"变回"全屏原始 logo"** ✓ 说明该位确实影响通路 |
+| OSDC 块 `0x1F262000` **word 0 写 1**（猜测是 `bOC_ClK_En`）| **只读**，写入无效 |
+
+### 69.4 下一步（明确了，且不再是盲试）
+
+1. 在**本地的 mboot 源码树**里，把 `MsDrvXC.c` 的 `MsDrv_OSDC_init()` 与 `apiXC.h` 的
+   `MS_XC_OSDC_TGEN_INFO` / `MS_XC_OSDC_CTRL_INFO` 字段逐一对照，
+   再结合 `linux-chenxing` 的 TGEN 寄存器表，**推出 M7642 的 TGEN 写序列**；
+2. 用这份序列在 Linux 里重新初始化 OSDC（`CLK_EN=1`、`MIXER_BYPASS=0`、输入源=GOP/DC_MAIN），
+   把 TCON 的所有权从 bootloader 手里接过来；
+3. 若能接手，GOP 的 vsync 就会出现，地址提交才会生效 —— 那时"写缓冲上屏"才成立。
