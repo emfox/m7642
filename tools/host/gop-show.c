@@ -78,6 +78,7 @@ int main(int argc, char **argv)
 	unsigned int pt_off = 0, pt_val = 0;
 	int ckg2_sel = -1;
 	int ckgx_idx = -1, ckgx_sel = 0;
+	int poll_int = 0;
 	int full = 0, osd_mux = -1, dst_code = -1, rgbout = -1, osd_val = -1, alpha_val = -1;
 	const char *restore_path = NULL;
 	unsigned long poke_addr = 0;
@@ -104,6 +105,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--trigger")) trigger = 1;
 		else if (!strcmp(argv[i], "--gopclk") && i + 1 < argc) ckgx_sel = (int)strtol(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--ckg2") && i + 1 < argc) ckg2_sel = (int)strtol(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--poll-int")) poll_int = 1;
 		else if (!strcmp(argv[i], "--ckg") && i + 2 < argc) {
 			ckgx_idx = (int)strtol(argv[++i], NULL, 0);
 			ckgx_sel = (int)strtol(argv[++i], NULL, 0);
@@ -412,6 +414,28 @@ int main(int argc, char **argv)
 		       gop, win, addr, w, h, pw, ph, bpp,
 		       *GREG(0x35), *GREG(0x36), *GREG(0x30), *GREG(0x31),
 		       *GREG(0x0e), *GREG(0x0f));
+	}
+
+	if (poll_int) {
+		/* Read GOP_INT / DWIN_INT many times and report bit transitions.
+		 * Read-only: tells us whether this GOP ever sees a frame boundary. */
+		unsigned int prev_i = *GREG(0x08), prev_d = *GREG(0x02);
+		unsigned int tr_vs0 = 0, tr_vs1 = 0, tr_d = 0, i, v;
+		for (i = 0; i < 200; i++) {
+			unsigned int cur_i = *GREG(0x08);
+			unsigned int cur_d = *GREG(0x02);
+			if (((prev_i ^ cur_i) >> 8) & 1) tr_vs0++;
+			if (((prev_i ^ cur_i) >> 9) & 1) tr_vs1++;
+			if (prev_d != cur_d) tr_d++;
+			prev_i = cur_i; prev_d = cur_d;
+			usleep(2000);
+		}
+		v = *GREG(0x08);
+		printf("GOP_INT=%#x (bit0 mask=%u, VS0=%u, VS1=%u)  DWIN_INT=%#x\n",
+		       v, v & 1, (v >> 8) & 1, (v >> 9) & 1, *GREG(0x02));
+		printf("transitions over 200 samples/400ms: VS0=%u VS1=%u DWIN=%u\n",
+		       tr_vs0, tr_vs1, tr_d);
+		return 0;
 	}
 
 	if (ckgx_idx >= 0) {
