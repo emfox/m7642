@@ -2907,3 +2907,39 @@ mask 0x0200 val 0
 
 ⟹ **下一步的正确工作**：把厂方行为写成 mainline 驱动（probe / pan_display / vsync IRQ / flip 队列），
 而不是继续在运行中的系统里逐位试探。
+
+## 82. 25:5x —— 写了 mainline GOP 显示驱动；卡在**设备树来源**
+
+### 82.1 新驱动：`drivers/video/fbdev/mstar-gflip.c`
+
+按厂方的 probe/pan_display/commit 行为写的平台驱动（约 350 行）：
+
+* 从 DT 取 RIU 窗口，按 `(0x20200 + bank*0x100 + off*2)*2` 访问 16 位寄存器；
+* `_HAL_GOP_Init` 的复位/REGDMA/rate/FIFO/OLDADDR 序列；
+* `SetGopDst(OP0)`、`SetBlending(关)`、`SetGwinInfo`（ARGB8888、地址、pitch、几何、ring size、CSC）、
+  窗口使能、`GOP_FWR` 脉冲 + `Fire` 提交；
+* 目标 framebuffer 从 `simple-framebuffer` 节点的 reserved-memory 取（本内核已无 fb notifier API）。
+
+**编译通过** ✓，注册为平台驱动 ✓。
+
+### 82.2 但**没有绑定**：live DT 里没有 `display@1f200000`
+
+排查结论：
+
+| 检查 | 结果 |
+|---|---|
+| 我们的 .dtb 里有该节点 | ✓ |
+| 打包进 boot 槽镜像 | ✓（镜像里能搜到 `display@1f200000`）|
+| 写入 p12（dtb 分区）| ✓（`d00dfeed`）|
+| **live `/proc/device-tree` 里** | ✗ **没有** |
+
+⟹ 内核用的 DT **既不是 boot 镜像里的、也不是 p12 里我们写的那份**
+（boot 镜像的 stub 把 x0 设为 `0x23000000`，那是 mboot 加载 DTB 的地址）。
+
+### 82.3 下一步（明确）
+
+1. 查清 mboot 到底从哪加载 DTB（候选：boot 分区内的 DTB 段、p12、或 mboot 自带）；
+2. 或者走**更简单的路**：让驱动不依赖 DT 节点 —— 用 `device_initcall` + `platform_device_register_simple()`
+   直接注册一个平台设备（地址写死 `0x1F200000` 在驱动的 `resource` 里），
+   这样无需改 DT 就能 probe ✓（对 bring-up 完全够用，后续再改成 DT 形式）；
+3. 绑定后再验证"控制台是否上屏"。
