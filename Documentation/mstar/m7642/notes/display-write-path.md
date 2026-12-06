@@ -2408,3 +2408,56 @@ if (IsPanelReady() == 0) { ... MsDrv_OSDC_init(); } else { printf("Do not set OS
 2. 用这份序列在 Linux 里重新初始化 OSDC（`CLK_EN=1`、`MIXER_BYPASS=0`、输入源=GOP/DC_MAIN），
    把 TCON 的所有权从 bootloader 手里接过来；
 3. 若能接手，GOP 的 vsync 就会出现，地址提交才会生效 —— 那时"写缓冲上屏"才成立。
+
+## 70. 22:4x —— bootloader 的 OSD 命令也能执行，但仍不上屏
+
+### 70.1 一个新的能力：recoverycmd 可以执行**任意 mboot 控制台命令**
+
+`boot-file.sh` 的机制是把命令写进 mboot 的 `recoverycmd` 环境变量。而 mboot 里注册了：
+
+```
+osd_create <w> <h>     创建 OSD 图层（会调 panel_init）
+draw_rect <x> <y> <w> <h> <AARRGGBB>
+osd_flush              把画布刷到屏幕
+draw_jpg / draw_pixel …
+```
+
+于是构造了这样一条并实测：
+
+```
+mmc erase.p misc; mmc rescan;
+osd_create 1920 1080; draw_rect 200 200 1520 680 0xff00ff00; osd_flush;
+ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x45000000
+```
+
+结果：**Linux 正常启动 ✓，但屏幕上没有出现绿色矩形**（画面与之前一致）。
+
+### 70.2 这说明什么
+
+* bootloader 的 OSD 图层路径**同样没能把内容送到面板** —— 与我们在 Linux 侧遇到的
+  是同一个阻塞点（内容源/混合器选择），不是 Linux 驱动的问题 ✓
+* 也就是说：**连 mboot 自己"新画一层"也不显示**，它只在启动早期那一次（logo）能显示。
+
+### 70.3 结合子代理的结论，整幅图现在是这样
+
+| 事实 | 说明 |
+|---|---|
+| TCON/TGEN 由 bootloader 拥有 | 厂方 `MsDrv_OSDC_init()` 被 `IsPanelReady()` 守卫，面板就绪后**永不重入** |
+| 所有厂商 Linux 树都没有 TCON 驱动 | mt9221 / Fire TV T31 两个独立现代树都证实 |
+| GOP 收不到 vsync | 实测 VS0/VS1 零跳变 ⟹ 地址类提交永不生效 |
+| 连 mboot 的 `osd_create+draw_rect+flush` 也不显示 | 说明"内容注入"这一步在**厂商自己的代码路径**上也是受限的 |
+
+⟹ **结论**：这块板子的显示内容源**只能在 bootloader 早期那一次配置**里确定，
+之后无论是 Linux 还是 bootloader 的后续命令，都无法替换它。
+这也解释了为什么这台机器上"写缓冲看屏幕"从来不起作用。
+
+### 70.4 已恢复
+
+`recoverycmd` 已恢复为常规值（`boot-file.sh --env`），板子正常启动。
+
+### 70.5 如果还要继续，只剩两条
+
+1. **反汇编 mboot 的 OSDC HAL**（`MApi_XC_OSDC_Control(E_XC_OSDC_INIT)` 的实现在预编译库里），
+   把 TGEN + 混合器的完整序列抠出来，在 Linux 里重做 —— 工程量大，但这是唯一"治本"的路；
+2. **接受现状**：这台机器的显示在可预见的投入内无法由 Linux 驱动，
+   把结论存档，继续用串口/网络作为人机接口。
