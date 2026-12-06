@@ -94,7 +94,7 @@
 **若成立**：整个显示线复活的成本 ≈ 两个字节。
 **若不成立**：说明还有第四级选择（SC 实例私有区的命令队列即线索）。
 
-### B. 补齐 `sdb`（字节宽度）后重抽一遍写序列
+### B. 补齐字节宽度后重抽一遍写序列（**已于 22:2x 执行，见 §8**）
 
 `ko-writes.py` 只抽 `strh`。同一模块里 `strb` 与 32 位 `str` 的写者数量未知，但至少
 `Hal_SC_ip_set_ipmux` / `Hal_SC_mux_set_mainwin_ip_mux` / `Hal_SC_set_VOP_mux` 都在其中。
@@ -231,3 +231,69 @@ elif op=='strh': ...                      # 只收 16 位写，且值必须来�
 1. 要不要花**一次 adb 会话**去单点读那两个字节（§3-A / §5 步 0）？
 2. 要不要我**离线**把 `ko-writes.py` 补上 `strb`/`str` 并重出写表（§3-B，不花上电）？
 3. 要不要讨论**改 env 白嫖 mboot**（§3-F，证明路由存在，但动 env 有风险）？
+
+---
+
+## 8. B 已执行（2026-12-06 22:2x）：重抽结果
+
+工具：**`tools/host/ko-writes-all.py`**（新增，`ko-writes.py` 保持原样以便复现旧表）。
+它按"`add #page, lsl #12` 才算寄存器窗口"识别 MMIO，跟踪 `ldr literal` → `ldr [xN]` 的
+两次解引用（厂商把 RIU 基址存在全局里），并识别 `ldrb → and/orr → strb` 这类读-改-写。
+
+### 8.1 总量（`utpa2k.ko`，25.6 MB）
+
+```
+按宽度： 字节 4082 · 半字 4889 · 整字 37            （旧工具：只有半字，1076 条）
+能解析出绝对地址（RIU = 0x1F000000）：4777 条
+其余 4231 条基址来自实例私有指针（ptr+偏移），本次不解释
+```
+
+新出现的页（旧表里完全没有）：`0x1F206`(518)、`0x1F267`(332)、`0x1F266`(273)、
+`0x1F204`(194)、`0x1F207`(183)、`0x1F223`(182)、`0x1F278`、`0x1F2E7`，
+以及下面这两个关键字节所在的 `0x1F201` / `0x1F205`。
+
+### 8.2 那两个字节的写者（旧表里一条都没有）
+
+```
+0x1F205C04  (6 个写者)
+   HAL_SC_ip_set_ipmux              b   RMW   ← 就是 §3-A 说的那个函数
+   Hal_SC_mux_set_mainwin_ip_mux    b   RMW
+   Hal_SC_set_subwin_ip_mux         b   RMW
+   Hal_XC_SetOffLineToHDMI          h   RMW   ← 离线（HDMI）路径也用这个字节
+   Hal_ADC_InitInternalCalibration  h   RMW
+   Hal_ADC_auto_adc_restore         b   RMW
+
+0x1F201754  (5 个写者)
+   Hal_SC_mux_set_mainwin_ip_mux    b   RMW
+   Hal_SC_ip_software_reset         b   RMW
+   MDrv_XC_Set420ModeUserEnable     b   RMW
+   MApi_XC_Exit_U2                  b   RMW
+   Hal_ADC_auto_adc_restore         b   RMW
+
+0x1F264040  (19 个写者，含 Hal_SC_enable_window —— 那个"每窗口基址表"的真身就是这里的 bit0)
+```
+
+### 8.3 调用链（决定"该写什么值"）
+
+```
+Hal_SC_mux_dispatch  ──┬─→ Hal_SC_mux_set_mainwin_ip_mux   (w1=窗口, w2=mux)
+                       ├─→ Hal_SC2_mux_set_mainwin_ip_mux
+                       └─→ Hal_SC_set_subwin_ip_mux
+调用点上的立即数（w2 = mux 值）：0x0, 0x2, 0x3, 0x7, 0x8；w1（窗口）取 0 或 1
+dispatch 里还按"源"比较：w20 == 0x1 / 0xa / 0x14(20) / 0x15(21)
+
+MApi_XC_SetIPMux_U2        ──→ HAL_SC_ip_set_ipmux        （**直调，不经 RPC**）
+MApi_XC_Set_New_Setting    ──→ HAL_SC_ip_set_ipmux + HAL_SC_ip_set_capturesource
+MApi_XC_EnableMainWindow   ──→ UtopiaIoctl(fd, 0xEE, …)   （这条**是** RPC —— 所以"RPC"说法只对公开 enable API 成立）
+
+.rodata 里的自述字符串（可用来判语义）：
+   "Only Support MAIN_WINDOW, eWindow = %d !!!"
+   "[Utopia][GOP mAPI]: Set to New MVOP Mux GOP:%d"
+```
+
+⟹ **结论**：`§3-A` 从"一个猜测"升级为"一条有名字、有参数范围、有直调入口的路径"。
+仍未确定的是 **哪个 mux 值/源枚举对应 GOP** —— 那是 `Hal_SC_mux_dispatch` 的
+switch 表 + `gSrcInfo[MAIN_WINDOW]` 结构要回答的，仍是**纯离线**。
+
+> 这些常量都属于 `RULES.md` §9.2 说的"新增厂商常量"：来源是反汇编，
+> **未在本机验证**，验证方法就是 §5 的实验序列。
