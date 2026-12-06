@@ -256,3 +256,53 @@ Debian 的 console 一直画在"logo 图片缓冲"里，而不是"GOP 扫描的�
    `0, 9, 10, 14, 16`，**3 不在表里** ⟹ env 的 `GOPDst=3` 是另一套编号，需单独反汇编 mboot 侧才能对上（不可读，暂记）。
 3. 若 1 不行，则要回答"面板像素来自哪里"：只剩两个可能 ——
    (a) OSD 内部 SRAM（`GOP_4G_SRAM_BORROW` bit14 打开时借用），(b) 面板/TCON 侧缓存。
+
+---
+
+## 12. ★★★ mboot 交接时的真实寄存器状态（2026-12-06 12:3x，重启后零写入的第一手 dump）
+
+方法：从 Debian 置 BCB(`p6`) → 重启 → ssh 一可用、**任何写入之前**立刻 dump。
+（第一次重启没回来，`powercycle` 冷启动后才起，因此这份是**冷启动**后 mboot 的现场。）
+
+### 12.1 实测
+
+```
+gop0 global 0x1F240400: CTRL0=0xC018  CTRL1=0x0002  RATE=0x18  GOP_INT=0x40BB
+                        RDMA_HT(reg0x0E)=0   HS_PIPE(0x0F)=0x011C   BW(0x19)=0xDFD0
+                        SRAM_BORROW(0x1D)=0x8020   reg0x1C=0xD2FD   reg0x1E=0x0120
+gop0 window0 0x1F240600: CTRL0=0x0091  addr_hi=0x24E0(=0x24E00000)  HEND=0x0780
+                        **pitch=0  ring=0  VSTR=0  VEND=0  alpha=0**
+gop1 window0 0x1F240C00: 全 0        gop2 window0 0x1F241200: 全 0
+gop2 global 0x1F241000: CTRL0=0x4009（**bit0=1 ⟹ 在复位中**）  HS_PIPE=0x1FF2
+OSD  0x1F260018 = 0xD800（四路 mux 全开）   TG: 0x262010/14/18/1C = 168/4007/39/2198 ⟹ H=3840 V=2160
+BAK_SEL = 0    GOP_MUX = 0x42（mux0→gop2, mux1→gop0, mux2→gop1）
+```
+
+### 12.2 三条重要更正/推论
+
+1. **`0x91` 不是 `gop-show` 的 bug，而是 mboot 自己写的值。**
+   按 `_GOP_GetBPP` 表（`0x8d90640` = {2,2,2,2,1,4,2,4,2,2,2,2}），clrType **9 → 2 字节/像素 = 16bpp**；
+   而现场 ring `0x3F4800 = 1920×1080×2` 正是 16bpp 的大小。
+   ⟹ **mboot 的显示层是 16bpp**；旧笔记里"格式必须是 ARGB8888(5)"、以及"读操作会把 ctrl 写成 0x91 是元凶"
+   这两条都应改写：0x91 = mboot 的 16bpp 配置，是**基准**，不是污染。
+   （DTS 注释里也记着同一件事：*mboot programs pitch 1920 and size 0x3F4800, the window scans two bytes per pixel*。）
+2. **mboot 交接时并没有留下一份完整的窗口配置**：gop0/window0 只写了 CTRL/地址/HEND，
+   pitch/ring/VSTR/VEND 全 0；gop1/gop2 的窗口全 0，且 **gop2 还在复位中**（CTRL0 bit0=1），
+   尽管 env 说 `bootlogo_gopidx=2`。合理读法：**开机 logo 显示完后 firmware 把窗口拆了**。
+3. ⟹ **面板上那幅"半 logo 半雪花"不是任何一份当前寄存器配置的输出**。它要么是面板/TCON 的残留帧，
+   要么来自我们尚未定位的第三级（display front-end / OSD 内部 SRAM）。
+   这也解释了为什么"改内容永不生效、改寄存器只会换来几种不同的残影"。
+
+### 12.3 由此收敛出的唯一"还没查过的能力缺口"
+
+厂方 GPL 源码里有一条注释：面板 API 的**调用方住在 utopia（用户态中间件）**，并且内核提供
+`CONFIG_MP_PLATFORM_UTOPIA2K_EXPORT_SYMBOL` 把 `MDrv_GFLIP_WaitForVsync` 之类的**函数导出给用户态**。
+结合本轮实测（内核 boot 期只写 `_HAL_GOP_Init` / `SetPipeDelay` / `SetDstPlane` / `SetOcEnable`，
+而 `MHal_GRAPHIC_IsInit` 一旦发现 `0x24043C ≠ 0` 就**跳过 `InitGopPart`**），
+最可能的完整答案链是：
+
+> **Android 的显示初始化发生在用户态服务（Utopia / xc api）里，通过导出符号调用内核 HAL；
+> 内核里那些 `InitGopPart`/`SetGwinInfo` 的完整序列从来没有被 boot 路径调用过，而是被那个服务调用。**
+
+这条尚未验证（需要看厂方 Android 的 `/system/lib*/` 或 `libapiXC` 是否真的调用了这些导出符号）。
+如果成立，则"在 mainline 里靠寄存器把画面点亮"这件事本身就要改成"在用户态按同一序列初始化"。
