@@ -997,3 +997,47 @@ SC_W2BYTE(GOP_SC_OCMIXER_ALPHA, GOP_SC_OCBANKSEL, …);
 `CTRL0=0x51`、`addr=0x2D100000`、`HEND/VEND 1920/1080`、`pitch 1920`、`ring 0x7E9000`、
 `STRCH 960/1080`、**缩放 2×**（`0x800/0x800`）、缓冲为均匀蓝、`BAK_SEL=0x7200`。
 显示侧此刻是"有输出"的（不是黑屏）。
+
+---
+
+## 26. 2026-12-06 16:0x：格式扫描到墙，改为"照厂方 recovery 源码移植"这条工程路线
+
+### 26.1 本轮扫描结果（16bpp 源，`CTRL0` 六值）
+
+源图 = `fb-pattern … 16` 的四象限（红 `0xF800`/绿 `0x07E0`/蓝 `0x001F`/白 `0xFFE0` 边框），
+pitch 1920、ring `0x3F4800`、1:1、`CSC bit4` 清零，`CTRL0` 依次取
+`0x11 / 0x31 / 0x51 / 0x71 / 0x91 / 0xB1`（各 4 秒）：
+
+> 用户报告：**一个纯黑，其余都是"左上四分之一纯白或黑白条纹"**；没有一个出现四象限。
+
+### 26.2 顺带查清的两件事
+
+* `GOP_4G_BW`（`0x19`，现场 `0xDFD0`）**不是**位宽字段：厂方源码两处写明它只是
+  `GOP_FIFO_BURST_ALL/MASK`（DMA 突发长度 = 32）与 `GOP_FIFO_THRESHOLD`（FIFO 阈值 3/4）。
+* `_HAL_GOP_Init` 有一行 `CTRL0 ← 0, mask GOP_BIT10`，注释是 **"Enable RGB output"** ⟹
+  **bit10 = 0 才是 RGB 输出开**；冷启动 `CTRL0 = 0xC018` 的 bit10 本来就是 0，所以这一项没有问题。
+
+### 26.3 为什么到此为止（记录判断，不是放弃）
+
+两条互相矛盾的观测说明"位宽"不由我们已知的任何字段决定：
+
+* 32bpp 源 → 显示成**竖向条纹**（= 按 2 字节/像素拆分取样）；
+* 16bpp 源 → 显示成**纯白**（= 按 4 字节/像素合并取样）。
+
+同一个 `CTRL0` 格式值不可能既 2 又 4 字节。用黑盒试值继续猜，收益已经很低。
+
+### 26.4 下一步：**把厂方 recovery 的显示路径整段移植进内核**（不再手敲寄存器）
+
+理由：我们手上有 `mhal_graphic.c` / `mdrv_graphic.c` 的**完整源码**，而厂方 recovery 就是用这套代码
+把画面点亮的（`mstar_fb_probe` → `_MDrv_GRAPHIC_Init` / `SetGOPDst` / `InitGopPart`；
+`mstar_fb_pan_display` → `_fb_gwin_update` → `_HAL_GOP_SetGwinInfo` + `UpdateReg`）。
+我们一直在**手工复刻它的若干条**，但 `InitGopPart` 因为 `MHal_GRAPHIC_IsInit()` 读 `0x24043C ≠ 0`
+就直接被跳过 —— 也就是说**连厂方自己那套在 mboot 之后都不会完整跑**，而 recovery 之所以能显示，
+是因为它跑在**另一条启动路径**上（`bootcmd`/factory recovery），那条路上 mboot 的显示初始化状态不同。
+
+可执行的两步：
+1. `tools/host/boot-file.sh --env-factory` 把 `recoverycmd` 指向**厂方 recovery 分区**并冷启动 ——
+   这是唯一能在我们手上复现"厂方 recovery 显示"的实验（`RC_FACTORY` 已在脚本里定义）。先确认它能否显示；
+2. 若它能显示，则把 `mstar_fb_probe` / `pan_display` 的**完整序列**（含 `InitGopPart` 的强制调用、
+   `_fb_gwin_update` 的 `g_fb_base` 与 `bits_per_pixel` 计算）原样落进我们的 `mstar-gflip.c`，
+   以 `mstar-gflip.enable=1` 打开后逐条对比，而不是继续用 `riu16` 手工写。
