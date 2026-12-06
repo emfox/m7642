@@ -102,3 +102,49 @@ RX DMA 就会按错误的格式写内存 —— 正是社区注释里"controller
 
 **建议顺序**：先把 **A/B 的偏移表**做出来并编译；运行时验证必须有人在场（切驱动会短暂失去 eth0，
 而 eth0 是我们唯一的 ssh 通道，无串口）。
+
+
+---
+
+## 六、第 2 轮：把厂方 HAL 的四步初始化内联进 macb（去掉闭源依赖）
+
+`macb_main.c` 里 probe 原本直接调用厂方模块的符号，这永远进不了上游：
+
+```c
+MHal_EMAC_Power_On_Clk();      /* 内部 PHY 模拟 + RX 描述符格式 */
+m7642_vendor_cfg_init();       /* CFG2 / CFG3 */
+m7642_vendor_phy_up();         /* 内部 PHY 复位/自协商 */
+MHal_EMAC_HW_init();           /* 两个 patch 字 */
+```
+
+现已内联（`m7642_emac_power_on/cfg_init/hw_init`），**全部值都来自厂方源码 + 板上回读交叉验证**：
+
+| 动作 | 内容 | 验证 |
+|---|---|---|
+| `m7642_power_on[]` | **54 条 RIU 字节写**（bank 0x32-0x34 模拟、0x100b ADC、0x1021 RX 描述符格式）| `0x1F204274 = 0x0100` ✓、`0x278/0x27C` 同值 ✓ |
+| `m7642_emac_cfg_init` | `CFG2 (0x200) = 0xf011`、`CFG3 (0x208) = 0x000f` | 活体读数一致 ✓ |
+| `m7642_emac_hw_init` | `0x136 = 0x3244`、`0x138 = 0x0105` | `0x1F204270 = 0x0105` ✓ |
+
+RIU 字节写地址：`RIU + bank*0x200 + (reg<<1) - (reg&1)`（与 `MHal_EMAC_WritReg8` 一致）。
+
+开关：`m7642_self_init`，默认值 = **`!IS_ENABLED(CONFIG_MSTAR_EMAC)`**
+⟹ 有厂方驱动时仍走 HAL（行为不变），没有厂方驱动的上游构建则自动用内联路径。
+
+## 七、测试路径（需要人在场）
+
+* **不能**把 macb 编成模块：基础内核没有 phylink/mdio 的导出符号，`modpost` 直接失败。
+* 可行做法：**内置 macb**（`CONFIG_MACB=y`），probe 由 `m7642_enable` 门控，
+  `=0` 时第一行就 `-ENODEV`，厂方 `Mstar-emac` 照常绑定 ⟹ 启动安全。
+* 运行时交班（30 秒内可完成，失败就 unbind 回去）：
+
+```sh
+echo 1 > /sys/module/macb/parameters/m7642_enable
+echo 1f204000.ethernet > /sys/bus/platform/drivers/mstar-emac/unbind
+echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/bind
+ip link set eth0 up; ip addr add 192.168.10.61/24 dev eth0; ping -c3 192.168.10.1
+# 回滚：
+echo 1f204000.ethernet > /sys/bus/platform/drivers/macb/unbind
+echo 1f204000.ethernet > /sys/bus/platform/drivers/mstar-emac/bind
+```
+
+* 先试 `m7642_self_init=1`（走内联路径）与默认（走厂方 HAL）各一次，比较哪个能 ping 通。
