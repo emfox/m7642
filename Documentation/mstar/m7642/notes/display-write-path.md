@@ -2242,3 +2242,57 @@ hal/m7322/.../mstar_chip.h:             ARM_MIU0_BASE_ADDR = 0x00000000
 
 1. 找"地址风格/UMA 模式"的开关位（`GOP_4G_MIU_SEL` 之外，可能与 `BANK_FWR` 的 pixel 模式或 MIU 配置相关）；
 2. 或者直接在 mboot 反汇编里看它写这个字段前做了什么（它写的是物理风格，说明有前置配置）。
+
+## 67. 21:5x —— 按厂方 fbdev 路径重配 + 4K framebuffer
+
+### 67.1 厂方 fbdev 的窗口序列（`_fb_gwin_init`，本机 M7322 树里读到）
+
+```c
+_MDrv_GRAPHIC_Init(GOP0);                       // _HAL_GOP_Init
+_MDrv_GRAPHIC_SetHMirror/SetVMirror(GOP0, FALSE);
+_MDrv_GRAPHIC_OutputColor_EX(GOP0, DRV_GOPOUT_RGB);   // CTRL0 bit10 = 1
+_MDrv_GRAPHIC_SetGOPDst(GOP0, E_DRV_GOP_DST_OP0);     // CTRL1[3:0] = 2  ← OP0
+_MDrv_GRAPHIC_EnableTransClr_EX(GOP0, ..., FALSE);     // 透明色关
+_MDrv_GRAPHIC_SetBlending(GOP0, 0, FALSE, 0xFF);       // 混合关，alpha=0xFF
+...
+WinInfo.u16HStart=0; u16HEnd=fbvar->xres; u16VStart=0; u16VEnd=fbvar->yres;
+WinInfo.u16Pitch=fbvar->xres_virtual;
+```
+
+关键差异（我们之前没配对过的）：**目标是 `OP0`（不是 VOP/双速率）**、**透明色与混合都要显式关**、
+**GOP0（不是 1G 那个实例）**。
+
+### 67.2 4K framebuffer
+
+面板是 3840×2160，而厂方窗口尺寸**取自 fb 本身**（`HEnd=xres`、`pitch=xres_virtual`）
+⟹ 1080p 的 fb 不可能铺满。已在 DTS 里加了 **4K framebuffer**：
+
+```dts
+fb4k: framebuffer@30000000 { reg = <0x0 0x30000000 0x0 0x2200000>; no-map; };
+chosen: framebuffer@30000000 { width=<3840>; height=<2160>; stride=<15360>; format="a8r8g8b8"; };
+```
+
+实测：`fb0 = 3840×2160 stride 15360 bpp 32` ✓，内容全黑（`0xFF000000`，fbcon 还没输出）。
+
+### 67.3 画面随配置变化（说明链路在动，但仍不是我们的内容）
+
+| 配置 | 屏幕 |
+|---|---|
+| 未配（基线）| 半 logo + 半雪花 |
+| GOP0 fbdev 全配（1080p 窗口）| **四横条** |
+| 换成 4K 缓冲 + 4K 窗口 | **原 logo 缩到左侧约 1/3，右侧黑** |
+
+⟹ 画面**跟着我们的配置变**（引擎在工作、几何生效），但**显示的仍不是 `0x30000000` 的内容**
+（那块实测全黑，屏幕却有 logo 图形）。
+
+### 67.4 结论
+
+到这一步可以确定：**GOP 的所有配置项都已经按厂方源码配对**（init/窗口/缩放/CSC/平面/
+混合/透明色/OSD/时钟/提交），地址翻译规则也已确认（`+0x40000000`），
+**但面板显示的内容源始终不是我们写的缓冲**。
+
+这不是"少配一个寄存器"能解释的，更像是**面板/TCON 侧有一条独立的取数通路**
+（mboot 每次上电把 logo 送进去），而 GOP 只是它的"闸门"。
+
+**建议**：显示线到此为止作为研究结论存档；继续投入需要 M7642 的 tgen/panel 驱动源码
+（我们已有 gflip/graphic/miu HAL，唯独缺这一块）。
