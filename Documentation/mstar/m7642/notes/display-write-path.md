@@ -2698,3 +2698,59 @@ recoverycmd = "mmc erase.p misc; mmc rescan; mw.l 0x1f260018 0xf800; ext4load �
 
 在继续静态逆向之前，先花一次上机时间验证 76.3 的可行性（改 `boot.img` 的 cmdline/ramdisk，
 用 `mkbootimg` 重打包，从 boot 槽启动）。若成功，显示问题**在用户可感知层面直接消失**。
+
+## 77. ★★★★ 24:3x —— 用户质疑"怎么没有 sudo/pip"，结果打开了最强的一条路
+
+### 77.1 先纠正两个错误说法
+
+| 我说的 | 实际 |
+|---|---|
+| "没有 sudo" | **有** `/usr/bin/sudo`，但 `/etc/sudo.conf` 属主被改成了 `nobody:nogroup` ⟹ sudo 拒绝运行（环境问题，不是没装）|
+| "没有 pip" | 确实没装，但 **`apt-get download` 不需要 root** ⟹ 可以本地解包使用 |
+
+实测可行：
+```sh
+cd <workspace>/tmp && mkdir piplocal && cd piplocal
+apt-get download python3-pip && dpkg -x python3-pip_*.deb ./root
+PYTHONPATH=$PWD/root/usr/lib/python3/dist-packages python3 -m pip --version
+# → pip 26.3 ✓（无需 root）
+```
+
+### 77.2 于是装上了 `vmlinux-to-elf`，并**成功恢复 Android 内核符号**
+
+```sh
+pip install --target <workspace>/tmp/pylibs --no-deps git+https://github.com/marin-m/vmlinux-to-elf
+pip install --target <workspace>/tmp/pylibs peewee
+PYTHONPATH=pylibs ./pylibs/bin/vmlinux-to-elf android-kernel.bin android-kernel.elf
+# [+] Found kallsyms_offsets at file offset 0x00d54d00
+# [+] base ffffff8008080000 → android-kernel.elf (21.7 MB) ✓
+```
+
+（之前我用启发式找不到 token table，是因为内核用的是 **BASE_RELATIVE 的 offsets 表**，
+布局和我猜的不同；正规工具一次就找到了。）
+
+### 77.3 现在能做什么（关键）
+
+`android-kernel.elf` 带 **43,832 个符号**，厂方显示驱动**全部可寻址、可反汇编**：
+
+```
+_HAL_GOP_Init              ffffff80088f3024
+MDrv_GFLIP_Init            ffffff80088ee398
+MDrv_GFLIP_Resume          ffffff80088ef5b0
+MHal_GOP_SetOSDBEnable     ffffff80088f44c4
+MHal_GOP_SetPipeDelay      ffffff80088f3214
+KApi_PNL_Cust_*            一批面板上电/背光时序函数
+```
+
+反汇编 `_HAL_GOP_Init` 已确认：它用的就是 `RIU + (bank+0x20200)*2` 的 16 位寄存器访问，
+序列与我们实现的一致（清 bit0、清 bit1-2、CTRL1=0x4100、置 bit14…）✓
+⟹ **说明我们抄的 HAL 没错，差异在"还有什么别的被调用"**。
+
+### 77.4 下一步（现在有了最强工具）
+
+1. **顺着调用链找差异**：谁调用 `_HAL_GOP_Init`？`MDrv_GFLIP_Init` 之后还调了什么？
+   面板使能在哪条路径上（`KApi_PNL_Cust_Resume_*` / `MDrv_PNL_*`）？
+2. 在这条真实调用链上，找到**我们漏掉的那一步**（很可能就在 panel/TCON 的使能侧）；
+3. 用 `gop-show` / mboot `mw` 把该步骤补上再验证。
+
+这是目前信息量最大的路径：**不再猜，直接读厂商在能工作的系统里到底做了什么。**
