@@ -1,0 +1,62 @@
+From 81fe557704723eeb4e0efe4ade49bbcf7dd536f4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sun, 6 Dec 2026 23:16:57 +0800
+Subject: [PATCH 271/307] video: mstar-gflip: align HEND/PITCH, write GOP_INT
+ with RMW, drop a duplicate
+
+Three small divergences from _HAL_GOP_SetGwinInfo/_HAL_GOP_Init found in the
+static review:
+
+* HEND and PITCH are rounded up to al(v, 32/bpp) by the vendor.  A no-op for
+  1920 at 16 bpp, wrong for any other width, so compute it rather than assume.
+* GOP_INT was written raw, which clears the VS status bits the vendor's
+  read-modify-write leaves alone.
+* probe() wrote CTRL0 bit 14 a second time; set_dst_op0() already does it.
+---
+ drivers/video/fbdev/mstar-gflip.c | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index 61ae317b68d3..62c3423192e0 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -302,16 +302,24 @@ static void mstar_gflip_show(struct mstar_gflip *g, u32 addr, u32 width,
+ 			     u32 height, u32 pitch, u32 bpp)
+ {
+ 	unsigned int off = GOP_WINDOW * 0x20;
+-	u32 size = pitch * height * bpp;
++	/*
++	 * _HAL_GOP_SetGwinInfo() rounds the right/bottom edge and the pitch up to
++	 * a 32-bit word: al(v, 32/bpp).  It happens to be a no-op for 1920 at
++	 * 16 bpp (1920 % 16 == 0), but any other geometry would differ.
++	 */
++	u32 unit = bpp ? 32 / bpp : 8;
++	u32 hend = (width + unit - 1) & ~(unit - 1);
++	u32 pitch_a = (pitch + unit - 1) & ~(unit - 1);
++	u32 size = pitch_a * height * bpp;
+ 	u32 fmt = (bpp == 2) ? 9 : 5;	/* 9 = the bootloader's 16 bpp choice */
+ 
+ 	gop_set16(g, g->bank_window, W_CTRL0 + off, fmt << W_CTRL0_FMT_SHIFT,
+ 		  W_CTRL0_FMT_MASK);
+ 	gop_write16(g, g->bank_window, W_RBLK_L + off, addr & 0xffff);
+ 	gop_write16(g, g->bank_window, W_RBLK_H + off, addr >> 16);
+-	gop_write16(g, g->bank_window, W_PITCH + off, pitch);
++	gop_write16(g, g->bank_window, W_PITCH + off, pitch_a);
+ 	gop_write16(g, g->bank_window, W_HSTR + off, 0);
+-	gop_write16(g, g->bank_window, W_HEND + off, width);
++	gop_write16(g, g->bank_window, W_HEND + off, hend);
+ 	gop_write16(g, g->bank_window, W_VSTR + off, 0);
+ 	gop_write16(g, g->bank_window, W_VEND + off, height);
+ 	gop_write16(g, g->bank_window, W_SIZE_L + off, size & 0xffff);
+@@ -513,10 +521,7 @@ static int mstar_gflip_probe(struct platform_device *pdev)
+ 	 */
+ 	mstar_gflip_set_dst_op0(g);
+ 	mstar_gflip_blending_off(g);
+-	/* _HAL_GOP_Init() leaves the RGB output bit clear */
+-	gop_set16(g, g->bank_global, G_CTRL0, G_CTRL0_HSYNC_MASK,
+-		  G_CTRL0_HSYNC_MASK);
+-	gop_write16(g, g->bank_global, G_INT, G_INT_VS_EN);
++	gop_set16(g, g->bank_global, G_INT, G_INT_VS_EN, G_INT_VS_EN);
+ 	/*
+ 	 * The vendor raises the mux trigger through gop0's global bank.  This
+ 	 * used to be an inline write to g->bank_global, i.e. gop2's bank

@@ -1,0 +1,31 @@
+From 872a3deba5ce0d36bfb543741ea2aed47f999aa6 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 21:03:57 +0800
+Subject: [PATCH 251/307] Revert "mmc: WIP -- DDR52 on, the first of the four
+ bring-up speed switches"
+
+This reverts commit 626b4cdcbda682cce2c14fb9507b085864de5c49.
+---
+ drivers/mmc/host/mstar-mci/eMMC_linux.h | 9 +--------
+ 1 file changed, 1 insertion(+), 8 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_linux.h b/drivers/mmc/host/mstar-mci/eMMC_linux.h
+index e5d80018a035..380048ca84a8 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_linux.h
++++ b/drivers/mmc/host/mstar-mci/eMMC_linux.h
+@@ -443,14 +443,7 @@ extern U32  mstar_SD_CardChange(void);
+  * is enough to enumerate the card and read the partition table, which is
+  * the whole goal of P2.  Turn them back on one at a time afterwards.
+  */
+-/*
+- * WIP (2026-12-05): DDR52 is on as an experiment.  The bring-up config below
+- * left every speed mode off, which is why this port writes at ~150 kB/s while
+- * the same card does ~37 MB/s under the vendor kernel: default + legacy high
+- * speed, no ADMA.  One switch at a time -- ADMA stays off (it killed the box
+- * on 2026-12-01 and the descriptor path is still undebugged).
+- */
+-#define ENABLE_eMMC_ATOP                1 /* DDR52: experiment 2026-12-05 */
++#define ENABLE_eMMC_ATOP                0 // DDR52 (ATOP)
+ #define ENABLE_eMMC_HS200               0 // HS200
+ #define ENABLE_eMMC_HS400               0 // HS400
+ #define ENABLE_eMMC_HS400_5_1           0

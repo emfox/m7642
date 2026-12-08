@@ -4,8 +4,8 @@ purpose: 第五份基线 —— 第一个跑在 **v7.4-rc6** 上的基线。
          内容 = base004 的全部功能（emac 网络 / eMMC / USB / WiFi / 4 核）+ 为跟上 7.4 做的两处适配。
 boot: boots
 kernel_base: 36727e33d (v7.4-rc6, torvalds/master 2026-12-08)
-kernel_tip: 6a6adb503
-kernel_patches: 5
+kernel_tip: 103772d10efe
+kernel_patches: 307
 verified:
   - Debian 13.8, / rw, PID1 init
   - eth0 2c:e0:32:54:eb:a8 LOWER_UP 192.168.10.61/24
@@ -18,7 +18,7 @@ adaptations:
          该 inline 已含我们的 MStar 分支；删掉我们 3 参数版本，调用点改传寄存器值
   - wifi: mt7615/mcu.c 唯一冲突 —— v7.4 新增的 skb 长度检查与我们的回复追踪打印并存
 notes: |
-  这份基线**丢掉了逐提交历史**：302 条拆分序列要 rebase 到 7.4-rc6 需要完整内核历史
-  （5–6 GB），而本机代理在 118–386 KB/s 且反复被切断，fetch 停在 535 MB。
-  因此 base005 是"v7.4-rc6 + 5 个大补丁"，与 base004 的"305 条可分序列"不同。
-  补丁里的 WIP 标题来自开发过程，功能已完整，仅措辞未整理。
+  **补丁序列是真正的 307 条 ✓**，不是 squash：从清华镜像（7–14 MiB/s）拿到完整内核历史后，
+  把 base004 的 305 条 `git am` 到 v7.3.5，再 `git rebase --onto 36727e33d v7.3.5` 整段搬到
+  v7.4-rc6，另加两个适配提交（net/usb/wifi 的 API 变化；eMMC 的 devm_mmc_alloc_host）。
+  历史来源：`mirrors.tuna.tsinghua.edu.cn/git/linux.git`（mainline）与 `.../linux-stable.git`（v7.3.5）。

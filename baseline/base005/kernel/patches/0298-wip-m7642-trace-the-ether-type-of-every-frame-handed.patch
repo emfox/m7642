@@ -1,0 +1,42 @@
+From 9bd7c1aabc095fea04af0702a973bf8a58375bb1 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 10:17:09 +0800
+Subject: [PATCH 298/307] wip(m7642): trace the ether type of every frame
+ handed to the MAC
+
+The trace ring now records the destination and the ether type of each transmitted
+frame.  On the board, every one of them is 0x86dd: IPv6 neighbour discovery leaves
+the driver normally, while no IPv4 frame ever arrives -- so the missing transmit is
+not in the driver's handover path at all, it is above it.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 38e4003b67c3..47eb62c27781 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -760,7 +760,7 @@ static void m7642_tr_flush(void)
+ {
+ 	static const char *const names[] = {
+ 		"?", "ncr", "irq-in", "irq-out", "rx-in", "rx-out", "tx", "tsr",
+-		"tarback", "tcrback", "tx-tsr", "tx-cfg", "tx-dst",
++		"tarback", "tcrback", "tx-tsr", "tx-cfg", "tx-dst", "tx-type",
+ 	};
+ 	u32 i, n = min(m7642_tr_n, (u32)M7642_TR_N);
+ 
+@@ -4213,6 +4213,14 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	m7642_tr_put(11, macb_readl(bp, NCFGR), macb_readl(bp, ISR));
+ 	m7642_tr_put(12, ((u8 *)bp->m7642_tx_buf)[0] << 8 |
+ 			 ((u8 *)bp->m7642_tx_buf)[1], len);
++	/* Ether type, plus the IPv4 destination so an ARP request is recognisable. */
++	{
++		u8 *b = bp->m7642_tx_buf;
++
++		m7642_tr_put(13, (b[12] << 8) | b[13],
++			     b[12] == 0x08 && b[13] == 0x00 ?
++			     (b[30] << 8) | b[31] : 0);
++	}
+ 	m7642_tr_put(7, macb_readl(bp, TSR), len);
+ 	m7642_tr_put(8, macb_readl(bp, TAR), 0);
+ 	m7642_tr_put(9, macb_readl(bp, TCR), 0);

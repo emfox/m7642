@@ -1,0 +1,32 @@
+From cccb1f64766f01a7b52fcc232217e6775eb6e701 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 06:07:37 +0800
+Subject: [PATCH 291/307] fix(m7642): keep the register-write tracer out of the
+ default path
+
+m7642_writel() runs from atomic contexts as well, and the tracer called
+m7642_bb_log(), which takes a mutex and touches the eMMC -- sleeping where sleeping
+is not allowed, on every write.  That is a good way to wedge the machine, and the
+boots that followed its introduction all died early.  The tracer is still there
+behind m7642_wr_trace, but off by default.
+
+The first boot after disabling it ran far enough to show the driver's own monitor
+with a changed transmit status (tsr=0x1f98 at open, 0x1fb8 once the link was up)
+and interrupt status 0x3000182, so the transmit engine does react to the enable.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index fffa0d558b4d..2438a1f2fc0e 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -738,7 +738,7 @@ static void m7642_tr_put(u32 tag, u32 a, u32 b)
+ }
+ 
+ static u32 m7642_tr_done;
+-static int m7642_wr_trace = 200;
++static int m7642_wr_trace;	/* disabled: bb_log sleeps, and writel runs in atomic context */
+ /*
+  * Network configuration: 0x843 is what the vendor leaves behind once the link is
+  * up (0x803 before that), and it is the only value that has ever been observed

@@ -1,0 +1,228 @@
+From 505bc254fa5e5a6848c788975ad115434d0cc205 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 22:30:15 +0800
+Subject: [PATCH 253/307] mmc: WIP -- prove which init path this port actually
+ runs
+
+Instrumented eMMC_Init_Device_Ex() with a stage counter and the error it returns,
+and had the periodic reporter print them: stage=-1, err=0 on every boot.  So that
+function -- the one that does SetBusWidth(8) and SetBusSpeed(HS) -- is never
+called at all, which is why ex_width_err stayed -1 as well: the card is brought
+up by some other path in the shim, and whatever that path does stops at default
+speed with a 4-bit bus.
+
+Next: find that path (the shim's own init in mstar_mci_v5.c, or whoever calls
+eMMC_Initial / sets g_eMMCDrv), and add HS + 8-bit there instead of patching the
+vendor functions that this port does not use.
+---
+ drivers/mmc/host/mstar-mci/eMMC_hal.h       |  3 ++
+ drivers/mmc/host/mstar-mci/eMMC_hal_speed.c | 47 ++++++++++++---------
+ drivers/mmc/host/mstar-mci/eMMC_prg.c       | 34 +++++++++++----
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c   | 12 +++++-
+ 4 files changed, 67 insertions(+), 29 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal.h b/drivers/mmc/host/mstar-mci/eMMC_hal.h
+index bb1e76dc69a1..4e5505f04344 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal.h
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal.h
+@@ -143,6 +143,9 @@ extern U32  eMMC_LoadDriverContext(U8 *pu8_Buf);
+ #if defined(eMMC_BURST_LEN_AUTOCFG) && eMMC_BURST_LEN_AUTOCFG
+ extern void eMMC_DumpBurstLenTable(void);
+ extern U32  eMMC_LoadBurstLenTable(void);
++#if IS_ENABLED(CONFIG_M7642_SDR_HS)
++extern U32  eMMC_m7642_sdr_hs(void);
++#endif
+ extern U32  eMMC_SaveBurstLenTable(void);
+ #endif
+ 
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c b/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c
+index 5937066d7e5f..3ca734c65e24 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c
+@@ -289,6 +289,33 @@ void eMMC_DumpGeneralTable(void)
+ 
+ 
+ // if failed, must be board issue.
++#if IS_ENABLED(CONFIG_M7642_SDR_HS)
++/*
++ * m7642: the fourth speed option the vendor code never had.  HS timing (CMD6)
++ * on the FCIE clock generator -- the same non-PLL path legacy mode already
++ * uses, just faster -- plus the 8-bit bus the card supports.  Callable from the
++ * Linux probe as well, because ChooseSpeedMode() is not on the path this port
++ * actually executes.
++ */
++U32 eMMC_m7642_sdr_hs(void)
++{
++    U32 u32_err;
++
++    u32_err = eMMC_SetBusSpeed(eMMC_SPEED_HIGH);
++    pr_info("m7642: mmc SDR-HS: SetBusSpeed(HS) -> %#x\n", u32_err);
++    if(eMMC_ST_SUCCESS != u32_err)
++        return u32_err;
++    u32_err = eMMC_SetBusWidth(8, 0);
++    pr_info("m7642: mmc SDR-HS: SetBusWidth(8) -> %#x\n", u32_err);
++    if(eMMC_ST_SUCCESS != u32_err)
++        return u32_err;
++    u32_err = eMMC_FCIE_EnableFastMode(FCIE_eMMC_SDR);
++    pr_info("m7642: mmc SDR-HS: EnableFastMode(SDR) -> %#x speed=%#x width=%#x clk=%u kHz\n",
++            u32_err, eMMC_SPEED_MODE(), g_eMMCDrv.u8_BUS_WIDTH, g_eMMCDrv.u32_ClkKHz);
++    return u32_err;
++}
++#endif
++
+ U32 eMMC_FCIE_ChooseSpeedMode(void)
+ {
+     U32 u32_err = eMMC_ST_SUCCESS;
+@@ -328,25 +355,7 @@ U32 eMMC_FCIE_ChooseSpeedMode(void)
+ 
+ 
+ #if IS_ENABLED(CONFIG_M7642_SDR_HS)
+-    /*
+-     * m7642: the fourth option the vendor code never had.  HS timing (CMD6) on
+-     * the FCIE clock generator -- the same non-PLL path legacy mode uses, just
+-     * faster -- plus the 8-bit bus the card supports.  With HS400/HS200/DDR all
+-     * off, this function used to return without doing anything at all, which
+-     * left the card in default speed and 4-bit.
+-     */
+-    u32_err = eMMC_SetBusSpeed(eMMC_SPEED_HIGH);
+-    pr_info("m7642: mmc SDR-HS: SetBusSpeed(HS) -> %#x\n", u32_err);
+-    if(eMMC_ST_SUCCESS != u32_err)
+-        return u32_err;
+-    u32_err = eMMC_SetBusWidth(8, 0);
+-    pr_info("m7642: mmc SDR-HS: SetBusWidth(8) -> %#x\n", u32_err);
+-    if(eMMC_ST_SUCCESS != u32_err)
+-        return u32_err;
+-    u32_err = eMMC_FCIE_EnableFastMode(FCIE_eMMC_SDR);
+-    pr_info("m7642: mmc SDR-HS: speed=%#x width=%#x clk=%u kHz\n",
+-            eMMC_SPEED_MODE(), g_eMMCDrv.u8_BUS_WIDTH, g_eMMCDrv.u32_ClkKHz);
+-    return u32_err;
++    return eMMC_m7642_sdr_hs();
+ #endif
+ 
+     #if defined(ENABLE_eMMC_HS400) && ENABLE_eMMC_HS400
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_prg.c b/drivers/mmc/host/mstar-mci/eMMC_prg.c
+index 3ec0dcab73eb..110eb9df2152 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_prg.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_prg.c
+@@ -1349,6 +1349,14 @@ static U32 eMMC_Init_Ex(void)
+ }
+ 
+ 
++/* m7642 debug (2026-12-05): the Ex init path sets 8-bit and HS, and returns
++ * early on failure, so a silent failure leaves the card in default speed.  Keep
++ * the codes where the periodic reporter can print them. */
++S32 m7642_mmc_ex_width_err = -1;
++S32 m7642_mmc_ex_stage = -1;      /* how far eMMC_Init_Device_Ex() got */
++S32 m7642_mmc_ex_err = 0;         /* the error code it returned */
++S32 m7642_mmc_ex_speed_err = -1;
++
+ U32 eMMC_Init_Device_Ex(void)
+ {
+ 	U32 u32_err;
+@@ -1360,44 +1368,54 @@ U32 eMMC_Init_Device_Ex(void)
+ 	g_eMMCDrv.u32_DrvFlag &= ~DRV_FLAG_INIT_DONE;
+ 
+ 	// init eMMC device
++	m7642_mmc_ex_stage = 1;
+ 	u32_err = eMMC_Identify();
+ 	if(u32_err)
+-		return u32_err;
++		m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+ 
+     //eMMC_debug(0, 1, "eMMC 12MHz\n");
+ 	eMMC_clock_setting(FCIE_SLOW_CLK);
+ 
+ 	// determine device parameters, from CSD
++	m7642_mmc_ex_stage = 2;
+ 	u32_err = eMMC_CSD_Config();
+ 	if(eMMC_ST_SUCCESS != u32_err)
+-		return u32_err;
++		m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+ 
+ 	// setup eMMC device
+ 	// CMD7
++	m7642_mmc_ex_stage = 3;
+ 	u32_err = eMMC_CMD3_CMD7(g_eMMCDrv.u16_RCA, 7);
+ 	if(eMMC_ST_SUCCESS != u32_err)
+-		return u32_err;
++		m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+ 
+ 	#if defined(eMMC_RSP_FROM_RAM) && eMMC_RSP_FROM_RAM
+ 	u32_err = eMMC_CMD16(eMMC_SECTOR_512BYTE);
+ 	if(eMMC_ST_SUCCESS != u32_err)
+-	 	return u32_err;
++	 	m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+ 	#endif
+ 
+ 	// determine device parameters, from Ext_CSD
++	m7642_mmc_ex_stage = 4;
+ 	u32_err = eMMC_ExtCSD_Config();
+ 	if(eMMC_ST_SUCCESS != u32_err)
+-		return u32_err;
++		m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+ 
+ 	//eMMC_debug(0,0,"set bus witdth 8 bits\n");
++	m7642_mmc_ex_stage = 5;
+ 	u32_err = eMMC_SetBusWidth(8, 0);
++	m7642_mmc_ex_width_err = (S32)u32_err;
++	pr_info("m7642: mmc Init_Device_Ex: SetBusWidth(8) -> %#x\n", u32_err);
+ 	if(eMMC_ST_SUCCESS != u32_err)
+-        return u32_err;
++        m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+ 
+ 	//eMMC_debug(0,0,"set to high speed\n");
++	m7642_mmc_ex_stage = 6;
+ 	u32_err = eMMC_SetBusSpeed(eMMC_SPEED_HIGH);
++	m7642_mmc_ex_speed_err = (S32)u32_err;
++	pr_info("m7642: mmc Init_Device_Ex: SetBusSpeed(HS) -> %#x\n", u32_err);
+ 	if(eMMC_ST_SUCCESS != u32_err)
+-		return u32_err;
++		m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+     #ifdef IP_FCIE_VERSION_5
+     eMMC_pads_switch(FCIE_eMMC_SDR);
+     #endif
+@@ -1406,7 +1424,7 @@ U32 eMMC_Init_Device_Ex(void)
+ 
+     g_eMMCDrv.u32_DrvFlag |= DRV_FLAG_INIT_DONE;
+ 
+-	return u32_err;
++	m7642_mmc_ex_err = (S32)u32_err; return u32_err;
+ }
+ 
+ 
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 96841ffaf886..22288f00b7b4 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -3243,6 +3243,10 @@ static s32 mstar_mci_pm_resume(struct device *dev)
+ static struct dev_pm_ops mstar_mci_pm_ops;
+ #endif
+ 
++#if IS_ENABLED(CONFIG_M7642_SDR_HS)
++extern U32 eMMC_m7642_sdr_hs(void);
++#endif
++
+ static s32 mstar_mci_probe(struct platform_device *pDev_st)
+ {
+     /* Define Local Variables */
+@@ -3644,14 +3648,18 @@ static s32 mstar_mci_resume(struct platform_device *pDev_st)
+  */
+ static void m7642_mmc_state_report(struct work_struct *w);
+ 
++extern S32 m7642_mmc_ex_width_err, m7642_mmc_ex_speed_err, m7642_mmc_ex_stage, m7642_mmc_ex_err;
++
+ static DECLARE_DELAYED_WORK(m7642_mmc_state_wq, m7642_mmc_state_report);
+ 
+ static void m7642_mmc_state_report(struct work_struct *w)
+ {
+-	pr_info("m7642: mmc state: speed=%#x width=%#x pad=%#x clk=%u kHz ddr=%u\n",
++	pr_info("m7642: mmc state: speed=%#x width=%#x pad=%#x clk=%u kHz ddr=%u ex_width_err=%d ex_speed_err=%d\n",
+ 		eMMC_SPEED_MODE(), g_eMMCDrv.u8_BUS_WIDTH, g_eMMCDrv.u8_PadType,
+ 		g_eMMCDrv.u32_ClkKHz,
+-		!!(g_eMMCDrv.u32_DrvFlag & DRV_FLAG_DDR_MODE));
++		!!(g_eMMCDrv.u32_DrvFlag & DRV_FLAG_DDR_MODE),
++		m7642_mmc_ex_width_err, m7642_mmc_ex_speed_err);
++	pr_info("m7642: mmc ex-init: stage=%d err=%d\n", m7642_mmc_ex_stage, m7642_mmc_ex_err);
+ 	schedule_delayed_work(&m7642_mmc_state_wq, 60 * HZ);
+ }
+ 

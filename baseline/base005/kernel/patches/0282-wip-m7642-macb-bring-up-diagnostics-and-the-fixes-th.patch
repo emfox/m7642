@@ -1,0 +1,457 @@
+From f5edda017cc82cad54176bce0f3f84b42d7fba75 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 17:48:54 +0800
+Subject: [PATCH 282/307] wip(m7642): macb bring-up diagnostics, and the fixes
+ they turned up
+
+The work-in-progress state of the macb line, committed as one piece because the
+diagnostics and the fixes cannot be separated cleanly any more:
+
+  - macb: a phase machine and a register dump that run from a workqueue and write
+    straight into the eMMC black box, so a boot that wedges still leaves a trace;
+    the probe gate moved to the top of macb_probe() (a gated driver must not touch
+    the registers: doing so hung the machine on 2026-12-07);
+    RX descriptor cache invalidation and a post-processing clean, because the rings
+    live in cached linear pages rather than dma_alloc_coherent memory;
+    the interrupt block (ISR/IER/IDR/IMR) written as 16-bit accesses -- a 32-bit
+    store through the XIU32 aperture does not clear a W1C bit here, which left
+    RCOMP set and made macb_interrupt() loop for ever with the lock held.
+
+  - bblog: dump PID 1's stack from the hang detector.  The saved PC of a
+    scheduled-out task only ever shows __switch_to.
+
+  - mt7615: the OFFLOAD path goes back to uni_update_ops.  The non-UNI ops were
+    chosen for a vendor firmware (7663mp1827) that is not in linux-firmware; with
+    the official V3 image (mt7663pr2h.bin 7663e2ccn04-2006030247 +
+    mt7663_n9_v3.bin v3.1.1) the download handshake times out with non-UNI.
+
+  - dts: mt7615_common.prefer_offload_fw=0, which selects the rebb firmware path
+    that this board's AP actually associates with.
+
+Measured today: macb probes cold (no vendor driver), eth0 comes up with carrier,
+and ICMP works up to 1200 bytes; 1400-byte frames fail because the management
+path runs over a WireGuard tunnel with MTU 1280, not because of the MAC.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |   2 +-
+ arch/arm64/kernel/m7642-bblog.c               |  13 +
+ drivers/net/ethernet/cadence/macb_main.c      | 252 +++++++++++++++++-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   |  14 +-
+ 4 files changed, 266 insertions(+), 15 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index f8b5b0adab72..00d5aa019ee7 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer recovery_fbaddr=0x2D100000 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_load_mods m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1 mt76_usb.force_ep_idx=5 mt7615_common.dmas_vendor=1 mt7615_common.no_wtbl_key=1 mt7615_common.no_wtbl_rates=1 mt7615_common.skip_wtbl_poll=1 mt7615_common.flat_sta_rec=1 mt7615_common.wmm_parms=1 mt7615_common.feature_to_fw=0 mt7615_common.vendor_bss=0";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer recovery_fbaddr=0x2D100000 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_load_mods m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1 mt76_usb.force_ep_idx=5 mt7615_common.dmas_vendor=1 mt7615_common.no_wtbl_key=1 mt7615_common.no_wtbl_rates=1 mt7615_common.skip_wtbl_poll=1 mt7615_common.flat_sta_rec=1 mt7615_common.wmm_parms=1 mt7615_common.feature_to_fw=0 mt7615_common.vendor_bss=0 mt7615_common.prefer_offload_fw=0";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+diff --git a/arch/arm64/kernel/m7642-bblog.c b/arch/arm64/kernel/m7642-bblog.c
+index 26d8a54b6eed..e2d77325db27 100644
+--- a/arch/arm64/kernel/m7642-bblog.c
++++ b/arch/arm64/kernel/m7642-bblog.c
+@@ -36,6 +36,8 @@
+  * on the medium name the step.
+  */
+ #include <linux/blkdev.h>
++#include <linux/sched.h>
++#include <linux/sched/debug.h>
+ #include <linux/delay.h>
+ #include <linux/errno.h>
+ #include <linux/fcntl.h>
+@@ -329,6 +331,17 @@ static void bb_tick(struct work_struct *w)
+ 				m7642_bb_log("HANG? %s pid=%d state=%u on_cpu=%d pc=%pS",
+ 					     p->comm, p->pid, (unsigned int)p->__state,
+ 					     p->on_cpu, (void *)p->thread.cpu_context.pc);
++			if (!strcmp(p->comm, "init")) {
++				/*
++				 * The saved PC of a scheduled-out task only shows
++				 * __switch_to; the stack is what says what it is
++				 * waiting for.  sched_show_task() prints to the
++				 * kernel log, which bb_drain_kmsg() copies into the
++				 * black box.
++				 */
++				m7642_bb_log("HANG? dumping init stack");
++				sched_show_task(p);
++			}
+ 		}
+ 		rcu_read_unlock();
+ 		m7642_bb_log("HANG? system_state=%d (0=booting 1=ready 2=frozen 3=shutdown)",
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 809f8ab1ad07..14b4785c8645 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -326,6 +326,7 @@ static bool m7642_at91;
+  * enabled at all" from "the RX rings are addressable".
+  */
+ static bool m7642_no_rx;
++static bool m7642_diag_no_irq;	/* DIAG: mask IRQ after tail */
+ module_param_named(m7642_no_rx, m7642_no_rx, bool, 0644);
+ MODULE_PARM_DESC(m7642_no_rx, "leave the receiver disabled (isolates RX DMA)");
+ static bool m7642_no_tx;
+@@ -337,7 +338,7 @@ MODULE_PARM_DESC(m7642_no_tx, "leave the transmitter disabled");
+  * four completing -- because every unbind/bind is a non-atomic reconfiguration of the
+  * same MAC.  Binding at boot avoids that entirely: macb owns the node from the start.
+  */
+-static bool m7642_enable = true;
++static bool m7642_enable;	/* DIAG: gate closed */
+ module_param_named(m7642_enable, m7642_enable, bool, 0644);
+ MODULE_PARM_DESC(m7642_enable, "allow macb to claim the m7642 ethernet node");
+ 
+@@ -447,6 +448,22 @@ static void m7642_note(const char *fmt, ...)
+ 	m7642_early_cnt++;
+ }
+ 
++/*
++ * Invalidate cache lines covering [va, va+len): the RX ring and buffers are
++ * cached linear pages, so what the MAC wrote is invisible until this runs.
++ */
++static void m7642_invalidate_range(void *va, size_t len)
++{
++	unsigned long a = (unsigned long)va & ~(M7642_CACHE_LINE - 1);
++	unsigned long end = ((unsigned long)va + len + M7642_CACHE_LINE - 1) &
++			    ~(M7642_CACHE_LINE - 1);
++
++	for (; a < end; a += M7642_CACHE_LINE)
++		asm volatile("dc ivac, %0" :: "r"(a) : "memory");
++	asm volatile("dsb sy" ::: "memory");
++	asm volatile("isb" ::: "memory");
++}
++
+ static void m7642_flush_early(void)
+ {
+ 	int i;
+@@ -609,7 +626,163 @@ static bool m7642_self_init = !IS_ENABLED(CONFIG_MSTAR_EMAC);
+ module_param_named(m7642_self_init, m7642_self_init, bool, 0644);
+ MODULE_PARM_DESC(m7642_self_init, "bring the MAC up without the vendor HAL");
+ static u32 m7642_irq_dbg;
++static u32 m7642_rx_dbg;	/* DIAG: log the first few RX descriptors */
+ static bool m7642_is_bp;
++
++/*
++ * Hand the ring back to the MAC: the recycled descriptors were written through
++ * the cache, and without this the hardware keeps seeing the old "done" words and
++ * stops filling the ring.
++ */
++
++/*
++ * RX without interrupts.
++ *
++ * Writing IER does not un-mask the receiver here: IMR still reads 0x1fff after
++ * the vendor's own enable tail, so no RX interrupt is ever delivered and the ring
++ * overruns (rx_pkts 0, rx_err climbing).  The vendor driver services RX from a
++ * 10 ms timer instead, so do the same: schedule NAPI from a timer while the
++ * interface is up.
++ */
++
++/*
++ * One boot, several experiments, run from a workqueue.
++ *
++ * Each power cycle costs ~10 minutes (boot, hang, power cycle, read the black box
++ * over adb), and only one configuration could be measured per cycle.  This walks
++ * through several configurations in a single boot, four seconds each, and writes
++ * the result of every one of them straight into the eMMC black box (a workqueue
++ * is process context, so the black box's mutex and file I/O are allowed here).
++ */
++static void m7642_invalidate_range(void *va, size_t len);
++static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
++		  int budget);
++static struct work_struct m7642_diag_work;
++static struct net_device *m7642_diag_nd;
++
++static void m7642_diag_log(struct macb *bp, const char *what)
++{
++	struct rtnl_link_stats64 st;
++
++	dev_get_stats(bp->netdev, &st);
++	m7642_bb_log("DIAG %s: rx=%llu tx=%llu rxerr=%llu isr=%#x imr=%#x ncr=%#x",
++		     what, st.rx_packets, st.tx_packets, st.rx_errors,
++		     macb_readl(bp, ISR), macb_readl(bp, IMR), macb_readl(bp, NCR));
++}
++
++static void m7642_diag_work_fn(struct work_struct *w)
++{
++	struct net_device *nd = m7642_diag_nd;
++	struct macb *bp;
++	int i;
++
++	if (!nd)
++		return;
++	bp = netdev_priv(nd);
++
++	m7642_diag_log(bp, "p0 baseline (vendor IER, polling)");
++	{
++		int k;
++
++		msleep(500);
++		m7642_invalidate_range(bp->queues[0].rx_ring,
++				       (size_t)bp->rx_ring_size *
++				       sizeof(struct macb_dma_desc));
++		for (k = 0; k < 4; k++) {
++			struct macb_dma_desc *d = macb_rx_desc(&bp->queues[0], k);
++
++			m7642_bb_log("DIAG desc[%d] addr=%#x ctrl=%#x buf=%#llx",
++				     k, d->addr, d->ctrl,
++				     (unsigned long long)macb_rx_buffer(&bp->queues[0], k));
++		}
++		{
++			int got = gem_rx(&bp->queues[0], &bp->queues[0].napi_rx, 32);
++
++			m7642_bb_log("DIAG manual gem_rx returned %d", got);
++		}
++		m7642_diag_log(bp, "after desc dump");
++	}
++
++	{
++		int total = 0;
++
++		/* Pull RX by hand every 100 ms.  If this consumes frames then the DMA
++		 * and the descriptors are fine and only the NAPI/interrupt plumbing is
++		 * missing; if it does not, the descriptor handshake is wrong. */
++		for (i = 0; i < 100; i++) {
++			int got = gem_rx(&bp->queues[0], &bp->queues[0].napi_rx, 32);
++
++			total += got;
++			if (got)
++				m7642_bb_log("DIAG iter %d: gem_rx got %d (total %d)",
++					     i, got, total);
++			msleep(100);
++		}
++		m7642_bb_log("DIAG poll loop done, frames consumed: %d", total);
++		m7642_diag_log(bp, "after poll loop");
++	}
++}
++
++static void m7642_diag_start(struct net_device *nd)
++{
++	m7642_diag_nd = nd;
++	INIT_WORK(&m7642_diag_work, m7642_diag_work_fn);
++	schedule_work(&m7642_diag_work);
++}
++
++
++static struct timer_list m7642_poll_timer;
++static struct net_device *m7642_poll_nd;
++static bool m7642_poll_logged;
++
++static void m7642_poll_fn(struct timer_list *t)
++{
++	struct net_device *nd = m7642_poll_nd;
++
++	if (!nd)
++		return;
++
++	if (netif_running(nd)) {
++		struct macb *bp = netdev_priv(nd);
++		struct macb_queue *q = &bp->queues[0];
++
++		if (napi_schedule_prep(&q->napi_rx)) {
++			__napi_schedule(&q->napi_rx);
++			if (!m7642_poll_logged) {
++				m7642_poll_logged = true;
++				/* printk, not the black box: this runs in softirq. */
++				pr_info("mstar: RX poll scheduled NAPI (napi_rx)\n");
++			}
++		}
++	}
++	/* Re-arm unconditionally: at link_up time the netdev is not RUNNING yet, and
++	 * a one-shot timer would then never fire again. */
++	mod_timer(t, jiffies + msecs_to_jiffies(10));
++}
++
++static void m7642_poll_start(struct net_device *nd)
++{
++	m7642_poll_nd = nd;
++	timer_setup(&m7642_poll_timer, m7642_poll_fn, 0);
++	mod_timer(&m7642_poll_timer, jiffies + msecs_to_jiffies(10));
++}
++
++static void m7642_poll_stop(void)
++{
++	if (m7642_poll_nd) {
++		timer_delete_sync(&m7642_poll_timer);
++		m7642_poll_nd = NULL;
++	}
++}
++
++static void m7642_rx_ring_clean(struct macb_queue *queue)
++{
++	if (m7642_is_bp)
++		m7642_clean_range(queue->rx_ring,
++				  (size_t)queue->bp->rx_ring_size *
++				  sizeof(struct macb_dma_desc));
++}
++
+ static u32 m7642_wr32_dbg_left = 32;
+ 
+ static u32 m7642_rd32_hi(int off)
+@@ -777,6 +950,18 @@ static void m7642_writel(struct macb *bp, int offset, u32 value)
+ 		writel_relaxed(0, m7642_xiu32 + (offset << 1));
+ 		return;
+ 	}
++	/*
++	 * The interrupt block is 16-bit: a 32-bit store through the XIU32 aperture
++	 * does not clear a W1C bit here, which leaves RCOMP set, and macb_interrupt()
++	 * re-reads ISR at the end of its loop -- an endless loop with bp->lock held
++	 * and interrupts off.  That is the "irq 1: entry, then nothing" trace.
++	 */
++	if (m7642_xiu16 &&
++	    (offset == MACB_ISR || offset == MACB_IER ||
++	     offset == MACB_IDR || offset == MACB_IMR)) {
++		writew((u16)value, m7642_xiu16 + (offset << 1));
++		return;
++	}
+ 	if (offset < 0x100 && m7642_xiu32) {
+ 		/*
+ 		 * No address fix-up here any more: m7642_alloc_linear() and the
+@@ -1145,8 +1330,7 @@ static const struct macb_config m7642_config = {
+ 	.writel		= m7642_writel,
+ 	.clk_init	= m7642_clk_init,
+ 	.init		= m7642_unmask_intc,
+-	.quirks		= MACB_QUIRK_RX_NO_SOF | MACB_QUIRK_TX_SINGLE_FRAME |
+-			  MACB_QUIRK_RX_DELAY,
++	.quirks		= MACB_QUIRK_RX_NO_SOF | MACB_QUIRK_TX_SINGLE_FRAME,
+ };
+ 
+ /* Find the CPU endianness by using the loopback bit of NCR register. When the
+@@ -1934,6 +2118,29 @@ static void macb_mac_link_up(struct phylink_config *config,
+ 			     bp->rx_ring_size, sizeof(struct macb_dma_desc),
+ 			     bp->tx_ring_size, sizeof(struct macb_dma_desc));
+ 	}
++	if (m7642_is_bp) {
++		m7642_poll_start(bp->netdev);
++		m7642_diag_start(bp->netdev);
++	}
++
++	if (m7642_is_bp) {
++		/* DIAG: log the whole MAC register block before RE is touched so it
++		 * can be diffed against the vendor driver's live state. */
++		int off, lo;
++
++		m7642_bb_log("DUMP begin");
++		for (off = 0; off < 0x2c0; off += 0x20) {
++			char line[220] = "";
++			int len = 0;
++
++			for (lo = 0; lo < 0x20; lo += 4)
++				len += scnprintf(line + len, sizeof(line) - len,
++						 "%03x=%08x ", off + lo,
++						 m7642_readl(bp, off + lo));
++			m7642_bb_log("DUMP %s", line);
++		}
++		m7642_bb_log("DUMP end");
++	}
+ 
+ 	if (m7642_is_bp) {
+ 		/*
+@@ -1972,6 +2179,18 @@ static void macb_mac_link_up(struct phylink_config *config,
+ 		m7642_bb_log("link_up: vendor enable tail replayed (CFG/CLRSTAT/IDR/IER/CFG/CFG/RBQP)");
+ 	}
+ 
++	if (m7642_is_bp && m7642_diag_no_irq) {
++		/*
++		 * Mask everything *after* the vendor tail (which re-enables IER), i.e.
++		 * immediately before RE is set: if the machine survives now, the RX
++		 * DMA is fine and the interrupt path is what kills it.
++		 */
++		macb_writel(bp, IDR, 0xffffffff);
++		macb_writel(bp, IMR, 0xffffffff);
++		m7642_bb_log("DIAG: masked just before NCR, IMR=0x%08x",
++			     macb_readl(bp, IMR));
++	}
++
+ 	ctrl |= MACB_BIT(RE) | MACB_BIT(TE);
+ 	if (m7642_no_rx)
+ 		ctrl &= ~MACB_BIT(RE);
+@@ -2667,9 +2886,11 @@ static void discard_partial_frame(struct macb_queue *queue, unsigned int begin,
+ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
+ 		  int budget)
+ {
+-	unsigned int q = queue - queue->bp->queues;
+-	struct macb_context *ctx = queue->bp->ctx;
+-	struct macb_rxq *rxq = macb_rxq(queue);
++	if (m7642_is_bp)
++		m7642_invalidate_range(queue->rx_ring,
++					(size_t)queue->bp->rx_ring_size *
++					sizeof(struct macb_dma_desc));
++
+ 	struct macb *bp = queue->bp;
+ 	struct macb_dma_desc *desc;
+ 	struct sk_buff *skb;
+@@ -2698,6 +2919,13 @@ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
+ 		rxused = (desc->addr & MACB_BIT(RX_USED)) ? true : false;
+ 		addr = macb_get_addr(ctx, desc);
+ 
++		if (m7642_is_bp && !in_interrupt() && m7642_rx_dbg < 8) {
++			m7642_rx_dbg++;
++			m7642_bb_log("rxdbg entry=%u addr=%#x ctrl=%#x used=%d tail=%u",
++				     entry, desc->addr, desc->ctrl, rxused,
++				     queue->rx_tail);
++		}
++
+ 		if (!rxused)
+ 			break;
+ 
+@@ -2764,6 +2992,7 @@ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
+ 
+ 	gem_rx_refill(ctx, q);
+ 
++	m7642_rx_ring_clean(queue);
+ 	return count;
+ }
+ 
+@@ -2873,9 +3102,11 @@ static inline void macb_init_rx_ring(struct macb_context *ctx, unsigned int q)
+ static int macb_rx(struct macb_queue *queue, struct napi_struct *napi,
+ 		   int budget)
+ {
+-	unsigned int q = queue - queue->bp->queues;
+-	struct macb_context *ctx = queue->bp->ctx;
+-	struct macb_rxq *rxq = macb_rxq(queue);
++	if (m7642_is_bp)
++		m7642_invalidate_range(queue->rx_ring,
++					(size_t)queue->bp->rx_ring_size *
++					sizeof(struct macb_dma_desc));
++
+ 	struct macb *bp = queue->bp;
+ 	bool reset_rx_queue = false;
+ 	int first_frag = -1;
+@@ -4731,6 +4962,9 @@ static int macb_open(struct net_device *netdev)
+ 
+ static int macb_close(struct net_device *netdev)
+ {
++	if (m7642_is_bp)
++		m7642_poll_stop();
++
+ 	struct macb *bp = netdev_priv(netdev);
+ 	unsigned long flags;
+ 	unsigned int q;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 00e17df78f98..7acd19f346e3 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -2848,11 +2848,15 @@ mt7663_load_rom_patch(struct mt7615_dev *dev, const char **n9_firmware)
+ 	if (!strcmp(selected_rom, MT7663_OFFLOAD_ROM_PATCH)) {
+ 		*n9_firmware = MT7663_OFFLOAD_FIRMWARE_N9;
+ 		dev->fw_ver = MT7615_FIRMWARE_V3;
+-		/* m7642: the working wifi243 image used the NON-UNI ops (mt7615_mcu_add_dev,
+-		 * cmd 0x2aed) and this 2023-04 firmware answered it; with uni_update_ops it
+-		 * sends 0x20001 and the firmware never replies (20 s timeout, wlan0 stays
+-		 * DOWN).  Keep the firmware pair, switch only the ops, to test exactly that. */
+-		dev->mcu_ops = &sta_update_ops;
++		/*
++		 * m7642: the official V3 pair (mt7663pr2h.bin 7663e2ccn04-2006030247 +
++		 * mt7663_n9_v3.bin v3.1.1) speaks the UNIFIED command dialect, which is
++		 * what upstream uses for V3.  Forcing the non-UNI ops here was done for a
++		 * vendor firmware (7663mp1827, 2023-04-21) that is not in linux-firmware;
++		 * with the official image it fails at the download handshake
++		 * ("Message 00000001 timeout", "Download request failed", wlan0 EIO).
++		 */
++		dev->mcu_ops = &uni_update_ops;
+ 	} else {
+ 		*n9_firmware = MT7663_FIRMWARE_N9;
+ 		dev->fw_ver = MT7615_FIRMWARE_V2;

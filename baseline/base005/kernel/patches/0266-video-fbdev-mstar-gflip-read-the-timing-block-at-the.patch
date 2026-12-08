@@ -1,0 +1,76 @@
+From ff11835a6d1c3db01fa66212571ef360265b7087 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@example.com>
+Date: Sun, 6 Dec 2026 16:56:03 +0800
+Subject: [PATCH 266/307] video: fbdev: mstar-gflip: read the timing block at
+ the right offset; make the flip alternate
+
+Two real bugs found while running the driver for the first time:
+
+1. The scaler read the timing block as g->riu + 0x262010.  The RIU window is
+   mapped from 0x1F200000, so that addresses 0x1F462010 -- outside the
+   resource -- and the bus error hangs the machine before networking comes
+   up.  That is what killed both earlier attempts (and the HS_PIPE one before
+   them).  The offset is 0x62010, i.e. 0x1F262010 - 0x1F200000.
+
+2. The flip tick wrote g->addr ^ 2 every time, i.e. the same value over and
+   over, so no register ever changed and no frame was ever fetched.  Alternate
+   between addr and addr ^ 2 so the value really changes each tick.
+
+With 1. fixed the module loads and configures the whole window; with 2. the
+address register is observed toggling at 60 Hz.  The panel still does not
+update, but that is now a property of the output stage rather than of this
+driver.
+---
+ drivers/video/fbdev/mstar-gflip.c | 18 ++++++++++++++----
+ 1 file changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index 004ca84123af..d1f973c7c685 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -121,6 +121,7 @@ struct mstar_gflip {
+ 	u32		bpp;
+ 	struct hrtimer	flip_timer;
+ 	bool		flipping;
++	bool		flip_alt;	/* alternates so the register really changes */
+ 
+ };
+ 
+@@ -185,7 +186,7 @@ static void mstar_gflip_init(struct mstar_gflip *g)
+  */
+ static void __maybe_unused mstar_gflip_set_pipe_delay(struct mstar_gflip *g)
+ {
+-	u16 hstart = readw(g->riu + 0x262010);
++	u16 hstart = readw(g->riu + 0x062010);	/* see the note in scaler() */
+ 	u16 pipe = hstart + g->mux * G_PIPE_MUX_STEP + G_PIPE_PD;
+ 
+ 	gop_write16(g, g->bank_global, G_HS_PIPE, pipe);
+@@ -264,8 +265,15 @@ static void mstar_gflip_show(struct mstar_gflip *g, u32 addr, u32 width,
+  */
+ static void mstar_gflip_scaler(struct mstar_gflip *g, u32 width, u32 height)
+ {
+-	u16 h0 = readw(g->riu + 0x262010), h1 = readw(g->riu + 0x262014);
+-	u16 v0 = readw(g->riu + 0x262018), v1 = readw(g->riu + 0x26201c);
++	/*
++	 * The timing block sits at 0x1F262010.. but this driver maps the RIU
++	 * window from 0x1F200000, so the offset is 0x62010 -- not 0x262010.
++	 * Using the absolute offset here addresses 0x1F462010, outside the
++	 * mapped resource, and the resulting bus error hangs the machine before
++	 * networking comes up.  That is what killed both earlier attempts.
++	 */
++	u16 h0 = readw(g->riu + 0x062010), h1 = readw(g->riu + 0x062014);
++	u16 v0 = readw(g->riu + 0x062018), v1 = readw(g->riu + 0x06201c);
+ 	u32 panel_w = ((u32)h1 + 1 - h0) & 0xffff;
+ 	u32 panel_h = ((u32)v1 + 1 - v0) & 0xffff;
+ 	u32 hr = panel_w ? DIV_ROUND_UP(width * 4096, panel_w) : 4096;
+@@ -297,7 +305,9 @@ static enum hrtimer_restart mstar_gflip_flip_tick(struct hrtimer *t)
+ {
+ 	struct mstar_gflip *g = container_of(t, struct mstar_gflip, flip_timer);
+ 	unsigned int off = GOP_WINDOW * 0x20;
+-	u32 a = g->addr ^ (g->bpp == 2 ? 2 : 4);
++	u32 a = g->flip_alt ? (g->addr ^ (g->bpp == 2 ? 2 : 4)) : g->addr;
++
++	g->flip_alt = !g->flip_alt;
+ 
+ 	gop_write16(g, g->bank_window, W_RBLK_L + off, a & 0xffff);
+ 	gop_write16(g, g->bank_window, W_RBLK_H + off, a >> 16);

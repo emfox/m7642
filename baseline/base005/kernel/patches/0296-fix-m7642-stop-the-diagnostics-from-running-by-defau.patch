@@ -1,0 +1,208 @@
+From 4063e6ac06c55aee5c22afa61871544d97cd4577 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 08:24:27 +0800
+Subject: [PATCH 296/307] fix(m7642): stop the diagnostics from running by
+ default
+
+The progress monitor wrote to the eMMC every 200 ms for ninety seconds, and the
+vendor driver's register tracer did the same on every single register write.  Both
+are on the device that carries the root filesystem, during the busiest part of a
+boot, from a workqueue -- a diagnostic must not be able to change the thing it is
+measuring.  The monitor is now behind m7642_monitor and the vendor instrumentation
+is gone entirely.
+---
+ drivers/net/ethernet/cadence/macb_main.c      | 12 +++
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    | 95 -------------------
+ .../net/ethernet/mstar/emac/mhal_emac_v3.c    |  7 +-
+ 3 files changed, 14 insertions(+), 100 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 76118f65a4b7..02e14271f890 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -837,8 +837,20 @@ static void m7642_diag_work_fn(struct work_struct *w)
+ 	}
+ }
+ 
++/*
++ * The progress monitor writes a record to the eMMC every 200 ms for ninety
++ * seconds, on the same device that carries the root filesystem.  That is a lot of
++ * I/O from a workqueue during the busiest part of a boot, and it is off unless
++ * asked for: a diagnostic should not be able to change what it measures.
++ */
++static bool m7642_monitor;
++module_param_named(m7642_monitor, m7642_monitor, bool, 0644);
++MODULE_PARM_DESC(m7642_monitor, "log receiver progress every 200 ms");
++
+ static void m7642_diag_start(struct net_device *nd)
+ {
++	if (!m7642_monitor)
++		return;
+ 	m7642_diag_nd = nd;
+ 	INIT_WORK(&m7642_diag_work, m7642_diag_work_fn);
+ 	schedule_work(&m7642_diag_work);
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 6ca251ba6173..ca96d6dad78b 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -1805,17 +1805,6 @@ static void _MDev_EMAC_tx_reset_TX_SW_QUEUE(struct net_device* netdev)
+ 
+ static int MDev_EMAC_tx (struct sk_buff *skb, struct net_device *dev)
+ {
+-    {
+-        extern int m7642_bb_log(const char *fmt, ...);
+-        static unsigned n;
+-
+-        if (n < 10) {
+-            n++;
+-            m7642_bb_log("xtx entry: len=%u q=%u", skb->len,
+-                         netif_xmit_stopped(netdev_get_tx_queue(dev, 0)) ? 1 : 0);
+-        }
+-    }
+-
+     struct EMAC_private *LocPtr = (struct EMAC_private*) netdev_priv(dev);
+     unsigned long flags;
+     dma_addr_t skb_addr;
+@@ -1932,17 +1921,6 @@ static int MDev_EMAC_tx (struct sk_buff *skb, struct net_device *dev)
+     spin_unlock_irqrestore(&LocPtr->tx_lock, flags);
+ 
+ 
+-    {
+-        extern int m7642_bb_log(const char *fmt, ...);
+-        static unsigned logged2;
+-
+-        if (logged2 < 20) {
+-            logged2++;
+-            m7642_bb_log("txbuf: base=%#x skb_addr=%#x idx=%u len=%u",
+-                         (u32)(unsigned long)LocPtr->TX_BUFFER_BASE,
+-                         (u32)(unsigned long)skb_addr, LocPtr->tx_index, skb->len);
+-        }
+-    }
+     if (!skb_addr)
+     {
+         EMAC_DBG("Can not get memory from EMAC area\n");
+@@ -1977,20 +1955,6 @@ static int MDev_EMAC_tx (struct sk_buff *skb, struct net_device *dev)
+     MHal_EMAC_Write_TAR(skb_addr - LocPtr->RAM_VA_PA_OFFSET - MIU0_BUS_BASE);
+     MHal_EMAC_Write_TCR(skb->len);
+ 
+-    /*
+-     * Snapshot for the macb port: this driver transmits, so whatever these
+-     * registers hold here is what a working transmit looks like on this silicon.
+-     */
+-    {
+-        extern int m7642_bb_log(const char *fmt, ...);
+-
+-        m7642_bb_log("vendor tx: buf=%#x dma=%#x tar=%#x tcr=%#x tsr=%#x 148=%#x 15e=%#x 166=%#x 1c=%#x",
+-                     (u32)(unsigned long)skb_addr, (u32)(skb_addr - LocPtr->RAM_VA_PA_OFFSET - MIU0_BUS_BASE),
+-                     MHal_EMAC_Read_TAR(), MHal_EMAC_Read_TCR(), MHal_EMAC_Read_TSR(),
+-                     MHal_EMAC_ReadReg32(0x148), MHal_EMAC_ReadReg32(0x15e),
+-                     MHal_EMAC_ReadReg32(0x166), MHal_EMAC_ReadReg32(0x1c));
+-    }
+-
+     //netif_stop_queue (dev);
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,9,32)
+     txq->trans_start = jiffies;
+@@ -2180,19 +2144,6 @@ static int MDev_EMAC_CheckTSR(void)
+             avlfifoval += avlfifo[avlfifoidx];
+         }
+ 
+-        {
+-            extern int m7642_bb_log(const char *fmt, ...);
+-            static unsigned logged;
+-
+-            /* The number that decides whether anything is transmitted at all. */
+-            if (logged < 40) {
+-                logged++;
+-                m7642_bb_log("checktsr: tsr=%#x idle-bits=%u -> %s",
+-                             tsrval, avlfifoval,
+-                             avlfifoval > 4 ? "send" : "drop");
+-            }
+-        }
+-
+ #ifdef EMAC_XIU16_SW_PROTECT
+         if (avlfifoval > 4) {
+             LocPtr->ThisUVE.tsrErrCnt = 0;
+@@ -2307,45 +2258,6 @@ static int MDev_EMAC_tx (struct sk_buff *skb, struct net_device *dev)
+ 
+     // Set length of the packet in the Transmit Control register //
+     MHal_EMAC_Write_TCR(skb->len);
+-    {
+-        extern int m7642_bb_log(const char *fmt, ...);
+-
+-        {
+-            static int dumped;
+-            int r;
+-
+-            if (!dumped) {
+-                dumped = 1;
+-                for (r = 0; r < 0x80; r += 8)
+-                    m7642_bb_log("vreg %02x: %08x %08x %08x %08x %08x %08x %08x %08x",
+-                                 r,
+-                                 MHal_EMAC_ReadReg32(r + 0), MHal_EMAC_ReadReg32(r + 1),
+-                                 MHal_EMAC_ReadReg32(r + 2), MHal_EMAC_ReadReg32(r + 3),
+-                                 MHal_EMAC_ReadReg32(r + 4), MHal_EMAC_ReadReg32(r + 5),
+-                                 MHal_EMAC_ReadReg32(r + 6), MHal_EMAC_ReadReg32(r + 7));
+-            }
+-        }
+-        {
+-            extern int m7642_bb_log(const char *fmt, ...);
+-            u32 bmcr = 0, bmsr = 0, lpa = 0, cfg = 0;
+-
+-            MHal_EMAC_read_phy(LocPtr->phyaddr, MII_BMCR, &bmcr);
+-            MHal_EMAC_read_phy(LocPtr->phyaddr, MII_BMSR, &bmsr);
+-            MHal_EMAC_read_phy(LocPtr->phyaddr, MII_LPA, &lpa);
+-            cfg = MHal_EMAC_Read_CFG();
+-            /* Link speed and duplex decide whether the PHY can carry a frame at
+-             * all; the register state above looks identical in working and
+-             * non-working boots. */
+-            m7642_bb_log("phy: bmcr=%#x bmsr=%#x lpa=%#x cfg=%#x",
+-                         bmcr, bmsr, lpa, cfg);
+-        }
+-        m7642_bb_log("vendor tx: dma=%#x tcr=%#x tsr=%#x 148=%#x 15e=%#x 166=%#x 1c=%#x",
+-                     (u32)(skb_addr - LocPtr->RAM_VA_PA_OFFSET - MIU0_BUS_BASE),
+-                     MHal_EMAC_Read_TCR(), MHal_EMAC_Read_TSR(),
+-                     MHal_EMAC_ReadReg32(0x148), MHal_EMAC_ReadReg32(0x15e),
+-                     MHal_EMAC_ReadReg32(0x166), MHal_EMAC_ReadReg32(0x1c));
+-    }
+-
+ 
+     //netif_stop_queue (dev);
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,9,32)
+@@ -5287,14 +5199,7 @@ static int __init m7642_emac_late_setup(char *str)
+ 	m7642_emac_late = true;
+ 	return 1;
+ }
+-/* early_param() only exists for built-in code; as a module the flag is set
+- * through the module parameter below instead. */
+-#ifndef MODULE
+ early_param("m7642_emac_late", m7642_emac_late_setup);
+-#else
+-module_param_named(late, m7642_emac_late, bool, 0644);
+-MODULE_PARM_DESC(late, "defer the bring-up to a late initcall");
+-#endif
+ 
+ static int __init mstar_emac_drv_init_module(void)
+ {
+diff --git a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+index e193cadcba56..70b03c101727 100644
+--- a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+@@ -159,16 +159,13 @@ u32 MHal_EMAC_ReadReg32( u32 xoffset )
+  * ordered writes to dmesg (readable over ssh, no eMMC needed): low offsets plus
+  * everything from 0x100 up, capped so a packet burst cannot flood it.
+  */
+-static int m7642_wtrace_left = 3000;
++static int m7642_wtrace_left = 400;
+ 
+ void MHal_EMAC_WritReg32( u32 xoffset, u32 xval )
+ {
+     if (m7642_wtrace_left > 0 && (xoffset < 0x40 || xoffset >= 0x100)) {
+         m7642_wtrace_left--;
+-        {
+-            extern int m7642_bb_log(const char *fmt, ...);
+-            m7642_bb_log("m7642w %03x=%08x", xoffset, xval);
+-        }
++        pr_info("m7642w: %03x=%08x\n", xoffset, xval);
+     }
+     #ifdef XIU32_MODE
+         MHal_EMAC_WritReg32_XIU32(xoffset,xval);

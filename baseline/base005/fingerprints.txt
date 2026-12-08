@@ -1,9 +1,9 @@
-c0533a79f7e7b13e7b40f0e6ea2de764  /home/emfox/coding/m7642-build/out/m7642-t74.img
+4c52a1421a56feb880beeaafb6d459fc
 image: m7642-t74.img
-kernel: 7.4.0-rc6+ (6a6adb503)
+kernel: 7.4.0-rc6+ (103772d10efe, 307 patches from 36727e33d)
 debian: 13.8
 eth0: 2c:e0:32:54:eb:a8 LOWER_UP 192.168.10.61/24
-usb: usb1 1d6b:0002 EHCI Host Controller
-wifi: 1-1 0e8d:7663 Wireless_Device (wlan0 present, unconfigured)
+wifi: wlan0 00:0c:43:26:60:00 present
 cpus: 4, psci arm,psci-0.2, GICC 0x2000
 verified: 2026-12-08 ws.sh verify t74 -> wait-boot: debian 192.168.10.61
+series: 307 real commits (rebased 305 from base004 + 2 adaptation commits), not a squash

@@ -1,0 +1,83 @@
+From ee1f1620525d019731dce476c2504ebd141696d4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 02:28:38 +0800
+Subject: [PATCH 275/307] video: mstar-gflip: 32 bpp ARGB, RMW fire, vendor
+ flip order
+
+Three changes kept from the 2026-12-07 display session, none of which made the
+panel show our data but all of which are correct on their own evidence:
+
+- DT framebuffer back to 32 bpp a8r8g8b8 / stride 7680.  The driver picks fmt 9
+  (YUV422) for 16 bpp and fmt 5 (ARGB8888) for 32 bpp, and its own header says 9
+  is YUV422, so the 16 bpp path was feeding RGB565 into a YUV window -- that is
+  where the pink and green came from.
+- mstar_gflip_fire() now does a read-modify-write; the old blind write of
+  BIT(commit_bit) clobbered the other instances' ack bits and the FWR state.
+- The per-frame path follows the vendor's decoded order: FWR pulse, then the
+  address words, then the ack bit (from MHal_GFLIP_SetFlipToGop).
+
+Context and the full negative results are in
+Documentation/mstar/m7642/notes/DISPLAY-CONCLUSION-2026-12-07.md.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      |  4 ++--
+ drivers/video/fbdev/mstar-gflip.c             | 23 +++++++++++++++----
+ 2 files changed, 20 insertions(+), 7 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 99a88c7f8b9a..f8b5b0adab72 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -114,8 +114,8 @@ framebuffer@24e00000 {
+ 			 * "32 bpp gives bands" observation predates the mux trigger,
+ 			 * the 1 ms settle and the OSD-mux bit.
+ 			 */
+-			stride = <3840>;
+-			format = "r5g6b5";
++			stride = <7680>;
++			format = "a8r8g8b8";
+ 		};
+ 
+ 
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index df8648e1723e..9620c99f645c 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -172,10 +172,20 @@ static inline void gop_set16(struct mstar_gflip *g, unsigned int bank,
+ /* MHal_GFLIP_Fire(): raise this instance's bit in the bank select register. */
+ static void mstar_gflip_fire(struct mstar_gflip *g)
+ {
+-	if (g->instance < 4)
+-		gop_write16(g, g->bank_global, G_BANK_SEL, BIT(g->commit_bit));
+-	else
+-		gop_write16(g, g->bank_global, G_BANK_SEL_EX, BIT(g->commit_bit));
++	/*
++	 * Read-modify-write: a blind write of BIT(commit_bit) clobbers the other
++	 * instances' ack bits and the FWR state, which the engine needs.  The
++	 * vendor's MHal_GFLIP_Fire does the same OR-in.
++	 */
++	if (g->instance < 4) {
++		u16 sel = gop_read16(g, g->bank_global, G_BANK_SEL);
++
++		gop_write16(g, g->bank_global, G_BANK_SEL, sel | BIT(g->commit_bit));
++	} else {
++		u16 sel = gop_read16(g, g->bank_global, G_BANK_SEL_EX);
++
++		gop_write16(g, g->bank_global, G_BANK_SEL_EX, sel | BIT(g->commit_bit));
++	}
+ }
+ 
+ /*
+@@ -405,9 +415,12 @@ static enum hrtimer_restart mstar_gflip_flip_tick(struct hrtimer *t)
+ 
+ 	g->flip_alt = !g->flip_alt;
+ 
++	/* vendor order, decoded from MHal_GFLIP_SetFlipToGop: FWR pulse first,
++	 * then the address words, then this instance's ack bit. */
++	mstar_gflip_commit(g);
+ 	gop_write16(g, g->bank_window, W_RBLK_L + off, a & 0xffff);
+ 	gop_write16(g, g->bank_window, W_RBLK_H + off, a >> 16);
+-	mstar_gflip_commit(g);
++	mstar_gflip_fire(g);
+ 
+ 	hrtimer_forward_now(t, ms_to_ktime(1000 / flips_per_sec));
+ 	return HRTIMER_RESTART;

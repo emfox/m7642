@@ -1,0 +1,35 @@
+From f363288e72877cfcceede0533184201b4815ab00 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 06:38:19 +0800
+Subject: [PATCH 279/307] dt-bindings: net: cdns,macb: document
+ mstar,m7642-emac
+
+The MStar/MediaTek M7642 (MT9652) TV SoC contains a Cadence MACB-compatible
+Ethernet controller.  It needs its own compatible because the register layout
+differs from the generic parts: the controller is reached through the SoC's RIU
+aperture, registers sit two bytes apart in 32-bit slots, and several vendor
+registers replace the Cadence ones (TAR at 0x18 and TCR at 0x20 rather than
+0x0c/0x10, REG_ETH_BUFF at 0x38 where GEM has TBQP, and an RX descriptor-format
+selector at 0x208).
+
+Document the compatible with a fallback to cdns,emac so that a bootloader which
+programs the controller can still be described.
+---
+ Documentation/devicetree/bindings/net/cdns,macb.yaml | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/net/cdns,macb.yaml b/Documentation/devicetree/bindings/net/cdns,macb.yaml
+index 2c8c080a3d88..4102dd6142ef 100644
+--- a/Documentation/devicetree/bindings/net/cdns,macb.yaml
++++ b/Documentation/devicetree/bindings/net/cdns,macb.yaml
+@@ -18,6 +18,10 @@ properties:
+               - cdns,at91rm9200-emac  # Atmel at91rm9200 SoC
+           - const: cdns,emac          # Generic
+ 
++      - items:
++          - const: mstar,m7642-emac   # MStar/MediaTek M7642 (MT9652) TV SoC
++          - const: cdns,emac
++
+       - items:
+           - enum:
+               - cdns,zynq-gem         # Xilinx Zynq-7xxx SoC

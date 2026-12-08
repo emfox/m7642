@@ -1,0 +1,92 @@
+From 073953fafc8337b193969eda14ccb769739c160a Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sun, 6 Dec 2026 22:50:55 +0800
+Subject: [PATCH 269/307] video: mstar-gflip: clear the transparent-colour bit
+ like the vendor does
+
+_HAL_GOP_GWIN_Enable clears CTRL0 bit11 before enabling the window; this driver
+set it on enable, i.e. the opposite.  Measured on hardware 2026-12-06 23:2x:
+clearing it changed nothing on screen, so it was not the blocker -- but it is
+still the wrong way round, and the comment says so.
+---
+ drivers/video/fbdev/mstar-gflip.c | 46 ++++++++++++++++++++++++++++---
+ 1 file changed, 42 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index 325e34a12f4a..66d6901b1cf6 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -74,6 +74,7 @@
+  * trigger that the vendor insists must be raised together with the window
+  * enable.  Source: reference/m7642-hal/mhal_gflip_reg.h (m7642 GPL drop).
+  */
++#define G_GOP_MUX	0x7e	/* global, 3 x 3-bit fields: which gop serves mux i */
+ #define G_BANK_SEL_EX	0x7c
+ #define G_MUX_TRIGGER	BIT(14)
+ 
+@@ -170,8 +171,38 @@ static void mstar_gflip_fire(struct mstar_gflip *g)
+  */
+ static void mstar_gflip_mux_trigger(struct mstar_gflip *g)
+ {
+-	gop_set16(g, g->bank_global, G_BANK_SEL_EX, G_MUX_TRIGGER,
+-		  G_MUX_TRIGGER);
++	/*
++	 * Bank 0 on purpose: the vendor writes this one as
++	 * WriteGopReg(0x0, 0x0, REG_GOP_MUX_TRIGGER, BIT(14), BIT(14)), i.e.
++	 * through gop0's global bank, not through the instance we are driving.
++	 * Whether the global bank is aliased across instances is unverified, so
++	 * use the address the vendor actually uses (0x1F2405F0).
++	 */
++	gop_set16(g, 0, G_BANK_SEL_EX, G_MUX_TRIGGER, G_MUX_TRIGGER);
++}
++
++/*
++ * MHal_GRAPHIC_InitGopPart(): enable the OSD mux that this instance serves.
++ * OSD enable bit is (15 - opMux); the gop->mux mapping lives in GOP_MUX.
++ * Without this, a window can be perfectly programmed and still never reach
++ * the panel -- which is exactly what this board has been doing.
++ */
++static void mstar_gflip_osd_mux_enable(struct mstar_gflip *g)
++{
++	unsigned int bit, mux;
++	u16 map = gop_read16(g, 0, G_GOP_MUX);
++
++	for (mux = 0; mux < 3; mux++) {
++		if (((map >> (3 * mux)) & 7) != g->instance)
++			continue;
++		bit = BIT(15 - mux);
++		{
++			u16 v = readw(g->riu + 0x60018);
++			writew(v | bit, g->riu + 0x60018);
++		}
++		dev_info(g->dev, "osd: gop%u serves mux%u, raised bit%u (0x1f260018 |= 0x%x)\n",
++			 g->instance, mux, 15 - mux, bit);
++	}
+ }
+ 
+ /* MHal_GFLIP_SetFlipToGop() with the force-write variant. */
+@@ -251,8 +282,14 @@ static void mstar_gflip_enable(struct mstar_gflip *g, bool on)
+ 
+ 	gop_set16(g, g->bank_window, W_CTRL0 + off, on ? W_CTRL0_EN : 0,
+ 		  W_CTRL0_EN);
+-	gop_set16(g, g->bank_global, G_CTRL0, on ? G_CTRL0_TRANSPARENT : 0,
+-		  G_CTRL0_TRANSPARENT);
++	/*
++	 * _HAL_GOP_GWIN_Enable clears CTRL0 bit11 (transparent colour) before it
++	 * enables the window -- it never sets it.  This driver used to set it on
++	 * enable, i.e. the exact opposite; measured 2026-12-06 23:2x: clearing it
++	 * changed nothing on screen, so it was not the blocker, but it still
++	 * should follow the vendor.
++	 */
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_TRANSPARENT);
+ }
+ 
+ /*
+@@ -420,6 +457,7 @@ static int mstar_gflip_attach_fb(struct mstar_gflip *g)
+ 	{
+ 		u32 bpp = width ? stride / width : 4;
+ 
++		mstar_gflip_osd_mux_enable(g);
+ 		mstar_gflip_show(g, (u32)rmem->base, width, height, width, bpp);
+ 		mstar_gflip_scaler(g, width, height);
+ 	}
