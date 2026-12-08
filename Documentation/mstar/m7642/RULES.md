@@ -245,7 +245,7 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 ## 10 WiFi（MT7663 USB）专项 —— 2026-12-01 一天换来的规矩
 
 > 这一段是当天 WiFi 工作的沉淀。**结论性事实**在 [confirmed-facts.md](confirmed-facts.md)，
-> 现状与下一步在 [HANDOVER.md](HANDOVER.md) §10。
+> 现状与下一步在 [CURRENT.md](CURRENT.md) §10。
 
 ### 10.1 判据（先看这里，别再用间接指标）
 
@@ -289,7 +289,7 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 
 里程碑 1–3 全达成（`wlan0 up` / 扫描 / 关联+4 次握手）；
 **第 4 步：固件把数据帧交给 MAC 后，空口上没有出现可接收的帧**（管理帧正常）。
-驱动↔固件交接面已逐项核对且与上游 v6.12 / 厂方一致；下一步见 [HANDOVER.md](HANDOVER.md) §10。
+驱动↔固件交接面已逐项核对且与上游 v6.12 / 厂方一致；下一步见 [CURRENT.md](CURRENT.md) §10。
 
 ---
 
@@ -360,8 +360,8 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 | [`WORKFLOW.md`](WORKFLOW.md) | **工作区与工作流规范**：四个区域、`ws.sh` 命令、硬约束 |
 | [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方构成、G0–G6 闸门、16 条禁止事项 |
 | [`baseline.md`](baseline.md) | 当前唯一基线 `base003` 的登记（**`CONFIG_MODULES` 关着**，display 实验不能用它直接派生）|
-| [`HANDOVER.md`](HANDOVER.md) | **唯一交接入口**：状态 / 下一步 / 待办的雷 / 归档索引 |
-| [`HANDOVER.md`](HANDOVER.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
+| [`CURRENT.md`](CURRENT.md) | **唯一交接入口**：状态 / 下一步 / 待办的雷 / 归档索引 |
+| [`CURRENT.md`](CURRENT.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
 | [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) | **显示线归档后还剩什么可能**：硬矛盾清单 + 未试项 + 最小实验序 |
 | `TODO-history.md` / `baseline-history.md` | 已被取代的历史记录，仅作考古 |
 

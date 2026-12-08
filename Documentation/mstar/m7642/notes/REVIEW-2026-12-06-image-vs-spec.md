@@ -2,7 +2,7 @@
 
 > 时间：2026-12-06 23:1x。触发原因：用户要求"静态回顾一下，现在的镜像版本是否严格按规范和文档实现，有没有写错的或飘移"。
 > 方法：读全 `mstar-gflip.c` / `mstar-pnl.c`，对照 `reference/m7642-hal/`（m7642 GPL）、
-> `display-vendor-seq.md` §4/§5、`HANDOVER.md` §六、`RULES.md`、`WORKFLOW.md`；
+> `display-vendor-seq.md` §4/§5、`CURRENT.md` §六、`RULES.md`、`WORKFLOW.md`；
 > 用 `ws.sh status` 与 git 历史核对"镜像里到底是什么"。
 
 ## 0. 一句话
@@ -78,7 +78,7 @@
 | `BASELINE-STANDARD` | 基线存档只读 | ✓ `baseline/base003` 未被改动 |
 | `RULES.md` §11 | 改完先编译干净（0 error/warning）| ✓ 三次构建均 0 warning 0 error |
 | 仪器回归 | `/init` 不许随意改 | ✓ 与基线 `init.c` 仅差 **3 个空行**；`init` 二进制指纹 `4140642593ed` 与 `base003/fingerprints.txt` 记录一致 |
-| `HANDOVER.md` §10.1 | 模块 scp 到 `/root` 再 `insmod` | ✓ 与本次做法一致（未用 `push-kmods.sh`，属可选路径）|
+| `CURRENT.md` §10.1 | 模块 scp 到 `/root` 再 `insmod` | ✓ 与本次做法一致（未用 `push-kmods.sh`，属可选路径）|
 | **`RULES.md` §4 硬约束** | `CONFIG_INITRAMFS_SOURCE` 只能指向工作区 | ⚠ **基线归档本身不符**：`baseline/base003/kernel/config.used` 里是 `"/home/emfox/coding/w250-initramfs"`。工作区里被 `ws.sh` 改对了，但任何人从归档直接复现都会踩坑 → 建议 `base004` 里修掉并写进 `META` |
 
 ## 4. 我这两小时里说错的三处（自纠，都影响结论）

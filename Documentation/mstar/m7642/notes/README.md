@@ -7,7 +7,7 @@
 | 文件 | 作用 |
 |---|---|
 | [`../RULES.md`](../RULES.md) | 动手前必读（唯一规则文件） |
-| [`../HANDOVER.md`](../HANDOVER.md) | **唯一交接入口**：状态、下一步 / TODO、待办的雷、归档索引（原 `TODO.md` 与两份显示交接已并入 §10）|
+| [`../CURRENT.md`](../CURRENT.md) | **唯一交接入口**：状态、下一步 / TODO、待办的雷、归档索引（原 `TODO.md` 与两份显示交接已并入 §10）|
 | [`DISPLAY-OPTIONS.md`](DISPLAY-OPTIONS.md) | **显示线归档之后的"还剩什么可能"**：矛盾清单 + 未试项 + 最小实验序 |
 | [`DISPLAY-CONCLUSION-2026-12-07.md`](DISPLAY-CONCLUSION-2026-12-07.md) | 通宵 38 轮的完整收敛结论（含 FWR/帧标志/洋红=无效信号等）|
 | [`gop-enable-protocol.md`](gop-enable-protocol.md) | **厂方 m7642 GPL 源码里的使能/提交协议**：`MUX_TRIGGER` 地址、提交位映射、使能前 1 ms |

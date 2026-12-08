@@ -7,15 +7,15 @@
 
 | 顺序 | 文件 | 为什么必读 |
 |---|---|---|
-| 0 | **[HANDOVER.md](HANDOVER.md)** | **交接总纲**（2026-12-06）：板子访问、两条启动路、U 盘救援、显示已确认/已排除、资产路径、下一步。换对话先读这篇。 |
-| 0.5 | [HANDOVER.md](HANDOVER.md) | **唯一交接入口**：当前状态、下一步的第一条命令、可能卡住的雷、归档索引。换对话/换人从这里开始。 |
+| 0 | **[CURRENT.md](CURRENT.md)** | **交接总纲**（2026-12-06）：板子访问、两条启动路、U 盘救援、显示已确认/已排除、资产路径、下一步。换对话先读这篇。 |
+| 0.5 | [CURRENT.md](CURRENT.md) | **唯一交接入口**：当前状态、下一步的第一条命令、可能卡住的雷、归档索引。换对话/换人从这里开始。 |
 | 1 | [RULES.md](RULES.md) | **纪律 + 规则**（`discipline.md` 已并入）。每条都是付过代价换来的：判读 / 赌注 / 观测 / 构建 / 本机环境。 |
 | 2 | [confirmed-facts.md](confirmed-facts.md) | **确证事实**（分 实测 / 对照 / 推测）+ **§H 已否定的假设**。不读会重走死路。 |
 | 3 | [paths.md](paths.md) | **路径清单**。代码树、产物、脚本、备份、设备地址各在哪。 |
 
 **当前主线**：Debian arm64 用户空间已在板上跑（`/data/local/root`），
 内核**从 userdata 的文件启动**（`tools/host/boot-file.sh <tag>`，recovery 槽保持原厂；见 [RULES.md](RULES.md) §1）。
-WiFi 里程碑 1–3 已达成（`wlan0` up / 扫描 / 关联+4 次握手），**第 4 步（数据帧上不了空口）未通**，见 [HANDOVER.md](HANDOVER.md) §10。
+WiFi 里程碑 1–3 已达成（`wlan0` up / 扫描 / 关联+4 次握手），**第 4 步（数据帧上不了空口）未通**，见 [CURRENT.md](CURRENT.md) §10。
 有线网（RJ45）已通，基线 `net75`；eMMC + ext4 + 4 核已并入 `base5`。
 
 > 旧的"刷 recovery 槽 + BCB"跑镜像流程**已存档**：[static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
@@ -28,7 +28,7 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 ⟹ 上手前读 [wdt-beacon.md](wdt-beacon.md) **§十三～§十五**：**pstore/pmsg 通道已端到端打通**
 （往 `0x419c0000` 写 `sig/start/size + data` 记录头，同一次启动内就被导出成
 `/sys/fs/pstore/pmsg-ramoops-0`，`od` 一个文件即可读），它已经取代早先「DDR 标记
-`0x43300000` + probeRW」那一套。设备的当前实际状态与下一步第一动作看 [HANDOVER.md](HANDOVER.md)。
+`0x43300000` + probeRW」那一套。设备的当前实际状态与下一步第一动作看 [CURRENT.md](CURRENT.md)。
 刷入 / 回滚 / 救砖仍看 [rung419-runbook.md](rung419-runbook.md)（但其中的颜色判读表已过时）。
 
 **做完任何一次实验都要更新**：`confirmed-facts.md`（新事实）、本文件（新文档）、
@@ -127,7 +127,7 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 * [refs/vendor-wtbl-2g.txt](refs/vendor-wtbl-2g.txt) — **厂方驱动在 2.4 GHz 工作状态下的 WTBL 参考值**
   （用 `iwpriv wlan0 driver "get_wtbl N"` 采自 Android；对照我们自己的表项用）
 * [RULES.md](RULES.md) **§10** — WiFi（MT7663）专项：判据、迭代手法、已排雷、当前卡点
-* [HANDOVER.md](HANDOVER.md) §10 — 现状、下一步与待办的雷
+* [CURRENT.md](CURRENT.md) §10 — 现状、下一步与待办的雷
 
 ## 2026-12-04 起的文档结构
 

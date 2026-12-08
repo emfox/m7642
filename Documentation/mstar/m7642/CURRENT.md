@@ -1,10 +1,10 @@
-# M7642（TCL 65S535D Pro）Linux 移植 —— 交接文档
+# M7642（TCL 65S535D Pro）Linux 移植 —— 当前状态（CURRENT）
 
 ## 〇、文档索引（2026-12-08 整理 —— 先看这张表）
 
 | 文件 | 状态 | 内容 |
 |---|---|---|
-| **`HANDOVER.md`**（本文）| ✅ **当前唯一入口** | 现状、TODO（§十）、实机状态（§十二）|
+| **`CURRENT.md`**（本文，原 `HANDOVER.md`）| ✅ **当前唯一入口** | 现状、TODO（§十）、实机状态（§十二）|
 | `BASELINE-STANDARD.md` | ✅ 规范 | 一份基线由什么构成、怎么复现、验收闸门 G0–G6 |
 | `WORKFLOW.md` | ✅ 规范 | `ws.sh` 的用法与纪律（工作区可复用、增量编译）|
 | `RULES.md` | ✅ 必读 | 踩过的雷（含 m7322/t22 厂方代码不能直接套用 m7642 的反例）|
@@ -229,7 +229,7 @@ tools/host/powercycle
 
 ## 十、下一步 / TODO（**唯一入口**，2026-12-07 整理）
 
-> 原 `TODO.md`、`notes/SESSION-HANDOVER.md`、`notes/PAUSE-2026-12-07-display.md` 已并入本节后删除；
+> 原 `TODO.md`、`notes/SESSION-CURRENT.md`、`notes/PAUSE-2026-12-07-display.md` 已并入本节后删除；
 > 已完成/过期条目见 [`notes/TODO-history.md`](notes/TODO-history.md)。
 
 ### 10.1 显示线：⛔ 已暂停（blocked，2026-12-07）

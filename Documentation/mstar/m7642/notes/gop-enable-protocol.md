@@ -128,7 +128,7 @@ MHal_GFLIP_WriteGopReg(i, GFLIP_GOP_BANK_IDX_1, REG_GOP4G_GWIN_CTRL0(0),
 |---|---|---|
 | `REG_CHIP_BASE` | `mstar_pm_base + 0x203C00` ⟹ **`0x1F203C00`**（chip-top / PADMUX，字访问 `addr<<2`）| 我们从未碰过这块 |
 | `PADMUX_REG_BASE` | `0x151E00`，每 pad 2 字节 | 与 chip-top 结合才能定位 pad 复用 |
-| GPIO 索引 | ≈ `pad + 0x2ADA`（m7322 上 4 例验证：95→0x2B39、172→0x2B86、173→0x2B87、181→0x2B8F）| ⚠ **与 `HANDOVER.md` §四.5 的 GPIO 表冲突**（那里 pad 143 → `0x2B86`，而按此式 `0x2B86` 是 pad 172）⟹ TCON I2C 那条"排除"要复核 |
+| GPIO 索引 | ≈ `pad + 0x2ADA`（m7322 上 4 例验证：95→0x2B39、172→0x2B86、173→0x2B87、181→0x2B8F）| ⚠ **与 `CURRENT.md` §四.5 的 GPIO 表冲突**（那里 pad 143 → `0x2B86`，而按此式 `0x2B86` 是 pad 172）⟹ TCON I2C 那条"排除"要复核 |
 
 ---
 
@@ -156,7 +156,7 @@ MHal_GFLIP_WriteGopReg(i, GFLIP_GOP_BANK_IDX_1, REG_GOP4G_GWIN_CTRL0(0),
    ```
    ⟹ 这一类下标的地址 = `RIU + 2*idx`：
    `0xB80 → 0x1F201700`、`0xB82 → 0x1F201704`、`0xB86 → 0x1F20170C`
-   —— 正好是 `HANDOVER.md` §六 早就记下的 **GOP 时钟寄存器**（`0x1F201700` gop0 / `0x1F201704` gop2）。
+   —— 正好是 `CURRENT.md` §六 早就记下的 **GOP 时钟寄存器**（`0x1F201700` gop0 / `0x1F201704` gop2）。
 
 ⟹ 结论：**没有第二级"混合器"路由**。源选择仍然只有 §8.3 的 `ipmux`
 （`0x1F205C04[7:4]` + `0x1F201754[5:2]`）。这一条撤回，免得下次有人真去 dump `0x1F219000` 白烧一发。

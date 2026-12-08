@@ -506,7 +506,7 @@ after  power on  : 73f36f56de6ee328d7ab567dd4ac4eee   ✓ 完全一致
 ## 31. 02:1x —— 两个观察手段的教训 + 定稿数字
 
 **① `CONFIG_LOG_BUF_SHIFT=19`（+512 KB 静态缓冲）会让镜像起不来** —— 连续三次"上电后无网络"，
-回退到 17 立刻恢复 ⟹ 撞上了 `HANDOVER.md` L4 记过的**尺寸悬崖**。
+回退到 17 立刻恢复 ⟹ 撞上了 `CURRENT.md` L4 记过的**尺寸悬崖**。
 ⟹ 想保留早期日志请用**别的介质**（黑匣子/保留页），不要把 log ring 调大。
 
 **② 这个内核没有 `ext_csd` sysfs 属性**（7.3 的 `drivers/mmc/core/mmc.c` 里没有），
