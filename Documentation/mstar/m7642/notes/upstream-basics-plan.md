@@ -111,3 +111,28 @@ the m7642, marketed as the MT9652." ✓
 | binding | `Documentation/devicetree/bindings/{arm,clk,usb,...}/mstar*` | ✅ 能（同一批文件）|
 
 **所以"不能复用"只针对 DTS 和 Kconfig** ✓；**驱动/binding 都在共用目录，同族的实现可直接参考甚至共用** ✓。
+
+---
+
+## 九、干净 DTB 的上机验证（2026-12-08，已通过）
+
+**做法**：在开发树上临时用干净 dtsi/板级 dts（+ 一行 `bootargs = "m7642_bblog=5000 panic=10"`）
+编一份镜像（内核走 `.incbin` 内置 DTB），上电后读 eMMC 黑盒。
+
+**结果**（boot 242）：
+
+```
+1.69 s   macb: test start          ← initramfs 起来了
+5.89 s   macb: eth0 no             ← 预期：干净 DTS 没有以太网节点
+         跑到 jiffies 回绕（300+ 秒）← 稳定存活 5 分钟以上
+```
+
+**证明**：干净 DTS 里的 **PSCI + 4×Cortex-A73、GIC-400、12 MHz timer、memory**
+都是对的 —— 少任何一个都到不了 initramfs ✓。
+
+**同时确认了一个重要事实**：eMMC 驱动（厂方 `mstar-mci`）**不是 DT 驱动**
+（自己 `platform_device_register`，没有 `of_device_id`）⟹ 干净 DTB 里没有 mmc 节点，
+`/dev/mmcblk0p12` 照样存在、黑盒照样能写 ✓。这也意味着**将来要上游 eMMC 必须改成 DT 驱动** ✗。
+
+**观测通道的结论**：没有串口、没有网络时，**黑盒是唯一通道**；而黑盒依赖 eMMC，
+eMMC 又恰好不依赖 DT ⟹ 所以"精简 DTB"的验证可以闭环 ✓。
