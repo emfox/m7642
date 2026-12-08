@@ -235,7 +235,24 @@ git merge upstream/master                    # 预计冲突：MAINTAINERS、Kcon
 5. WiFi：不提
 ```
 
-### 补充更正（2026-12-08，eMMC 的真实状态）
+### 补充更正之二（2026-12-08）：写其实早就通了
+
+上一版更正说 eMMC "只读可用"，这个结论来自 `patches/README.md` 的状态表，
+**它与 `notes/01-emmc-storage.md` §5 的实测证据矛盾**。证据是硬的：
+
+```
+m7642: wtest: kernel_write -> 4096
+m7642: wtest: fsync -> 0                  # 不挂，约 1.0 s
+m7642: wtest: RESULT nw=4096 nr=4096 diff=1   # 0 字节不同
+# 切回厂内核读同一扇区：40 41 42 43 44 45 46 47 = "ABCDEFGH" ✓
+```
+
+⟹ **读、写、fsync 都成立**（4 KiB、单块、对齐）；`patches/README.md` 的"任何写失败"是**未更新**的旧状态。
+
+已知边界：**多块 / 跨页 / 非对齐写尚未验证**；`fsync` 约 **1.0 s / 4 KiB**（`FLUSH_CACHE` 忙等）。
+工具：`m7642_emmc_wtest`（`arch/arm64/kernel/m7642-emmc-wtest.c`，cmdline `m7642_emmc_wtest=NNN`）。
+
+### 补充更正之一（2026-12-08，eMMC 的真实状态）
 
 讨论 eMMC 上游化时我一度说"eMMC 工作"，**这是错的** ✗。准确状态是 **只读可用**：
 
