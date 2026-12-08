@@ -85,3 +85,29 @@
 - **“寄存器定义”不是上游要的东西** —— 要的是 **binding + dts + 驱动里的常量**；
 - 真正需要补的**基础件**是：**eMMC、pinctrl、syscon/RIU、时钟**，其中**时钟工作量最大**；
 - 第一批提交可以**完全不涉及以太网**，用“串口 + USB”就能开个头。
+
+---
+
+## 八、目录归属：arm64 与 linux-chenxing（armv7）的分工
+
+**结论：我们的位置已经是对的，不需要挪。**
+
+| 内容 | arm64（M7642，我们的）| arm32（linux-chenxing，MSC313 系列）|
+|---|---|---|
+| 平台 Kconfig | `arch/arm64/Kconfig.platforms` → **`ARCH_MSTAR`** ✓ 已有 | `arch/arm/mach-mstar/Kconfig` → **`ARCH_MSTARV7`** ✗ 不同符号 |
+| DTS | `arch/arm64/boot/dts/mstar/` ✓ 已有（`subdir-y += mstar` 已挂）| `arch/arm/boot/dts/mstar/` |
+| 机器相关代码 | 无（arm64 不需要 `mach-*`）| `arch/arm/mach-mstar/mstarv7.c` |
+
+`ARCH_MSTAR` 的 help 已经写明："MStar TV SoCs, now part of MediaTek. Currently covers
+the m7642, marketed as the MT9652." ✓
+
+### 驱动和 binding 是**两个架构共用**的（这才是可复用的部分）
+
+| 类别 | 目录 | 能否复用 linux-chenxing |
+|---|---|---|
+| 时钟 | `drivers/clk/mstar/` | ✅ **能**（`clk-msc313-cpupll.c` / `clk-msc313-mpll.c` 就在同目录，写法可直接照搬）|
+| 看门狗 | `drivers/watchdog/`（`msc313e_wdt`）| ✅ 能（binding 已有 `mstar,msc313e-wdt.yaml`）|
+| 以太网 | `drivers/net/ethernet/mstar/`（厂方）/ `.../cadence/`（macb）| ✅ 参考 |
+| binding | `Documentation/devicetree/bindings/{arm,clk,usb,...}/mstar*` | ✅ 能（同一批文件）|
+
+**所以"不能复用"只针对 DTS 和 Kconfig** ✓；**驱动/binding 都在共用目录，同族的实现可直接参考甚至共用** ✓。
