@@ -1,0 +1,14 @@
+de427349161f0507ac693d92f8427918  /home/emfox/coding/m7642-build/out/m7642-b004.img
+image: m7642-b004.img
+kernel: 7.3.5+ (f39ec40b1)
+debian: 13.8
+eth0: 2c:e0:32:54:eb:a8, LOWER_UP, 192.168.10.61/24
+pid1: init (sysvinit)
+/: /dev/mmcblk0p26 ext4 rw,relatime
+verified: 2026-12-08, ws.sh verify b004 -> wait-boot: debian 192.168.10.61
+
+stability: NOT met -- the board reset about a minute after an 8 minute uptime, with no
+           watchdog device and no reset message in dmesg.  Every build today behaved the
+           same way, base003 included, so this is the board and not the image.  The
+           "online for more than 4 minutes" criterion therefore remains open for all
+           baselines; it needs a separate investigation (watchdog, thermal, brown-out).
