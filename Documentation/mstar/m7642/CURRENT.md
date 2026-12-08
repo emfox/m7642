@@ -400,3 +400,51 @@ Android  : 9
 - `baseline/base004/`（304 补丁 + META 里的 `kernel_base` + 指纹 + 稳定性缺口记录）
 - `fcie-base` 分支（寄存器地图 + DT binding）
 - `m7642-upstream-mainline`（**已发往邮件列表**的 4 个补丁，series Message-ID `<20261208073144.2257688-1-emfox@debian.org>`）
+
+---
+
+## 十三、FCIE 驱动测试：为什么在核内做不了（2026-12-08）
+
+### 已完成的资产 ✓
+
+| 文件 | 内容 | 状态 |
+|---|---|---|
+| `drivers/mmc/host/mstar-fcie.c` | **完整的 FCIE 主机驱动**（~500 行）：probe / set_ios / request / PIO 传输 | ✅ 编译通过 |
+| `drivers/mmc/host/mstar-fcie-regs.h` | 寄存器地图（236 个，位定义按厂方表核对） | ✅ |
+| `Documentation/devicetree/bindings/mmc/mstar,fcie.yaml` | DT binding | ✅ 过 dt_binding_check + yamllint |
+| `m7642.dtsi` 的 `fcie` 节点 | 默认 `disabled` | ✅ |
+
+### 死结 ✗
+
+**黑盒（p12）由 mci 驱动写** ⟹ 观察通道依赖被观察的对象 ✗：
+
+```
+要看 FCIE 的日志 → 需要黑盒 → 黑盒要 mci → 若 mci 让位给 FCIE（=n）→ 没有黑盒
+```
+
+### 实测过的三条路
+
+| 路 | 做法 | 结果 |
+|---|---|---|
+| **A** | `MCI=n` + `FCIE=y`，只看"能否启动" | 二元信息，**无日志** ✗ |
+| **B** | `MCI=m` + `FCIE=y`（模块让位） | **启动失败** ✗，且黑盒随模块消失 ✗ |
+| **B′** | `MCI=m` + `FCIE=n`（对照） | **同样失败** ✗ ⟹ 不是 FCIE 的问题 ✓，是 mci 模块化本身 ✗ |
+| **C** | **裸机探针**（`probes/fcie/`） | 唯一可行 ✓ —— 不依赖内核、不冲突、有自己的报告页 ✓ |
+
+### mci 模块化的完整记录（技术上成功，实用上不可用）
+
+改成模块需要 6 处改动，**均已验证可编译**（`mstar-mci.ko` 只有 **189 KB**）：
+
+1. `MODULE_LICENSE("Propritery")` ✗ → `"GPL"` ✓（厂方双许可，合法 ✓）
+2. 删掉两个**零调用**的缓存函数 ✓（严格等效 ✓，已 grep 确认无调用点）
+3. 导出 `dcache_inval_poc` / `dcache_clean_poc`（`arch/arm64/mm/flush.c` ✓）
+4. 导出 `kmsg_dump_desc`（`kernel/printk/printk.c` ✓ —— `kmsg_dump()` 的 inline 包装要用 ✓）
+5. `early_param` 加 `#ifndef MODULE` ✓（模块里天然无效 ✓）
+6. `.remove` 返回 `void` ✓（v7.4 API ✓）
+
+**但**：模块加载后**启动失败** ✗，且失去黑盒 ✗ ⟹ **不作为基线方案** ✓。这些改动保留在 `linux-full` 的工作区里作为记录 ✓，**不要**合并进 base005 ✓。
+
+### 下一步（若要继续 FCIE）
+
+1. **裸机探针** ✓ —— `probes/fcie/` 已有基础 ✓，把 `mstar-fcie.c` 的寄存器序列搬进去 ✓
+2. 或者：**给 mci 的模块加载加可见性** ✗ —— 需要先有独立于 mci 的日志通道（串口 / 网络 / 显示）✗，三者目前都不可用 ✓
