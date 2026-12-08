@@ -136,3 +136,46 @@ the m7642, marketed as the MT9652." ✓
 
 **观测通道的结论**：没有串口、没有网络时，**黑盒是唯一通道**；而黑盒依赖 eMMC，
 eMMC 又恰好不依赖 DT ⟹ 所以"精简 DTB"的验证可以闭环 ✓。
+
+---
+
+## 十、内核树升级到 mainline（决定：保留历史，换网络后做）
+
+**决定 2026-12-08：选 C —— 等能拉大文件的网络，做完整 fetch，保留逐提交历史。**
+
+### 已就绪的部分
+
+| 事项 | 状态 |
+|---|---|
+| 补丁分支 | **`m7642-upstream-mainline`**，基于 mainline `36727e33d`（**v7.4-rc6**）✓ |
+| 补丁 | 4 个，8 文件 +156 行，`git am` 干净应用 ✓ |
+| `base-commit` | cover letter 末尾写明 `base-commit: 36727e33d` ✓ |
+| 开发树 `m7642-dev` | 仍在 v7.3.5（303 提交、116 文件），**可用** ✓ |
+
+### 网络测量（2026-12-08）
+
+| 代理端口 | curl 小请求 | git 大传输 |
+|---|---|---|
+| 7890 | ✅ 176 KB/s | ❌ `预期 'acknowledgments'` / TLS 中断 |
+| 7891 | ❌ 不通 | — |
+| 7892 | ✅ 306 KB/s | ❌ 同样协议错误 |
+
+也试过 `http.version=HTTP/1.1` 与 `protocol.version=0` ✗ —— 长时间传输都被切断 ✗。
+完整历史约 **5–6 GB**，按 306 KB/s ≈ 4–5 小时 ✗。
+
+### 下次的做法（C 方案）
+
+```bash
+cd ~/coding/m7642-build/kernel/linux-git
+git config http.proxy http://127.0.0.1:<可用代理>
+git fetch --unshallow upstream master        # 5-6 GB，好网络下几分钟到十几分钟
+# 在独立分支上合并，不动 m7642-dev，直到验证通过
+git checkout -b m7642-dev-7.4r6 m7642-dev
+git merge upstream/master                    # 预计冲突：MAINTAINERS、Kconfig.platforms、kernel/panic.c 等
+# 编译 + 上机启动验证，通过后再把 m7642-dev 指过来
+```
+
+### 备选（不需要网络，已确认可行）
+
+`git diff 988117cc1..m7642-dev`（116 文件、+38k 行）直接应用到 `upstream/master` 的干净树上，
+解冲突后作为"squash 提交"。**代价：丢失逐提交历史** ✗ —— 因此本次不采用。
