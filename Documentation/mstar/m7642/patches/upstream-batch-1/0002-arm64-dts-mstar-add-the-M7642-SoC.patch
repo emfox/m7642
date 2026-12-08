@@ -1,14 +1,14 @@
-From 81061d8189f051c1fc967390b6fcc072dcf76e96 Mon Sep 17 00:00:00 2001
+From 2ec84f218b1fb0b078868a47d3926645d8ef4093 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Tue, 8 Dec 2026 13:01:52 +0800
+Date: Tue, 8 Dec 2026 13:49:24 +0800
 Subject: [PATCH 2/3] arm64: dts: mstar: add the M7642 SoC
 
 The m7642 is a TV SoC that MediaTek markets as the MT9652: four Cortex-A73
-cores, a GIC-400, the ARMv8 architected timer and two 8250 UARTs with an
-eight byte register stride.
+cores, a GIC-400, the ARMv8 architected timer and an 8250 UART with an
+eight-byte register stride.
 
 The firmware does not program CNTFRQ_EL0, so the timer frequency has to be
-described here; the UART input clock is 123 MHz on real silicon.
+described here; the UART input clock is 123 MHz.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
@@ -39,7 +39,7 @@ index 782389bd5..f7c2ed1f9 100644
  M:	Linus Walleij <linusw@kernel.org>
  L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
 diff --git a/arch/arm64/Kconfig.platforms b/arch/arm64/Kconfig.platforms
-index d2acfac73..7ef4742f5 100644
+index d2acfac73..db92732cc 100644
 --- a/arch/arm64/Kconfig.platforms
 +++ b/arch/arm64/Kconfig.platforms
 @@ -300,6 +300,20 @@ config ARCH_MA35
@@ -55,7 +55,7 @@ index d2acfac73..7ef4742f5 100644
 +
 +	  These are arm64 television SoCs with Cortex-A73 cores and the usual
 +	  ARM peripherals: a GIC-400, the architected timer and 8250 UARTs
-+	  behind a register window with an eight byte stride.
++	  behind a register window with an eight-byte stride.
 +
 +	  Currently covers the m7642, which MediaTek markets as the MT9652,
 +	  and the boards built on it.
