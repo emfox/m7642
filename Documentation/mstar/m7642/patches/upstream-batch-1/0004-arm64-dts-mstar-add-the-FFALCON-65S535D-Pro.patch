@@ -1,28 +1,29 @@
-From e2729ec7959f21452e61e4937aefa6d196d35d82 Mon Sep 17 00:00:00 2001
+From 2b132e7e74cb43bd0abba6c7e8fc6d690f1c9976 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Tue, 8 Dec 2026 14:37:12 +0800
-Subject: [PATCH 3/3] arm64: dts: mstar: add the TCL 65S535D Pro
+Date: Tue, 8 Dec 2026 14:51:19 +0800
+Subject: [PATCH 4/4] arm64: dts: mstar: add the FFALCON 65S535D Pro
 
-A 4K television built on the m7642.
+A 65 inch 4K television from FFALCON, the TCL FFALCON brand, sold in
+2022. The retail box names it TCL FFALCON He6.
 
 The bootloader does not pass a memory description, and the three memory
 windows are discontiguous, so they are listed here.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- .../boot/dts/mstar/m7642-tcl-65s535d-pro.dts  | 45 +++++++++++++++++++
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 45 +++++++++++++++++++
  1 file changed, 45 insertions(+)
- create mode 100644 arch/arm64/boot/dts/mstar/m7642-tcl-65s535d-pro.dts
+ create mode 100644 arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
 
-diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d-pro.dts
+diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
 new file mode 100644
-index 000000000..aa1058e73
+index 000000000..866d9db24
 --- /dev/null
-+++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d-pro.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
 @@ -0,0 +1,45 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 +/*
-+ * TCL 65S535D Pro (FFALCON), a 4K television built on the MStar m7642.
++ * FFALCON 65S535D Pro, a 4K television built on the MStar m7642.
 + *
 + * The bootloader does not pass a memory description, and the three windows are
 + * discontiguous, so they are spelled out here.  They match the vendor command
@@ -35,8 +36,8 @@ index 000000000..aa1058e73
 +#include "m7642.dtsi"
 +
 +/ {
-+	model = "TCL 65S535D Pro";
-+	compatible = "tcl,65s535d-pro", "mstar,m7642";
++	model = "FFALCON 65S535D Pro";
++	compatible = "ffalcon,65s535d-pro", "mstar,m7642";
 +
 +	aliases {
 +		serial0 = &uart0;

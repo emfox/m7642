@@ -1,11 +1,11 @@
-From 5ac984cfc533df19d8659381ad3658f2127eaeaa Mon Sep 17 00:00:00 2001
+From 09b5dcdca5880c07b754531b6a9cf16513372c5c Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Tue, 8 Dec 2026 14:37:12 +0800
-Subject: [PATCH 2/3] arm64: dts: mstar: add the M7642 SoC
+Date: Tue, 8 Dec 2026 14:51:18 +0800
+Subject: [PATCH 3/4] arm64: dts: mstar: add the M7642 SoC
 
-The m7642 is a TV SoC that MediaTek markets as the MT9652: four Cortex-A73
-cores, a GIC-400, the ARMv8 architected timer and an 8250 UART with an
-eight-byte register stride.
+The m7642 is a TV SoC that MediaTek markets as the MT9652: four
+Cortex-A73 cores, a GIC-400, the ARMv8 architected timer and an 8250
+UART with an eight-byte register stride.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
@@ -74,12 +74,12 @@ index fc726b215..62de240fd 100644
  subdir-y += qcom
 diff --git a/arch/arm64/boot/dts/mstar/Makefile b/arch/arm64/boot/dts/mstar/Makefile
 new file mode 100644
-index 000000000..e51ee7417
+index 000000000..ecf49c66a
 --- /dev/null
 +++ b/arch/arm64/boot/dts/mstar/Makefile
 @@ -0,0 +1,2 @@
 +# SPDX-License-Identifier: GPL-2.0
-+dtb-$(CONFIG_ARCH_MSTAR) += m7642-tcl-65s535d-pro.dtb
++dtb-$(CONFIG_ARCH_MSTAR) += m7642-ffalcon-65s535d-pro.dtb
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
 new file mode 100644
 index 000000000..10cf8eb53
