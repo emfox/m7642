@@ -1,7 +1,10 @@
 tag: base004
 date: 2026-12-08
-purpose: 第四份基线 —— 在 base003 的基础上并入 12/05 之后的开发工作（macb/emac 系列）与 FCIE 驱动的起步（寄存器地图 + DT binding），
-         并且**去掉** 73c344609（GICC 0x2000 + psci-0.2）——该提交在 12/08 实测无法启动（三次验证，均 wait-boot timeout）。
+purpose: 第四份基线 —— base003 + FCIE 驱动的起步（寄存器地图 + DT binding），并去掉 73c344609（GICC 0x2000 + psci-0.2），
+         该提交在 12/08 实测无法启动（三次验证，均 wait-boot timeout）。
+ethernet: 用厂方的 CONFIG_MSTAR_EMAC=y（drivers/net/ethernet/mstar/），CONFIG_MACB 未启用。
+         12/05 之后那几条 macb 提交（91a921b18 / 65654b4b9 / 72f4e43f0）只是历史，
+         在本基线的配置下不参与编译 —— macb 的 TX 仍不通，那条线未完成。
 boot: boots
 kernel_base: 988117cc1 (Linux 7.3.5)
 kernel_tip: f39ec40b1
