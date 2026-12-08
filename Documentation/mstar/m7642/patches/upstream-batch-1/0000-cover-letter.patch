@@ -25,12 +25,13 @@ today:
     shift schema currently allows only 0..2, so dtbs_check flags this
     value; that file has the same one.
 
-Everything else is deliberately absent because there is no upstream driver
-for it yet: eMMC, ethernet, USB, clocks, pinctrl and the display
-controller. Those nodes will come with their drivers. The vendor device
-tree describes all of it in 23 kB and none of that is copied here. There
-is a second UART on the SoC; it is left out because its interrupt number
-has not been verified on hardware.
+Everything else is deliberately absent, although work is under way:
+eMMC, ethernet, USB, clocks, pinctrl and the display controller all work
+on this board already, but their drivers are bring-up quality and need
+cleaning up before they can be submitted. The nodes will come with them.
+The vendor device tree describes all of it in 23 kB and none of that is
+copied here. There is a second UART on the SoC; it is left out because
+its interrupt number has not been verified on hardware.
 
 Tested on the board. The image used this tree as its built-in device tree
 (this bootloader hands over a vendor tree from a raw partition, which is
