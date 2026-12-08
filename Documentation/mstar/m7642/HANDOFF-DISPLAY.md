@@ -1,5 +1,13 @@
 # 交接：显示适配（2026-12-05，给新会话）
 
+> ## ⛔ 显示线已暂停，本文是历史（2026-12-08 标注）
+>
+> **结论以 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md) 为准**（更新、更完整）。
+> 当前状态见 [`HANDOVER.md` §10.1](HANDOVER.md)：显示线 blocked，阻塞条件是厂方运行期初始化的
+> 88.7% 是计算值。本文的 §7「macb 冻结说明」也已过时（macb 那条线后来继续过，TX 仍不通）。
+
+---
+
 > ⚠️ **已被 [`HANDOVER.md`](HANDOVER.md) 取代（2026-12-06）**。本文保留作历史；
 > 其中"内核零驱动、TCON 全由 mboot 做完""颜色判据"等结论**部分已被推翻或细化**，
 > 以 `HANDOVER.md` 与 [`notes/display-write-path.md`](notes/display-write-path.md) §1–§90 为准。
