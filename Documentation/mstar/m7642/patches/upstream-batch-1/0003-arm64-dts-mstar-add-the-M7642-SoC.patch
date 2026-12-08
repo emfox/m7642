@@ -1,4 +1,4 @@
-From 09b5dcdca5880c07b754531b6a9cf16513372c5c Mon Sep 17 00:00:00 2001
+From 6a3998ce16f9647ab86e8482301a1818aee79c9d Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 8 Dec 2026 14:51:18 +0800
 Subject: [PATCH 3/4] arm64: dts: mstar: add the M7642 SoC
@@ -19,10 +19,10 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
  create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 782389bd5..f7c2ed1f9 100644
+index 2f49dfb82..68e610d6d 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -3263,6 +3263,12 @@ F:	drivers/watchdog/msc313e_wdt.c
+@@ -3340,6 +3340,12 @@ F:	drivers/watchdog/msc313e_wdt.c
  F:	include/dt-bindings/clock/mstar-*
  F:	include/dt-bindings/gpio/msc313-gpio.h
  
@@ -36,10 +36,10 @@ index 782389bd5..f7c2ed1f9 100644
  M:	Linus Walleij <linusw@kernel.org>
  L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
 diff --git a/arch/arm64/Kconfig.platforms b/arch/arm64/Kconfig.platforms
-index d2acfac73..db92732cc 100644
+index 49dcd7be8..65eb05f57 100644
 --- a/arch/arm64/Kconfig.platforms
 +++ b/arch/arm64/Kconfig.platforms
-@@ -300,6 +300,20 @@ config ARCH_MA35
+@@ -308,6 +308,20 @@ config ARCH_MA35
  	help
  	  This enables support for the ARMv8 based Nuvoton MA35 series SoCs.
  
@@ -61,10 +61,10 @@ index d2acfac73..db92732cc 100644
  	bool "Nuvoton NPCM Architecture"
  	select PINCTRL
 diff --git a/arch/arm64/boot/dts/Makefile b/arch/arm64/boot/dts/Makefile
-index fc726b215..62de240fd 100644
+index f2d7cd6eb..249fa4778 100644
 --- a/arch/arm64/boot/dts/Makefile
 +++ b/arch/arm64/boot/dts/Makefile
-@@ -25,6 +25,7 @@ subdir-y += lg
+@@ -26,6 +26,7 @@ subdir-y += lg
  subdir-y += marvell
  subdir-y += mediatek
  subdir-y += microchip
