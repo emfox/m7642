@@ -62,3 +62,43 @@
 
 m7322 世代的寄存器表**不能**直接套到 m7642：以太网实测反例是 `RBQP`(0x18) 读回 0、写不进去，
 真正的 RX 环指针在 XIU32 窗口 `0x1F3A4200+0x30`（`RULES.md:163`）。
+
+---
+
+## 附：FCIE 寄存器映射的一个待验证差异（2026-12-08）
+
+社区驱动 `mstar-fcie.c`（Daniel Palmer，相机线 msc313）与厂方 `mstar-mci` 的寄存器编号**不一致**：
+
+| 寄存器 | 厂方 `eMMC_reg_v5.h` | 厂方字节偏移 | 社区 `mstar-fcie.c` | 社区 regmap 字节偏移 |
+|---|---|---|---|---|
+| 中断事件 | `FCIE_MIE_EVENT` 0x00 | base+0x00 | `REG_INT` 0x00 | base+0x00 ✓ |
+| 中断使能 | `FCIE_MIE_INT_EN` 0x01 | base+0x04 | `REG_INTMASK` 0x04 | base+0x10 ✗ |
+| DMA 地址低 | `FCIE_MIU_DMA_ADDR_15_0` 0x03 | base+0x0c | `REG_DMA_ADDR_L` 0x0c | base+0x30 ✗ |
+| 块数 | `FCIE_JOB_BL_CNT` 0x08 | base+0x20 | `REG_BLOCK_COUNT` 0x20 | base+0x80 ✗ |
+| 块大小 | `FCIE_BLK_SIZE` 0x09 | base+0x24 | `REG_BLOCK_SIZE` 0x24 | base+0x90 ✗ |
+| **SD_MODE** | `FCIE_SD_MODE` 0x0B | **base+0x2c** | `REG_SD_MODE` 0x2c | **base+0xb0** ✗ |
+
+- 厂方：`GET_REG_ADDR(x,y) = x + (y << 2)` ⟹ 编号 y 对应字节 `4y`。
+- 社区：`reg_bits=16, reg_stride=4` ⟹ regmap 里 reg `N` 对应字节 `4N`。
+- 所以同一个 `SD_MODE`，厂方在 **base+0x2c**，社区的驱动会去读 **base+0xb0** ⟹ **差 4 倍** ✗。
+
+**基址是一致的** ✓：厂方 `REG_BANK_FCIE0 = 0x8980` ⟹ `RIU_BASE + (0x8980 << 2) = 0x1f222600`，
+与社区驱动移植时用的 `0x1f222600` 相同。
+
+### 待验证
+
+在板子上以只读方式读 `0x1f222600+0x2c` 与 `0x1f222600+0xb0` 的 16 位值：
+`SD_MODE` 在停机态应为 `0x0004` 一类（8 bit、时钟关），DDR 使能时含 `0x1100` 位。
+哪个偏移出现这种值，就以哪个映射为准。
+
+命令（Android 上，只读、不改任何东西）：
+
+```sh
+su -c "busybox devmem 0x1f22262c 16"
+su -c "busybox devmem 0x1f2226b0 16"
+su -c "busybox devmem 0x1f222600 16"   # 中断事件，通常为 0
+su -c "busybox devmem 0x1f222604 16"
+```
+
+判断：若 `0x2c` 是 `0x0004`/`0x1104` 之类 ⟹ 厂方映射对，社区驱动需改 `reg_stride`/编号 ✗；
+若 `0xb0` 才是 ⟹ 社区映射对 ✓。
