@@ -1,0 +1,60 @@
+From 7001762f6d9326fb06f2f24d6e287d9437a5f563 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 05:19:23 +0800
+Subject: [PATCH 288/304] wip(m7642): mirror the vendor's status clears and
+ trace every register write
+
+The vendor's own write tracer (m7642_wtrace_left) now feeds the black box, which
+gave the first complete init sequence from the working driver:
+
+    000=10 000=00 000=1c 000=00 004=00000803 028=00000003 004=00000803
+    000=00000020 02c=0000ffff 028=0200e437 004=00000803 004=00000843
+    018=01700000 000=0000000c 004=00000843
+
+Two of those our driver never did: writing the transmit status word (TSR is
+write-one-to-clear) at init and before each frame.  Both are now mirrored; a boot
+still survives four pings but no frame reaches the wire yet.
+---
+ drivers/net/ethernet/cadence/macb_main.c       | 5 +++++
+ drivers/net/ethernet/mstar/emac/mhal_emac_v3.c | 5 ++++-
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index a4cb95906..307cdb6ff 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -1021,6 +1021,9 @@ static void m7642_writel(struct macb *bp, int offset, u32 value)
+ 				m7642_wr32_hi(0x15e, value);
+ 				writew(0x8020, m7642_xiu16 + (0x166 << 1));
+ 			}
++			/* Vendor clears the transmit status word at init; TSR is
++			 * write-one-to-clear and a stuck error bit stops sending. */
++			m7642_writel(bp, 0x14, 0x0200e437);
+ 			m7642_bb_log("open: TX desc: base 0x15e=%#x, thr 0x166=%#x",
+ 				     value, (u32)readw(m7642_xiu16 + (0x166 << 1)));
+ 		}
+@@ -3913,6 +3916,8 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	macb_writel(bp, TAR, bp->m7642_tx_buf_dma +
+ 		    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
+ 	macb_writel(bp, TCR, len);
++	/* Clear the transmit status before the next frame, as the vendor does. */
++	macb_writel(bp, TSR, 0x3);
+ 	m7642_tr_put(7, macb_readl(bp, TSR), len);
+ 	m7642_tr_put(8, macb_readl(bp, TAR), 0);
+ 	m7642_tr_put(9, macb_readl(bp, TCR), 0);
+diff --git a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+index 70b03c101..9ba1dba60 100644
+--- a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+@@ -165,7 +165,10 @@ void MHal_EMAC_WritReg32( u32 xoffset, u32 xval )
+ {
+     if (m7642_wtrace_left > 0 && (xoffset < 0x40 || xoffset >= 0x100)) {
+         m7642_wtrace_left--;
+-        pr_info("m7642w: %03x=%08x\n", xoffset, xval);
++        {
++            extern int m7642_bb_log(const char *fmt, ...);
++            m7642_bb_log("m7642w %03x=%08x", xoffset, xval);
++        }
+     }
+     #ifdef XIU32_MODE
+         MHal_EMAC_WritReg32_XIU32(xoffset,xval);

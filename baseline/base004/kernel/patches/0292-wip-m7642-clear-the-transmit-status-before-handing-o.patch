@@ -1,0 +1,31 @@
+From 444a59ce52d9e5508764122458d4f0cda323b694 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 06:21:36 +0800
+Subject: [PATCH 292/304] wip(m7642): clear the transmit status before handing
+ over the frame
+
+The vendor's write sequence does it in that order.  Two boots then behaved
+differently -- one died after the first ping, the other completed all five -- and
+neither got a reply, so the ordering is not what is missing.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 113b4a8fb..5c03e0453 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -3943,11 +3943,11 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 			     bp->m7642_tx_buf, (u64)bp->m7642_tx_buf_dma,
+ 			     (u64)virt_to_phys(bp->m7642_tx_buf), MSTAR_MIU0_BUS_BASE,
+ 			     (u64)(virt_to_phys(bp->m7642_tx_buf) - (u64)bp->m7642_tx_buf_dma));
++	/* The vendor clears the transmit status before handing over the frame. */
++	macb_writel(bp, TSR, 0x3);
+ 	macb_writel(bp, TAR, bp->m7642_tx_buf_dma +
+ 		    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
+ 	macb_writel(bp, TCR, len);
+-	/* Clear the transmit status before the next frame, as the vendor does. */
+-	macb_writel(bp, TSR, 0x3);
+ 	m7642_tr_put(7, macb_readl(bp, TSR), len);
+ 	m7642_tr_put(8, macb_readl(bp, TAR), 0);
+ 	m7642_tr_put(9, macb_readl(bp, TCR), 0);

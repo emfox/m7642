@@ -1,0 +1,72 @@
+From 081cb41e1df1c59e36743d3326d7571c4c83e480 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sun, 6 Dec 2026 23:58:05 +0800
+Subject: [PATCH 272/304] video: mstar-gflip: no flip timer by default; DT to
+ ARGB8888 for the boot path
+
+The boot slot (bootcmd) is where the panel actually comes up -- on it, our
+content appears at last. Two data points from tonight:
+
+* 16 bpp r5g6b5 window (fmt 9): the whole panel fills with our colour (a pink
+  field, i.e. the RGB565 word read through a CSC that is not identity), plus
+  noise lines and flicker.
+* 32 bpp a8r8g8b8 window (fmt 5, CTRL0 0x0051 -- identical to Android's visible
+  window): the image shows at a quarter size, tiled left/right in the top half,
+  on a green field with black/white stripes below.
+
+So the format the vendor insists on gives the right register value but breaks
+geometry, while the bootloader's 16 bpp gives the right geometry but wrong
+colour.  Next iteration should go back to 16 bpp and fix the colour at the CSC
+(whose matrix in bank 3 is mboot's, not identity), rather than chase 32 bpp.
+
+The flip timer now defaults to off: with content finally on screen, its
+one-pixel address alternation at 60 Hz is pure flicker, and one commit at load
+is enough for a static frame.
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 12 ++++++++++--
+ drivers/video/fbdev/mstar-gflip.c               |  9 +++++++--
+ 2 files changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index c83d6b533..8499f2904 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -106,8 +106,16 @@ framebuffer@24e00000 {
+ 			 * here, i.e. twice the bytes the engine consumes, which is why
+ 			 * the panel showed bands and stripes instead of our pixels.
+ 			 */
+-			stride = <3840>;
+-			format = "r5g6b5";
++			/*
++			 * 2026-12-06 23:5x: with the boot-path pipeline actually showing
++			 * our content, switch to the format the vendor insists on --
++			 * ARGB8888 with CSC bit4 clear -- which is also what Android's
++			 * visible window runs (CTRL0 0x0051 = fmt 5).  The earlier
++			 * "32 bpp gives bands" observation predates the mux trigger,
++			 * the 1 ms settle and the OSD-mux bit.
++			 */
++			stride = <7680>;
++			format = "a8r8g8b8";
+ 		};
+ 
+ 
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index 62c342319..0d7929b6a 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -113,8 +113,13 @@
+ #define GOP_INSTANCE	2	/* the vendor calls this one "1G" */
+ #define GOP_WINDOW	0
+ 
+-/* software flip rate; 0 = no timer (the panel keeps its latched frame) */
+-static unsigned int flips_per_sec = 60;
++/*
++ * Software flip rate; 0 = no timer (the panel keeps its latched frame).
++ * Default 0 since 2026-12-06: with the boot-path pipeline finally showing our
++ * content, the timer's one-pixel address alternation at 60 Hz is visible as
++ * constant flicker, and a single commit at load is enough for a static test.
++ */
++static unsigned int flips_per_sec;
+ module_param(flips_per_sec, uint, 0644);
+ MODULE_PARM_DESC(flips_per_sec, "Software flip rate; 0 disables the timer");
+ struct mstar_gflip {

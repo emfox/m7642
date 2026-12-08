@@ -1,0 +1,63 @@
+From 5ad2afce8bdd3c4b958a4047883bd5f2d391889e Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 00:17:05 +0800
+Subject: [PATCH 274/304] video: mstar-gflip: back to 16 bpp on gop2, and match
+ Android's CSC word
+
+16 bpp on gop2 is the only combination tonight that filled the whole panel, so
+the DT goes back to r5g6b5/stride 3840 and the instance default back to 2 (the
+one that serves mux0 under the bootloader's GOP_MUX 0x42).
+
+The CSC control word is now written as 0x0d, Android's value for gop2, instead
+of merely clearing bit 4.  Colour is still wrong (pink/magenta rather than red)
+and, more importantly, the picture is the bootloader's logo recoloured: with
+only mux0 enabled the logo is still there, and filling 8 MB of verified content
+at 0x24e00000 changes nothing.  So the GOP is not fetching from the address we
+write -- that is the next thing to find, not the colour.
+---
+ arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts | 4 ++--
+ drivers/video/fbdev/mstar-gflip.c               | 9 +++++++--
+ 2 files changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index f8b5b0ada..99a88c7f8 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -114,8 +114,8 @@ framebuffer@24e00000 {
+ 			 * "32 bpp gives bands" observation predates the mux trigger,
+ 			 * the 1 ms settle and the OSD-mux bit.
+ 			 */
+-			stride = <7680>;
+-			format = "a8r8g8b8";
++			stride = <3840>;
++			format = "r5g6b5";
+ 		};
+ 
+ 
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index 919366dbe..df8648e17 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -126,7 +126,7 @@ static unsigned int flips_per_sec;
+  * logo on the boot path sits on 2.  Default 0 since 2026-12-07: match the
+  * instance that is actually wired to the panel on Android.
+  */
+-static unsigned int gop_instance = 0;
++static unsigned int gop_instance = 2;
+ module_param(gop_instance, uint, 0444);
+ MODULE_PARM_DESC(gop_instance, "GOP instance to drive (0 = Android's visible one)");
+ module_param(flips_per_sec, uint, 0644);
+@@ -338,7 +338,12 @@ static void mstar_gflip_show(struct mstar_gflip *g, u32 addr, u32 width,
+ 	gop_write16(g, g->bank_window, W_VEND + off, height);
+ 	gop_write16(g, g->bank_window, W_SIZE_L + off, size & 0xffff);
+ 	gop_write16(g, g->bank_window, W_SIZE_H + off, size >> 16);
+-	gop_set16(g, g->bank_csc, C_CSC, 0, C_CSC_YUV);
++	/*
++	 * Android's gop2 CSC control word is 0x0D (bit4 = 0, i.e. not YUV).
++	 * Clearing bit4 alone left the rest at zero and the RGB565 data came out
++	 * pink; match the whole word instead.
++	 */
++	gop_set16(g, g->bank_csc, C_CSC, 0x000d, 0xffff);
+ 
+ 	g->addr = addr;
+ 	g->bpp = bpp;

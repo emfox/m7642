@@ -1,0 +1,9 @@
+tag: base004
+date: 2026-12-08
+purpose: 第四份基线 —— 在 base003 的基础上并入 12/05 之后的开发工作（macb/emac 系列）与 FCIE 驱动的起步（寄存器地图 + DT binding），
+         并且**去掉** 73c344609（GICC 0x2000 + psci-0.2）——该提交在 12/08 实测无法启动（三次验证，均 wait-boot timeout）。
+boot: boots
+kernel_base: 988117cc1 (Linux 7.3.5)
+kernel_tip: f39ec40b1
+kernel_patches: 304
+kernel_note: 起点 988117cc1 = public tag v7.3.5；304 条补丁为「拆分后」的新历史（base003 用的 198 条旧序列仍在 baseline/base003/kernel/patches，原历史在 tag presplit-2026-12-05）

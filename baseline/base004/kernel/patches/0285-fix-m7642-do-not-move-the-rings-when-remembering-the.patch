@@ -1,0 +1,126 @@
+From 3caa378e9fa45de1e153566cdc42f469133287af Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 22:59:45 +0800
+Subject: [PATCH 285/304] fix(m7642): do not move the rings when remembering
+ the allocation base
+
+The previous revision stored the allocation base and order in a 16-byte header
+placed immediately below the aligned pointer.  __get_free_pages() already returns
+blocks aligned to their own size, and the order asked for is at least 16 KiB, so the
+old "align up" was a no-op -- but adding the 16-byte header to the round-up moved
+every ring and buffer block exactly 16 KiB further into the allocation.  RBQP and the
+per-descriptor buffer addresses therefore pointed past the memory the CPU reads,
+which is why the receiver counted errors and rx_packets stayed at zero while TX and
+the link looked perfectly healthy.
+
+The allocator is back to its previous form (and asserts the alignment it relies on).
+The reason the free path needed a size after all is that get_order() maps a size to an
+order, so a free that passes a different size can round to a different order: every
+free now passes the size its allocation used.
+
+Found by static review: the delta between the commit that worked on the board and the
+current tree contains no other change that can move the RX memory.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 49 ++++++++++++------------
+ 1 file changed, 24 insertions(+), 25 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index c046d2ffd..6b0a92382 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -335,44 +335,42 @@ MODULE_PARM_DESC(m7642_enable, "allow macb to claim the m7642 ethernet node");
+  * holding both the base and the order -- free_pages() needs the original base, and
+  * the order derived from a size measured at the call site.
+  */
+-struct m7642_alloc_hdr {
+-	unsigned long	base;
+-	unsigned int	order;
+-};
+-
+ static void *m7642_alloc_linear(struct device *dev, size_t size, dma_addr_t *dma)
+ {
+ 	unsigned int order = get_order(size + 0x4000);
+-	struct m7642_alloc_hdr *hdr;
+-	unsigned long va, aligned;
++	unsigned long va;
+ 	dma_addr_t pa;
+ 
++	/*
++	 * GFP_DMA32 is not optional: without it the block lands above 4 GiB (seen at
++	 * 0x180ae6000), which this MAC cannot address.  The allocation is also asked
++	 * to be at least 16 KiB, which makes the buddy allocator hand back a block
++	 * aligned to its own size, and the vendor requires the lowest 14 bits of the
++	 * ring address to be zero.
++	 */
+ 	va = __get_free_pages(GFP_KERNEL | GFP_DMA32 | __GFP_ZERO, order);
+ 	if (!va)
+ 		return NULL;
+ 
+-	aligned = (va + sizeof(*hdr) + 0x3FFFUL) & ~0x3FFFUL;
+-	hdr = (struct m7642_alloc_hdr *)(aligned - sizeof(*hdr));
+-	hdr->base = va;
+-	hdr->order = order;
+-
+-	pa = virt_to_phys((void *)aligned);
++	WARN_ON_ONCE(va & 0x3FFFUL);
++	pa = virt_to_phys((void *)va);
+ 	if (pa < MSTAR_MIU0_BUS_BASE) {
+ 		free_pages(va, order);
+ 		return NULL;
+ 	}
+ 	*dma = pa - MSTAR_MIU0_BUS_BASE;
+-	return (void *)aligned;
++	return (void *)va;
+ }
+ 
+-static void m7642_free_linear(void *p)
++/*
++ * The size has to be the one the allocation was made with: get_order() maps it to
++ * the order the block actually came from, and a different size can round to a
++ * different order.
++ */
++static void m7642_free_linear(size_t size, void *p)
+ {
+-	struct m7642_alloc_hdr *hdr;
+-
+-	if (!p)
+-		return;
+-	hdr = (struct m7642_alloc_hdr *)((unsigned long)p - sizeof(*hdr));
+-	free_pages(hdr->base, hdr->order);
++	if (p)
++		free_pages((unsigned long)p, get_order(size + 0x4000));
+ }
+ 
+ 
+@@ -4023,7 +4021,8 @@ static void macb_free_rx_buffers(struct macb *bp)
+ 	struct macb_queue *queue = &bp->queues[0];
+ 
+ 	if (queue->rx_buffers) {
+-		m7642_free_linear(queue->rx_buffers);
++		m7642_free_linear(bp->rx_ring_size * bp->rx_buffer_size,
++				  queue->rx_buffers);
+ 		queue->rx_buffers = NULL;
+ 	}
+ }
+@@ -4048,10 +4047,10 @@ static void macb_free(struct macb *bp)
+ 	bp->macbgem_ops.mog_free_rx_buffers(bp);
+ 
+ 	size = bp->num_queues * macb_tx_ring_size_per_queue(bp);
+-	m7642_free_linear(bp->queues[0].tx_ring);
++	m7642_free_linear(size, bp->queues[0].tx_ring);
+ 
+ 	size = bp->num_queues * macb_rx_ring_size_per_queue(bp);
+-	m7642_free_linear(bp->queues[0].rx_ring);
++	m7642_free_linear(size, bp->queues[0].rx_ring);
+ 
+ 	for (q = 0, queue = bp->queues; q < bp->num_queues; ++q, ++queue) {
+ 		if (queue->tx_skb) {
+@@ -7047,7 +7046,7 @@ static void macb_free_tieoff(struct macb *bp)
+ 	if (!bp->rx_ring_tieoff)
+ 		return;
+ 
+-	m7642_free_linear(bp->rx_ring_tieoff);
++	m7642_free_linear(macb_dma_desc_get_size(bp), bp->rx_ring_tieoff);
+ 	bp->rx_ring_tieoff = NULL;
+ }
+ 

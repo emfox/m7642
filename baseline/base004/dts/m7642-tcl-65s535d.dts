@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * TCL 65S535D Pro (FFALCON "鹤6"), MStar m7642 / MT9652
+ *
+ * Bring-up target: serial console plus the framebuffer the bootloader is
+ * already scanning out.  No display, USB or storage driver is involved --
+ * fbcon paints into the live scanout buffer, which is enough to see that
+ * the kernel boots.
+ */
+
+/dts-v1/;
+
+#include "m7642.dtsi"
+
+/ {
+	model = "TCL 65S535D Pro";
+	compatible = "tcl,65s535d-pro", "mstar,m7642";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		/*
+		 * maxcpus=1: see the CPU comment in m7642.dtsi.
+		 * ignore_loglevel so early failures are visible on fbcon too.
+		 * Two consoles on purpose: fbcon works without any driver (the
+		 * bootloader keeps scanning out) while ttyS0 needs the pads.
+		 *
+		 * ramoops goes in the gap between the first two memory banks,
+		 * so it has no struct page and pstore maps it with
+		 * ioremap_wc() instead of vmap().  The stock tree reserves the
+		 * same address and the contents survive a warm reset, which
+		 * was verified by panicking the vendor kernel and reading the
+		 * log back from /sys/fs/pstore.  console takes 512 KB, the
+		 * remaining 512 KB is two 256 KB kmsg slots.
+		 */
+		/* The m7642_* switches are the bring-up instrumentation: without them the
+		 * built-in initramfs /init neither dumps dmesg to the report page nor does
+		 * the userspace AEON reset, so a probe image can only "hang silently".
+		 * They used to live in an uncommitted edit of this file and were lost on
+		 * 2026-11-27, which made every freshly built image undiagnosable.  Keep
+		 * them here, in git.
+		 * is deliberately NOT in the default list (it writes
+		 * to the recovery slot); add it only for that experiment. */
+		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_load_mods m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1 mt76_usb.force_ep_idx=5 mt7615_common.dmas_vendor=1 mt7615_common.no_wtbl_key=1 mt7615_common.no_wtbl_rates=1 mt7615_common.skip_wtbl_poll=1 mt7615_common.flat_sta_rec=1 mt7615_common.wmm_parms=1 mt7615_common.feature_to_fw=0 mt7615_common.vendor_bss=0";
+		stdout-path = "serial0:115200n8";
+
+		/*
+		 * The bootloader has already programmed tcon and panel timing and
+		 * keeps scanning out of this buffer; nothing in the kernel touches
+		 * the display controller.  Sizes come from /sys/class/graphics/fb0.
+		 *
+		 * The binding (display/simple-framebuffer.yaml) requires this to be
+		 * a child of /chosen named framebuffer@<addr>.  That is the node
+		 * of_platform_default_populate_init() looks for before it disables
+		 * sysfb, so keeping it in /chosen also gives simpledrm a clean
+		 * handover.
+		 */
+		#address-cells = <2>;
+		#size-cells = <2>;
+
+		/*
+		 * Firmware-handoff framebuffer.  Per the simple-framebuffer binding
+		 * this belongs under /chosen; because /chosen has no ranges, "reg"
+		 * cannot be translated into an IORESOURCE_MEM, so describe the
+		 * memory with memory-region instead (the binding allows that and
+		 * simplefb_parse_dt() prefers it).
+		 */
+		framebuffer@2d100000 {
+			compatible = "simple-framebuffer";
+			memory-region = <&framebuffer>;
+			width = <1920>;
+			height = <1080>;
+			stride = <7680>;
+			format = "a8r8g8b8";
+		};
+
+
+
+	};
+
+	/*
+	 * Three discontiguous windows, taken from /proc/iomem of the running
+	 * vendor kernel.  They match the vendor cmdline
+	 *   total_memory=3G LX_MEM=0x21600000
+	 *   LX_MEM2=0x54400000,0x49600000 LX_MEM3=0x180000000,0x40000000
+	 * The vendor DT only publishes the first 128 MB and gets the rest
+	 * from the bootloader, so these have to be spelled out here.
+	 */
+	memory@20200000 {
+		device_type = "memory";
+		reg = <0x0 0x20200000 0x0 0x21600000>;
+	};
+
+	memory@54400000 {
+		device_type = "memory";
+		reg = <0x0 0x54400000 0x0 0x49600000>;
+	};
+
+	memory@180000000 {
+		device_type = "memory";
+		reg = <0x1 0x80000000 0x0 0x40000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/*
+		 * Debug channel: PA 0x23081000 report page + 0x23082000 dmesg
+		 * page.  /init writes them right before it panics (the trampoline
+		 * then hands over to the factory kernel), and
+		 * arch/arm64/kernel/m7642-logdump.c rewrites them from a timer so
+		 * that a kernel which stops before /init still leaves its last
+		 * lines behind.  Reserved but mapped: the writers use the linear
+		 * map, and staying out of the page allocator means a periodic dump
+		 * cannot corrupt memory the kernel is using.
+		 */
+		m7642-channel@23081000 {
+			/*
+			 * Covers the report page (0x23081000), the /init log area
+			 * (0x23082000), the keep page (0x23090000), the panic log
+			 * channel (0x230a0000) and the probe stage page (0x230b0000).
+			 * The last two used to sit outside this range, i.e. the page
+			 * allocator could hand them to the kernel and a debug write
+			 * would overwrite live data.
+			 */
+			reg = <0x0 0x23081000 0x0 0x31000>;
+		};
+
+		/*
+		 * No "no-map": the bring-up beacons (arch/arm64/kernel/
+		 * m7642-dtb.S) poke this buffer through the linear map before
+		 * any driver exists, so it has to be mapped.  It stays reserved,
+		 * so the allocator never hands it out.
+		 */
+		/*
+		 * no-map: the display controller scans this out and simplefb maps
+		 * it itself with ioremap_wc().  Without no-map the reserved-memory
+		 * code maps it first and simplefb's ioremap_wc() fails with
+		 * -ENOMEM ("cannot reserve video memory").
+		 */
+		/*
+		 * ramoops: 7.3 的 ramoops 是 DT-only（module_param 已被移除），
+		 * cmdline 的 ramoops.mem_address=... 完全无效。必须写 DT 节点。
+		 *
+		 * 落点选 record zone #1（0x41940000）：它属于 Android 的 ramoops
+		 * 保留区（Android 不会清零这块内存），而 Android 平时只在真崩机时
+		 * 才写 record zone，所以我们的 console 记录不会被它覆盖。
+		 */
+		ramoops@41940000 {
+			compatible = "ramoops";
+			/*
+			 * record zone #1 of Android's own ramoops area.  Writes here are
+			 * proven to reach physical memory (the cc 1-bit test read a
+			 * non-zero size back through /dev/mem), and Android only writes
+			 * its record zones when it really dumps an oops, so our record
+			 * survives until its post_init picks it up.
+			 *
+			 * record-size (not console-size): Android's read path validates
+			 * the "====" kmsg header for record zones, and the only writer
+			 * that emits that header is the kernel's own pstore_dump on panic.
+			 */
+			reg = <0x0 0x41940000 0x0 0x40000>;
+			record-size = <0x40000>;
+			no-map;
+		};
+
+		framebuffer: framebuffer@2d100000 {
+			reg = <0x0 0x2d100000 0x0 0x7e9000>;
+			no-map;
+		};
+
+		/*
+		 * URB data pool: 4 MiB at physical 0x23400000, which the USB MAC
+		 * sees as bus 0x03400000.  Buffers high in the 4 GiB it can reach
+		 * are bounced by SWIOTLB, and the bounce area does not follow the
+		 * dma-ranges translation, so the device reads back zeros
+		 * ("device descriptor read, error -71").  no-map because
+		 * usb_hcd_setup_local_mem() maps it itself.
+		 */
+		usb_dma_pool: m7642-usb-dma@23400000 {
+			reg = <0x0 0x23400000 0x0 0x400000>;
+			no-map;
+		};
+	};
+
+	/*
+	 * MStar/MTK EMAC ethernet.  The register window is hardcoded in the
+	 * vendor driver (RIU 0x1F204000 / XIU32 0x1F3A4200 relative to the
+	 * mstar_pm_base mapping), so only the IRQ needs to be described here.
+	 * SPI 9 = emac, SPI 105 = emac management (from the factory DTB).
+	 *
+	 * This MAC has no view of the CPU physical address space either: its DMA
+	 * (bus) address B is the physical address B + 0x20000000.  The vendor
+	 * driver subtracts MIU0_BUS_BASE by hand (mhal_emac_v3.c, MIU0_BUS_BASE),
+	 * which macb cannot do for the DMA API -- dma_map_single() would hand the
+	 * MAC a physical address it cannot reach, so every TX descriptor would
+	 * point at the wrong 512 MB.  Describe the window on a bus node so the
+	 * generic DMA API does the translation; "ranges" keeps MMIO 1:1 (same
+	 * pattern as usb_dma_window in m7642.dtsi).
+	 */
+	emac_dma_window: emac-dma-window {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0xe0000000>;
+
+		emac: ethernet@1f204000 {
+			compatible = "mstar-emac";
+			/* A reg property is what makes of_platform_populate() instantiate a
+			 * platform device for this node.  Without it there is no
+			 * 1f204000.ethernet device at all, so the vendor driver (which creates its
+			 * netdev itself) works while macb, a platform driver, can never bind.
+			 * The vendor driver ignores reg, so adding it changes nothing for eth0. */
+			reg = <0x0 0x1f204000 0x0 0x1000>;
+			/* The MAC's MDIO reads this PHY's capability registers as zero, so
+			 * phy_attach_direct() fails with -EINVAL and eth0 cannot come up.  A
+			 * fixed-link lets macb come up without a PHY at all, which is enough to
+			 * prove the MAC data path (rings, XIU16, DMA) works end to end. */
+			phy-mode = "rgmii-id";
+			interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+			/* The vendor kernel reads this MAC from the OTP
+			 * (2c:e0:32:54:eb:a8, /sys/class/net/eth0/address on Android).  The
+			 * ported driver's own read returns all zero on this board, so hand it
+			 * over from DT until the OTP path is understood. */
+			local-mac-address = [2c e0 32 54 eb a8];
+			status = "okay";
+
+			/* speed = <100> for now.  The factory driver runs this port at gigabit and
+			 * the PHY is gigabit-capable, but simply raising this to 1000 makes the link
+			 * fail (measured 2026-12-05) -- the MAC also needs its gigabit mode set, which
+			 * is GEM's NCFGR bit 10 rather than the MACB SPD bit.  See notes/06-ethernet.md
+			 * for the speed work. */
+			fixed-link {
+				speed = <100>;
+				full-duplex;
+			};
+		};
+	};
+
+
+};
+
+/*
+ * USB port 3, the one the MT7663 WiFi module sits on.  The node describes the
+ * controller and its DMA window (see m7642.dtsi), the PHY node carries the
+ * UTMI/USBC/BC windows and the power-on sequence.
+ */
+&usb_phy3 { status = "okay"; };
+&ehci3 { status = "okay"; };

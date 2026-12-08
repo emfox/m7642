@@ -1,0 +1,61 @@
+From 91a921b182d2a81ea7cddc63928e9f7413c00893 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 10:54:51 +0800
+Subject: [PATCH 300/304] wip(m7642): drive the network control register the
+ way the vendor does
+
+Its init walks NCR through 0x10, 0x00, 0x1c, 0x00, 0x20 before leaving RE|TE set;
+ours wrote only the final value.  Replayed, so the two sequences start from the same
+state.  Whether it changes anything on the wire is unproven: the boot that carried
+it died before the test reached its pings.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 9fd07acef..c24582ec8 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -732,6 +732,7 @@ static void m7642_tr_flush(void)
+ 	static const char *const names[] = {
+ 		"?", "ncr", "irq-in", "irq-out", "rx-in", "rx-out", "tx", "tsr",
+ 		"tarback", "tcrback", "tx-tsr", "tx-cfg", "tx-dst", "tx-type",
++		"arp-ip", "arp-mac",
+ 	};
+ 	u32 i, n = min(m7642_tr_n, (u32)M7642_TR_N);
+ 
+@@ -2292,6 +2293,19 @@ static void macb_mac_link_up(struct phylink_config *config,
+ 			     macb_readl(bp, IMR));
+ 	}
+ 
++	if (m7642_is_bp) {
++		/*
++		 * The vendor drives the network control register through this sequence
++		 * before it leaves RE|TE set.  Ours used to write the final value only,
++		 * which never produced a frame on the wire.
++		 */
++		m7642_writel(bp, MACB_NCR, 0x10);
++		m7642_writel(bp, MACB_NCR, 0x00);
++		m7642_writel(bp, MACB_NCR, 0x1c);
++		m7642_writel(bp, MACB_NCR, 0x00);
++		m7642_writel(bp, MACB_NCR, 0x20);
++	}
++
+ 	ctrl |= MACB_BIT(RE) | MACB_BIT(TE);
+ 	if (m7642_no_rx)
+ 		ctrl &= ~MACB_BIT(RE);
+@@ -4022,6 +4036,14 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 		m7642_tr_put(13, (b[12] << 8) | b[13],
+ 			     b[12] == 0x08 && b[13] == 0x00 ?
+ 			     (b[30] << 8) | b[31] : 0);
++		if (b[12] == 0x08 && b[13] == 0x06) {
++			u32 sip = (b[28] << 24) | (b[29] << 16) | (b[30] << 8) | b[31];
++			u32 tip = (b[38] << 24) | (b[39] << 16) | (b[40] << 8) | b[41];
++
++			m7642_tr_put(14, sip, tip);
++			m7642_tr_put(15, (b[6] << 24) | (b[7] << 16) | (b[8] << 8) | b[9],
++				     (b[10] << 8) | b[11]);
++		}
+ 	}
+ 	m7642_tr_put(7, macb_readl(bp, TSR), len);
+ 	m7642_tr_put(8, macb_readl(bp, TAR), 0);

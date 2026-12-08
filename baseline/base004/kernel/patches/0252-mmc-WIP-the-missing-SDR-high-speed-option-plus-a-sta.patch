@@ -1,0 +1,145 @@
+From 4c25990fa10a7d05ae065a310040ff4ffbc38742 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 22:14:27 +0800
+Subject: [PATCH 252/304] mmc: WIP -- the missing SDR high-speed option, plus a
+ state reporter
+
+ChooseSpeedMode() only knows HS400, HS200 and DDR; with all three compiled out
+it returns without touching anything, which is why the card sat in default
+speed with a 4-bit bus (the state reporter shows speed=0x0 width=0x4 pad=0x1
+clk=200000 kHz ddr=0 on every boot).  This adds the fourth option the vendor
+code never had: HS timing over the FCIE clock generator -- the same non-PLL
+path legacy mode already uses -- plus the 8-bit bus.
+
+The reporter is the other half: the driver's speed/width/clock are printed once
+at probe, and this board boots slowly enough that dmesg has evicted them (the
+ring holds ~12 s), so it now re-prints them every 60 s.
+
+Status: the new path compiles into eMMC_hal_speed.o and the Kconfig symbol is
+set, but none of its prints appear at runtime, so it is not on the path this
+kernel actually executes -- probe goes through eMMC_Init_Device_Ex() and the
+ChooseSpeedMode() call sits in eMMC_Init_Device().  Next step is to hook the
+same sequence from the Linux side (after the host is added) and see whether
+HS + 8-bit actually sticks.
+---
+ drivers/mmc/host/Kconfig                    | 11 +++++++++++
+ drivers/mmc/host/mstar-mci/eMMC_hal_speed.c | 22 +++++++++++++++++++++
+ drivers/mmc/host/mstar-mci/eMMC_hal_v5.c    | 10 ++++++++++
+ drivers/mmc/host/mstar-mci/mstar_mci_v5.c   | 21 ++++++++++++++++++++
+ 4 files changed, 64 insertions(+)
+
+diff --git a/drivers/mmc/host/Kconfig b/drivers/mmc/host/Kconfig
+index 34eaa6c39..ed626188b 100644
+--- a/drivers/mmc/host/Kconfig
++++ b/drivers/mmc/host/Kconfig
+@@ -1403,6 +1403,17 @@ config M7642_PAD_SWITCH_MIN
+ 	  and leaves the pin mux and the eMMC PLL macro exactly as the bootloader
+ 	  left them.
+ 
++config M7642_SDR_HS
++	bool "m7642: run the eMMC in plain SDR high speed (clock-gen, no PLL)"
++	depends on MMC_MSTAR_MCI
++	help
++	  The vendor's ChooseSpeedMode() only knows HS400, HS200 and DDR; with
++	  all three off it returns without touching anything, so the card stays
++	  in default speed and a 4-bit bus -- the ~2 MB/s ceiling this board has
++	  been living with.  This adds the missing fourth option: HS timing over
++	  the FCIE clock generator (no eMMC PLL programming, which is the part
++	  that locks the controller up on M7642) plus the 8-bit bus.
++
+ config M7642_MACRO_VENDOR
+ 	bool "m7642: use the vendor's macro-mode encoding (DDR_MODE 0x1100) on HS timing"
+ 	depends on MMC_MSTAR_MCI
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c b/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c
+index c6fcb5684..5937066d7 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_speed.c
+@@ -327,6 +327,28 @@ U32 eMMC_FCIE_ChooseSpeedMode(void)
+     #endif
+ 
+ 
++#if IS_ENABLED(CONFIG_M7642_SDR_HS)
++    /*
++     * m7642: the fourth option the vendor code never had.  HS timing (CMD6) on
++     * the FCIE clock generator -- the same non-PLL path legacy mode uses, just
++     * faster -- plus the 8-bit bus the card supports.  With HS400/HS200/DDR all
++     * off, this function used to return without doing anything at all, which
++     * left the card in default speed and 4-bit.
++     */
++    u32_err = eMMC_SetBusSpeed(eMMC_SPEED_HIGH);
++    pr_info("m7642: mmc SDR-HS: SetBusSpeed(HS) -> %#x\n", u32_err);
++    if(eMMC_ST_SUCCESS != u32_err)
++        return u32_err;
++    u32_err = eMMC_SetBusWidth(8, 0);
++    pr_info("m7642: mmc SDR-HS: SetBusWidth(8) -> %#x\n", u32_err);
++    if(eMMC_ST_SUCCESS != u32_err)
++        return u32_err;
++    u32_err = eMMC_FCIE_EnableFastMode(FCIE_eMMC_SDR);
++    pr_info("m7642: mmc SDR-HS: speed=%#x width=%#x clk=%u kHz\n",
++            eMMC_SPEED_MODE(), g_eMMCDrv.u8_BUS_WIDTH, g_eMMCDrv.u32_ClkKHz);
++    return u32_err;
++#endif
++
+     #if defined(ENABLE_eMMC_HS400) && ENABLE_eMMC_HS400
+     if(g_eMMCDrv.u8_ECSD196_DevType & eMMC_DEVTYPE_HS400_1_8V)
+     {
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+index dd3b19d26..a3b06d13f 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
++++ b/drivers/mmc/host/mstar-mci/eMMC_hal_v5.c
+@@ -112,6 +112,16 @@ U32 eMMC_FCIE_PollingEvents(uintptr_t ulongRegAddr, U16 u16_Events, U32 u32_Micr
+ 
+ 	for(u32_i=0; u32_i<u32_MicroSec; u32_i++)
+ 	{
++		/*
++		 * m7642: this box boots with maxcpus=1, so a busy poll here stops
++		 * the whole system -- an eMMC write that waits for the card to
++		 * program freezes ssh for its whole duration (measured
++		 * 2026-12-05).  Give the CPU back periodically; in atomic
++		 * context cond_resched() is a no-op, so this is safe for the
++		 * probe-time callers too.
++		 */
++		if((u32_i & 63) == 0)
++			cond_resched();
+ 		eMMC_hw_timer_delay(HW_TIMER_DELAY_1us*u32_DelayX);
+ 		REG_FCIE_R(ulongRegAddr, u16_val);
+ 
+diff --git a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+index 6a1071dfe..96841ffaf 100644
+--- a/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
++++ b/drivers/mmc/host/mstar-mci/mstar_mci_v5.c
+@@ -3635,6 +3635,26 @@ static s32 mstar_mci_resume(struct platform_device *pDev_st)
+ /******************************************************************************
+  * Define Static Global Variables
+  ******************************************************************************/
++/*
++ * m7642 debug aid (2026-12-05): the eMMC state that decides throughput --
++ * speed mode, bus width and bus clock -- is only printed once at probe, and
++ * this board boots slowly enough that dmesg has evicted it by the time anyone
++ * can read it (the ring holds ~12 s).  Re-print it every minute instead, so
++ * the values can be read at leisure over ssh.
++ */
++static void m7642_mmc_state_report(struct work_struct *w);
++
++static DECLARE_DELAYED_WORK(m7642_mmc_state_wq, m7642_mmc_state_report);
++
++static void m7642_mmc_state_report(struct work_struct *w)
++{
++	pr_info("m7642: mmc state: speed=%#x width=%#x pad=%#x clk=%u kHz ddr=%u\n",
++		eMMC_SPEED_MODE(), g_eMMCDrv.u8_BUS_WIDTH, g_eMMCDrv.u8_PadType,
++		g_eMMCDrv.u32_ClkKHz,
++		!!(g_eMMCDrv.u32_DrvFlag & DRV_FLAG_DDR_MODE));
++	schedule_delayed_work(&m7642_mmc_state_wq, 60 * HZ);
++}
++
+ static struct platform_driver sg_mstar_mci_driver =
+ {
+     .probe = mstar_mci_probe,
+@@ -3710,6 +3730,7 @@ static s32 __init mstar_mci_init(void)
+     if((err = platform_device_register(&sg_mstar_emmc_device_st)) < 0)
+         eMMC_debug(eMMC_DEBUG_LEVEL_ERROR,1,"eMMC Err: platform_driver_register fail, %Xh\n", err);
+ 
++    schedule_delayed_work(&m7642_mmc_state_wq, 20 * HZ);
+     if((err = platform_driver_register(&sg_mstar_mci_driver)) < 0)
+         eMMC_debug(eMMC_DEBUG_LEVEL_ERROR,1,"eMMC Err: platform_driver_register fail, %Xh\n", err);
+ 
