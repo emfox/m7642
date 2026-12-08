@@ -234,3 +234,38 @@ git merge upstream/master                    # 预计冲突：MAINTAINERS、Kcon
 4. eMMC：重写（数周）；或先只做只读 rootfs 的最小驱动
 5. WiFi：不提
 ```
+
+### 补充更正（2026-12-08，eMMC 的真实状态）
+
+讨论 eMMC 上游化时我一度说"eMMC 工作"，**这是错的** ✗。准确状态是 **只读可用**：
+
+| 项 | 状态 | 出处 |
+|---|---|---|
+| probe / `mmcblk0` + 26 个分区 | ✅ | `patches/README.md` |
+| 第一次块读（1024@1024）| ✅ | 同上 |
+| **第二次块读** | ❌ **挂死**（无 panic、`hung_task` 不报）| 同上 |
+| `mount(p26, ext4)` | ⚠️ 间歇；一次失败会毒化下一次 | 同上 |
+| **任何写** | ❌ 失败 | 同上 |
+| 可用的基线 | **`ext4 (ro,relatime,norecovery)`**，只读、从不写 | 同上 |
+
+**这条线其实已经做过**（2026-11 至 12-04），成果是 `Documentation/mstar/m7642/patches/` 下的
+**42 个补丁**（`0001`–`0042`，154,403 行新增），导出命令在 `patches/README.md`；
+源分支 `5g-attempts` **已不存在**，补丁是唯一记录。
+
+系列里记录的三类未解决差异（`patches/README.md`）：
+
+1. `ClearEvents_Reg0()` vs 厂方 `ClearEvents()` —— 已改回厂方行为，**但没解决挂死** ✗；
+2. 三个编译开关与厂方相反（`ENABLE_FCIE_ADMA` / `ENABLE_eMMC_INTERRUPT_MODE` / `ENABLE_EMMC_ASYNC_IO`
+   厂方全 1、我们全 0）⟹ 走的是厂方**从未编译过**的分支；实测 ADMA=1 会在第一次 32 MiB 写时打死机器，
+   中断=1 编译不过（缺 `E_IRQ_NFIE`）；
+3. 四行 `while(1)`（`ClearEvents`/`ClearEvents_Reg0`/`Reset`）+ 读路径缺 `dmalen >= 0x200` 保护。
+
+⟹ **对上游化的影响**：eMMC 的障碍不只是"厂方风格要重写"，还有**未解决的写路径 bug**。
+基于 `mstar-fcie.c` 重写时这个 bug 同样要解决，但新结构（1000 行 vs 15,117 行）更容易定位，
+而且这 42 个补丁把**所有试过并否掉的假设**都记下来了（ADMA、中断模式、ClearEvents、DMA 长度），是现成的资料。
+
+### 待修正：已发出的 cover letter 有一处过度陈述
+
+批次 1 的 cover letter 写着 "eMMC and USB have drivers that work on this board" ——
+对 USB 成立（host 可用、WiFi 挂在上面），**对 eMMC 不成立**（只读）⟹ v2 时应改为
+"eMMC reads work but writes do not"。
