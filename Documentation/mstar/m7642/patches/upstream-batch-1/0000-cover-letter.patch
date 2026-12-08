@@ -40,11 +40,8 @@ been verified on hardware.
 
 Tested on the board. The image used this tree as its built-in device
 tree (this bootloader hands over a vendor tree from a raw partition,
-which is easier to leave untouched during bring-up). It reached
-userspace with all four cores, kept running past the jiffies wrap, and
-reported no eth0, as expected. That exercises PSCI, the GIC, the timer
-and the memory description; getting any of those wrong stops the kernel
-before userspace.
+which is easier to leave untouched during bring-up). It came up to
+userspace with no eth0, as expected.
 
 Emfox Zhou (4):
   dt-bindings: vendor-prefixes: add FFalcon Technology
