@@ -15,8 +15,10 @@
 Tested on a TCL/FFALCON 65S535D (MStar M7642 / MediaTek MT9652), arm64, Debian 13:
 
   - probe, register access and MAC address read back: OK
-  - TX: <填：tx_packets 增长 / 对端是否收到>
-  - RX: <填：ping 通不通，rx_packets 是否增长>
+  - RX: OK — frames received, descriptors consumed, ARP/IPv4 read correctly
+  - TX: 不发帧（见 notes/emac-tx-question.md）；同一寄存器状态下厂方驱动可发
+      - tx_packets 增长、TSR 变为 0x30001f90（与厂方成功时同值）、线上无帧
+  - 阻塞：TX 未解决前不要发这个系列
   - 吞吐：<填 iperf3 / dd 结果，若测了>
 ```
 
