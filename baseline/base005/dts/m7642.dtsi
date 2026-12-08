@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * MStar m7642 (marketed by MediaTek as MT9652)
+ *
+ * Only the blocks that mainline Linux can drive are described.  Everything
+ * else on this SoC is behind closed HAL code with no documented register
+ * map, so inventing nodes for it would only produce empty drivers.  See
+ * Documentation/mstar/m7642/ for what is known about each block.
+ *
+ * Naming: the vendor DT roots at "arm,m7642"; upstream wants the real
+ * vendor prefix, which is registered as "mstar," in vendor-prefixes.yaml.
+ */
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/ {
+	compatible = "mstar,m7642";
+	#address-cells = <2>;
+	#size-cells = <2>;
+	interrupt-parent = <&gic>;
+
+	/*
+	 * PSCI probe (2026-11-28).
+	 *
+	 * The vendor's 4.9 kernel does not use the "mstar-spin-table" mailbox in
+	 * the device tree at all: with tee_mode=optee (which this box's factory
+	 * command line carries) cpu_read_ops() asks the TEE whether PSCI is
+	 * supported and, if it is, replaces the cpu_ops with psci.  ATF is
+	 * certainly present (armfw partition, mboot hands over with `smc #0`,
+	 * Security=OPTEE).
+	 *
+	 * psci_dt_init() runs unconditionally in setup_arch() whenever this node
+	 * exists, so adding it costs nothing: either dmesg reports the firmware's
+	 * PSCI version (and enable-method below can become "psci"), or it reports
+	 * that PSCI is unavailable and we stay on the mailbox path.  With
+	 * enable-method = "psci", cpu_psci_cpu_prepare() bails out with -ENODEV
+	 * when psci_ops.cpu_on is unset, so a wrong guess degrades to one CPU
+	 * instead of a crash.
+	 */
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x0>;
+			/*
+			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
+			 * (tee_mode=optee), so try the standard path.  If the
+			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
+			 * -ENODEV and we simply stay single-core; the mailbox code
+			 * is still in the tree and this line is easy to revert.
+			 */
+			enable-method = "psci";
+		};
+
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x1>;
+			/*
+			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
+			 * (tee_mode=optee), so try the standard path.  If the
+			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
+			 * -ENODEV and we simply stay single-core; the mailbox code
+			 * is still in the tree and this line is easy to revert.
+			 */
+			enable-method = "psci";
+		};
+
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x2>;
+			/*
+			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
+			 * (tee_mode=optee), so try the standard path.  If the
+			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
+			 * -ENODEV and we simply stay single-core; the mailbox code
+			 * is still in the tree and this line is easy to revert.
+			 */
+			enable-method = "psci";
+		};
+
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x3>;
+			/*
+			 * Step 2 (2026-11-28): the vendor's kernel runs PSCI here
+			 * (tee_mode=optee), so try the standard path.  If the
+			 * firmware has no PSCI, cpu_psci_cpu_prepare() fails with
+			 * -ENODEV and we simply stay single-core; the mailbox code
+			 * is still in the tree and this line is easy to revert.
+			 */
+			enable-method = "psci";
+		};
+	};
+
+	/*
+	 * The firmware has no PSCI, and neither of the two known secondary-CPU
+	 * release mechanisms works from our boot path (measured 2026-11-27,
+	 * see smp.md):
+	 *
+	 *  - plain spin-table on 0x100510  -> "CPU1: failed to come online",
+	 *    and the running vendor kernel leaves that SRAM at 0xdeadbeef;
+	 *  - the m7322-style three-word mailbox at riu_base + (release << 1)
+	 *    (low half of the pen address, high half, then the 0xbabe unlock)
+	 *    -> no ack, and a stub planted at the pen address never runs;
+	 *    the same registers read back as the DVFS CPU-power values
+	 *    (0x2454 ...) in the running vendor kernel, and stay untouched
+	 *    across its CPU hotplug.
+	 *
+	 * The vendor kernel does bring up all four cores and can hotplug them,
+	 * so a third mechanism exists (ATF/"mbx"?), still unidentified.  Both
+	 * candidate implementations are kept: the stock one here, and
+	 * arch/arm64/kernel/smp_mstar_spin_table.c for the mailbox variant.
+	 */
+
+	/*
+	 * XIU (bus) timeout detector.  Interrupt number and behaviour from the
+	 * vendor DT (xiu_timeout_int = <0 0x53 4>) and the vendor driver
+	 * drivers/mstar2/drv/xiu/mdrv_xiu.c; Android leaves it disabled.  Used
+	 * by arch/arm64/kernel/m7642-xiu.c to find out whether a stuck bus
+	 * transaction can be turned into something the kernel survives.
+	 */
+	xiu_timeout: xiu-timeout@1f200200 {
+		compatible = "mstar,m7642-xiu-timeout";
+		reg = <0x0 0x1f200200 0x0 0x100>;
+		interrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	gic: interrupt-controller@16001000 {
+		compatible = "arm,gic-400";
+		reg = <0x0 0x16001000 0x0 0x1000>,	/* GICD */
+		      <0x0 0x16002000 0x0 0x4000>;	/* GICC */
+		interrupt-controller;
+		#interrupt-cells = <3>;
+	};
+
+	/*
+	 * No timer node in the vendor DT -- its board code registers the
+	 * architected timer by hand.  The PPI assignments below are the
+	 * architectural ones and need no knowledge of the SoC.
+	 *
+	 * clock-frequency is 12 MHz, read out of the vendor DT (0xb71b00).
+	 * It has to be spelled out: mboot does not program CNTFRQ_EL0, and
+	 * without a frequency the driver cannot register a clock event and
+	 * the kernel panics before it can print anything.
+	 */
+	timer {
+		compatible = "arm,armv8-timer";
+		clock-frequency = <12000000>;
+		interrupts = <GIC_PPI 13 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_PPI 14 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_PPI 11 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_PPI 10 IRQ_TYPE_LEVEL_LOW>;
+	};
+
+	/*
+	 * 8250 with 8-byte register stride: register N lives at byte
+	 * offset N * 8.  The vendor patch redefines the register offsets to
+	 * 0x00/0x02/0x04.. and then shifts by two, which is the same thing
+	 * as reg-shift = <3> with 32-bit access.  123 MHz on real silicon.
+	 */
+	uart0: serial@1f201300 {
+		compatible = "ns16550a";
+		reg = <0x0 0x1f201300 0x0 0x100>;
+		clock-frequency = <123000000>;
+		reg-shift = <3>;
+		reg-io-width = <4>;
+		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	/*
+	 * mboot prints on UART2 (its env says console=ttyS2,115200n8) while
+	 * the vendor kernel uses UART0.  Enable this one as well when a serial
+	 * cable is attached, otherwise the bootloader stage looks silent.
+	 * Kept disabled by default: the input clock has not been measured yet.
+	 */
+	uart2: serial@1f220d00 {
+		compatible = "ns16550a";
+		reg = <0x0 0x1f220d00 0x0 0x100>;
+		clock-frequency = <123000000>;
+		reg-shift = <3>;
+		reg-io-width = <4>;
+		interrupts = <GIC_SPI 50 IRQ_TYPE_LEVEL_HIGH>;
+		status = "disabled";
+	};
+
+	/*
+	 * Four EHCI controllers, all with 16-bit registers (see
+	 * "split-registers" below).  The addresses are the vendor "ehc" base
+	 * inside the USB block at 0x1f200000, the interrupts are the vendor
+	 * virqs from /proc/interrupts minus 32, and the bus number column is
+	 * what the hardware reports at runtime:
+	 *
+	 *   ehci1  0x4800  virq 39  -> SPI  7  bus usb2
+	 *   ehci2  0x1a00  virq 65  -> SPI 33  bus usb1
+	 *   ehci3  0x2600  virq 68  -> SPI 36  bus usb3  (MT7663 wifi/BT)
+	 *   ehci4  0x4e2800 virq 94 -> SPI 62  bus usb4
+	 *
+	 * Disabled on purpose: the UTMI PHY sequence is not in the kernel
+	 * yet, and the port never leaves reset without it.
+	 */
+	ehci1: usb@1f204800 {
+		compatible = "mstar,m7642-ehci", "generic-ehci";
+		reg = <0x0 0x1f204800 0x0 0x200>;
+		interrupts = <GIC_SPI 7 IRQ_TYPE_LEVEL_HIGH>;
+		phys = <&usb_phy1>;
+		split-registers;
+		status = "disabled";
+	};
+
+	ehci2: usb@1f201a00 {
+		compatible = "mstar,m7642-ehci", "generic-ehci";
+		reg = <0x0 0x1f201a00 0x0 0x200>;
+		interrupts = <GIC_SPI 33 IRQ_TYPE_LEVEL_HIGH>;
+		phys = <&usb_phy2>;
+		split-registers;
+		status = "disabled";
+	};
+
+	/*
+	 * This MAC has no view of the CPU physical address space: a DMA (bus)
+	 * address B is found at physical address B + 0x20000000.  Measured on
+	 * the factory kernel: the frame list programmed into PERIODICLISTBASE as
+	 * bus 0x21049000 is the page at physical 0x41049000, full of queue-head
+	 * pointers.  The window is described on a bus node so that the generic
+	 * DMA API does the translation; "ranges" keeps MMIO 1:1.
+	 */
+	usb_dma_window: usb-dma-window {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
+
+		ehci3: usb@1f022600 {
+			compatible = "mstar,m7642-ehci";
+			reg = <0x0 0x1f022600 0x0 0x100>;
+			interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+			phys = <&usb_phy3>;
+			/* URB data must come from low DRAM, see the driver. */
+			memory-region = <&usb_dma_pool>;
+			status = "disabled";
+		};
+	};
+
+	/*
+	 * One PHY per port.  The UHC window is the same register file the EHCI
+	 * node maps, hence the overlap; the driver maps it without reserving.
+	 * Port 1 is the OTG capable one, which is why its PHY is told to leave
+	 * the UHC select bit to the device controller.
+	 */
+	usb_phy1: phy@1f207500 {
+		compatible = "mstar,m7642-usb2-phy";
+		reg = <0x0 0x1f207500 0x0 0x100>,
+		      <0x0 0x1f200e00 0x0 0x100>,
+		      <0x0 0x1f204800 0x0 0x200>;
+		reg-names = "utmi", "usbc", "uhc";
+		#phy-cells = <0>;
+		mstar,otg-port;
+		status = "disabled";
+	};
+
+	usb_phy2: phy@1f207400 {
+		compatible = "mstar,m7642-usb2-phy";
+		reg = <0x0 0x1f207400 0x0 0x100>,
+		      <0x0 0x1f200f00 0x0 0x100>,
+		      <0x0 0x1f201a00 0x0 0x200>;
+		reg-names = "utmi", "usbc", "uhc";
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	usb_phy3: phy@1f022900 {
+		compatible = "mstar,m7642-usb2-phy";
+		reg = <0x0 0x1f022900 0x0 0x100>,
+		      <0x0 0x1f022400 0x0 0x100>,
+		      <0x0 0x1f022600 0x0 0x100>,
+		      <0x0 0x1f022000 0x0 0x100>;
+		reg-names = "utmi", "usbc", "uhc", "bc";
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	usb_phy4: phy@1f6e2400 {
+		compatible = "mstar,m7642-usb2-phy";
+		reg = <0x0 0x1f6e2400 0x0 0x100>,
+		      <0x0 0x1f6e2200 0x0 0x100>,
+		      <0x0 0x1f6e2800 0x0 0x200>;
+		reg-names = "utmi", "usbc", "uhc";
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+};

@@ -1,0 +1,25 @@
+From 3109513b9f0155ba9dc6b05b3d99c6240216b673 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 8 Dec 2026 19:27:08 +0800
+Subject: [PATCH 3/5] net: mstar: rename the ioctl op for v7.4
+
+ndo_do_ioctl became ndo_eth_ioctl; the callback signature is unchanged.  With this
+one line the vendor emac driver compiles against 7.4-rc6, which is the only thing that
+stood between this tree and a working eth0 on the newer base.
+---
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index ca96d6dad..3c7b03fb4 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -3878,7 +3878,7 @@ static const struct net_device_ops mstar_lan_netdev_ops = {
+         .ndo_start_xmit         = MDev_EMAC_tx,
+         .ndo_set_mac_address    = MDev_EMAC_set_mac_address,
+         .ndo_set_rx_mode        = MDev_EMAC_set_rx_mode,
+-        .ndo_do_ioctl           = MDev_EMAC_ioctl,
++        .ndo_eth_ioctl          = MDev_EMAC_ioctl,
+         .ndo_get_stats          = MDev_EMAC_stats,
+ };
+ 
