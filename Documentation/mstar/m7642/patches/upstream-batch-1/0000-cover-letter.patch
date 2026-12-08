@@ -19,8 +19,7 @@ This series adds the platform and describes only what mainline can drive
 today:
 
   - four Cortex-A73 cores with PSCI.
-  - a GIC-400 at 0x16001000 (distributor) and 0x16002000 (CPU
-    interface).
+  - a GIC-400, distributor at 0x16001000 and CPU interface at 0x16002000.
   - the architected timer at 12 MHz.
   - the console, an 8250 at 0x1f201300 with a 123 MHz input clock. Its
     register stride is eight bytes, so it uses reg-shift = <3>, as the
