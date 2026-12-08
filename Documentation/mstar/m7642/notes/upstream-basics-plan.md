@@ -1,0 +1,87 @@
+# 把这块板子的“基础信息”送进上游：需要什么、我们已经有什么
+
+整理日期 2026-12-08。基于当前树里的实际文件，不凭印象。
+
+## 一、上游接受一块新 arm64 板子的最小集合
+
+| # | 内容 | 说明 |
+|---|---|---|
+| 1 | **DT binding（YAML）** | 每个新 `compatible` 一份，先于驱动/先于 dts 提交 |
+| 2 | **SoC `.dtsi`** | `arch/arm64/boot/dts/<vendor>/<soc>.dtsi`：cpus/psci/timer/gic + 各外设节点 |
+| 3 | **板级 `.dts`** | `model`/`compatible`、memory、chosen/stdout-path、regulator、各外设 enable |
+| 4 | **MAINTAINERS 条目** | 至少一个愿意回邮件的人（可以是我们自己）|
+| 5 | **Kconfig / Makefile** | `dts/Makefile` 里加 `dtb-$(CONFIG_ARCH_...)` |
+| 6 | **可启动** | `make dtbs` 干净、能在真板上起来（这是硬门槛）|
+
+上游**不需要**的东西（常见误解）：
+
+- 不需要“寄存器定义头文件” —— 寄存器地址属于 DT 节点 + 驱动内部常量，不进 `include/`；
+- 不需要 `#ifdef` 版本号、不需要私有 `/proc` 接口、不需要把厂方代码整包搬过来；
+- 不需要一开始就支持全部外设 —— **能启动 + 有 console** 就可以先送第一版。
+
+## 二、我们已经有的（都在树里）
+
+| 内容 | 位置 | 状态 |
+|---|---|---|
+| SoC dtsi | `arch/arm64/boot/dts/mstar/m7642.dtsi`（303 行）| ✅ 有，但**只覆盖一小部分** |
+| 板级 dts | `arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts`（340 行）| ✅ 有：`model` / `compatible` / 3 段 memory / `reserved-memory` / `chosen`+`stdout-path` / `simple-framebuffer` |
+| cpus / psci / timer / gic | 同上 | ✅ |
+| 串口 | `uart0`、`uart2` | ✅ 节点在，驱动用标准 8250 ✓ |
+| USB | `ehci1/2/3` + 4 个 PHY | ✅ 节点+**自己的 binding**（`mstar,m7642-ehci.yaml`）|
+| 厂商前缀 binding | `mstar/mstar.yaml` | ✅ 已有（`mstar` 前缀合法）|
+| 兄弟 SoC 的驱动 | `drivers/clk/mstar/`（msc313 cpupll/mpll）、`mstar,msc313e-wdt.yaml` 等 | ✅ **可参考/可复用写法** |
+
+## 三、缺的（按上游优先级）
+
+| 优先级 | 缺什么 | 上游会不会卡 | 备注 |
+|---|---|---|---|
+| **P0** | **eMMC/SD 节点 + binding** | 会 —— 没有它板子没有 rootfs | 驱动已有（`mstar-mci` 移植），但**要改成 upstream 风格 + binding** |
+| **P0** | **Ethernet 节点 + binding** | 会 | 我们已有 `cdns,macb` 的 `mstar,m7642-emac` binding 草案；TX 未解决前不能发 |
+| **P1** | **时钟** | 大概率会 | 见下一节，这是最实质的工作 |
+| **P1** | **pinctrl** | 会（外设要 pinmux）| 现在完全没有 `pinctrl-*` |
+| **P1** | **RIU / syscon 节点** | 会（多个驱动共用同一寄存器窗口）| 现在是各自 `ioremap`，上游要求 `syscon`/`regmap` |
+| **P2** | **watchdog** | 会（**必须**，否则板子挂死无法自恢复）| 现有 `m7642-wdt.c` 在 `arch/arm64/kernel/`，要改成 `drivers/watchdog/` + binding |
+| **P2** | **RTC / thermal / GPIO** | 可后补 | |
+| **P2** | **display** | 可后补（`simple-framebuffer` 先顶着 ✓）| |
+
+## 四、最实质的一块：时钟
+
+**现状**：`m7642.dtsi` 里 **一个 `clocks = ` 都没有**（实测 0 处），所有时钟都是 bootloader 设好的。
+上游对此的态度是：**能跑起来可以先不写 clock 驱动**，但要用 `fixed-clock` 明确声明频率，
+并且在提交说明里写清“时钟由 bootloader 配置，后续会补 clock driver”。
+
+具体三步：
+
+1. 在 dtsi 里加 `clk_25m: clock-25m { compatible = "fixed-clock"; clock-frequency = <25000000>; }` 之类，
+   把 uart/usb/mmc 的 `clocks =` 指过去；
+2. 后续写 `drivers/clk/mstar/clk-m7642.c`：PLL 表 + gate/mux/divider，
+   **可以参考同目录已有的 `clk-msc313-cpupll.c` / `clk-msc313-mpll.c`**（同族，写法直接可用）；
+3. binding `mstar,m7642-clks.yaml`。
+
+## 五、建议的提交顺序（第一批，不碰以太网）
+
+```
+1/5  dt-bindings: arm: mstar: add M7642 and the TCL 65S535D Pro board
+2/5  arm64: dts: mstar: add the M7642 SoC skeleton   (cpus/psci/timer/gic/uart)
+3/5  arm64: dts: mstar: add the TCL 65S535D Pro board (memory/chosen/stdout)
+4/5  dt-bindings: usb: document the M7642 EHCI        (已有节点，补 binding)
+5/5  arm64: dts: mstar: enable USB on the TCL board
+```
+
+这一批的共同点：**只描述已经能工作的东西**（串口 + USB 都是既有的 8250/ehci 驱动 ✓），
+不依赖任何我们自己的私有驱动 ✓ —— 这是最容易被接受的第一批。
+
+之后按 P0→P2 逐个追加：eMMC → pinctrl/RIU → clocks → watchdog → ethernet。
+
+## 六、两个会拖慢评审的点（要提前准备说法）
+
+1. **RIU 总线**：这颗 SoC 的外设寄存器大多在一个“每寄存器 8 字节步距”的窗口里
+   （`reg-shift = <3>` 那种）。上游会要求用 `syscon`/`simple-mfd` 建模，而不是每个驱动自己 `ioremap`。
+2. **厂商前缀**：`mstar` 已在 `bindings/arm/mstar/mstar.yaml` 里 ✓（同族的 msc313 系列在列），
+   但 **m7642 与这块板子的 `tcl,65s535d-pro` 都还没有条目** ✗ —— 第一批提交里要加 ✓。
+
+## 七、结论
+
+- **“寄存器定义”不是上游要的东西** —— 要的是 **binding + dts + 驱动里的常量**；
+- 真正需要补的**基础件**是：**eMMC、pinctrl、syscon/RIU、时钟**，其中**时钟工作量最大**；
+- 第一批提交可以**完全不涉及以太网**，用“串口 + USB”就能开个头。
