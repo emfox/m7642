@@ -329,3 +329,26 @@ ssh root@192.168.10.61 '/root/tools/fb-corners 0x24e00000 1920 1080 4; sh /root/
 | 已完成的 TODO 条目与旧状态 | [`notes/TODO-history.md`](notes/TODO-history.md) |
 | 全部笔记索引 | [`notes/README.md`](notes/README.md) |
 | 规范与基线 | [`RULES.md`](RULES.md)、[`BASELINES.md`](notes/BASELINES.md) |
+
+---
+
+## 十二、实机状态（2026-12-08 22:1x）
+
+**电视已恢复为厂方 Android，实机操作暂停（家人使用中）。**
+
+```
+机型     : tcl_m7642
+Android  : 9
+指纹     : tcl_m7642-user 9 PPR2.180905.006.A1 TVOS-04.16.031.01.12 dev-keys
+恢复方式 : 一次冷启动（tools/host/powercycle）
+```
+
+**未经用户明确要求，不要再刷机 / 不要 powercycle / 不要 adb 上机。**
+
+恢复之所以只需一次冷启动：BCB 里没有 `boot-recovery` 标志时，`mboot` 走正常 `bootcmd` → p8 出厂 boot 槽；
+我们的 `boot-file.sh` / `ws.sh verify` 会先写 `boot-recovery`，所以下一次冷启动才会回到我们的镜像。
+
+已完成的成果都在 git 里，与实机无关：
+- `baseline/base004/`（304 补丁 + META 里的 `kernel_base` + 指纹 + 稳定性缺口记录）
+- `fcie-base` 分支（寄存器地图 + DT binding）
+- `m7642-upstream-mainline`（**已发往邮件列表**的 4 个补丁，series Message-ID `<20261208073144.2257688-1-emfox@debian.org>`）
