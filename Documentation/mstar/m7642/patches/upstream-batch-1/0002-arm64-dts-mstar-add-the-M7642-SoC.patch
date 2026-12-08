@@ -1,23 +1,20 @@
-From 2ec84f218b1fb0b078868a47d3926645d8ef4093 Mon Sep 17 00:00:00 2001
+From e9ce0414523153817a0d932cd374146b6297c049 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Tue, 8 Dec 2026 13:49:24 +0800
+Date: Tue, 8 Dec 2026 14:25:01 +0800
 Subject: [PATCH 2/3] arm64: dts: mstar: add the M7642 SoC
 
 The m7642 is a TV SoC that MediaTek markets as the MT9652: four Cortex-A73
 cores, a GIC-400, the ARMv8 architected timer and an 8250 UART with an
 eight-byte register stride.
 
-The firmware does not program CNTFRQ_EL0, so the timer frequency has to be
-described here; the UART input clock is 123 MHz.
-
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- MAINTAINERS                          |  6 ++
+ MAINTAINERS                          |  6 +++
  arch/arm64/Kconfig.platforms         | 14 +++++
  arch/arm64/boot/dts/Makefile         |  1 +
  arch/arm64/boot/dts/mstar/Makefile   |  2 +
- arch/arm64/boot/dts/mstar/m7642.dtsi | 84 ++++++++++++++++++++++++++++
- 5 files changed, 107 insertions(+)
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 80 ++++++++++++++++++++++++++++
+ 5 files changed, 103 insertions(+)
  create mode 100644 arch/arm64/boot/dts/mstar/Makefile
  create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
 
@@ -85,16 +82,16 @@ index 000000000..520f27d30
 +dtb-$(CONFIG_ARCH_MSTAR) += m7642-tcl-65s535d.dtb
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
 new file mode 100644
-index 000000000..6910dbcf0
+index 000000000..10cf8eb53
 --- /dev/null
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,80 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 +/*
 + * MStar m7642, marketed by MediaTek as the MT9652.
 + *
-+ * The peripherals on this SoC are behind a register window in which each
-+ * register occupies eight bytes; the UARTs below use reg-shift to describe that.
++ * The UARTs on this SoC have an eight-byte register stride, which reg-shift
++ * describes below.
 + */
 +
 +#include <dt-bindings/interrupt-controller/arm-gic.h>
@@ -151,10 +148,6 @@ index 000000000..6910dbcf0
 +		#interrupt-cells = <3>;
 +	};
 +
-+	/*
-+	 * The firmware does not program CNTFRQ_EL0, so the frequency has to be
-+	 * given here or the kernel panics before it can print anything.
-+	 */
 +	timer {
 +		compatible = "arm,armv8-timer";
 +		clock-frequency = <12000000>;
