@@ -1,7 +1,7 @@
 From fa37a601a472f8078e2235039ed3dfd6e730f595 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 10:32:23 +0800
-Subject: [PATCH 299/304] fix(m7642): pad short frames to the Ethernet minimum
+Subject: [PATCH 299/305] fix(m7642): pad short frames to the Ethernet minimum
  instead of dropping them
 
 ndo_start_xmit refused anything under ETH_ZLEN, so the 42-byte ARP request never

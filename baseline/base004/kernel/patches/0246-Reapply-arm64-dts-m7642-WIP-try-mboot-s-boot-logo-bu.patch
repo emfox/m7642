@@ -1,7 +1,7 @@
 From b26d99ac9a11f8351c1e4828d521beb77485cdcc Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 17:23:49 +0800
-Subject: [PATCH 246/304] Reapply "arm64: dts: m7642: WIP -- try mboot's
+Subject: [PATCH 246/305] Reapply "arm64: dts: m7642: WIP -- try mboot's
  boot-logo buffer as the scanout buffer"
 
 This reverts commit 8cbd7d3bc367114ef9de8d387e43ca4c0caa200d.

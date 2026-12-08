@@ -1,7 +1,7 @@
 From 5ad2afce8bdd3c4b958a4047883bd5f2d391889e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 00:17:05 +0800
-Subject: [PATCH 274/304] video: mstar-gflip: back to 16 bpp on gop2, and match
+Subject: [PATCH 274/305] video: mstar-gflip: back to 16 bpp on gop2, and match
  Android's CSC word
 
 16 bpp on gop2 is the only combination tonight that filled the whole panel, so

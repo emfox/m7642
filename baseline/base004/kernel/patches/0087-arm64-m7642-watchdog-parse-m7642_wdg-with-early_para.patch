@@ -1,7 +1,7 @@
 From fa9aa835e582e533fcbd46bd6cadaa45fef88154 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:16 +0800
-Subject: [PATCH 087/304] arm64: m7642: watchdog: parse m7642_wdg= with
+Subject: [PATCH 087/305] arm64: m7642: watchdog: parse m7642_wdg= with
  early_param
 
 module_param is a no-op in this configuration (CONFIG_MODULES=n), so

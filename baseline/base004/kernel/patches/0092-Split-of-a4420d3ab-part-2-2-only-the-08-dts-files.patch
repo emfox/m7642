@@ -1,7 +1,7 @@
 From 4bd5a6a5fee2c576f32e8ab6f3d9ee9c666145b2 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:17 +0800
-Subject: [PATCH 092/304] Split of a4420d3ab (part 2/2): only the 08-dts files.
+Subject: [PATCH 092/305] Split of a4420d3ab (part 2/2): only the 08-dts files.
 
 Original subject: arm64: m7642: XIU bus-timeout detector, and a late retry for the SMP mailbox
 ---

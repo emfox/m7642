@@ -1,7 +1,7 @@
 From 6d65cb473f980420ee1b5e87651d060eff8355ff Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:20 +0800
-Subject: [PATCH 112/304] arm64: m7642: track the kernel-side black box source
+Subject: [PATCH 112/305] arm64: m7642: track the kernel-side black box source
 
 arch/arm64/kernel/Makefile builds m7642-bblog.o but the file itself was never
 tracked, so the instrument would have disappeared on a clean checkout and the

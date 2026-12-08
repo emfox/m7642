@@ -1,7 +1,7 @@
 From 5a153dfa204eb1148b3004761779cc1889cc6dbe Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:17 +0800
-Subject: [PATCH 093/304] arm64: m7642: beacon keeps a reset-surviving copy;
+Subject: [PATCH 093/305] arm64: m7642: beacon keeps a reset-surviving copy;
  has_tt behind a switch
 
 m7642-logdump.c: the two channel pages only survive the panic trampoline, not a

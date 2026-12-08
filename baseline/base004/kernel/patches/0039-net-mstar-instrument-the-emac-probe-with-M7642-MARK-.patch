@@ -1,7 +1,7 @@
 From 1375c08216d65aa8ef28042641d92b21b674154a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:10 +0800
-Subject: [PATCH 039/304] net: mstar: instrument the emac probe with M7642 MARK
+Subject: [PATCH 039/305] net: mstar: instrument the emac probe with M7642 MARK
  markers and a NEUTER switch
 
 Hardware results: the kernel hangs (no panic page, no dmesg page) both with

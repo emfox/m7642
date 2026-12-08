@@ -1,7 +1,7 @@
 From f8b6b40f414989e8ba0f3f546c9c83482d9a8245 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 143/304] net: mstar: one-shot print of the first RX
+Subject: [PATCH 143/305] net: mstar: one-shot print of the first RX
  descriptors
 
 Shows whether the MAC ever marks a descriptor done (DMA pointed at our ring) or the

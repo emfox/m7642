@@ -1,7 +1,7 @@
 From 4c0f2edb3389d214964984d76c4e8f98d094c5b3 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:39 +0800
-Subject: [PATCH 236/304] macb: WIP checkpoint for the m7642 port (NOT the
+Subject: [PATCH 236/305] macb: WIP checkpoint for the m7642 port (NOT the
  final patch)
 
 Checkpoint only -- squash this into a proper patch once the port actually

@@ -1,7 +1,7 @@
 From ed193623177bc4eaf59ecf74f011d0253d8fb7c0 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:28 +0800
-Subject: [PATCH 171/304] Split of 648ec84ad (part 2/2): only the 04-wifi
+Subject: [PATCH 171/305] Split of 648ec84ad (part 2/2): only the 04-wifi
  files.
 
 Original subject: wip(mt76): HIF-level endpoint reset is worse -- resetting IN endpoints kills pending RX URBs

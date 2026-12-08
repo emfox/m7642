@@ -1,7 +1,7 @@
 From 97697b4f710e55b1df2a258c4081fe612af61d48 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:16 +0800
-Subject: [PATCH 083/304] usb: host: add the MStar m7642 EHCI glue
+Subject: [PATCH 083/305] usb: host: add the MStar m7642 EHCI glue
 
 Small platform driver for the MStar UHC: map the controller, run the PHY
 power-on sequence, give the HCD its low DMA pool, then let the generic

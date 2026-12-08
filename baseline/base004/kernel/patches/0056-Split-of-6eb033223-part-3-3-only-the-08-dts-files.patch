@@ -1,7 +1,7 @@
 From 64fcfc831a394e70d23d675e6598ff231ec41e34 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:12 +0800
-Subject: [PATCH 056/304] Split of 6eb033223 (part 3/3): only the 08-dts files.
+Subject: [PATCH 056/305] Split of 6eb033223 (part 3/3): only the 08-dts files.
 
 Original subject: mmc: core: really disable the card write cache with CMD6, reverting the harmful cache_size hack
 ---

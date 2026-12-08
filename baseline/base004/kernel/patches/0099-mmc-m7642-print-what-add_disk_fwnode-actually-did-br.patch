@@ -1,7 +1,7 @@
 From 16d97018d776bb0d11b463bab0d899e35e4a33b2 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:18 +0800
-Subject: [PATCH 099/304] mmc: m7642: print what add_disk_fwnode actually did
+Subject: [PATCH 099/305] mmc: m7642: print what add_disk_fwnode actually did
  (bring-up aid)
 
 One line per disk so the registration state is never guessed again:

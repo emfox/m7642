@@ -1,7 +1,7 @@
 From 77214a252086260e73f7a5b8e3e8310f8bfde957 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:16 +0800
-Subject: [PATCH 082/304] phy: mstar: add the m7642 USB2 UTMI PHY driver
+Subject: [PATCH 082/305] phy: mstar: add the m7642 USB2 UTMI PHY driver
 
 One instance per EHCI port.  A port owns four register windows inside the
 SoC's USB block: the UTMI analog registers, the USBC MAC control

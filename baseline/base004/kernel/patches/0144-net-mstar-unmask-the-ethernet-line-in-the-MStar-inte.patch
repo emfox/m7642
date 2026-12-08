@@ -1,7 +1,7 @@
 From 7992cc4880d76775fbe26354ef9777595c280248 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 144/304] net: mstar: unmask the ethernet line in the MStar
+Subject: [PATCH 144/305] net: mstar: unmask the ethernet line in the MStar
  interrupt gate
 
 The MAC was asserting its interrupt (ISR 0x110, IER 0x1fb8, IMR 0 read straight out of

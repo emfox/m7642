@@ -1,7 +1,7 @@
 From 6bb7a48bb649a94432254ba1d35ceb33f19d6937 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:20 +0800
-Subject: [PATCH 115/304] Split of 1e910ccf5 (part 2/2): only the 08-dts files.
+Subject: [PATCH 115/305] Split of 1e910ccf5 (part 2/2): only the 08-dts files.
 
 Original subject: arm64: dts: m7642: 200 ms beacon by default while the early death is open
 ---

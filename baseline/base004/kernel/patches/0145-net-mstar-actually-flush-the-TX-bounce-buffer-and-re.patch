@@ -1,7 +1,7 @@
 From 51911b4d8f3634a1cbc79ea5ba4358e6ce7f346e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 145/304] net: mstar: actually flush the TX bounce buffer, and
+Subject: [PATCH 145/305] net: mstar: actually flush the TX bounce buffer, and
  report the RX ring state
 
 * mstar_emac_shim.h: Chip_Flush_Memory_Range() was an empty stub.  The vendor driver

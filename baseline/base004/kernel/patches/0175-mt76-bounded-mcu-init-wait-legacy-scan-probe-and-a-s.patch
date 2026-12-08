@@ -1,7 +1,7 @@
 From 1109eec4b06f7ef1affca12aa1ff18d3e00c6ce6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:28 +0800
-Subject: [PATCH 175/304] mt76: bounded mcu-init wait, legacy scan probe, and a
+Subject: [PATCH 175/305] mt76: bounded mcu-init wait, legacy scan probe, and a
  start() entry trace
 
 The unbounded flush_work() made 'ifconfig up' hang forever; poll the state with a

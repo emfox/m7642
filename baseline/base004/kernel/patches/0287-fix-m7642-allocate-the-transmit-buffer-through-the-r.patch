@@ -1,7 +1,7 @@
 From d2245af9de6980715b6a1715fe606331e0fce0a1 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 04:57:38 +0800
-Subject: [PATCH 287/304] fix(m7642): allocate the transmit buffer through the
+Subject: [PATCH 287/305] fix(m7642): allocate the transmit buffer through the
  ring allocator
 
 dma_alloc_coherent() does not return the address the MAC needs on this SoC: the

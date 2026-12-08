@@ -1,7 +1,7 @@
 From 8fcb540ec56b175708088887f6f0b7ea51a3b708 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 148/304] net: mstar: park RX diagnostics for the ICMP
+Subject: [PATCH 148/305] net: mstar: park RX diagnostics for the ICMP
  investigation
 
 Records the first eight deliveries (index, length, first bytes, ethertype found) and

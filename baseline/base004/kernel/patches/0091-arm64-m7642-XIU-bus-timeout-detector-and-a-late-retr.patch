@@ -1,7 +1,7 @@
 From 849f63d1c8cde0512fcd967c32379149dffac469 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:17 +0800
-Subject: [PATCH 091/304] arm64: m7642: XIU bus-timeout detector, and a late
+Subject: [PATCH 091/305] arm64: m7642: XIU bus-timeout detector, and a late
  retry for the SMP mailbox
 
 Two bring-up aids, both flag-gated so the baseline is unchanged (verified: the

@@ -1,7 +1,7 @@
 From 27139e4185d32c18b38126b0a8788c9f9ea93652 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:21 +0800
-Subject: [PATCH 120/304] Split of 4dfa50eb3 (part 2/2): only the 08-dts files.
+Subject: [PATCH 120/305] Split of 4dfa50eb3 (part 2/2): only the 08-dts files.
 
 Original subject: mt76: RX_HDR_TRANS is not what silences the firmware -- make the skip opt-in
 ---

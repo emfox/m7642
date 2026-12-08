@@ -1,7 +1,7 @@
 From a9b0a77c8d7fa93a42d92d0b6bd46b7512b6f090 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:13 +0800
-Subject: [PATCH 065/304] phy: mstar m7642 usb2: stop claiming the EHCI window,
+Subject: [PATCH 065/305] phy: mstar m7642 usb2: stop claiming the EHCI window,
  and instrument the sequence
 
 The first hardware ladder on the new baseline (2026-11-26 11:53-12:10) pinned the

@@ -1,7 +1,7 @@
 From aba1d69007d84f37b95438448d4e5146c7e38013 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 21:03:57 +0800
-Subject: [PATCH 251/304] Revert "mmc: WIP -- DDR52 on, the first of the four
+Subject: [PATCH 251/305] Revert "mmc: WIP -- DDR52 on, the first of the four
  bring-up speed switches"
 
 This reverts commit 626b4cdcbda682cce2c14fb9507b085864de5c49.

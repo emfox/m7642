@@ -1,7 +1,7 @@
 From 90fee12da23c273d8679bffb7bd546bd81afba90 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 02:28:38 +0800
-Subject: [PATCH 275/304] video: mstar-gflip: 32 bpp ARGB, RMW fire, vendor
+Subject: [PATCH 275/305] video: mstar-gflip: 32 bpp ARGB, RMW fire, vendor
  flip order
 
 Three changes kept from the 2026-12-07 display session, none of which made the

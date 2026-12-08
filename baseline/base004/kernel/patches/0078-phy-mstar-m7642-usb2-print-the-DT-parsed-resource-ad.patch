@@ -1,7 +1,7 @@
 From 1570bf95bfc47f4c45a5480a71838dbd1587ad3a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 078/304] phy: mstar m7642 usb2: print the DT-parsed resource
+Subject: [PATCH 078/305] phy: mstar m7642 usb2: print the DT-parsed resource
  addresses
 
 Confirms the kernel really maps utmi 0x1f222900, usbc 0x1f222400, uhc 0x1f222600 and

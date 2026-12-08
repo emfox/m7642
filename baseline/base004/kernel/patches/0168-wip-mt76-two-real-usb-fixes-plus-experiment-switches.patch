@@ -1,7 +1,7 @@
 From 2066fcdf3819fbf558d717468fcd192cc3c366da Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:27 +0800
-Subject: [PATCH 168/304] wip(mt76): two real usb fixes plus experiment
+Subject: [PATCH 168/305] wip(mt76): two real usb fixes plus experiment
  switches (all default to upstream)
 
 Real fixes kept from this session:

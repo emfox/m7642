@@ -1,7 +1,7 @@
 From 1e9acdcf221a232d027f8babac9706eb4fa26415 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:13 +0800
-Subject: [PATCH 064/304] Split of cc3ecacb2 (part 3/3): only the 08-dts files.
+Subject: [PATCH 064/305] Split of cc3ecacb2 (part 3/3): only the 08-dts files.
 
 Original subject: phy: add MStar m7642 USB2 PHY, and enable EHCI port 3 in the board DTS
 ---

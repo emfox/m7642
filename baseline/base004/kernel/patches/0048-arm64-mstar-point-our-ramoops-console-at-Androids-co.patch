@@ -1,7 +1,7 @@
 From 784d5e100c90fd3afe426c457e62d41285a32fc9 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:11 +0800
-Subject: [PATCH 048/304] arm64: mstar: point our ramoops console at Androids
+Subject: [PATCH 048/305] arm64: mstar: point our ramoops console at Androids
  console zone (0x41980000, 0x40000) so the kernel itself writes a valid record
  there; verified the record survives the Android boot and can be read back
  with probeRW

@@ -1,7 +1,7 @@
 From 6e0f08086b26d3e167a3d4ede2700de0b10c0b67 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:29 +0800
-Subject: [PATCH 183/304] mmc: mstar-mci: experiment -- enable ADMA (walks the
+Subject: [PATCH 183/305] mmc: mstar-mci: experiment -- enable ADMA (walks the
  full sg list)
 
 With ENABLE_FCIE_ADMA the host can advertise max_segs = 32 again and every

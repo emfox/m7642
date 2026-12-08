@@ -1,7 +1,7 @@
 From 1bc71a4fe87fda0c2b5cb029b3a8cda3e4615198 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:03 +0800
-Subject: [PATCH 003/304] arm64: mstar: add m7642 platform and TCL 65S535D
+Subject: [PATCH 003/305] arm64: mstar: add m7642 platform and TCL 65S535D
  device tree
 
 Add the ARCH_MSTAR platform symbol so the device tree and the USB PHY

@@ -1,7 +1,7 @@
 From 2158683ea7beb7ea359c4cc0dae203a815c5cbd6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:34 +0800
-Subject: [PATCH 211/304] mt76: mt7615 -- log RX frames that arrive but are
+Subject: [PATCH 211/305] mt76: mt7615 -- log RX frames that arrive but are
  rejected while parsing
 
 The existing print only fires after mt7615_mac_fill_rx() succeeds, so 'nothing arrived'

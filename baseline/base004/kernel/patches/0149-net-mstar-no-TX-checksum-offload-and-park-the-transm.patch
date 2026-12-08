@@ -1,7 +1,7 @@
 From 26d6f48157bc5b4a8495e63900433245a6247cef Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 149/304] net: mstar: no TX checksum offload, and park the
+Subject: [PATCH 149/305] net: mstar: no TX checksum offload, and park the
  transmitted frame for inspection
 
 Two changes that net64 (the image where ping finally worked) was built from:

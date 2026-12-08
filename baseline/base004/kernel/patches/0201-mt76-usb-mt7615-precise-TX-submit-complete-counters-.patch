@@ -1,7 +1,7 @@
 From 709e45c53fa4021fe86d55926837cea2feb57eeb Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:33 +0800
-Subject: [PATCH 201/304] mt76: usb/mt7615 -- precise TX submit/complete
+Subject: [PATCH 201/305] mt76: usb/mt7615 -- precise TX submit/complete
  counters (m7642_txstat), qidx_alt, quiet TX-done print
 
 m7642_txstat reports the total submits and completions plus every TX queue's

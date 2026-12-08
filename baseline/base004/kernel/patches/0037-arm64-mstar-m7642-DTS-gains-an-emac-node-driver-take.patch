@@ -1,7 +1,7 @@
 From 95147481f26ae5fa297206c548b8cc89ba673890 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:10 +0800
-Subject: [PATCH 037/304] arm64: mstar: m7642 DTS gains an emac node; driver
+Subject: [PATCH 037/305] arm64: mstar: m7642 DTS gains an emac node; driver
  takes its IRQ from DT
 
 - arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts: emac node with

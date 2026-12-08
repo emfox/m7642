@@ -1,7 +1,7 @@
 From 4c25990fa10a7d05ae065a310040ff4ffbc38742 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 22:14:27 +0800
-Subject: [PATCH 252/304] mmc: WIP -- the missing SDR high-speed option, plus a
+Subject: [PATCH 252/305] mmc: WIP -- the missing SDR high-speed option, plus a
  state reporter
 
 ChooseSpeedMode() only knows HS400, HS200 and DDR; with all three compiled out

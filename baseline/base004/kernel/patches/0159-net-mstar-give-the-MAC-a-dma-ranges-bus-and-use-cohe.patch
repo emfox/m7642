@@ -1,7 +1,7 @@
 From 1f07b3f89bae3db3029949348f4d9dca195a9aca Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:26 +0800
-Subject: [PATCH 159/304] net: mstar: give the MAC a dma-ranges bus and use
+Subject: [PATCH 159/305] net: mstar: give the MAC a dma-ranges bus and use
  coherent memory
 
 Step 1 and 2 of the DMA plan in UPSTREAM.md section 28:

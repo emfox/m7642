@@ -1,7 +1,7 @@
 From e2d469d9f23333b3d15e40c396d9d55b99c0c52a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 146/304] net: mstar: use linear-map memory with explicit cache
+Subject: [PATCH 146/305] net: mstar: use linear-map memory with explicit cache
  ops, and count RX ethertypes
 
 dma_alloc_coherent's handle is a DMA address on this SoC (canary test: /dev/mem and the

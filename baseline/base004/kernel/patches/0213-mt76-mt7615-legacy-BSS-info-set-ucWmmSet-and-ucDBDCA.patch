@@ -1,7 +1,7 @@
 From 3c4e999673ae31d5267e2b77747986733534389c Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:35 +0800
-Subject: [PATCH 213/304] mt76: mt7615 -- legacy BSS info: set ucWmmSet and
+Subject: [PATCH 213/305] mt76: mt7615 -- legacy BSS info: set ucWmmSet and
  ucDBDCAction like the vendor
 
 Decoding nicUpdateBss (the builder of CMD_ID_SET_BSS_INFO, 116 bytes) shows the buffer

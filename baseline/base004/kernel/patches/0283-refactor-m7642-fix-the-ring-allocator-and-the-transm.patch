@@ -1,7 +1,7 @@
 From 14cfb3c9c4f2162f4ba2f4b02f08b2a121a0fc11 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 20:57:34 +0800
-Subject: [PATCH 283/304] refactor(m7642): fix the ring allocator and the
+Subject: [PATCH 283/305] refactor(m7642): fix the ring allocator and the
  transmit path, keep behaviour
 
 Three defects from the audit, all introduced by this line of work rather than by

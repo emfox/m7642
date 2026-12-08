@@ -1,7 +1,7 @@
 From 181bdaaf5d229d9beeba28337b104c459da1540b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:21 +0800
-Subject: [PATCH 118/304] mt76: m7642 wifi bring-up -- keep the firmware
+Subject: [PATCH 118/305] mt76: m7642 wifi bring-up -- keep the firmware
  answering, and watch the MCU
 
 Three measured facts from this box's MT7663 ROM patch (mt7663pr2h_rebb.bin):

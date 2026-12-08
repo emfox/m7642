@@ -1,7 +1,7 @@
 From d79916c6d31ed0e6fd3e3b334f0b577b57e51363 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:20 +0800
-Subject: [PATCH 113/304] arm64: dts: m7642: let the kernel black box tick
+Subject: [PATCH 113/305] arm64: dts: m7642: let the kernel black box tick
  every 5 s
 
 'no media record' currently cannot be read: the userspace logger does not open

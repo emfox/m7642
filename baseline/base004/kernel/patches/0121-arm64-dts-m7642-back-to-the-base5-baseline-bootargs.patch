@@ -1,7 +1,7 @@
 From e2775f7ca2e8793eb3d2fa25fc101d85e92cbb61 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:21 +0800
-Subject: [PATCH 121/304] arm64: dts: m7642: back to the base5 baseline
+Subject: [PATCH 121/305] arm64: dts: m7642: back to the base5 baseline
  bootargs
 
 The wifi rounds need init_sleep_ms=5000 plus the USB switches; those are

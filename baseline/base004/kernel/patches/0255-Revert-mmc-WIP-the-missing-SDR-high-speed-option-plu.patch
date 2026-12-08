@@ -1,7 +1,7 @@
 From d6e45d3a855a21303494f348463533aed7c397d8 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 22:45:42 +0800
-Subject: [PATCH 255/304] Revert "mmc: WIP -- the missing SDR high-speed
+Subject: [PATCH 255/305] Revert "mmc: WIP -- the missing SDR high-speed
  option, plus a state reporter"
 
 This reverts commit 4c25990fa10a7d05ae065a310040ff4ffbc38742.

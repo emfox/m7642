@@ -1,7 +1,7 @@
 From a8693d0c8bcb2149193afbd60e50021f2fe96137 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:11 +0800
-Subject: [PATCH 047/304] arm64: mstar: keep ramoops at 0x42300000 (revert the
+Subject: [PATCH 047/305] arm64: mstar: keep ramoops at 0x42300000 (revert the
  pstore experiment that did not work) and leave the second bisect findings in
  the docs
 

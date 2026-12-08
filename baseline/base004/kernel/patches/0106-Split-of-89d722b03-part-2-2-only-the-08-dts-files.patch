@@ -1,7 +1,7 @@
 From 0605977721c261322fd4f10f1e6b6338e4c01415 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:19 +0800
-Subject: [PATCH 106/304] Split of 89d722b03 (part 2/2): only the 08-dts files.
+Subject: [PATCH 106/305] Split of 89d722b03 (part 2/2): only the 08-dts files.
 
 Original subject: arm64: m7642: read-size ladder with progress recorded on the medium
 ---

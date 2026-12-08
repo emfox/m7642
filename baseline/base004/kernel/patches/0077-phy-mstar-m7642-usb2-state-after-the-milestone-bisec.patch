@@ -1,7 +1,7 @@
 From 584eb809ed97ce4bf731811cbde53950bedd74a4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 077/304] phy: mstar m7642 usb2: state after the milestone
+Subject: [PATCH 077/305] phy: mstar m7642 usb2: state after the milestone
  bisection
 
 Known-good configuration (image usc8/USCD): the vendor sequence runs to completion on the

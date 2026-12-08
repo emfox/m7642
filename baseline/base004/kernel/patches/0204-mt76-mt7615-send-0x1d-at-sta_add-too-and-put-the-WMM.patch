@@ -1,7 +1,7 @@
 From 425a512b9df9cc7b8644e380a787bb4b59442b33 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:33 +0800
-Subject: [PATCH 204/304] mt76: mt7615 -- send 0x1d at sta_add too, and put the
+Subject: [PATCH 204/305] mt76: mt7615 -- send 0x1d at sta_add too, and put the
  WMM set into the payload
 
 wmm_early sends CMD_UPDATE_WMM_PARMS when the station is added (the vendor's timing,

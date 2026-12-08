@@ -1,7 +1,7 @@
 From df8226bb673350e01244f05625750e674c479f90 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:13 +0800
-Subject: [PATCH 061/304] mmc: mstar-mci: restore ClearEvents_Reg0 and add a
+Subject: [PATCH 061/305] mmc: mstar-mci: restore ClearEvents_Reg0 and add a
  write-error accumulator. We had replaced the vendor ClearEvents_Reg0 with
  ClearEvents, which W1C clears the sticky SD_STATUS write-error bits, so a
  real write error would be erased before anyone looked. Restored the vendor

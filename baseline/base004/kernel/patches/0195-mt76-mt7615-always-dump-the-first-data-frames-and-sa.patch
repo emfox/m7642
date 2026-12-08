@@ -1,7 +1,7 @@
 From 0855910d03a63a0e97bdc18346aec95fc49bd6f2 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:31 +0800
-Subject: [PATCH 195/304] mt76: mt7615 -- always dump the first data frames,
+Subject: [PATCH 195/305] mt76: mt7615 -- always dump the first data frames,
  and say when tx_prepare is entered
 
 The header/TXWI dump was gated on key != NULL, which hid exactly the case worth

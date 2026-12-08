@@ -1,7 +1,7 @@
 From fede7c32f703e0ac8659602b2180556affbbd9e3 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:14 +0800
-Subject: [PATCH 072/304] Split of cb8a6ded5 (part 2/2): only the 08-dts files.
+Subject: [PATCH 072/305] Split of cb8a6ded5 (part 2/2): only the 08-dts files.
 
 Original subject: phy: mstar m7642 usb2: three controllers up, PHY sequence done, port still silent
 ---

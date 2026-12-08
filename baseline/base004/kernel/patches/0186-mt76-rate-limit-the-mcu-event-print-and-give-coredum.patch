@@ -1,7 +1,7 @@
 From 2fa7aaed4757db6d8e950032d50346a1a1b3bd97 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:29 +0800
-Subject: [PATCH 186/304] mt76: rate-limit the mcu event print and give
+Subject: [PATCH 186/305] mt76: rate-limit the mcu event print and give
  coredumps one line
 
 The firmware emits eid=0xf0 (MCU_EVENT_COREDUMP) in thousands of 155-byte

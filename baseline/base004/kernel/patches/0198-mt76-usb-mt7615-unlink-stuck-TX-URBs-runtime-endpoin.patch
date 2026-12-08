@@ -1,7 +1,7 @@
 From d4a4a02528840eebb7181787bb1c1e31bc4e101d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:32 +0800
-Subject: [PATCH 198/304] mt76: usb/mt7615 -- unlink stuck TX URBs, runtime
+Subject: [PATCH 198/305] mt76: usb/mt7615 -- unlink stuck TX URBs, runtime
  endpoint index, single-attempt TX
 
 The data path was dead because mt76u_tx_status_worker retires TX entries strictly in

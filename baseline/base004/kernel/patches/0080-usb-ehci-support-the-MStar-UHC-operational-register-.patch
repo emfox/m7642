@@ -1,7 +1,7 @@
 From 64ce2f13c9fb757cc5aaa8221675b1fdb3c4b0fa Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 080/304] usb: ehci: support the MStar UHC operational register
+Subject: [PATCH 080/305] usb: ehci: support the MStar UHC operational register
  map
 
 The MStar UHC (m7642 and compatible SoCs) is an EHCI 1.0 controller whose

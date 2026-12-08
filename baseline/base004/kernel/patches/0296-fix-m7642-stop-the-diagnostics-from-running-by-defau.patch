@@ -1,7 +1,7 @@
 From ebff3fa6ed742a614a9c8881f25f2eeb0486ed84 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 08:24:27 +0800
-Subject: [PATCH 296/304] fix(m7642): stop the diagnostics from running by
+Subject: [PATCH 296/305] fix(m7642): stop the diagnostics from running by
  default
 
 The progress monitor wrote to the eMMC every 200 ms for ninety seconds, and the

@@ -1,7 +1,7 @@
 From 00b9ba35fad55dd0cecf18ffee784113a1011878 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sun, 6 Dec 2026 23:16:57 +0800
-Subject: [PATCH 271/304] video: mstar-gflip: align HEND/PITCH, write GOP_INT
+Subject: [PATCH 271/305] video: mstar-gflip: align HEND/PITCH, write GOP_INT
  with RMW, drop a duplicate
 
 Three small divergences from _HAL_GOP_SetGwinInfo/_HAL_GOP_Init found in the

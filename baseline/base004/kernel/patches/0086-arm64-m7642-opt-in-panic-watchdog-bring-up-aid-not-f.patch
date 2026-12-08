@@ -1,7 +1,7 @@
 From 58b780716d4cc10c7b27c66b757c083bdbe2a96c Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:16 +0800
-Subject: [PATCH 086/304] arm64: m7642: opt-in panic watchdog (bring-up aid,
+Subject: [PATCH 086/305] arm64: m7642: opt-in panic watchdog (bring-up aid,
  not for upstream)
 
 A kernel that stops before /init leaves no evidence: no panic means no

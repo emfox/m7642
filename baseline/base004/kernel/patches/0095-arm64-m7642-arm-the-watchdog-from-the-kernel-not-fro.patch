@@ -1,7 +1,7 @@
 From 17abebb31d9655790a7cc3dc520351bef2c11ca4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:18 +0800
-Subject: [PATCH 095/304] arm64: m7642: arm the watchdog from the kernel, not
+Subject: [PATCH 095/305] arm64: m7642: arm the watchdog from the kernel, not
  from /init
 
 Twice today an experiment image hung in a way that left the box unrecoverable:

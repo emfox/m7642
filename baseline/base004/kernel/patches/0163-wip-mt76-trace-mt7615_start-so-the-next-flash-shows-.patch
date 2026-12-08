@@ -1,7 +1,7 @@
 From 9c0cab99311e86d945b55fbcdeb84aa76cc3c345 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:26 +0800
-Subject: [PATCH 163/304] wip(mt76): trace mt7615_start so the next flash shows
+Subject: [PATCH 163/305] wip(mt76): trace mt7615_start so the next flash shows
  where wlan0 up wedges
 
 Bringing the interface up kills the box with no output.  mt7615_start() is the whole

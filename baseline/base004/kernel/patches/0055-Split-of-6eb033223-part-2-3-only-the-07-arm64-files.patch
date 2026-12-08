@@ -1,7 +1,7 @@
 From 5ba832bf2aa3f6a98d4e0f8c6ff661cefd26577d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:12 +0800
-Subject: [PATCH 055/304] Split of 6eb033223 (part 2/3): only the 07-arm64
+Subject: [PATCH 055/305] Split of 6eb033223 (part 2/3): only the 07-arm64
  files.
 
 Original subject: mmc: core: really disable the card write cache with CMD6, reverting the harmful cache_size hack

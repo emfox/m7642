@@ -1,7 +1,7 @@
 From 56e30380a83d2750fc1e986e0e045cd8f347589a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 07:36:02 +0800
-Subject: [PATCH 295/304] wip(m7642): give the transmit handover a switch, for
+Subject: [PATCH 295/305] wip(m7642): give the transmit handover a switch, for
  a differential test
 
 With m7642_tx_nosend the driver still counts every frame but never writes TAR/TCR.

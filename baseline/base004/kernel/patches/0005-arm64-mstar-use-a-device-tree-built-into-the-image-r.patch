@@ -1,7 +1,7 @@
 From 9a5c5c128092ffd0677b9d3da8505433a6262910 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:04 +0800
-Subject: [PATCH 005/304] arm64: mstar: use a device tree built into the image
+Subject: [PATCH 005/305] arm64: mstar: use a device tree built into the image
  (regenerated from the tree)
 
 ---

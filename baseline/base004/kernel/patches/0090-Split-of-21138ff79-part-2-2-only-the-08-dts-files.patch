@@ -1,7 +1,7 @@
 From 93296682a90926e811daeea86c439221a985780c Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:17 +0800
-Subject: [PATCH 090/304] Split of 21138ff79 (part 2/2): only the 08-dts files.
+Subject: [PATCH 090/305] Split of 21138ff79 (part 2/2): only the 08-dts files.
 
 Original subject: arm64: m7642: try both known secondary-CPU release paths (neither wakes a CPU)
 ---

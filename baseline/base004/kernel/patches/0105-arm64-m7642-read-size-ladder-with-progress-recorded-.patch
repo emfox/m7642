@@ -1,7 +1,7 @@
 From c2993477b1f18059ce6583e7014fb9cda4efc08d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:19 +0800
-Subject: [PATCH 105/304] arm64: m7642: read-size ladder with progress recorded
+Subject: [PATCH 105/305] arm64: m7642: read-size ladder with progress recorded
  on the medium
 
 Mounting any filesystem (ext4 *or* tmpfs) hangs this box, and a hang loses DRAM,

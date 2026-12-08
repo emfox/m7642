@@ -1,7 +1,7 @@
 From 29be023adcddaa58e99d8e9575b9e5a6e5f3f352 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:12 +0800
-Subject: [PATCH 057/304] mmc: mstar-mci: wait for DAT0 after the write job as
+Subject: [PATCH 057/305] mmc: mstar-mci: wait for DAT0 after the write job as
  well as before it. DMA_END only means the controller pushed the data out; the
  card holds DAT0 low while programming NAND, and the write path previously
  only waited before starting the job.

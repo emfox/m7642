@@ -1,7 +1,7 @@
 From 13a3ef8028cfe8059ed8a09633ee9409f9833266 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:22 +0800
-Subject: [PATCH 130/304] mt76: print the efuse read result, and freeze the
+Subject: [PATCH 130/305] mt76: print the efuse read result, and freeze the
  wifi28 bootargs
 
 wifi28 (eeprom download re-enabled on top of the two protocol fixes) puts 'up'

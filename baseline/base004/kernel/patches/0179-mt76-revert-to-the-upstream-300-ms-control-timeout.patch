@@ -1,7 +1,7 @@
 From b153574168e0757372d76ad73a76130a9ba7e685 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:29 +0800
-Subject: [PATCH 179/304] mt76: revert to the upstream 300 ms control timeout
+Subject: [PATCH 179/305] mt76: revert to the upstream 300 ms control timeout
 
 1000 ms (the vendor's value) did not fix the failures; it only made each one block
 for 10 s instead of 3 s.  The device is not answering those requests at all.

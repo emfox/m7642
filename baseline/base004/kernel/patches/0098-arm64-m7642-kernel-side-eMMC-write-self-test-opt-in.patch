@@ -1,7 +1,7 @@
 From d219964091457fa923ca02c0f1a984fd4148ff74 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:18 +0800
-Subject: [PATCH 098/304] arm64: m7642: kernel-side eMMC write self-test
+Subject: [PATCH 098/305] arm64: m7642: kernel-side eMMC write self-test
  (opt-in)
 
 Userspace cannot open the card here, so do it from the kernel: open the block

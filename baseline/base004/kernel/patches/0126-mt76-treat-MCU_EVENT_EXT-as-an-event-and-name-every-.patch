@@ -1,7 +1,7 @@
 From d46618859dab30787d9f85b26d8bfceeed56bed6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:22 +0800
-Subject: [PATCH 126/304] mt76: treat MCU_EVENT_EXT as an event, and name every
+Subject: [PATCH 126/305] mt76: treat MCU_EVENT_EXT as an event, and name every
  event
 
 Two findings from the same run:

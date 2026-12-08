@@ -1,16 +1,12 @@
 tag: base004
 date: 2026-12-08
-purpose: 第四份基线 —— base003 + FCIE 驱动的起步（寄存器地图 + DT binding）。
-         相对最新的开发树少一个提交：73c344609（GICC 0x2000 + psci-0.2）。
-excluded_commit_note: ⚠️ 这个提交**没有被证明有问题** ✗。它自己在 12/08 早些时候（boot 243/244）成功启动过，
-         cpus[4] 正常；当天稍后同一棵树多次 wait-boot timeout，但 72f4e43f0（不含它）同样失败，
-         而 base003（12/05，早于它）成功 —— 三者无法归因到这一个提交。
-         排除它只是保守选择；**单独隔离验证仍是待办**，见 HANDOVER §10.4 新增条目。
-ethernet: 用厂方的 CONFIG_MSTAR_EMAC=y（drivers/net/ethernet/mstar/），CONFIG_MACB 未启用。
-         12/05 之后那几条 macb 提交（91a921b18 / 65654b4b9 / 72f4e43f0）只是历史，
-         在本基线的配置下不参与编译 —— macb 的 TX 仍不通，那条线未完成。
+purpose: 第四份基线 —— base003 + FCIE 驱动的起步（寄存器地图 + DT binding），
+         **包含** 73c344609（GICC 0x2000 + psci-0.2）。
+verified_commit_note: 73c344609（GICC 0x2000 + psci-0.2）**实测无害** —— 2026-12-08 在 7.4-rc6 上
+         （同一份 dtsi）启动，nproc=4、/proc/cpuinfo 4 个 processor、psci compatible = arm,psci-0.2。
+         先前"该提交起不来"的判断不成立，已撤回。
 boot: boots
 kernel_base: 988117cc1 (Linux 7.3.5)
-kernel_tip: f39ec40b1
-kernel_patches: 304
-kernel_note: 起点 988117cc1 = public tag v7.3.5；304 条补丁为「拆分后」的新历史（base003 用的 198 条旧序列仍在 baseline/base003/kernel/patches，原历史在 tag presplit-2026-12-05）
+kernel_tip: 1a7483213
+kernel_patches: 305
+kernel_note: 起点 988117cc1 = public tag v7.3.5；305 条补丁为「拆分后」的新历史（base003 用的 198 条旧序列仍在 baseline/base003/kernel/patches，原历史在 tag presplit-2026-12-05）

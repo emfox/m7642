@@ -1,7 +1,7 @@
 From 83ba42ee0e159c9bcd4aacccc0c62febbe17ce49 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:18 +0800
-Subject: [PATCH 096/304] arm64: dts: m7642: keep the m7642_* bring-up switches
+Subject: [PATCH 096/305] arm64: dts: m7642: keep the m7642_* bring-up switches
  in git
 
 They used to be an uncommitted edit of this file.  They were lost on

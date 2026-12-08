@@ -1,7 +1,7 @@
 From 22c3eb4270db3f1bf3aefe2f73cc0b62605c1554 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:27 +0800
-Subject: [PATCH 165/304] wip(mt76): listen for MCU replies on the packet-RX
+Subject: [PATCH 165/305] wip(mt76): listen for MCU replies on the packet-RX
  endpoint
 
 The vendor driver logs "asicUsbEventEpDetected: Get ucEp5Disable = 1" for this module

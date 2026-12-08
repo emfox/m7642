@@ -1,7 +1,7 @@
 From decec0cef755170276923b45ff74ba5055184f52 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:12 +0800
-Subject: [PATCH 050/304] Split of c80db0edc (part 2/2): only the 08-dts files.
+Subject: [PATCH 050/305] Split of c80db0edc (part 2/2): only the 08-dts files.
 
 Original subject: mmc: mstar-mci: three fixes from the read-vs-write static audit
 ---

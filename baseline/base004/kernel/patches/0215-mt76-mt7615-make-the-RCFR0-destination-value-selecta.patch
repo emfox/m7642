@@ -1,7 +1,7 @@
 From cd8be66e1ad1b29834ad5a11d066e0173aa56349 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:35 +0800
-Subject: [PATCH 215/304] mt76: mt7615 -- make the RCFR0 destination value
+Subject: [PATCH 215/305] mt76: mt7615 -- make the RCFR0 destination value
  selectable (2 vs 0)
 
 Searching the newer mt7915 code shows these RCFR0 fields are a destination selector and

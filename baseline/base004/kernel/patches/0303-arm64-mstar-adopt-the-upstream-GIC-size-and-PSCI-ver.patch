@@ -1,0 +1,36 @@
+From 73c3446093cce54c7496b179e7b36ee4ac3eb691 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 8 Dec 2026 13:52:44 +0800
+Subject: [PATCH 303/305] arm64: mstar: adopt the upstream GIC size and PSCI
+ version in the bring-up tree
+
+The two values the upstream series settled on, applied to the tree the board
+actually boots from, so that a regression would show up here first.  Everything
+else in this tree is unchanged: the private nodes (ethernet, USB, display, the
+black box) stay exactly as they are.
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 844e8d042..9d66c060b 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -38,7 +38,7 @@ / {
+ 	 * instead of a crash.
+ 	 */
+ 	psci {
+-		compatible = "arm,psci-1.0";
++		compatible = "arm,psci-0.2";
+ 		method = "smc";
+ 	};
+ 
+@@ -139,7 +139,7 @@ xiu_timeout: xiu-timeout@1f200200 {
+ 	gic: interrupt-controller@16001000 {
+ 		compatible = "arm,gic-400";
+ 		reg = <0x0 0x16001000 0x0 0x1000>,	/* GICD */
+-		      <0x0 0x16002000 0x0 0x4000>;	/* GICC */
++		      <0x0 0x16002000 0x0 0x2000>;	/* GICC */
+ 		interrupt-controller;
+ 		#interrupt-cells = <3>;
+ 	};

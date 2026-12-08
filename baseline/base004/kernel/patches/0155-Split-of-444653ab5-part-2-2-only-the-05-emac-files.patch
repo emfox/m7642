@@ -1,7 +1,7 @@
 From 56f9e2b08c38200f29366ba9f66f2e7fbe70dda5 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 155/304] Split of 444653ab5 (part 2/2): only the 05-emac
+Subject: [PATCH 155/305] Split of 444653ab5 (part 2/2): only the 05-emac
  files.
 
 Original subject: Revert "fix(mstar-emac): use the DMA handle as the physical address (identity on this bus)"

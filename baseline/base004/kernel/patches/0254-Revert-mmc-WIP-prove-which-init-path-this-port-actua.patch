@@ -1,7 +1,7 @@
 From 952c2fe22f41533fb5bad1cdd4333872525cec44 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 22:45:42 +0800
-Subject: [PATCH 254/304] Revert "mmc: WIP -- prove which init path this port
+Subject: [PATCH 254/305] Revert "mmc: WIP -- prove which init path this port
  actually runs"
 
 This reverts commit 1d8947d519c99a07f3069e1a64e67bae34dd5d14.

@@ -1,7 +1,7 @@
 From 0112771f3a415e5d60b948cd4a4451dd25637a99 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:36 +0800
-Subject: [PATCH 219/304] mt76: mt7615 -- switch to skip only the BSS activate
+Subject: [PATCH 219/305] mt76: mt7615 -- switch to skip only the BSS activate
  command (0x11)
 
 The vendor builds ucBMCWlanIndex for CMD_ID_BSS_ACTIVATE_CTRL from

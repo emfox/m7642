@@ -1,7 +1,7 @@
 From ba36ce39c98cd674d55f63d239c3c19f1de8fc1b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:34 +0800
-Subject: [PATCH 210/304] mt76: mt7615 -- SET_RX_FILTER, slot-aware WTBL keys,
+Subject: [PATCH 210/305] mt76: mt7615 -- SET_RX_FILTER, slot-aware WTBL keys,
  group key in the station entry
 
 o CMD_ID_SET_RX_FILTER (0x0A) with the 68-byte CMD_RX_PACKET_FILTER: mt76 never sent it,

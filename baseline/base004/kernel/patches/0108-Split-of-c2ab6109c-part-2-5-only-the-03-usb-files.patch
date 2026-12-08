@@ -1,7 +1,7 @@
 From a1c662f7450463e0c6be0b1ae2c65bf20e5d25d1 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:19 +0800
-Subject: [PATCH 108/304] Split of c2ab6109c (part 2/5): only the 03-usb files.
+Subject: [PATCH 108/305] Split of c2ab6109c (part 2/5): only the 03-usb files.
 
 Original subject: arm64: m7642: freeze the bring-up tree state the 11-28 rounds were built from
 ---

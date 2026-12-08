@@ -1,7 +1,7 @@
 From 25eb0c64871dcfefb806daf005d5ddd76a44f30d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 06:07:37 +0800
-Subject: [PATCH 291/304] fix(m7642): keep the register-write tracer out of the
+Subject: [PATCH 291/305] fix(m7642): keep the register-write tracer out of the
  default path
 
 m7642_writel() runs from atomic contexts as well, and the tracer called

@@ -1,7 +1,7 @@
 From 8e8e4a23562e0c4e8fa80b7d88f7dc9a9d98a9f1 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 079/304] phy: mstar m7642 usb2: dump clkgen and the port-3
+Subject: [PATCH 079/305] phy: mstar m7642 usb2: dump clkgen and the port-3
  windows for a same-page comparison
 
 With the sequence running, our kernel now reads (through the RIU mapping) clkgen 0x1f201000

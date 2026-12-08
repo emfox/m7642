@@ -1,7 +1,7 @@
 From 5b176bf794f1c3e1266aa705253d9a3531b54dcb Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:17 +0800
-Subject: [PATCH 089/304] arm64: m7642: try both known secondary-CPU release
+Subject: [PATCH 089/305] arm64: m7642: try both known secondary-CPU release
  paths (neither wakes a CPU)
 
 The second CPU is wanted as an independent observer: the bulk-transfer hang in

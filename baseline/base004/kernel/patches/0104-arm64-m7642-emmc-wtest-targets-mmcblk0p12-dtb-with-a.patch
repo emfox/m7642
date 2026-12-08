@@ -1,7 +1,7 @@
 From 74c3a03b1496b4b7a24bcfef57c91eb282d5f5c4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:19 +0800
-Subject: [PATCH 104/304] arm64: m7642: emmc wtest targets mmcblk0p12 (dtb)
+Subject: [PATCH 104/305] arm64: m7642: emmc wtest targets mmcblk0p12 (dtb)
  with an in-partition offset
 
 Writing a whole-disk offset through the p7 device gave -ENOSPC (the offset is

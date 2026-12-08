@@ -1,7 +1,7 @@
 From 8d3bec0ed9b0e98c6adb3256c6fb7481f23ecd60 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 22:45:55 +0800
-Subject: [PATCH 256/304] mmc: mstar-mci: yield between polls instead of
+Subject: [PATCH 256/305] mmc: mstar-mci: yield between polls instead of
  hogging the CPU
 
 Waiting for a card program/erase operation can take milliseconds, and the

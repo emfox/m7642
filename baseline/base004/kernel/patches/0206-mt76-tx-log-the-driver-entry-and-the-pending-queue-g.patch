@@ -1,7 +1,7 @@
 From 5c77c137cd7aaff67bd530016b9575de2d0a0329 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:34 +0800
-Subject: [PATCH 206/304] mt76: tx -- log the driver entry and the
+Subject: [PATCH 206/305] mt76: tx -- log the driver entry and the
  pending-queue gate
 
 mt76_tx() prints the first frames it is given (length, whether a station is attached, frame

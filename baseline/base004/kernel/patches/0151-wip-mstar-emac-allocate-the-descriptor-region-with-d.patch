@@ -1,7 +1,7 @@
 From 4976b8e64fcb6ecac9b58aa680e9e24ab590e549 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 151/304] wip(mstar-emac): allocate the descriptor region with
+Subject: [PATCH 151/305] wip(mstar-emac): allocate the descriptor region with
  dma_alloc_coherent
 
 Cleanup track (C), step 1: replace __get_free_pages + manual cache maintenance with

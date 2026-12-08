@@ -1,7 +1,7 @@
 From 3caa378e9fa45de1e153566cdc42f469133287af Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 22:59:45 +0800
-Subject: [PATCH 285/304] fix(m7642): do not move the rings when remembering
+Subject: [PATCH 285/305] fix(m7642): do not move the rings when remembering
  the allocation base
 
 The previous revision stored the allocation base and order in a 16-byte header
