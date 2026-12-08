@@ -4,11 +4,15 @@
 # Everything that produces an artifact goes through here: config synthesis, initramfs
 # population, module copying, kernel build, image packing, boot verification.
 # Nothing in this script writes to baseline/<tag>/ -- it is read-only by construction.
+#
+# The kernel source default is linux-full: a full clone of the Tsinghua mirror, made on
+# 2026-12-08 because linux-git's history was shallow and could not be rebased onto v7.4.
+# linux-git is kept for its reflog but should not be built from any more.
 set -u
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=${MSTAR_WORK:-$HOME/coding/m7642-build/work}
-SRC=${MSTAR_SRC:-$HOME/coding/m7642-build/kernel/linux-git}
+SRC=${MSTAR_SRC:-$HOME/coding/m7642-build/kernel/linux-full}
 CC=${MSTAR_CC:-aarch64-buildroot-linux-gnu-}
 TOOLCHAIN=${MSTAR_TOOLCHAIN:-$HOME/coding/m7642-build/toolchain/gcc13/bin}
 export PATH=$TOOLCHAIN:$PATH

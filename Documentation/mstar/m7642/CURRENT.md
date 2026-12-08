@@ -1,5 +1,19 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前状态（CURRENT）
 
+## 〇、内核源码仓库（2026-12-08 变更）
+
+**默认源改成 `~/coding/m7642-build/kernel/linux-full`** ✓ —— 清华镜像的完整克隆（2.9 GB，含全部历史）。
+
+| 仓库 | 状态 |
+|---|---|
+| **`linux-full`** | ✅ **默认**（`ws.sh` 的 `SRC`）；完整历史，可 rebase；已迁入全部 9 个分支 |
+| `linux-git` | ⚠️ 历史是 shallow（停在 v7.3.5/7.3.8）⟹ **无法 rebase 到 v7.4**；保留只为 reflog，**不要再从它构建** |
+
+为什么换：`linux-git` 是 shallow 克隆，把它 rebase 到 v7.4-rc6 需要完整历史，而 GitHub 代理只有
+0.3 MiB/s 且反复被切断；清华镜像 **7–14 MiB/s**，一次就拿到了。
+
+分支已在 `linux-full` 里：`m7642-dev` / `base004-full` / `fcie-base` / `t74-port` / `emmc-clean` 等。
+
 ## 〇、文档索引（2026-12-08 整理 —— 先看这张表）
 
 | 文件 | 状态 | 内容 |
