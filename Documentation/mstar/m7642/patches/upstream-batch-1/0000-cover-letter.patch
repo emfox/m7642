@@ -1,0 +1,58 @@
+From 8617d42581b5c495cf8d3aedcd77945cb0d9d3d7 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 8 Dec 2026 13:22:24 +0800
+Subject: [PATCH 0/3] arm64: mstar: add the M7642 SoC and the TCL 65S535D Pro
+
+M7642 is the TV SoC that MStar designed and that MediaTek sells as the
+MT9652. The vendor kernel, the system image and the running Android all
+call it m7642, so the "mstar" prefix is used rather than "mediatek"; the
+two are the same part. The board is a TCL 65S535D Pro (FFALCON), a 4K
+television.
+
+This series adds the platform and describes only what mainline can drive
+today:
+
+  - four Cortex-A73 cores with PSCI.
+  - a GIC-400 at 0x16001000/0x16002000.
+  - the architected timer at 12 MHz. This has to be in the tree: the
+    firmware does not program CNTFRQ_EL0, and without it the kernel
+    panics before it can print anything.
+  - the console, an 8250 at 0x1f201300 with a 123 MHz input clock. Its
+    register stride is eight bytes, so it uses reg-shift = <3>, exactly as
+    the existing SigmaStar trees do
+    (arch/arm/boot/dts/sigmastar/mstar-v7.dtsi, same UART). The reg-shift
+    schema currently allows only 0..2, so dtbs_check flags this value;
+    that file has the same one.
+
+Everything else is deliberately absent because there is no upstream
+driver for it yet: eMMC, ethernet, USB, clocks, pinctrl and the display
+controller. Those nodes will come with their drivers. The vendor device
+tree describes all of it in 23 kB and none of that is copied here. There
+is a second UART on the SoC; it is left out because its interrupt number
+has not been verified on hardware.
+
+Tested on the board. The image used this tree as its built-in device
+tree (this bootloader hands over a vendor tree from a raw partition,
+which is easier to leave untouched during bring-up). It reached
+userspace, kept running past the jiffies wrap, and reported no eth0, as
+expected. That exercises PSCI, all four cores, the GIC, the timer and
+the memory description; getting any of those wrong stops the kernel
+before userspace.
+
+Emfox Zhou (3):
+  dt-bindings: arm: mstar: add the M7642 and the TCL 65S535D Pro
+  arm64: dts: mstar: add the M7642 SoC
+  arm64: dts: mstar: add the TCL 65S535D Pro
+
+ .../devicetree/bindings/arm/mstar/mstar.yaml  |  6 ++
+ MAINTAINERS                                   |  6 ++
+ arch/arm64/Kconfig.platforms                  | 14 ++++
+ arch/arm64/boot/dts/Makefile                  |  1 +
+ arch/arm64/boot/dts/mstar/Makefile            |  2 +
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      | 45 ++++++++++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 84 +++++++++++++++++++
+ 7 files changed, 158 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/mstar/Makefile
+ create mode 100644 arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+ create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
+
