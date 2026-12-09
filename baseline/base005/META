@@ -22,3 +22,40 @@ notes: |
   把 base004 的 305 条 `git am` 到 v7.3.5，再 `git rebase --onto 36727e33d v7.3.5` 整段搬到
   v7.4-rc6，另加两个适配提交（net/usb/wifi 的 API 变化；eMMC 的 devm_mmc_alloc_host）。
   历史来源：`mirrors.tuna.tsinghua.edu.cn/git/linux.git`（mainline）与 `.../linux-stable.git`（v7.3.5）。
+
+rootfs_overlay: |
+  Debian 根（/data/local/root，在 /dev/mmcblk0p26 上）的配置。reproduce.sh 只造
+  kernel + initramfs，这部分原先没有版本控制；2026-12-09 从板上收回，见
+  rootfs-overlay/README.md（含 apt 步骤、版本、逐文件说明与验证方法）。
+
+  **标准部分用 apt 装，不要从 overlay 拷**：
+      apt install sysv-rc sysvinit-core initscripts sysvinit-utils
+  实测版本 3.14-4（四个包都是）。sysv-rc 提供的 /etc/init.d/rc、rcS 与
+  /etc/rc{0..6,S}.d 一个字都不用改 —— 2026-12-09 `dpkg --verify` 全过，
+  唯一被改的包文件是 conffile /etc/rc.local。
+
+  **我们手写的 8 个文件**（rootfs-overlay/ 下）：
+      etc/inittab                手写（si::sysinit:/etc/init.d/rcS，l2:2:wait:/etc/init.d/rc 2）
+      etc/init.d/m7642-net       静态 IPv4 192.168.10.61/24，等 eth0、等 carrier
+      etc/m7642/sysinit.sh       按 S 号跑 /etc/rcS.d/*，每步写 m7642: bb[ 到 /dev/kmsg
+      etc/m7642/runlevel2.sh     runlevel 2 等价物：起网络 + sshd
+      sbin/init.m7642            /init 的 switch_root 目标，挂 /dev /proc /sys 后 exec /sbin/init
+      etc/rc2.d/S03ssh           -> ../init.d/ssh（脚本是 ssh 包的，链接是我们的）
+      etc/rc2.d/S06m7642-net     -> ../init.d/m7642-net
+      etc/rc.local               被改过的 initscripts conffile
+
+  S03ssh / S06m7642-net 是符号链接，铺 overlay 时要保链接：
+      tar -C rootfs-overlay -cf - . | tar -C /data/local/root -xpf -
+
+verified_2026_12_09: |
+  用 `ws.sh init base005 t74b` 从本基线重新构建（config 原样，只把 initramfs 换成
+  小体积那套），上机复现了下面全部条目：
+      uname -r        7.4.0-rc6+ #4 SMP PREEMPT aarch64
+      debian_version  13.8
+      PID 1           init（sysvinit），runlevel N 2
+      eth0            UNKNOWN 192.168.10.61/24 + IPv6，carrier=1
+      /               /dev/mmcblk0p26 25G，rw
+      ssh             可登录
+  注：2026-12-09 之前用 work/t74c 那套**诊断变异过**的配置（CONFIG_MODULES=n、
+  CONFIG_MT76*=n、MSTAR_EMAC 未设 …）构建，结果是 sysvinit 不处理 inittab、
+  eth0 carrier=0 —— 那**不是** base005 的问题，换成本基线原配置即恢复。
