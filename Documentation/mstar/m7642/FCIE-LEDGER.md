@@ -64,6 +64,28 @@
 
 ## 五、进度日志
 
+### 2026-12-11 01:4x —— 命令发起按厂方重写；D0 等待补上；NORSP 仍在
+- 补上厂方每条命令前的 **D0 空闲等待**（`SD_STATUS.CARD_BUSY` 连续两次为 0；实测卡从不 busy，
+  所以不是它）。
+- 把命令发起整段改成厂方形状（`mstar_fcie_send_cmd()`）：
+  `RSP_SIZE` 整字写 → `SD_MODE` 整字写（再或上 CLK_EN）→ CMDFIFO 三字 → `SD_CTRL = ctrl`
+  → `SD_CTRL |= JOB_START`。原来那种"逐字段 RMW"的写法被替换。
+- 结果：**`STS` 仍是 `0xFF08`(NORSP)**，无卡、无"no completion"报错 ⟹ 命令发出并"完成"了，
+  但卡没有应答。
+- 记账：这一整段（`mstar_fcie_send_cmd()`、`inj_*`、`slow_mask/src_sel` sweep、`fcie_dbg`、
+  `FCIE: step N`）都是调试态，结项前按 §三 清理。
+
+### 下一轮的三条候选（按可验证性排序）
+1. **对齐厂方 `eMMC_FCIE_Reset()`**：它的复位序列依次写 `FCIE_RST`、`reg_emmcpll_0x1d`、
+   `FCIE_MIE_INT_EN=0`、`FUNC_CTL=0x1002`、`CMD_RSP_SIZE=5 字节`、`SD_CTRL=0`、
+   `SD_MODE=完整 mode 字`；我们只做了其中一部分，且 `SD_MODE` 只写了 `0x1`。
+   先在 FCIE 侧打印"复读完每个寄存器"，与厂方同点抓的值逐个比。
+2. **抓厂方命令时刻的寄存器**：oracle2（MCI）镜像已带 `SendCmd` 追踪，但那函数没人调用；
+   改成追踪 `mstar_mci_v5.c` 里的发起点（`REG_FCIE_SETBIT(FCIE_SD_CTRL, BIT_JOB_START)` 共 4 处），
+   拿到"命令发出前后"的 INT/STS/CTRL 真值。
+3. 若 1/2 都指向同一点仍无应答：怀疑**卡在这条控制器路径上没有供电/被 TEE 占**，
+   用 base005（能挂 ext4 的 Debian 环境）对照 `/sys/kernel/debug/mmc0` 与电源/复位 GPIO。
+
 ### 2026-12-11 01:0x —— remove() 修好；时钟被排除；命令 FIFO 字节序是**真 bug**（已修）；regmap 位宽疑点
 1. **host 泄漏修好**：`msc313_fcie_remove()` 原本是**空函数**（`mmc_remove_host` 从未调用），
    devres 又把 host 内存回收 ⟹ 每次 reload 留下一个 `/sys/class/mmc_host/mmcN`。
