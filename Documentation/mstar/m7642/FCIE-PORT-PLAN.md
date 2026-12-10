@@ -97,6 +97,29 @@ FIFO 中间字必须按上式而不是大端平铺；`INTMASK` 保持 0。
 
 ---
 
+## 五·补、S2 的真值：厂方 init 的 110 条写入（2026-12-11 采到）
+
+对厂方访问宏加了追踪后，从 `tr1`（MCI=y）抓到 **init 阶段 110 条寄存器写**，完整列表在
+`~/coding/m7642-build/logs/fcie-mci-initscript.txt`。要点（按序列）：
+
+| 段 | 内容 | 我们原来做的 |
+|---|---|---|
+| 1–6 | `SD_MODE=0x5`（CLK_EN+8 位）、`FUNC_CTL=0x1001`、`chiptop 0x6F=0`、`0x6E=0` 再 `0x40`、`0x50=0` | 全没做 |
+| 7–10 | `DDR_MODE=0`、`PLL 0x24=0x32`、`0x68=0x5`、`0x70=0` | 只写了 DDR_MODE |
+| 11–21 | PLL 窗口 `0x80..0xffc` 一批（ATOP/skew 常量；多数 0，`0xfc0=0xff`、`0xfc4/0xfcc=0xffff`、`0xffc=0x800`） | 没做 |
+| 22–25 | `DDR_MODE=0x6400`、`PLL 0x68=0x405`、`0x247fbc=4→7` | 部分 |
+| 26–36 | `SD_MODE=0x4`、`ckg 0xb0→0x80→0xb4→0xf4`、`0x5c/0x60=0x805c`、`PLL 0x74=0→1`、`0x68=0x405` | 部分 |
+| 37–45 | `SD_MODE=0x5`、`chiptop 0x13c=4`、`BOOT_CONFIG 0x3→0x2→0x2→0x3`（RSTZ 脉冲）、`SD_CTRL=0x0e`、`SD_MODE=0x4` | 只读改写 0x3 |
+| 53–54 | `RST 0xfc = 0 → 0x1f` | 写了 0→1 |
+| 64–74 | `INTMASK=0`、`FUNC_CTL=0x1002`、`RSP_SIZE=0x5`→`0x505`、`SD_CTRL=0`、`SD_MODE=0x1`、`0x24=0x200`、`0x48/0x4c=0`、**`INT=0x37`**、**`SD_STS=0`** | 缺 STS 清、INT 掩码不同 |
+| 75–109 | 反复 `FUNC_CTL 0x2↔0x1002` + `SD_MODE 0→1`（Lock/Unlock），中间夹 ckg/0x5c/0x60/`PLL 0x74` 的重复写 | 已按 Lock/Unlock 实现 |
+| 110 | `INT=0x37`（发命令前清事件） | 用 0xffff |
+
+**已知写不进去的两个**（用户态 `devmem` 也写不进，读回不变）：`chiptop 0x6E`（本次为 0 也正常）、
+`RST`（读回恒 1）。⟹ 它们不是差异点，不必强求。
+
+---
+
 ## 六、调试痕迹的隔离方式
 
 `#ifdef M7642_FCIE_BRINGUP` 包住（Kconfig 里默认 n，仅本地镜像打开）：
