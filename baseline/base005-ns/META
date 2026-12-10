@@ -1,0 +1,53 @@
+tag: base005-ns
+date: 2026-12-10
+purpose: |
+  "no storage" 基线：**不编任何 eMMC/存储驱动**（MCI=n、FCIE 不编），启动即早期网络
+  （vendor emac）+ 静态 dropbear，得到一个 ssh shell，用来从网络侧 insmod / 调试
+  存储相关或依赖存储的早期模块。不挂 root、不 switch_root、不碰 mmcblk。
+derived_from: |
+  base005（同一个内核补丁序列 + 同一份板级 DTB）。相对 base005 的差异见 apply-delta.md，
+  权威配置是本目录的 kernel/config.used（已去掉 CONFIG_INITRAMFS_SOURCE，那行由 ws.sh 按工作区生成）。
+boot: boots
+acceptance:
+  - ssh root@192.168.10.61 可登录（dropbear 静态；key 见 initramfs/root/.ssh/authorized_keys）
+  - uname -r = 7.4.0-rc6+（我们的内核，不是 Android）
+  - /dev/mmcblk* 不存在、/proc/partitions 为空 —— **这是设计，不是故障**
+  - eth0 MAC 2c:e0:32:54:eb:a8、carrier=1（判链路只看 carrier；speed 读会 EINVAL）
+  - CONFIG_MMC_MSTAR_MCI=n、CONFIG_MODULES=y、CONFIG_MODULE_UNLOAD=y、无任何 =m 模块
+image_policy: |
+  **镜像不进 git**（33 MB，太大；仓库里 .git 已经 248 MB）。本目录只存源码级材料，
+  镜像用 ws.sh image 重新产出，并用下面记的 md5 对照：
+      image md5  e8a46897c7c4a04474c1204780e01d05   (out/m7642-<ws>.img)
+      Image 大小 0xd30000 (13,226,496 B + 812 B stub)
+observed: 2026-12-10T23:34:17+0800
+  image    e8a46897c7c4a04474c1204780e01d05  (rebuilt via ws.sh image; not stored here)
+  config   82916ccdee52b3824151c481e5f90e82
+  init     2c9a8f5bdf99acec526013f8c029539e (1020552 B, from init.c 69562e9918e1acc79bcd4d8a84f3c193)
+  size     0xd30000 (kimage md5 307ec37f49c688e9d968d9b0394f8c69)
+criteria_changes_vs_base005: |
+  base005 的验收判据是「ssh 进 Debian（/etc/debian_version = 13.x）+ debugfs 里有 m7642_wtbl_poke」。
+  本基线既没有 root 文件系统、也没有 WiFi，所以判据改为：
+    1) ssh 进的是 **initramfs**（uname 是我们的内核，root=/init 而不是 Debian）；
+    2) **没有** /dev/mmcblk*、/proc/partitions 为空 —— 存储缺席是判据的一部分，
+       出现 mmcblk 反而说明镜像混进了存储驱动，算失败；
+    3) carrier=1 且 dropbear 在 :22 上监听（/proc/net/tcp 里 00000000:0016 状态 0A）。
+  已知无害噪声：dmesg 会出现 "m7642: bblog: 179:12 never appeared"，因为 base005 的 bootargs
+  带 m7642_bblog 而没有存储可写；它把 /init 推迟约 25 s。想省掉就从 bootargs 去掉 m7642_bblog。
+how_to_use: |
+  tools/host/ws.sh init base005-ns <ws>     # 只依赖本目录，无任何外部路径
+  tools/host/ws.sh build <ws>
+  tools/host/ws.sh image <ws>
+  tools/host/boot-file.sh <ws>
+  # 注意：本镜像也答 ssh，boot-file.sh --state 会把它当 debian 从而走 scp 路径失败；
+  # 刷之前先 powercycle 回 Android（实测）。
+调试目标模块的两种放法:
+  - 固化进镜像：把 .ko 放进 <ws>/initramfs/lib/modules/<krel>/ 再 build；
+  - 运行时：ssh ... 'cat > /tmp/x.ko' < x.ko; insmod /tmp/x.ko（无存储也能用，tmpfs 在 RAM）
+notes: |
+  - dropbear 必须是**静态**（"半静态" PIE 会缺 libc 直接崩，见 CURRENT-NEXT-STEPS 3.5.1）
+  - /init 把 dropbear 的输出加前缀 m7642: bb[0/0]R: sshd: 写进 /dev/kmsg（上限 20 行）
+  - authorized_keys 由非 root 打包，镜像里属主 uid=1000；sshd.sh 会 chown 0:0 再起 dropbear
+  - 看门狗由 /init 装 120 s，:22 监听成功即撤；挂死时它 warm reset 回 Android，
+    再用 probeRW 读内核信标在 0x23090000 的 dmesg 尾巴（ver=6）
+  - 本基线**故意**没有 p12 黑匣子通道：没有能写它的驱动
+  - 该工作区里 CONFIG_MODULES=y 但没有任何 =m；ws.sh 会打 "fine only if nothing is =m"
