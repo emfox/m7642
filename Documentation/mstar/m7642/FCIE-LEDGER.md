@@ -64,6 +64,20 @@
 
 ## 五、进度日志
 
+### 2026-12-11 03:1x —— S2 用"两次启动的整块差"取到了真值并已落地；NORSP 仍未解
+- 抓了两份整块 dump：`logs/fcie-fullblock-nostorage.txt`（`base005-ns`，无存储驱动 = bootloader 态）
+  与 `logs/fcie-fullblock-mci.txt`（MCI 工作态）。**差集 15 个寄存器**，去掉命令态残留后，
+  init 实际写了 8 个：`FUNC_CTL=0x2`、`SD_CTL=0x6`、`DDR_MODE=0x6400`、`0x5c/0x60=0x805C`、
+  `0xdc=0x8a00`、`PLL+0x24` bit0 清、`PLL+0x68=0x405`、`PLL+0x70=0`。
+- 已写进 probe（`func/3c/5c/60`），实测落地：`func=0x00000002`、`3c=0x00006400`、`5c=0x0000805C`。
+  两个注意点：
+  - **`0xdc`(FCIE_BOOT) 是只读状态寄存器**：32 位 `devmem` 也写不进去（读回旧值），已从驱动里删掉；
+  - **PLL 三个写做不了**：`fcie->pll = devm_platform_ioremap_resource(pdev, 1)` 报 `-16`
+    （该窗口已被 `emmc-pll` 时钟节点占用）⟹ **这几个 PLL 位应当由时钟驱动负责**，见下一轮。
+- **hyb1 的 unbind 试验不可用**（重要）：`unbind` 之后厂方驱动的 workqueue/线程仍在跑
+  （`MMCDBG: __mmc_switch` 继续刷），`bind` 直接 `File exists`，host 也不会被摘掉 ⟹
+  "厂方初始化 + 只有我们的驱动"这个状态**造不出来**。以后不要再用这条路径做隔离。
+
 ### 2026-12-11 02:3x —— S2 取证受阻：寄存器写追踪没抓到（原因待定）
 - 把厂方 `eMMC_linux.h` 的四个访问宏包成函数（`m7642_tr_w/r`，写一条 `TRW <块>+<偏移>=<值>`），
   镜像 `tr1`（MCI=y）能正常工作（卡枚举、`dd` 读 512 B 成功）。
