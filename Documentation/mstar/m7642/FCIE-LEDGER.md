@@ -64,6 +64,27 @@
 
 ## 五、进度日志
 
+### 2026-12-11 15:4x —— 恢复物**按 mboot 源码**重建（第一版是错的）
+读了 `rastack/web/mboot/u-boot-2011.06/disk/part_emmc.c` 与 `MstarCore/src/api/MsMmc.c`，
+纠正了第一版救援 BIN 的两处错误：
+
+| 第一版（错） | 源码依据 | 现在 |
+|---|---|---|
+| `mmc write 0x55000000 1 0x1a` —— size 当成**扇区** | `cnt = ALIGN(strtoul(argv[4]),512)/512`：第 4 参是**字节数** | `mmc write 0x55000000 0 0x8000`（32 KiB）|
+| 只写 LBA1..26 | `test_part_emmc()`：先读 **LBA0** 的 `emmc_driver_desc_t`（magic **0x1630**），再要求 **LBA1..63 每项**都有 magic **0x5840** | 写 **LBA0..63**：descriptor + 26 真实项 + 37 占位项 |
+
+重建内容（`m7642-build/rescue-table/ptable64.img`，32,768 字节）：
+- LBA0 `emmc_driver_desc_t`：`signature=0x1630`、`blk_size=512`、`blk_count=61071360`、
+  `version=0x2000`(V2)、`drvr_cnt=63`，并在 `drvr_map` 末项放实测到的 `0x28d4`；
+- LBA1..26：26 个真实分区（`signature=0x5840`、`+0x04 map_count`、`+0x08 start`、
+  `+0x0c size`、`+0x10 name[32]`）；
+- LBA27..63：magic + 全零（mboot 只查 magic，size=0 表示未用）。
+
+**自检（脚本重实现两边的校验）**：`test_part_emmc` = PASS（LBA0 magic + 63 项 magic）；
+26 项的 start/size/name 与 `PARTITIONS-BACKUP.txt` **逐项一致**。
+`MstarUpgrade.bin`（49,184 字节）footer 的两个 CRC 与 magic 也已复核通过。
+
+
 ### 2026-12-11 15:1x —— ⚠ **事故：写测试打掉了 MStar 分区表**（LBA0..8191 被清零）
 - **经过**：为测写吞吐执行了 `dd if=/dev/zero of=/dev/mmcblk0 bs=1M count=4`（**整盘偏移 0**，
   不是我以为的别处）→ LBA 0..8191 被写零。这块板**没有 GPT**，分区表是 MStar 自有格式在 **LBA1**
