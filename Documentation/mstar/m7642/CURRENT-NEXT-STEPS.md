@@ -595,6 +595,36 @@ m7642 上根本不会执行）。
 - 本镜像**也答 ssh**，所以 `boot-file.sh --state` 会把它判成 `debian`、走 scp 路径失败；
   刷之前先 `powercycle` 回 Android。
 
+### 四·补.6 FCIE 逐项对照厂方 `SendCmd`（2026-12-11 00:0x，静态）
+
+把厂方 `eMMC_hal_v5.c` 的 `eMMC_FCIE_SendCmd()` 与我们 `mstar_fcie_request_setupcmd()` 逐行对了一遍：
+
+| 项 | 厂方 | 我们 | 判断 |
+|---|---|---|---|
+| `SD_MODE` | `BIT_SD_DEFAULT_MODE_REG` = `BIT_CLK_EN` = **0x1** | `mode=0x0001`（clk_en + buswidth 0）| ✅ 一致 |
+| CMD0（无响应）`SD_CTRL` | `BIT_SD_CMD_EN` = **0x4** | cmden → **0x4** | ✅ |
+| CMD1（R3）`SD_CTRL` | `CMD_EN|RSP_EN` = **0x6** | 0x6（但见下） | ⚠ 我们多置了 bit9 |
+| 错误检测位 | 厂方这条路径**不置** `BIT_ERR_DET_ON`(bit9) | 我们按 `MMC_RSP_CRC` 置 bit9 ⟹ 0x206 | ⚠ 差异 |
+| 发命令前 | `eMMC_FCIE_ClearEvents()` | 我们写 `SD_STS=~0` + 读后清 `INT` | 近似 |
+| 启动前等总线空闲 | `eMMC_FCIE_WaitD0High()`：轮询 `FCIE_SD_STATUS(0x34)` 的 `BIT_SD_CARD_BUSY`，要求**连续两次为 0**，且先 `SD_MODE |= BIT_CLK_EN` | **完全没有** | ⚠ 差异（实测卡这边 CARD_BUSY=0，但代码缺失）|
+| 置 job start | `SD_CTRL = ctrl; SD_CTRL |= BIT_JOB_START` | `job_start` 字段 **force write** | 近似 |
+| 命令 FIFO | `CMDFIFO(0..2)` = `0x1F222680/+4/+8`，word0 = `(arg>>24)<<8 \| (0x40\|idx)` | `REG_FIFO(0x80..)` 同样三字，`0x40\|opcode` + be32(arg) | ✅ 地址与编码一致 |
+| 响应读取 | 同样从 CMDFIFO 读 | 同 | ✅ |
+
+结论：**命令字的编码和 FIFO 地址是对的**，剩下的差异集中在"启动前/启动时"的三处：
+`BIT_ERR_DET_ON`、`WaitD0High`、`ClearEvents` 的确切寄存器。
+
+**下一步（用"能工作的 MCI 路径"当对照，而不是继续猜）**：
+
+1. 建一个 `MCI=y` 的无 root 镜像（= `base005-ns` 的 config 加回 MCI，仍不挂 root），这样
+   卡能被真正的厂方 HAL 驱动，而 `/proc/partitions` 会列出分区；
+2. 从 ssh 里读这几组寄存器做 **before/after `dd` 一个块** 的对照：
+   `0x1f22261c`(FUNC_CTL)、`0x1f22262c`(SD_MODE)、`0x1f222630`(SD_CTRL)、`0x1f222634`(SD_STS)、
+   `0x1f203db8/0x1f203dbc/0x1f203d40`(chiptop 0x6E/6F/50)、`0x1f247e24/0x68/0x70/0x74`(PLL 0x09/1a/1c/1d)、
+   `0x1f201790`(CLKGEN0)；
+3. 把差异项逐一搬进 `mstar-fcie.c`（**一次一处**），每处都用"`job_start` 是否落下 + `INT` 是否置位"
+   当判据——这就是现在这条卡点的直接指标。
+
 ---
 
 ## 五、必须遵守的既有事实
