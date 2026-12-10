@@ -1,0 +1,32 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+mmcblk0p1 start=4096 size=10240
+mmcblk0p10 start=264192 size=128
+mmcblk0p11 start=264320 size=512
+mmcblk0p12 start=264832 size=2048
+mmcblk0p13 start=266880 size=2048
+mmcblk0p14 start=268928 size=1024
+mmcblk0p15 start=269952 size=10240
+mmcblk0p16 start=280192 size=2048
+mmcblk0p17 start=282240 size=65536
+mmcblk0p18 start=347776 size=65536
+mmcblk0p19 start=413312 size=16384
+mmcblk0p2 start=14336 size=6144
+mmcblk0p20 start=429696 size=49152
+mmcblk0p21 start=478848 size=65536
+mmcblk0p22 start=544384 size=5242880
+mmcblk0p23 start=5787264 size=1572864
+mmcblk0p24 start=7360128 size=286720
+mmcblk0p25 start=7646848 size=10240
+mmcblk0p26 start=7657088 size=52799864
+mmcblk0p3 start=20480 size=16384
+mmcblk0p4 start=36864 size=2048
+mmcblk0p5 start=38912 size=65536
+mmcblk0p6 start=104448 size=16384
+mmcblk0p7 start=120832 size=65536
+mmcblk0p8 start=186368 size=65536
+mmcblk0p9 start=251904 size=12288
+== boot0/1:
+mmcblk0boot0 size=8192
+mmcblk0boot1 size=8192
+== disk:
+61071360
