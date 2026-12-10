@@ -64,6 +64,24 @@
 
 ## 五、进度日志
 
+### 2026-12-11 02:0x —— 按阶段计划**重写了一份上游风格的驱动**（S3 命令路径）
+- 新增 `FCIE-PORT-PLAN.md`：五个阶段（S1 时钟/门控 → S2 复位与初始化 → S3 单条命令 →
+  S4 数据传输 → S5 速度档与 ext4）+ 五条硬规矩 + 每阶段判据。
+- `drivers/mmc/host/mstar-fcie.c` **整体重写**（12.6 KB，旧的调试版 38 KB 存到
+  `m7642-build/backups/mstar-fcie.c.debug-20261211-0105`）：
+  - 无 module 参数、无 `inj_*`、无 `dbg`/`step` 打印、无"bypass probe device"；
+  - 命令路径逐行照 `mstar_mci_send_command()`：清事件 → D0 空闲 → CMDFIFO 三字 →
+    RSP_SIZE → SD_MODE/SD_CTRL → JOB_START → **只读轮询 INT 的 CMD_END** → 判 `SD_STS`；
+  - 数据请求暂时返回 `-EOPNOTSUPP`（S4 之前不假装支持）；
+  - `set_ios` 用 clk API（unprepare → set_rate → prepare）＋总线宽度；`remove()` 调 `mmc_remove_host()`。
+- **照源码又抓到一个 bug**：轮询事件时不能清事件寄存器。厂方 `eMMC_FCIE_PollingEvents()`
+  只读不写；我们原来每轮都写 `~0`，把"读"和"清"之间到达的事件位抹掉了 ⟹ `INT` 永远读到 0。
+- 仍未过：`SD_STS=0xFF08`(NORSP)。时钟源/分频、`PLL 0x68` bypass、`CLKGEN mask` 全组合都试过，无效。
+- **新工具（下一轮用）**：`hyb1` = `base005-ns` + `MCI=y` + `FCIE=m`（两个驱动都在）。
+  先让厂方驱动把卡枚举出来，再 `echo mstar_mci.0 > .../mstar_mci/unbind`，然后装我们的 `.ko`——
+  这样能把"初始化序列缺什么"和"命令路径对不对"分开。**注意**：unbind 后 `mmc0:0001` 之类
+  sysfs 残留会干扰判读，必须先确认 `ls /sys/class/mmc_host` 归零、并 `dmesg -c` 再插模块。
+
 ### 2026-12-11 01:4x —— 命令发起按厂方重写；D0 等待补上；NORSP 仍在
 - 补上厂方每条命令前的 **D0 空闲等待**（`SD_STATUS.CARD_BUSY` 连续两次为 0；实测卡从不 busy，
   所以不是它）。
