@@ -64,6 +64,24 @@
 
 ## 五、进度日志
 
+### 2026-12-11 16:1x —— 恢复包改名 `V8-*.bin`（文件名才是闸门）
+用户指出：**升级包文件名必须是 `V8-*.bin`，不是 `MstarUpgrade.bin`**。
+这与项目自己的实测一致（`notes/flash-and-recovery.md` 第四次实测）：
+- mboot 用 **prefix+postfix 拼名**找包（TCL 前缀 `V8-`、后缀 `.bin`），**只放 `MstarUpgrade.bin` 根本不会被读**；
+- 当次成功的盘里同时放了 `MstarUpgrade.bin` 与 `V8-T652T03-LF1V147.bin`（同内容）。
+⟹ 恢复盘现在放**两个同内容文件**：`V8-T652T03-LF1V147.bin` + `MstarUpgrade.bin`（md5 相同）。
+
+同时也核对完 mboot 的三道校验，我们的 BIN 都满足：
+| 校验 | 依据 | 状态 |
+|---|---|---|
+| 脚本 CRC | `DEFAULT_SCRIPT_SIZE=0x4000`、`SCRIPT_FILE_CRC_OFFSET=24` | ✓ crc 覆盖整个 16 KiB header |
+| 加密/非加密判定 | 比较文件头 16 字节与**尾部 16 字节**，相等即"加密" | ✓ 尾部存的就是 `header[0:16]` |
+| magic 串 | `CONFIG_MAGIC_STRING` 8 字节位于 CRC 之前 | ✓ 即 footer 的 `"12345678"` |
+| 命令白名单 | `check_script_cmd_count` → `find_cmd()` | ✓ `mmc`/`filepartload`/`setenv` 都在 |
+| 跳过列表 | `dont_overwrite_partition` = nand erase / mmc rmgpt | ✓ 不影响 `mmc write` |
+| 会否擦数据 | `do_wipe_datacache_check` 是脚本命令，我们没调用；但实测 **mboot 升级本身会格式化 /data** | ⚠ userdata 与 p12 记录会丢 |
+
+
 ### 2026-12-11 15:4x —— 恢复物**按 mboot 源码**重建（第一版是错的）
 读了 `rastack/web/mboot/u-boot-2011.06/disk/part_emmc.c` 与 `MstarCore/src/api/MsMmc.c`，
 纠正了第一版救援 BIN 的两处错误：
