@@ -64,6 +64,30 @@
 
 ## 五、进度日志
 
+### 2026-12-11 10:5x —— 初始化与厂方 `eMMC_FCIE_Init()` 的逐条对照（并补齐 BLK_SIZE）
+| 厂方 `eMMC_FCIE_Init()` | 值 | 我们 |
+|---|---|---|
+| `eMMC_FCIE_Reset()` | `RST 0 → 0x1F` | ✅ 同 |
+| `FCIE_MIE_INT_EN` | `0` | ✅ 同 |
+| `FUNC_CTL` | `SD_EN\|ACTIVE` = `0x1002` | ✅ 终值同（早先多写一次 `0x1001`）|
+| `CMD_RSP_SIZE` | 清 mask 后设 `5<<8` = `0x0500` | ✅ 终值 `0x505` 同 |
+| `SD_CTRL` | `0` | ✅ 同（中间多写一次 `0x0e`）|
+| `SD_MODE` | `Reg10_Mode` = `1` | ✅ 终值同 |
+| **`BLK_SIZE`** | **512（一次）** | ❌ 之前只在数据请求里写 → **已补进 init** |
+| `RSP_SHIFT_CNT`(0x48) | `0` | ✅ 同（宏名已改）|
+| `RX_SHIFT_CNT`(0x4c) | `0` | ✅ 同 |
+| `eMMC_FCIE_ClearEvents()` | `INT=0x37` | ✅ 同 |
+
+我们**多做**的（厂方不在 `eMMC_FCIE_Init()` 里，而在 platform/clock/pads 流程）：
+`DDR_MODE=0x6480`、`BOOT_CONFIG` RSTZ 脉冲、`SD_CTRL=0x0e`、块超时 `0x805C`、早期 `SD_MODE=0x5`、`FUNC_CTL=0x1001`。
+
+⟹ 与 `eMMC_FCIE_Init()` **已逐条对齐**（BLK_SIZE 这一条刚补齐）；多余项都有来源（trace/Android 实测）。
+
+另：把 `set_rate`/`determine_rate` 改成"clock_gen 优先"后，48 MHz 走 clock_gen，
+`ckg=0xFC` —— **与厂方 Android 运行态完全一致**；但**命令仍失败**（`sts=0x40` 只有 CARD_BUSY、无卡）。
+⟹ 时钟值对了仍不通，差异不在 CLKGEN 值本身，而在该速率下的 PHY/DLL 行为。
+
+
 ### 2026-12-11 10:1x —— 代码读出的两处更正（`0x5c/0x60` 不是 PHY 延迟；HAL 不加锁）
 1. **`0x5c`/`0x60` 的真实身份**：`FCIE_WR_SBIT_TIMER`(索引 0x17) 与 `FCIE_RD_SBIT_TIMER`(0x18)
    —— **块读写超时定时器**，值是 `BIT15(enable) | 计数值`。厂方按速率写：
