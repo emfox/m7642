@@ -64,6 +64,39 @@
 
 ## 五、进度日志
 
+### 2026-12-11 05:3x —— **能直接取厂方 Android 运行态了**（probeRW + adb root）
+之前把"厂方快照"当成需要用户提供的东西，是我判断错了。现成手段一直在：
+
+```
+adb connect 192.168.10.61:5555          # 厂方 Android 有 root shell，SELinux=Permissive
+adb push probes/probeRW/probeRW.ko /data/local/tmp/
+adb shell "su -c 'cd /data/local/tmp; insmod probeRW.ko addr=0x1f222600 len=256 op=r; rmmod probeRW; cat probeRW.out'"
+```
+（`/dev/mem` 在厂方内核里没有，`mknod` 也不行；`probeRW` 走 `ioremap`，输出写到
+`/data/local/tmp/probeRW.out`，且"工作在 `module_exit`"这个 trick 在厂方 ROM 上有效。）
+
+**第一次读到的关键差异**（Android 运行中，`0x1f222600`）：
+| 寄存器 | 厂方(Android) | 我们(此前) |
+|---|---|---|
+| `SD_CTRL` 传输时 | **`0x022e`（ADMA 位置）** | `0x020e`（非 ADMA）|
+| `MIU_DMA_LEN` | **`0x0010`（1 个描述符）** | 字节数 |
+| `DDR_MODE(0x3c)` | `0x1100`（稳态） | `0x6400`（init 途中值）|
+| PHY `0x5c/0x60` | **`0x82fb`** | `0x805c` |
+| `PLL+0x68` | `0x35`（bypass 清） | `0x405` |
+| 其它我们从未写过的 | `0x40=3`、`0x58=0x3ff`、`0xb8=0x3697`、`0xd0=0xffff`、`0xd4=0x20d`、`0xf8=0x2001` | — |
+| `ckg_fcie`(0x1f201790) | `0xf0`（mask 0xC + SRC_SEL + bit7）| `0xf4` |
+
+试过把整套稳态值镜像进 `hw_init()`：值都能落地（`3c/40/58/5c/b8` 均对），但**卡连枚举都失败**
+（`STS=0xFF08`）。逐一回退后确认：**已知可枚举的状态**是 `DDR_MODE=0x6400`、PHY `0x805c`、
+`PLL 0x68=0x405`、非 ADMA。—— 说明 `0x1100/0x82fb/0xf8=0x2001` 属于"工作稳态"，不能当 init 值。
+驱动已恢复到该已知可用状态（模块 md5 `004c36cb`）。
+
+### 下一步（同一工具，更有价值）
+在 **Android 正在做大数据传输时**读寄存器（后台 `dd` 读几 MB，同时 `probeRW` dump），
+就能拿到**传输中的真实状态**（`0x0c/0x10/0x14`、`SD_CTRL`、`0x5c/0x60`、`0x100+` 等），
+而不是"空闲稳态"。这是唯一还没拿到的真值。
+
+
 ### 2026-12-11 15:4x —— 高窗口 `0x100..0x200` 也完全一致；`INT_EN` 数据位无效果
 - 第一次 dump FCIE 块 **0x100 以上**的窗口（此前只看过 0x000..0x0fc）：
   厂方非零项 `0x100=0x14`、`0x108=0x0c`、`0x110=0x3000`、`0x140=0x80`、
