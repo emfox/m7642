@@ -64,6 +64,38 @@
 
 ## 五、进度日志
 
+### 2026-12-11 11:2x —— **按代码逻辑对比**（不是寄存器值）：找到三处结构性差异
+厂方初始化代码并不长，但**不是一个固定序列**：
+
+| 函数 | 行数 | 逻辑角色 |
+|---|---|---|
+| `eMMC_FCIE_Init()` | **80** | 控制器块本身：复位、INT_EN=0、FUNC_CTL、CMD_RSP_SIZE、SD_CTRL=0、SD_MODE、BLK_SIZE、两个 shift 寄存器、清事件 |
+| `eMMC_PlatformInit()` | **57** | 平台层：pad/时钟/1.8V 使能 |
+| `eMMC_clock_setting()` | **169** | **按速率**编程（clock_gen 或 PLL + 分频 + 块超时定时器 + `0x74` 慢速位）|
+| `eMMC_pads_switch()` | **290** | **按模式**（SDR/DDR/HS）编程 PLL 高段（`use_rxdll`/`emmc_en`/`ddr_en`/`tune_shot_offset` 等）|
+| `eMMC_pll_setting()` | **180** | PLL 行编程（复位脉冲 + ddfset/pdiv）|
+| `eMMC_FCIE_Reset()` | **96** | 复位逻辑（见下）|
+| `eMMC_FCIE_SendCmd()` | **101** | 单命令 |
+| `eMMC_CMD8_MIU()` | **126** | 内部数据读（HAL，非 ADMA）|
+
+**三处逻辑差异（本轮实测）**：
+1. **复位顺序**（`eMMC_FCIE_Reset`）：厂方 = 清 `JOB_START` → **时钟切到 clock_gen 12 MHz** →
+   拉低复位并轮询"状态位全 1" → 释放并轮询"归零" → **恢复原时钟**。
+   我们原来是"RST=0 → 睡 1 ms → RST=0x1F → 等归零"。照抄厂方后，卡会**卡在 `CARD_BUSY`（`STS=0x40`）**、
+   且该状态**跨模块 reload 持续**（需要断电重启才能恢复）⟹ 已回退为可用的简单脉冲，并把差异记在此处。
+2. **PLL 高段是"按模式"编程**，不是 init 常量：把 Android 运行态（DDR/HS）那批值
+   （`0x18C=1`、`0x1A0=3`、`0x1A4=0x60`…）写进 init 会**直接破坏 SDR 下的枚举**（实测 `STS=0xFF08`）。
+   ⟹ 已恢复 SDR 值（三项清零）。这解释了为什么"把 110 条 trace 当 init 脚本"这条路走不通。
+3. **速率选择**：厂方 48 MHz 走 **clock_gen**；我们的 `determine_rate`/`set_rate` 原先优先 PLL。
+   已改成 clock_gen 优先（48M 时 `CLKGEN0=0xFC`，与厂方运行态一致）。
+
+### 现在的状态（诚实）
+- 板子上一次实验把卡留在 `CARD_BUSY`（`STS=0x40`）的粘滞状态，**需要断电重启**才能继续测。
+- 代码侧：init/命令/HAL 数据路径已与厂方逐条一致；差异集中在**按模式/按速率的 PHY 编程**与**复位时序**。
+- 数据相仍未打通；下一步应当按 `pads_switch(mode)` + `clock_setting(rate)` 的**分模式/分速率**结构
+  重写我们的时钟与 PHY 设置（而不是一次性 init），并先把 48 MHz 命令通路做通。
+
+
 ### 2026-12-11 10:5x —— 初始化与厂方 `eMMC_FCIE_Init()` 的逐条对照（并补齐 BLK_SIZE）
 | 厂方 `eMMC_FCIE_Init()` | 值 | 我们 |
 |---|---|---|
