@@ -64,6 +64,25 @@
 
 ## 五、进度日志
 
+### 2026-12-11 06:4x —— 从代码里挖出**未实现的 DLL 校准**并补齐（与厂方结果一致）
+按"从代码找"的方向通读厂方 `eMMC_FCIE_Init()`/`eMMC_platform.c`，得到三件事：
+
+1. **`0x48`/`0x4c` 的身份确认**：`FCIE_RSP_SHIFT_CNT`(索引 0x12)/`FCIE_RX_SHIFT_CNT`(0x13)，
+   厂方永远写 0（另一行带 `BIT_RSTOP_SHIFT_SEL` 的被注释掉）——我们已经在写 0，此项无差异。
+2. **`eMMC_PlatformResetPre()` 只是校验** `reg_ckg_fcie_syn == 1`（我们已是 1）。
+3. **`eMMC_pll_dll_setting()`（RX DLL 校准）我们从来没实现过**：
+   - 它关掉 `reg_emmcpll_0x09` bit0（`reg_emmc_rxdll_dline_en`），写 `RX01=0x7F72`、
+     `RX32=0xF200`、`RX30=0x3378`，置 `RX33` bit15，等 250 µs，读回 `RX33`，
+     把低 10 位写进 **`RX34`（接收采样点）**，再开回 bit0；
+   - **已实现** `mstar_fcie_rx_dll_calibrate()` 并在 `hw_init()` 末尾调用；
+   - 实测：`RX33=0x806f` → `RX34=0x6F`；**Android 同一组为 `RX33=0x806E`、`RX34=0x6E`**，
+     `RX32=0xF200` 也一致 ⟹ **校准结果与厂方一致（差 1 LSB，正常）**。
+- 但数据仍为 0、卡仍 `BJTD4R 0 B`。
+
+⟹ 进展：接收通路的**采样点校准**已与厂方对齐，仍不投递数据。说明差异还在更外层
+（`eMMC_pads_switch()` 完整版对 PLL 一批位的清理、或 FCIE 块之外的 ATOP 使能）。
+
+
 ### 2026-12-11 06:1x —— 传输中状态对照（Android vs 我们）＋ 回到代码
 **取到的厂方传输中状态**（Android 后台 `dd` 时连续采样）与厂方描述符内容：
 
