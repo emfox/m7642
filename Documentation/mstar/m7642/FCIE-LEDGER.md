@@ -64,6 +64,31 @@
 
 ## 五、进度日志
 
+### 2026-12-11 08:5x —— **读厂方代码发现：数据有两条路径**（我们一直用错了那条）
+按"读原厂代码找差异"的要求重读 `eMMC_linux.h` 的开关与 HAL：
+- 我们这份拷贝里 `ENABLE_FCIE_ADMA = 0`、`ENABLE_UMA = 1`、
+  `ENABLE_EMMC_ASYNC_IO = 0`（**这些是我们移植时自己关的**，不是厂方构建值；
+  Android 实测运行态 `SD_CTRL=0x22E` 含 ADMA 位 ⟹ 厂方构建里 ADMA 是**开**的）。
+- 厂方内部命令（CSD/EXT_CSD）走的是 **HAL 路径**，不是 `mstar_mci_pre_adma_read`：
+  `eMMC_translate_DMA_address_Ex()`（**清 `FCIE_MMA_PRI_REG` 的 MIU 选择位**、再减
+  `0x20000000`）→ 写 `MIU_DMA_ADDR{15_0,31_16,47_32}` →
+  `MIU_DMA_LEN = 512`（**字节**）→ `eMMC_FCIE_SendCmd(mode, ctrl, arg, cmd, rspBytes)`。
+  `eMMC_FCIE_SendCmd` 只设**响应字节数**（命令长度 5 在 Init 里一次设好），FIFO 三字与我们一致。
+- 块层（`mstar_mci_request` → `pre_adma_read`）才是 ADMA + 描述符 + `LEN=0x10`。
+
+⟹ 我们此前用 ADMA 跑内部传输（CSD/EXT_CSD）**用错了路径**。已改成 HAL 形状：
+`0x08` 清零、`MIU_DMA_ADDR` = 缓冲设备地址、`MIU_DMA_LEN` = 字节、`ctl` 不带 ADMA。
+实测：卡能枚举（`BJTD4R`）、`0c/10=0x7BA01000`、`14=0x200`、`08=0` —— 数据仍未落地。
+
+另外：把 DLL 校准挂进 `clk_set_rate` 后，每次换速率都会重校（实测 `RX34` = 0x0/0x0/0x57）；
+48 MHz 下 `RX34` 读出 0（延迟线锁不住）→ 命令失败，`f_min` 已退回 300 kHz。
+
+### 下一轮（仍按代码走）
+1. 照厂方 HAL 的**传输后处理**读一遍（`eMMC_FCIE_ReadCmd` 后半段：等待什么事件、
+   是否读 FIFO/CIFD、如何判完成）——我们只读了前半段；
+2. 确认 `eMMC_FCIE_ReadCmd` 用的 `u16_ctrl` 具体值（是否含 `BIT_SD_DAT_EN` 之外的位）。
+
+
 ### 2026-12-11 08:0x —— DT 补上 `interrupts`（实测 SPI 5）；`dma-ranges` 与驱动对齐
 1. **中断号取到了**：Android 上 `/proc/interrupts` 里
    `37: GICv2 37 Level mstar_mci` ⟹ **GIC SPI 5**，已写进 DT
