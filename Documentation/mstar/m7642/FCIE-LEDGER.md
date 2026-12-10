@@ -64,6 +64,34 @@
 
 ## 五、进度日志
 
+### 2026-12-11 09:3x —— HAL 路径**逐行复现完毕**（含 `BLK_SIZE` 一处真差异）
+读完了厂方 `eMMC_CMD8_MIU()` 与相关辅助函数，逐项对照：
+
+| 项 | 厂方 | 我们 |
+|---|---|---|
+| `u16_ctrl` | `CMD_EN|RSP_EN|DAT_EN|ERR_DET_ON` = `0x20E` | ✅ 同 |
+| `u16_mode` | `Reg10_Mode \| BUS_WIDTH` = `0x5` | ✅ 同 |
+| `JOB_BL_CNT` | 每请求写 1 | ✅ 写 `data->blocks` |
+| **`BLK_SIZE`** | **从不改**（Init 里一次设 512） | ❌ 原来按 `data->blksz` 写（CSD 读时是 16）→ **已改为恒 512** |
+| `MIU_DMA_ADDR` | `eMMC_translate_DMA_address_Ex()`（先清 `0x08` 的 MIU 选择位，再减基址） | ✅ 已按此实现 |
+| `MIU_DMA_LEN` | **512（字节）** | ✅ 同 |
+| 等待 | `WaitEvents(EVENT, DMA_END|ERR_STS, TIME_WAIT_1_BLK_END)` | ✅ 同 |
+| 错误位 | `BIT_SD_FCIE_ERR_FLAGS = BIT6-1`（bit0..5） | ✅ 同 |
+| 地址映射 | `dma_map_single(dev, buf, len, dir)` | ✅ `dma_map_sg` 等价 |
+| `SD_MODE` 传输中 | 代码用 `0x5`；观测到的 `0x4` 是 `eMMC_UnlockFCIE()` 之后的状态 | ✅ 我们保持 `0x5` |
+| `SD_CTRL` 启动位 | 置 `JOB_START` 后由控制器自己清 | 我们置着不放（不影响） |
+
+结论：**HAL 路径已经与厂方逐行一致**，卡仍 `BJTD4R 0 B`、数据 0。
+另读了 `eMMC_pll_setting()`（PLL 复位脉冲 + ddfset/pdiv 行编程）——我们的 `set_rate` 已包含同样的复位脉冲与行写入。
+
+### 现在的判断
+代码层面已无可对照的差异；剩下的是**速率相关的 PHY/DLL**：
+- 300 kHz（clock_gen，无 PLL）→ 命令可通、数据不落地；
+- 12 MHz / 48 MHz（含 PLL）→ **连命令都失败**，48 MHz 下 `RX34` 读 0（DLL 锁不住）。
+⟹ 下一步要么按厂方 `eMMC_clock_setting()` 把每个速率的 **PHY/ATOP 位**也一并实现（我们只搬了部分），
+要么需要硬件文档确认数据引擎在低速下是否根本不工作。
+
+
 ### 2026-12-11 08:5x —— **读厂方代码发现：数据有两条路径**（我们一直用错了那条）
 按"读原厂代码找差异"的要求重读 `eMMC_linux.h` 的开关与 HAL：
 - 我们这份拷贝里 `ENABLE_FCIE_ADMA = 0`、`ENABLE_UMA = 1`、
