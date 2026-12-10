@@ -1,0 +1,60 @@
+# RECOVERY-WEB.md —— mboot 写坏后的救砖方案（网上资料汇总 + 对本机的落地）
+
+> 起因：本人 2026-12-11 误写导致 **mboot（user 区 0x200000..0x3FFFFF）与 MStar 分区表（LBA0..63）** 被清零，
+> 症状：**黑屏、无背光、U 盘升级无反应**（因为"按键进升级模式"的逻辑在 mboot 内部）。
+
+## 一、网上方案的核心结论（多处独立来源一致）
+
+| 来源 | 关键结论 |
+|---|---|
+| [如何读emmc里的引导程序 / EMMC芯片电视主板直写厂家引导程序](https://blog.csdn.net/weixin_39875832/article/details/110422359) | **MStar 引导存放位置 = boot1 区 + user 区 `0x200000` 处**；RT809H 有专用模式 **`EMMC_AUTO_ISP_BOOT_MST`**（MStar 单 eMMC 方案直写引导）；厂家引导由 `2_rom_emmc_boot.bin`（→BOOT1 区）与 `4_mboot.bin`（→user 区）两个文件组成 |
+| [巧修看尚 C32KD110 主板卡LOGO（dzdu）](https://www.dzdu.com/forum.php?mod=viewthread&tid=699948) | "厂家 mboot 存放于 **boot1 区** 和 EMMC 的 **user 区 200000-3FFFFF 地址段**"；实操：在板上找到 **CMD/CLK/D0/GND** 点，ISP 彩线焊上、断开 CLK 通讯，插 RT809H 的 ISP 口，选 **`EMMC_AUTO_ISP`** 操作 |
+| [RT809H EMMC 自定义地址读写（Boardor）](https://boardor.com/blog/advanced-usage-of-emmc-read-write-custom-address) | `EMMC_AUTO_ISP`（免拆飞线）支持**自定义地址写**，可在 User 区任意偏移写入 |
+| [Hisense 维修手册 9150A641GSV](https://conocimiento.gruponewsan.com.ar/Base%20de%20Conocimiento/HISENSE/TV/9150A641GSV/Manual%20de%20tecnico%209150A641GSV.pdf) | "USB 升级失败、整机崩溃且串口无打印 ⟹ 维修人员**必须先把 Mboot 程序烧进 EMMC**，再插 U 盘升级" |
+| [MStar 平台 SPI_NOR/eMMC 量产排查（myxincm）](https://www.myxincm.com/share/XnWesAad7EUYv0g5) | 黑屏无打印/变砖的常见根因之一即"**eMMC 侧 Mboot 没写到方案规定的地址段**"；ISP 工具（MStar ISP Utility 4.5.x~5.0.x）按方案版本选 |
+| [Mstar9632 制作量产 emmc 母片](https://developer.aliyun.com/article/1489565) | mboot 与全盘镜像的量产复制流程（`mbootnize`），侧面印证 mboot 是独立、独立地址段的产物 |
+
+**与本机原厂流程完全吻合**（`rastack/web/mboot/sboot/boot_emmc.txt`）：
+
+```
+mmc write.boot 1 0x20400000 0 0x12800      # rom_emmc_boot.bin → boot1 区（本机完好，未损坏）
+mmc write      0x20500000 0x1000 0x200000  # mboot.bin → user 区 LBA 0x1000 = 字节 0x200000，长度 0x200000
+```
+
+⟹ **user 区 0x200000..0x3FFFFF 就是 mboot**，网上的"0x200000 地址段"与此逐字一致。
+
+## 二、对本机：只需要写两段
+
+| 写入位置（user 区字节偏移）| 内容 | 文件 | 大小 | md5 |
+|---|---|---|---|---|
+| **0x000000** | MStar 分区表 + LBA0 descriptor（LBA0..63）| `ptable64.img` | 32,768 | `959e63e1f431170de16c673c8aac3d35` |
+| **0x200000** | **mboot（2 MiB）** | `mboot-2MiB.bin` | 2,097,152 | `b719da705e5809fd42f1127f5df047ec` |
+
+若编程器只能整块写：用 `head8MiB.img`（8,388,608，md5 `8aad87454e28bd100f36282429133323`）一次写到偏移 0
+（它包含上面两段，且把 p1 后 3 MiB 也用备份还原；LBA64..4095 厂商裸头区填零）。
+
+**不要动** boot1 区（`rom_emmc_boot.bin` 完好），也不要动 0x400000 以后的任何内容（全部完好）。
+
+## 三、可选的实施路线
+
+| 路线 | 做法 | 备注 |
+|---|---|---|
+| **A. RT809H 免拆 ISP（推荐）** | 板上 eMMC 的 **CMD/CLK/D0/GND** 飞线 → RT809H ISP 口 → `EMMC_AUTO_ISP` → **User 区、自定义地址** 写 §二 两段 | 家电维修店普遍有 RT809H；dzdu 那篇就是同平台实操 |
+| **B. 拆焊 eMMC 用编程器写** | 取下 BGA eMMC，转接座写入 §二 两段，装回 | 最彻底，风险在拆焊 |
+| **C. MStar ISP Utility（厂方工具）** | 用 MStar 的 USB 调试板/烧录板 + `ISP_Tool`，按方案版���写 mboot | 需要厂方烧录板与对应版本工具，通常只有服务商有 |
+| **D. TCL 售后** | 把本文件 + `ptable64.img` + `mboot-2MiB.bin` 交给售后 | 他们有 C 的工具 |
+
+## 四、注意（来自资料的坑）
+
+1. **加密/高安方案**：部分 MStar 板"普通编程器无法绕过厂家加密"。本机我们写的是**本机自己 dump 出来的原始 mboot**
+   （2026-11-17，含 `MBoot_IN=MMC_FLASH`、`Mstar.Key.Bank` 字符串），不是自制镜像 ⟹ 签名/校验应能通过。
+2. **U 盘升级文件名**：本机 TCL 侧 mboot 用 prefix+postfix 找包（前缀 `V8-`、后缀 `.bin`），只放 `MstarUpgrade.bin` 不会被读
+   （见 `RESTORE-STICK.md`），恢复后仍适用。
+3. **写前备份**：让维修方先把 user 区 0..0x7FFFFF 与 boot1 区完整 dump 一份留底，再写。
+
+## 五、恢复后的验收
+
+1. 上电应出现 TCL logo + 背光；
+2. 进 Android（数据未受损，userdata 里还有我们的 `/boot/our.img` 与 p12 黑盒记录）；
+3. `cat /proc/partitions` 应见 26 个分区；
+4. 之后 `tools/host/boot-file.sh ts3` 回到调试镜像，继续 FCIE 驱动工作。
