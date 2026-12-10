@@ -64,6 +64,19 @@
 
 ## 五、进度日志
 
+### 2026-12-11 13:3x —— harness 的 bug 找到了；PHY 延迟置 0 无变化
+- **harness CMD2 一直失败的真因**：`mmc_resp_type()` 的 switch 只匹配
+  `PRESENT|136|OPCODE` 这几种组合（**不含 CRC 位**），我原来给 CMD2 传
+  `PRESENT|136|CRC|OPCODE` → 落到 `default` → 被判成 **RSP_NONE**，
+  于是 FIFO/ctl 全错。已按 mmc core 的真实标志改成 `PRESENT|136|CRC`（R2）、
+  `PRESENT|CRC`（R1）、`PRESENT|CRC|BUSY`（R1B）。
+- 但改完后 **harness 的 CMD2 仍然 -110**，而真实 mmc core 流程的 CMD2 是成功的；
+  打印显示 harness 里 `cmd 2` 的 FIFO 仍是 CMD1 的帧（`403f 80ff 0080`），
+  而 `ctl=0x0047` 已正确含 RSPR2。⟹ **这条差异还没查清**（下一轮第一件事）。
+  在查清之前，扫出来的 24 条矩阵一律不能作为"排除某位"的依据。
+- **PHY 延迟** `0x5c/0x60` 置 0（不再是厂方 48 MHz 态的 `0x805C`）实测：`STS=0xFE40`、
+  数据仍不落地、`-22`，**无变化**。已恢复 `0x805C`。
+
 ### 2026-12-11 12:5x —— 新调试工具：一次启动扫描 24 种 ctl/mode 组合（结论：全无数据）
 - 在驱动里加了 `sweep` 参数：probe 时手动走 CMD0/1/2/3/7，然后对
   `SD_MODE ∈ {0, bit3, bit4, bit5} × SD_CTRL ∈ {0, bit7, bit10, bit11, bit12, bit13}`
