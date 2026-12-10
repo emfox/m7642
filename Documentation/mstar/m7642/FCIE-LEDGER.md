@@ -64,6 +64,21 @@
 
 ## 五、进度日志
 
+### 2026-12-11 00:5x —— 在线换 .ko 可用；但 `set_rate` 被 CCF 缓存挡住；reload 漏 mmc host
+- 在线迭代确认可行：`rmmod mstar_fcie` + `insmod /tmp/x.ko`（mmc 驱动是 `=m`，**不用重刷镜像**；
+  只有时钟驱动改动要重刷，因为它是 `=y`）。
+- **扫时钟档失败的原因找到了**：时钟核心缓存了 `core->rate = 300000`，后续 probe 里
+  `clk_set_rate(300000)` 与缓存相同 ⟹ CCF **直接 return**，根本不进我们的 `set_rate`，
+  CLKGEN0 就一直是第一次 probe 写下的 `0xF4`（实测：reload 后一条 `set_rate` 日志都没有）。
+- 另一个真 bug（记账）：reload 之后 `/sys/class/mmc_host/` 出现了 **mmc0..mmc5** ⟹
+  `rmmod` 没有把 host 摘干净（remove 路径不完整）；后续判读要盯住"新 host 是哪个"。
+- 下一步优先级：
+  1. 修 remove/probe 的 host 泄漏（否则每次 reload 都多一个 host，判读全乱）；
+  2. 让时钟档扫描真正生效——绕开缓存：在 mmc 侧请求一个"不同于缓存"的速率，
+     或给时钟驱动加一个"直接写 CLKGEN"的调试写口（**记账，结项删**）；
+  3. 扫 0x0(12M)/0x1(20M)/0xD(300k)/0xF(48M) 看 `NORSP` 是否随速率变化：
+     都不变 ⟹ 时钟不是瓶颈，转查 pad/CMD 线/供电；变了 ⟹ 按能应答的档位继续。
+
 ### 2026-12-11 00:3x —— 门控极性是第二个真因；rmmod 现已可用
 - 用 `oracle1`（= `base005-ns` + `MCI=y`，不挂 root）当对照，跑 128 MiB 读，抓下了工作状态的
   整组寄存器（`logs/fcie-oracle-mci-regs-20261211-0010.txt`）。**最有价值的一条**：
