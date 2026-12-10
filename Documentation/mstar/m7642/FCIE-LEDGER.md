@@ -64,6 +64,22 @@
 
 ## 五、进度日志
 
+### 2026-12-11 08:0x —— DT 补上 `interrupts`（实测 SPI 5）；`dma-ranges` 与驱动对齐
+1. **中断号取到了**：Android 上 `/proc/interrupts` 里
+   `37: GICv2 37 Level mstar_mci` ⟹ **GIC SPI 5**，已写进 DT
+   （`interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;`）。
+   - 驱动注册后 `/proc/interrupts` 出现 `37 Level 1f222600.mmc` ✓；
+   - **但计数恒为 0**：`INTMASK=0x17`、`INT` 里 `CMD_END` 已置，线上仍无中断
+     ⟹ 这条线没有真的到 GIC（SPI 号或块内还有一处总使能待查）。
+   - 因此驱动暂时**仍然轮询**（`fcie->polled = true`），并把原因写进注释与账本。
+2. **`dma-ranges` 与驱动对齐（真 bug 修复）**：环的 `dmam_alloc_coherent()` 返回
+   `0x0113F000` —— 这已经是**翻译后的设备地址**（phys 0x2113F000 − 0x20000000），
+   说明 DT 的 `dma-ranges` 生效。而描述符里原来又手减了一次 `M7642_MIU0_BUS_BASE`，
+   **重复平移**、把引擎指向缓冲外 512 MB。已改成直接用 DMA API 给的地址。
+   - 实测（刷机后）：卡照常枚举（`BJTD4R`）、`0c/10` = `0x0123A000`、`14=0x10`（ADMA 描述符环）
+     —— 数据仍未落地，但地址语义现在是对的。
+
+
 ### 2026-12-11 07:1x —— **DT 抽离完成**：PLL 窗口归时钟节点，mmc 驱动不再伸进去
 | 项 | 之前 | 现在 |
 |---|---|---|
