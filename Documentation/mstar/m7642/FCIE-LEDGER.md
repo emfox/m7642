@@ -64,6 +64,30 @@
 
 ## 五、进度日志
 
+### 2026-12-11 01:0x —— remove() 修好；时钟被排除；命令 FIFO 字节序是**真 bug**（已修）；regmap 位宽疑点
+1. **host 泄漏修好**：`msc313_fcie_remove()` 原本是**空函数**（`mmc_remove_host` 从未调用），
+   devres 又把 host 内存回收 ⟹ 每次 reload 留下一个 `/sys/class/mmc_host/mmcN`。
+   现在做了 remove + `platform_set_drvdata`，并删掉那个必 `-EBUSY` 的 "bypass probe device"。
+   实测：`insmod` 后 7 个 host、`rmmod` 回 6 个（不再增长）。
+2. **时钟彻底排除**：加了临时 sweep 口（直接写 CLKGEN0），扫了
+   `slow_mask ∈ {0x0(12M),0x1(20M),0xD(300k),0xF(48M)}` × `src_sel ∈ {0,1}`，
+   **`STS` 恒为 `0xFF08`(NORSP)**、分区数恒 0 ⟹ 时钟源/分频不是原因。
+3. **注入厂方寄存器值无效**：`FUNC_CTL=0x2`、`0x3c=0x6400`、`0x5c/0x60=0x805C`、`0x84=0x900`、
+   `0x6e4=0x1000`、`PLL+0x68=0x405`、跳过 DLL 校准——全都不改变 NORSP。
+4. **发现 regmap 位宽问题（记账，待修）**：`val_bits = 16`；
+   用 `regmap_write` 写 `0x3c/0x5c/0x60` **不落地**（读回仍是旧值），而用 `devmem` 32 位写**能落地**
+   ⟹ 这些寄存器要求 32 位访问。要不要把整块 regmap 改成 `val_bits=32`（或按寄存器分开）
+   需要一次系统性重审（见 §三.9）。
+5. **命令 FIFO 编码与厂方不一致（已修，真 bug）**：厂方
+   `word1 = (arg & 0xff00) | ((arg >> 16) & 0xff)`，我们原来写的是 `(arg>>16) | ((arg>>8)<<8)`
+   —— 中间字字节序反了。CMD0（arg=0）不受影响，所以它一直能"过"；带参命令 CRC 错 ⟹ 卡不回。
+   已按厂方三条注释逐字实现。**但修完 NORSP 仍在**，说明还有第二个原因。
+6. 当前卡点：**带参命令一律 NORSP**（CMD0 能完成）。下一个怀疑对象：
+   a) regmap 位宽（同上）；
+   b) `mstar_fcie_hw_reset()` 与厂方 `eMMC_FCIE_Reset()` 的差异（含 `FCIE_RST` 的 4 个状态位检查）；
+   c) 厂方每发命令前的 `WaitD0High`（我们仍缺）；
+   d) 命令 FIFO 之外还有人写 `REG_CMDRSP_SIZE`（厂方先清 `BIT_RSP_SIZE_MASK` 再设）。
+
 ### 2026-12-11 00:5x —— 在线换 .ko 可用；但 `set_rate` 被 CCF 缓存挡住；reload 漏 mmc host
 - 在线迭代确认可行：`rmmod mstar_fcie` + `insmod /tmp/x.ko`（mmc 驱动是 `=m`，**不用重刷镜像**；
   只有时钟驱动改动要重刷，因为它是 `=y`）。
