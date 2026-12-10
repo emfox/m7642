@@ -64,6 +64,31 @@
 
 ## 五、进度日志
 
+### 2026-12-11 13:4x —— **数据通路打通了！根因是块超时太小**
+把块超时（`RD/WR_SBIT_TIMER`）从厂方的 `0x5C` 改成 **`0xFFF`** 后：
+
+```
+/proc/partitions
+ 179        0   30535680 mmcblk0        ← 29.1 GiB（BJTD4R，与 MCI 一致）
+ 179        1       5120 mmcblk0p1
+ 179        2       3072 mmcblk0p2
+ 179        3       8192 mmcblk0p3
+ 179        4       1024 mmcblk0p4
+ 179        5      32768 mmcblk0p5
+```
+⟹ **CSD/EXT_CSD 数据读成功，容量与分区表全部正确** —— 这是第一块真正的里程碑。
+
+**为什么 `0x5C` 不行**：它在这个时钟下于一次 512 字节块传输完成**之前**就超时，把作业中止了；
+所以"卡忙一下然后数据永不落地"的真因不是 DMA/地址/PHY，而是**块超时**。
+（厂方注释 `500msec = 0x10000 × 1/12MHz × 0x5C` 暗示计数单位与时钟相关，但实测 `0x5C` 不够。）
+
+**当前的下一个障碍**：`dd if=/dev/mmcblk0 ...` 报 `Input/output error`，dmesg 显示
+`cmd 6 arg=03b30801: wait=0 int=0010 sts=ff08` —— **CMD6(SWITCH) 的 `NORSP`**（卡不回该命令），
+随后 `Buffer I/O error on mmcblk0p1`。CMD6 的 `ctl=0106`（RSP|CMD|BUSY），即 mmc core 发的
+**无数据**形式（总线宽度/时序切换）。下一步查它为什么不应答（可能需要在数据传输后给卡一段恢复时间，
+或 CMD6 需要不同的超时/时序）。
+
+
 ### 2026-12-11 12:5x —— 块 2：按模式的 SDR 编程（顺序很关键，已实测两次）
 把 `eMMC_pads_switch(FCIE_eMMC_SDR)` 的位清理（`0x24` bit0、`0x68` bit10/5/4、`0x70` bit9/8、
 `0x80` bit10/9、`0x18C` bit0、`0x1A0` bit1/0、`0x1A4` bit7..4）实现为 `m7642_pll_mode_sdr()`。
