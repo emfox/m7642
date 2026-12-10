@@ -43,7 +43,12 @@ mmc write      0x20500000 0x1000 0x200000  # mboot.bin → 用户区 LBA 0x1000(
 
 ## 三、需要写的东西（一个文件，一次写入）
 
-**`m7642-build/rescue-table/head4MiB.img`**
+> **首选**：`m7642-build/recovery-bundle/head8MiB.img`（8 MiB，md5 `8aad87454e28bd100f36282429133323`）
+> —— LBA0..63 分区表 + LBA64..4095 零 + **LBA4096..14335 完整 MBOOT 分区 5 MiB**（来自 2026-11-17 逐字节备份）。
+> 比 4 MiB 版多还原了 p1 的后 3 MiB，一次写 8 MiB 即把 LBA0..14335 全部还原成已知良好状态。
+> 详细清单见 [RESTORE-BUNDLE.md](RESTORE-BUNDLE.md)。
+
+**次选（最小写入）：`m7642-build/rescue-table/head4MiB.img`**
 
 | 属性 | 值 |
 |---|---|
@@ -83,8 +88,8 @@ LBA64..4095 全零                          ✓
 
 | 通道 | 说明 | 需要 |
 |---|---|---|
-| **UART** | 项目文档 §08-3：`0x1F201300`、`reg-shift=3`、123 MHz、mboot 用 ttyS2。ROM 段会打印 `EMMC`，失败打印 `_fail`。MStar 硅片通常还有 UART 下载（Mboot ISP） | USB-TTL 适配器 + 主板 TX/RX/GND 焊点 |
-| **外部 eMMC 编程** | 拆焊或用 eMMC 插座，直接写 §三 的 4 MiB | 编程器/转接座 |
+| ~~UART~~ | **已确认板上无 UART 接口**，本通道不可用。原文：项目文档 §08-3：`0x1F201300`、`reg-shift=3`、123 MHz、mboot 用 ttyS2。ROM 段会打印 `EMMC`，失败打印 `_fail`。MStar 硅片通常还有 UART 下载（Mboot ISP） | USB-TTL 适配器 + 主板 TX/RX/GND 焊点 |
+| **外部 eMMC 编程** | 拆焊或用 eMMC 插座，直接写 §三 的 8 MiB（首选）| 编程器/转接座 |
 | **TCL/方案商服务** | 他们的 ISP 工具正是做这件事，把 §三 的文件给他们 | 售后 |
 
 ## 六、教训（已写入账本）
