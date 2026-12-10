@@ -64,6 +64,24 @@
 
 ## 五、进度日志
 
+### 2026-12-11 04:3x —— **S3 完成：卡被完整枚举**（CID/CSD 都读对），卡在 S4 数据通路
+- 响应读取改成厂方 `mstar_mci_completed_command()` 的**逐字循环**后，字节序正确：
+  `cmd 1 resp: 40ff8080`（标准 eMMC OCR）→ `c0ff8080`（带 busy 位）→
+  **`cmd 2 resp: 15010042 4a544434 52043858 95e38900`** = 厂商 `0x15`、名字 **`BJTD4R`**
+  （`4a 54 44 34`），与 MCI 枚举到的是同一张卡；`cmd 3` RCA=`0x500`、`cmd 9` CSD、`cmd 7` 选卡全部通过。
+- 之前"字节流"那次得到的是 `0x8080FF40`（字节反序），正是它让 mmc core 抱怨
+  `card claims to support voltages below defined range` / `no support for card's volts`（-22）。
+  ⟹ **响应必须按厂方那段循环拼**，不能把 FIFO 当大端流读。
+- 现在 init 停在**第一个数据请求**（读 EXT_CSD 的 CMD8）：我们按阶段设计返回
+  `-EOPNOTSUPP`，日志明确 `data transfers not implemented yet`、`mmc0: error -95`。
+  ⟹ **S1/S2/S3 完成，进入 S4**。
+
+### 下一轮：S4 数据通路（ADMA）
+按厂方 ADMA 分支抽：描述符格式、`FCIE_JOB_BL_CNT`/`FCIE_BLK_SIZE`、`MIU_DMA_ADDR` 三段、
+`MIU_DMA_LEN`，`SD_CTRL |= DTRX|DIR|ADMA|ERR_DET`，等 `DMA_END|ERR_STS`；
+主线侧用 `dma_map_sg`/`sg_dma_address` 而不是厂方的 `virt_to_phys`。
+判据：能读 EXT_CSD（512 B）→ `mmc0: new ... card` 出现 → `/proc/partitions` 有分区。
+
 ### 2026-12-11 04:0x —— **卡应答了**：CMD1 拿到响应（CRC 错）、CMD2 无应答
 三个新事实（都有日志）：
 1. **`SD_STS` 是写 1 清**：写 `0xffff` 能清（`0xFF10 → 0xFF00`），写 `0` 清不掉。
