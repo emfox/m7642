@@ -64,6 +64,37 @@
 
 ## 五、进度日志
 
+### 2026-12-11 07:1x —— **DT 抽离完成**：PLL 窗口归时钟节点，mmc 驱动不再伸进去
+| 项 | 之前 | 现在 |
+|---|---|---|
+| `fcie` 节点 `reg` | 两段：fcie + **pll**（冲突，`-EBUSY`）| **只有 FCIE 块** `0x1f222600/0x1000` |
+| `fcie` 时钟 | `clocks=<&emmc_pll>`，无名字 | `clocks` + `clock-names="card"`，驱动 `devm_clk_get(dev,"card")` |
+| PLL 初始化位 | mmc 驱动 `devm_ioremap(0x1f247e00)` 硬编码 | **时钟驱动 probe** 里写（0x24/0x68/0x70/0x80/0x18C..0x1FC/0x1BC）|
+| RX DLL 校准 | mmc 驱动自己跑 | 时钟驱动实现 `.set_phase`，mmc 侧只 `clk_set_phase(clk,0)`（**时钟使能前**）|
+| CHIPTOP pad 写 | mmc 驱动硬编码 `0x1f203c00` | **删除**（bootloader 已配好，且实测写不进）|
+| `emmc_pll` 窗口 | `0x100`（0x18C.. 在窗外）| **`0x200`**，DT 与 binding 同步 |
+| `mstar,fcie.yaml` | 要求两段 reg + `clock-names: fcie` | 单 reg；`clocks`/`clock-names=card` 为必需 |
+
+实测（刷入后）：`rx dll calibrated: RX34=0x6f`、`mmc0: new MMC card`、`BJTD4R`、
+`pll68=0x405 pll24=0x33 pll1bc=7` —— **行为与抽离前一致**，且 mmc 驱动里 `pll`/`chiptop` 引用为 0。
+
+### DT 完整性盘点（回答"dt 表全不全"）
+**已在 DT 里**：`xtal`(12 MHz)、`emmc_pll`(pll 0x200 + gate，`#clock-cells=0`)、
+`fcie_dma_window`(含 `dma-ranges` 0x0..0x80000000 ↔ phys 0x20000000..0xA0000000)、
+`fcie`(`reg`/`clocks`/`clock-names`/`bus-width=8`/`non-removable`/`max-frequency=52M`)。
+
+**仍缺（且属于"硬件描述不全"，不是驱动需要）**：
+1. `interrupts` —— FCIE 的 GIC 映射未知，驱动因此轮询；这是当前最实质的缺口；
+2. `pinctrl-0`/`pinctrl-names` —— pad 由 bootloader 配置，没有 pinctrl 驱动/节点；
+3. `vmmc-supply`/`vqmmc-supply` —— eMMC 电源常开，没有 regulator 节点；
+4. 速度模式能力位（`mmc-hs200-1_8v`/`mmc-ddr-1_8v`/`no-1-8-v`）——只写了 `max-frequency`；
+5. `clock-output-names`（可选）；
+6. `fcie` 的 `status="okay"` 仍是工作树改动，上游应为 `disabled`（待数据通路修好）。
+
+**一处不一致**：`dma-ranges` 已描述端口偏移（= 驱动里硬编码的 `0x20000000`），
+但驱动仍然手工减 —— 应当改成用 DMA API 返回的地址（下一轮清理项）。
+
+
 ### 2026-12-11 06:4x —— 从代码里挖出**未实现的 DLL 校准**并补齐（与厂方结果一致）
 按"从代码找"的方向通读厂方 `eMMC_FCIE_Init()`/`eMMC_platform.c`，得到三件事：
 
