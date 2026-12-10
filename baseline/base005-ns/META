@@ -43,6 +43,20 @@ how_to_use: |
 调试目标模块的两种放法:
   - 固化进镜像：把 .ko 放进 <ws>/initramfs/lib/modules/<krel>/ 再 build；
   - 运行时：ssh ... 'cat > /tmp/x.ko' < x.ko; insmod /tmp/x.ko（无存储也能用，tmpfs 在 RAM）
+instruments: |
+  本基线里"打点工具"的实际状态（2026-12-10 23:4x 实测，板子上跑的就是它）：
+
+  | 工具 | 在吗 | 默认启用 | 备注 |
+  |---|---|---|---|
+  | 用户态 kmsg 打点 `m7642: bb[0/0]S/R: …` | 在（编进 /init） | **是** | 实测已打 40 条；进 dmesg，也进下面信标的 DRAM 拷贝 |
+  | 内核 bblog → p12 介质 | 编译进了内核，bootargs 也带 `m7642_bblog=5000` | **否（无法工作）** | 没有存储驱动 ⟹ `bb_open_wait()` 空等 25 s → `bblog: 179:12 never appeared` 然后**提前 return** |
+  | 内核 tick / 60 s `HANG?` 栈 | **实际不可用** | 否 | 就是上面那个提前 return 造成的——**这是相对 base005 的能力缺口**：任务卡住时拿不到栈 |
+  | 内核信标（DRAM）`m7642_beacon_ms=200` | 在 | **是** | 0x23081000 / 0x23082000 + 0x23090000 跨复位拷贝(ver=6)；实测抖动存活（len 0x1F00、jiffies 在变） |
+  | 看门狗（/init 装 120 s，:22 监听即撤） | 在 | **是** | 挂死它 warm reset 回 Android |
+  | dropbear 自身日志 | 在（sshd.sh 加 `bb[0/0]R: sshd:` 前缀，上限 20 行） | **是** | 认证/绑定失败的原话可读 |
+
+  已知噪声：`Malformed early option 'm7642_bblog'` —— `bb_period_setup()` 返回 1，内核把非 0 当"格式错"；
+  值其实已经生效。已在 `arch/arm64/kernel/m7642-bblog.c` 改成 `return 0`（2026-12-10 23:4x）。
 notes: |
   - dropbear 必须是**静态**（"半静态" PIE 会缺 libc 直接崩，见 CURRENT-NEXT-STEPS 3.5.1）
   - /init 把 dropbear 的输出加前缀 m7642: bb[0/0]R: sshd: 写进 /dev/kmsg（上限 20 行）
