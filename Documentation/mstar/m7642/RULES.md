@@ -377,6 +377,8 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 
 ### 13.2 黑匣子：用户态只发 `/dev/kmsg`，内核负责落盘
 
+> 完整说明（布局/格式/开关/读回/判读/坑）见 **[BLACKBOX.md](BLACKBOX.md)**。
+
 * 用户态每条记录同时镜像成 `m7642: bb[boot/next]<S|R|T>: …`（S=step, R=result, T=text）
 * 内核侧（`m7642-bblog.c`）**直接**迭代 printk 环把这些行抄进 eMMC —— **不要**用
   `kmsg_dump_desc()`（它会调用所有 dumper，包括 pstore ⟹ 每 5 s 重写 ramoops，真崩机时记录就没了）

@@ -20,7 +20,7 @@ image_policy: |
       image md5  e8a46897c7c4a04474c1204780e01d05   (out/m7642-<ws>.img)
       Image 大小 0xd30000 (13,226,496 B + 812 B stub)
 observed: 2026-12-10T23:34:17+0800
-  image    e8a46897c7c4a04474c1204780e01d05  (rebuilt via ws.sh image; not stored here)
+  image    55a28f1da6f217161e23768078da7a23  (rebuilt via ws.sh image; not stored here)
   config   82916ccdee52b3824151c481e5f90e82
   init     2c9a8f5bdf99acec526013f8c029539e (1020552 B, from init.c 69562e9918e1acc79bcd4d8a84f3c193)
   size     0xd30000 (kimage md5 307ec37f49c688e9d968d9b0394f8c69)
@@ -50,13 +50,29 @@ instruments: |
   |---|---|---|---|
   | 用户态 kmsg 打点 `m7642: bb[0/0]S/R: …` | 在（编进 /init） | **是** | 实测已打 40 条；进 dmesg，也进下面信标的 DRAM 拷贝 |
   | 内核 bblog → p12 介质 | 编译进了内核，bootargs 也带 `m7642_bblog=5000` | **否（无法工作）** | 没有存储驱动 ⟹ `bb_open_wait()` 空等 25 s → `bblog: 179:12 never appeared` 然后**提前 return** |
-  | 内核 tick / 60 s `HANG?` 栈 | **实际不可用** | 否 | 就是上面那个提前 return 造成的——**这是相对 base005 的能力缺口**：任务卡住时拿不到栈 |
+  | 内核 tick / 60 s `HANG?` 栈 | 代码在 | **默认否**，可用 bootargs 打开 | 见下面 `want_the_stack` |
   | 内核信标（DRAM）`m7642_beacon_ms=200` | 在 | **是** | 0x23081000 / 0x23082000 + 0x23090000 跨复位拷贝(ver=6)；实测抖动存活（len 0x1F00、jiffies 在变） |
   | 看门狗（/init 装 120 s，:22 监听即撤） | 在 | **是** | 挂死它 warm reset 回 Android |
   | dropbear 自身日志 | 在（sshd.sh 加 `bb[0/0]R: sshd:` 前缀，上限 20 行） | **是** | 认证/绑定失败的原话可读 |
 
   已知噪声：`Malformed early option 'm7642_bblog'` —— `bb_period_setup()` 返回 1，内核把非 0 当"格式错"；
   值其实已经生效。已在 `arch/arm64/kernel/m7642-bblog.c` 改成 `return 0`（2026-12-10 23:4x）。
+want_the_stack: |
+  没有存储时 bblog 默认放弃（tick 和 HANG 都不跑）。要栈就给 bootargs 加 **`m7642_bblog_dmesg`**：
+
+    dmesg（实测，2026-12-10 23:5x）:
+      m7642: bblog: dmesg-only mode (m7642_bblog_dmesg): no medium, tick 5000 ms + HANG dump in dmesg
+      m7642: bblog: tick 4294672384 ms: 0/0            ← 每 5 s 一条
+      m7642: bblog: HANG? init pid=1 state=8193 on_cpu=0 pc=__switch_to+0xc8/0x118
+      m7642: bblog: HANG? dumping init stack
+      task:init state:S ...  Call trace: __switch_to ...      ← 栈进 dmesg，信标会带走
+      m7642: bblog: net: eth0 flags=0x1003 tx_pkts=78 rx_pkts=518 ...
+
+  代价与副作用（都实测过）：
+    - 它绕开"等 p12 25 s"，所以 /init 从 ~25.6 s 提前到 ~0.14 s；
+    - 每 5 s 一条 tick 会占 ring，60 s 那次一口气打 5-6 行；
+    - 默认不加这个 bootarg，行为与 base005-ns 原本完全一致（0 条 tick）。
+  加在板级 DTS 的 bootargs 里即可（本工作区的做法：临时改 dts → build → 刷 → 验 → 还原）。
 notes: |
   - dropbear 必须是**静态**（"半静态" PIE 会缺 libc 直接崩，见 CURRENT-NEXT-STEPS 3.5.1）
   - /init 把 dropbear 的输出加前缀 m7642: bb[0/0]R: sshd: 写进 /dev/kmsg（上限 20 行）
@@ -64,4 +80,5 @@ notes: |
   - 看门狗由 /init 装 120 s，:22 监听成功即撤；挂死时它 warm reset 回 Android，
     再用 probeRW 读内核信标在 0x23090000 的 dmesg 尾巴（ver=6）
   - 本基线**故意**没有 p12 黑匣子通道：没有能写它的驱动
+  - 整套黑匣子的原理/方法/实现/读回，见 Documentation/mstar/m7642/BLACKBOX.md
   - 该工作区里 CONFIG_MODULES=y 但没有任何 =m；ws.sh 会打 "fine only if nothing is =m"
