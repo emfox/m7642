@@ -64,6 +64,22 @@
 
 ## 五、进度日志
 
+### 2026-12-11 05:0x —— S4 骨架已实现，ADMA 引擎还不取描述符
+- 已实现：描述符结构（32 B，`end:1 / miusel:2 / jobcnt:16` + addr/len/addr2，来自厂方
+  `struct _AdmaDescriptor`）、`JOB_BL_CNT`/`BLK_SIZE`、`MIU_DMA_ADDR` 三段、`MIU_DMA_LEN`、
+  数据位 `DTRX|ADMA|ERR_DET`（读方向不带 `DIR_W`）、`dma_map_sg` + `sg_dma_address`、
+  数据完成等 `DMA_END|ERR`、`bytes_xfered`。
+- 卡在**第一条数据命令**（CMD8 读 EXT_CSD 512 B）：`adma` 打印正常
+  （`nents=1 desc0: fl=00010001 addr=… len=512`），但 `INT=0`、`STS=0xFF00`，1 s 后超时（-110）。
+  ⟹ **引擎没取描述符**。
+- 两个已排除/待查：
+  - **描述符环不能放低端 DRAM**：`dmam_alloc_coherent()` 返回 `0x01005000`（低窗口，引擎取不到）；
+    已改为普通 `devm_kzalloc` + `virt_to_phys`，但这次落到了 **`0x180E0D880`（>4 GB）**，
+    平移后 48 位地址 `0x160E0D880` —— 引擎是否支持这个区间**未验证**；
+  - `MIU_DMA_LEN_15_0=0x0010` 是照抄厂方的常量，单位/含义没确认（描述符却 32 B）。
+- 下一步：把环固定在**厂方同款区间**（`gAdmaDesc_st` 那种静态/低 4 GB 内的 DMA 区），
+  并核对 `MIU_DMA_LEN` 语义；必要时用 `probeRW.ko` 那种"已知能读写的 DRAM 地址"验证引擎。
+
 ### 2026-12-11 04:3x —— **S3 完成：卡被完整枚举**（CID/CSD 都读对），卡在 S4 数据通路
 - 响应读取改成厂方 `mstar_mci_completed_command()` 的**逐字循环**后，字节序正确：
   `cmd 1 resp: 40ff8080`（标准 eMMC OCR）→ `c0ff8080`（带 busy 位）→
