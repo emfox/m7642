@@ -64,6 +64,21 @@
 
 ## 五、进度日志
 
+### 2026-12-11 03:4x —— 静态状态已与厂方一致，NORSP 仍不消失；找到 `LockFCIE` 语义并补上
+- PLL 三个 init 位（`0x24` bit0 清、`0x68=0x405`、`0x70=0`）用 devmem 预置后再 load 我们的驱动：
+  **无变化**（`STS` 仍 `0xFF08`）。CLKGEN 全档（0x0/0x1/0xD/0xE/0xF × src_sel）也**无变化**。
+- 于是"寄存器值"这条已经排除干净：我们现在 probe 后的 `func=0x2, 3c=0x6400, 5c/60=0x805C`
+  与厂方工作态一致，`SD_STS` 仍报"卡不回"。
+- 照源码补上厂方的**控制器占用语义**：`eMMC_LockFCIE()` 在请求期间置
+  `FUNC_CTL.EMMC_ACTIVE` + `SD_MODE.CLK_EN`，`eMMC_UnlockFCIE()` 两清；它的 IRQ handler
+  甚至要求 `EMMC_ACTIVE` 置位才处理。已在 `request()` 里按此实现（`mstar_fcie_lock/unlock`）。
+  **结果：仍 NORSP。**
+- 仍在的两个"契约"问题（下一轮）：
+  1. `fcie->pll` 映射被时钟节点占用（`-16`），PLL init 位应由**时钟驱动**做；
+  2. 追踪没出数据这件事说明**跑的很可能不是我以为的那条 vendor 代码路径**——下一步在
+     `mstar_mci_send_command()` 里加一条纯 `pr_info`（同厂商 `MMCDBG` 那样的打印，已验证能出）
+     来确认到底哪条路径在发命令。
+
 ### 2026-12-11 03:1x —— S2 用"两次启动的整块差"取到了真值并已落地；NORSP 仍未解
 - 抓了两份整块 dump：`logs/fcie-fullblock-nostorage.txt`（`base005-ns`，无存储驱动 = bootloader 态）
   与 `logs/fcie-fullblock-mci.txt`（MCI 工作态）。**差集 15 个寄存器**，去掉命令态残留后，
