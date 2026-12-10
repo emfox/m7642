@@ -64,6 +64,43 @@
 
 ## 五、进度日志
 
+### 2026-12-11 16:5x —— ⚠⚠ **损坏升级：mboot 本体被我写零，U 盘升级已无法执行**
+**更正上一条的损失评估（那条是错的）**：我当时只读了 64 字节就统计，得出"p1 前 2 MiB 只有 17 个
+非零字节"。**实际是 1,829,067 个非零字节** —— 那 2 MiB 就是 **mboot 本体**。
+证据链：
+1. 原厂自己的刷写流程 `rastack/web/mboot/sboot/boot_emmc.txt`：
+   ```
+   mmc write.boot 1 0x20400000 0 0x12800      # rom_emmc_boot.bin → eMMC boot 分区 1
+   mmc write      0x20500000 0x1000 0x200000  # mboot.bin → LBA 0x1000(=4096) 起 2 MiB
+   ```
+   —— 我清零的 `LBA 4096..8191` **正好是这条命令的目标区**；
+2. p1 备份里含 `MBoot_IN=MMC_FLASH`(0x126)、`Mstar.Key.Bank`(0x84c)，确为 mboot 镜像；
+3. "上电按住机身键进升级模式"的逻辑在 **mboot 内部**（`get_boot_mode_from_keypad`，`MsBoot.c`），
+   mboot 没了 ⟹ 这条路径不可能再执行 ⟹ 现场"插盘没有任何反应"与此完全吻合。
+
+**损失清单**：
+| 区域 | 状态 |
+|---|---|
+| LBA 0..4095（厂商裸头） | 清零（内容未知，无备份）|
+| LBA 4096..8191（**mboot 前 2 MiB**） | **清零 = 引导器损坏** |
+| LBA 8192 起（p1 余下 + p2 env + 其余全部分区） | 未触碰 |
+| eMMC 硬件 boot 分区 boot0/boot1（`rom_emmc_boot.bin`） | **未触碰，完好** |
+
+**手上可用于恢复的物证**：
+- `m7642-build/rescue-table/mboot-2MiB.bin` —— 由 `m7642-attic/.../mboot-part-full-2026-11-17.bin`
+  截取的前 2 MiB（2,097,152 B，crc32 `db435862`，1,829,067 非零字节）＝ **原厂写进 LBA 0x1000 的那份镜像**；
+- `ptable64.img`（MBR 表 + LBA0 descriptor，已按 mboot 源码自检）；
+- `PARTITIONS-BACKUP.txt`（完整几何）。
+
+**剩下的通道（都需板外手段）**：
+1. **ROM 级 USB 下载（MStar ISP）**：`sboot` 是 `rom_emmc` 段源码、配置里 `CONFIG_USB=y`
+   ⟹ 有可能在 mboot 无效时把 SoC 暴露成 USB 下载设备。**诊断方法**：电视 USB 口接 Linux PC，
+   上电瞬间 `lsusb` / `dmesg` 看是否出现新设备（若出现即可谈协议与工具）；
+2. **外部 eMMC 编程**（插座/JTAG/拆焊）：有精确镜像，可写回 LBA 0x1000；
+3. **TCL/方案商服务**：他们的 ISP 工具正是干这件事；
+4. eMMC boot0 完好，若有 ROM 级 SD/USB 兜底也能走通（未证实）。
+
+
 ### 2026-12-11 16:1x —— 恢复包改名 `V8-*.bin`（文件名才是闸门）
 用户指出：**升级包文件名必须是 `V8-*.bin`，不是 `MstarUpgrade.bin`**。
 这与项目自己的实测一致（`notes/flash-and-recovery.md` 第四次实测）：
