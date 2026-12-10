@@ -1,0 +1,86 @@
+# FCIE-LEDGER.md —— `mstar-fcie` 移植账本
+
+> 用途：把"能读能写、速度和 `mstar-mci` 相当、能挂 ext4"这条主线之外**不该在调试中途花时间处理**
+> 的东西记在这里，移植打通后统一列表处理。**每轮推进都往"进度日志"里加一条。**
+
+## 一、目标与判据（完成即结项）
+
+| # | 判据 | 现状 |
+|---|---|---|
+| G1 | `/dev/mmcblk0` 出现，`/proc/partitions` 列出分区 | ⏳ |
+| G2 | 读：`dd if=/dev/mmcblk0pN of=/dev/null bs=1M` 无错、校验一致 | ⏳ |
+| G3 | 写：`dd of=` 后回读逐字节一致（先用无害分区，勿碰 p12 / boot） | ⏳ |
+| G4 | 挂载：`mount /dev/mmcblk0pN`（ext4，建议只读或一个 scratch 分区） | ⏳ |
+| G5 | 速度：顺序读写吞吐与 `mstar-mci` 同量级（实测两者，记录 MB/s） | ⏳ |
+| G6 | 代码形态：无临时 debug 打印、无写死地址（除 DT 描述的）、有 binding/DT 变更、`make W=1` 干净 | ⏳ |
+
+**判据工具**：`base005-ns`（无存储，纯网络 shell，用来跑 `mstar-fcie.ko`）、
+`base005`（有 `mstar-mci` 的对照物，同板同卡，用它出"厂方水平"的吞吐数字）。
+
+## 二、已验证事实（可以当依据用）
+
+| 事实 | 证据 |
+|---|---|
+| 厂方 eMMC 栈驱动的就是 FCIE0 `0x1F222600` + PLL `0x1F247E00`（模块名叫 `mstar_mci`，寄存器宏叫 `FCIE*`）| `eMMC_linux.h:62-102` + 地址算式（CURRENT-NEXT-STEPS §四·补.2）|
+| 我们的命令字编码/FIFO 地址与厂方一致（`0x1F222680/+4/+8`，word0 = `(arg>>24)<<8 \| (0x40\|idx)`）| 静态对照（§四·补.6）|
+| 识别时钟必须走 CLKGEN0 的 `MASK=0xD`（300 kHz），PLL 最低只有 20 MHz | `eMMC_linux.h:214/589`、`eMMC_platform.c eMMC_clock_setting()` |
+| `FUNC_CTL` 应是 `0x1002`（`BIT_SD_EN\|BIT_EMMC_ACTIVE`），不是 `0x1001` | `eMMC_hal_v5.c:700` + 实测 |
+| `PLL 0x1a` 的 bypass 位（bit10）在 m7642 上**不该由驱动置位**；不置后与 Android 一致（`0x35`）| 实测（§四·补.4）|
+| 厂方每发命令前有 `WaitD0High`（轮询 `SD_STATUS.CARD_BUSY` 连续两次为 0）；我们缺 | `eMMC_hal_v5.c` `eMMC_FCIE_WaitD0High` |
+| `mstar_fcie` 当前 `rmmod` 会卡住（`/proc/modules` 显示 `-1 Unloading`）| 实测 2026-12-10 |
+
+## 三、待上游化 / 债（调试期先记账，结项前统一清）
+
+### 驱动代码
+1. **临时诊断打印**：`fcie_dbg()`、`FCIE: step N …`、`dbg set_ios`、`dbg poll` 等全部要删或降为 `dev_dbg`。
+2. **写死地址**：`M7642_CLKGEN0_PA`（0x1f201790）等——CLKGEN 的写入已移进时钟驱动，
+   但若仍有残留必须改为 DT 描述（`reg-names`）或完全删除。
+3. **`rmmod` 卡死**：移除路径没跑通（`mmc_remove_host` 顺序/工作队列），需查清再定。
+4. **polled vs 中断**：DT 没有 `interrupts`，驱动走轮询；要么补 IRQ（需要确认 FCIE 中断号/路由），
+   要么在上游提交里说明"该 SoC 上厂商亦轮询"。
+5. **错误处理**：`mstar_fcie_start_transfer_and_wait()` 超时后数据路径的清理、`cmd->error` 传播、
+   DMA unmap 是否配平。
+6. **DMA**：`dma_map_sg` 的 `count`/`for_each_sg` 与 ADMA 描述符尚未与厂方逐项核对。
+7. **速度等级**：`set_ios` 里 `ios->timing`（legacy/HS/HS200）与 CLKGEN 的 1X/2X 路径尚未建模。
+8. **`dev_err` 文案**：超时那条要带上 cmd/arg，便于现场定位（上游也接受）。
+9. **`regmap` 用法**：`regmap_field_force_write` 的必要性要写清或去掉。
+
+### DT / binding
+10. `m7642.dtsi` 的 `fcie` 节点目前是 `status = "okay"`（工作树改动）；上游前面必须回到 `disabled`
+    或按"驱动能读卡"再开，并写清依据。
+11. 时钟 binding 已按"双源"改写（`mstar,m7642-emmc-pll` 描述 gate 兼作源选择）——**要回头确认
+    与已发出的 v1 系列的差异，必要时出 v2**。
+12. `max-frequency`、`bus-width`、`non-removable` 等属性要与实际支持的档位一致。
+
+### 流程/工具
+13. `tools/host/ws.sh init` 的 R1 检查会拒绝未提交的基线（已遇到），需要的话写进文档。
+14. `boot-file.sh --state` 把"答 ssh 的自制镜像"误判成 `debian`，刷机前必须先 `powercycle`（已记账）。
+
+## 四、待查（需要寄存器手册或厂商代码才能定）
+- `FCIE_DDR_MODE`(0x3c)/`0x40`/`0x5c`/`0x60` 的确切含义（Android 上 `0x82FB` 与我们 `0x0` 不同）。
+- `0x84`/`0x6e4` 等未命名寄存器的用途。
+- `FCIE_SD_STATUS` 除 `CARD_BUSY` 外的位定义。
+- IRQ 号与向 GIC 的路由（DT 里没有 interrupts）。
+
+## 五、进度日志
+
+### 2026-12-11 00:3x —— 门控极性是第二个真因；rmmod 现已可用
+- 用 `oracle1`（= `base005-ns` + `MCI=y`，不挂 root）当对照，跑 128 MiB 读，抓下了工作状态的
+  整组寄存器（`logs/fcie-oracle-mci-regs-20261211-0010.txt`）。**最有价值的一条**：
+  `CLKGEN0 = 0xFC` ⟹ 厂方在跑的时候 **`BIT_FCIE_CLK_GATING`(bit0) 是 0**；而厂方代码里
+  `grep BIT_FCIE_CLK_GATING` **只有 CLRBIT、从不 SETBIT**。
+- 我们的时钟驱动把它写成了 1（enable/set_rate 都写），等于**把卡的时钟关掉** ⟹ 这正是
+  "命令发出去、作业永不完成"的原因。
+- 改成 0 之后：**`timeout waiting` 全部消失**，失败退化为「作业立刻完成 + `STS=0xFF08`(NORSP)」。
+  也就是从"卡住"变成"卡不回"——通道通了，卡没应答。
+- `rmmod mstar_fcie` 现在**可以成功**（之前卡住是因为每一次 rescan 都有 job 在飞）。
+  ⟹ **mmc 驱动可以现场换 .ko + reload 迭代，不必每次重刷镜像**（时钟驱动是 `=y`，仍需刷）。
+- 记账：`slow_mask` / `pll_mask` 两个 **临时 module 参数**（`clk_m7642_emmc_pll`）与
+  `set_rate` 的 `pr_info` 都是调试用的，结项前必须删。
+
+### 2026-12-11 00:0x —— 建账
+- 目标与判据确立；`base005-ns` 与 `base005` 指定为判据工具。
+- 已完成：时钟路径（CLKGEN 300 kHz）、`FUNC_CTL=0x1002`、去掉 bypass 置位、`m7642_bblog_dmesg`。
+- 卡点演进：① 作业永不完成（`status=0000, ctrl=0246`）→ 修门控极性 → ② 作业立刻完成但
+  `NORSP`（卡不回）→ 正在查时钟档/模式/DDR_MODE。
+- 下一步：用"能工作的 MCI"当对照读同一组寄存器（见 §四·补.6 的寄存器清单）。
