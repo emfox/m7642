@@ -4,6 +4,10 @@
 #   ./run-isp-tool.sh --log           # only decode/log what the tool sends (no bus access)
 #   ./run-isp-tool.sh --i2c /dev/i2c-18
 #
+# The D2XX calls are __stdcall here by default: ISP_Tool.exe is Delphi, and a
+# cdecl build dies with EAccessViolation as soon as FT_ListDevices returns.
+# Use --cdecl only to confirm that.
+#
 # Requires: wine (32-bit) and the extracted package under ../.. (mt9652-isp).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +15,7 @@ PKG=${MSTAR_ISP_PKG:-$HOME/coding/m7642-build/mt9652-isp/MT9652 常用工具及�
 
 mode=log
 bus=/dev/i2c-18
-conv=cdecl
+conv=stdcall
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--log) mode=log; shift ;;
