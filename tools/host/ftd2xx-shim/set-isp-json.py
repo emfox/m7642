@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 """Nudge ISP_Tool's settings file before a run.
 
-SpiFlashType defaults to "SPI", which makes the tool probe for a SPI flash chip
-ID at startup; with our stand-in returning 0xFF it can never identify one and
-keeps complaining ("detected: UNKNOWN4400", "Can't Find the Device Type !!").  The
-device only has an eMMC, and the tool has a dedicated eMMC flow, so set that.
+SpiFlashType: leave it at "SPI".
+
+Two behaviours were measured:
+  "SPI"  -- the tool probes for a SPI flash chip ID, our stand-in answers 0xFF, so
+            it shows "detected: UNKNOWN4400 / Can't Find the Device Type !!" but
+            starts normally and the UI is usable.
+  "eMMC" -- those dialogs disappear, but the eMMC flow queries the device during
+            startup and dies at 0x004cbc3b (read of address 0x1) because the
+            stand-in has not answered with real data yet.
+So SPI is the safe default until the shim can actually perform I2C; switch to
+eMMC once it does (then the probe finds an eMMC and the dialogs go away by
+themselves).
 
 Port Index: 0-1 = LPT, 2-9 = COM.  The USB path is selected in the GUI's Config
 dialog instead (it is not persisted in this file).
@@ -23,7 +31,7 @@ if os.path.exists(path):
     except Exception:
         cfg = {}
 
-cfg.setdefault("ISPTool", {})["SpiFlashType"] = "eMMC"
+cfg.setdefault("ISPTool", {})["SpiFlashType"] = "SPI"
 if port is not None:
     cfg.setdefault("SpiProgram", {})["Port Index(0-1:LPT, 2-9:COM)"] = port
 json.dump(cfg, open(path, "w"), indent="\t")
