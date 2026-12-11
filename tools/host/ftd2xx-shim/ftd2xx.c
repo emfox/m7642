@@ -344,9 +344,20 @@ __declspec(dllexport) FT_STATUS FTAPI FT_ListDevices(void *pArg1, void *pArg2,
 			*(DWORD *)pArg1 = 1;
 		if (pArg2 && !IsBadWritePtr(pArg2, sizeof(char *))) {
 			char **arr = (char **)pArg2;
-			arr[0] = (char *)gp_desc;
+			if (arr[0] && !IsBadWritePtr(arr[0], 32)) {
+				/* the caller supplies the string buffers: fill them */
+				strncpy(arr[0], gp_desc, 31);
+				arr[0][31] = 0;
+				lg("  -> all: wrote \"%s\" into caller buffer\n",
+				   arr[0]);
+			} else {
+				/* no buffer supplied: hand back a stable pointer */
+				arr[0] = (char *)gp_desc;
+				lg("  -> all: 1 device (static pointer)\n");
+			}
+		} else {
+			lg("  -> all: 1 device (no array)\n");
 		}
-		lg("  -> all: 1 device\n");
 		return FT_OK;
 	}
 	if (flags & BY_INDEX) {
