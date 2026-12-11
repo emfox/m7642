@@ -60,12 +60,9 @@ echo "bridge pid $BRIDGE, log $WORK/isp-pty.log"
 command -v wine >/dev/null || { echo "wine missing" >&2; exit 1; }
 cd "$WORK"
 
-# The COM path does not involve the ftd2xx stand-in at all, and leaving it in
-# place makes the tool poll it and floods the terminal.  Move it aside.
-if [ -f ftd2xx.dll ]; then
-	mv -f ftd2xx.dll ftd2xx.dll.disabled
-	echo "ftd2xx.dll moved aside (not used on the COM path)"
-fi
-
-trap 'kill $BRIDGE 2>/dev/null || true; [ -f ftd2xx.dll.disabled ] && mv -f ftd2xx.dll.disabled ftd2xx.dll' EXIT INT TERM
+# Keep the stand-in in place: without it the tool takes a startup path that
+# crashes inside Wine (0xc0fb007e at 0x7b673ad3) before it ever gets to the UI.
+# Its logging is rate-limited now, and wine's stderr goes to wine.err, so the
+# terminal still shows only the bridge's RX lines.
+trap 'kill $BRIDGE 2>/dev/null || true' EXIT INT TERM
 wine ISP_Tool.exe 2>"$WORK/wine.err"
