@@ -81,6 +81,11 @@ static FILE *log_file(void)
 	return g_log;
 }
 
+static int wr_ok(void *p, size_t n)
+{
+	return p && !IsBadWritePtr(p, (UINT_PTR)n);
+}
+
 static void lg(const char *fmt, ...)
 {
 	FILE *f = log_file();
@@ -439,9 +444,9 @@ __declspec(dllexport) FT_STATUS FTAPI FT_SetLatencyTimer(FT_HANDLE h,
 __declspec(dllexport) FT_STATUS FTAPI FT_GetStatus(FT_HANDLE h, DWORD *rx,
 					     DWORD *tx, DWORD *ev)
 {
-	if (rx) *rx = 0;
-	if (tx) *tx = 0;
-	if (ev) *ev = 0;
+	if (wr_ok(rx, 4)) *rx = 0;
+	if (wr_ok(tx, 4)) *tx = 0;
+	if (wr_ok(ev, 4)) *ev = 0;
 	return FT_OK;
 }
 
@@ -450,9 +455,12 @@ __declspec(dllexport) FT_STATUS FTAPI FT_GetStatus(FT_HANDLE h, DWORD *rx,
  * the I2C-capable kind, so we present an FT2232 with the vendor-ish strings.
  * Layout follows the classic FT_PROGRAM_DATA (Version 0/1/2).
  */
-struct ft_program_data {
-	WORD Signature1;      /* 0x0000 */
-	WORD Signature2;      /* 0xFFFF */
+/* D2XX v0 FT_PROGRAM_DATA: exactly 194 bytes.  Do not extend this --- the
+ * tool allocates its own buffer and a longer write corrupts its heap (which
+ * shows up as a Delphi EAccessViolation). */
+struct ft_program_data_v0 {
+	WORD Signature1;
+	WORD Signature2;
 	DWORD Version;
 	WORD VendorId;
 	WORD ProductId;
@@ -471,16 +479,16 @@ struct ft_program_data {
 	WORD SerNumEnable;
 	WORD USBVersionEnable;
 	WORD USBVersion;
-	WORD A_Rev4, A_IsoIn, A_IsoOut, A_PullDownEnable, A_SerNumEnable;
-	WORD A_USBVersionEnable, A_USBVersion;
 };
 
-static void fill_eeprom(struct ft_program_data *p)
+#define FT_PROGRAM_DATA_V0_SIZE ((int)sizeof(struct ft_program_data_v0))
+
+static void fill_eeprom(struct ft_program_data_v0 *p)
 {
 	memset(p, 0, sizeof(*p));
 	p->Signature1 = 0x0000;
 	p->Signature2 = 0xffff;
-	p->Version = 2;
+	p->Version = 0;
 	p->VendorId = 0x0403;
 	p->ProductId = 0x6010;          /* FT2232 */
 	strcpy(p->Manufacturer, "MSTAR");
@@ -492,19 +500,17 @@ static void fill_eeprom(struct ft_program_data *p)
 	p->SerNumEnable = 1;
 	p->USBVersionEnable = 1;
 	p->USBVersion = 0x0200;
-	p->A_SerNumEnable = 1;
-	p->A_USBVersionEnable = 1;
-	p->A_USBVersion = 0x0200;
 }
 
 __declspec(dllexport) FT_STATUS FTAPI FT_EE_Read(FT_HANDLE h, void *data)
 {
 	lg("FT_EE_Read(%p)\n", data);
-	if (data && !IsBadWritePtr(data, sizeof(struct ft_program_data))) {
-		struct ft_program_data p;
+	if (data && !IsBadWritePtr(data, FT_PROGRAM_DATA_V0_SIZE)) {
+		struct ft_program_data_v0 p;
 		fill_eeprom(&p);
-		memcpy(data, &p, sizeof(p));
-		lg_hex("  EEPROM(tail)", (uint8_t *)data + 96, 32);
+		memcpy(data, &p, FT_PROGRAM_DATA_V0_SIZE);
+		lg("  EEPROM(%d bytes): VID=%04x PID=%04x desc=\"%s\"\n",
+		   FT_PROGRAM_DATA_V0_SIZE, p.VendorId, p.ProductId, p.Description);
 	}
 	return FT_OK;
 }
@@ -518,7 +524,7 @@ __declspec(dllexport) FT_STATUS FTAPI FT_EE_Program(FT_HANDLE h, void *data)
 __declspec(dllexport) FT_STATUS FTAPI FT_EE_UASize(FT_HANDLE h, DWORD *size)
 {
 	lg("FT_EE_UASize\n");
-	if (size)
+	if (wr_ok(size, 4))
 		*size = 0;      /* we expose no user area */
 	return FT_OK;
 }
@@ -527,7 +533,7 @@ __declspec(dllexport) FT_STATUS FTAPI FT_EE_UARead(FT_HANDLE h, void *buf, DWORD
 					     DWORD *got)
 {
 	lg("FT_EE_UARead(len=%lu)\n", (unsigned long)len);
-	if (got)
+	if (wr_ok(got, 4))
 		*got = 0;
 	return FT_OK;
 }
@@ -563,10 +569,10 @@ __declspec(dllexport) FT_STATUS FTAPI FT_GetDeviceInfoDetail(DWORD index, DWORD 
 	DWORD *type, DWORD *id, DWORD *locid, char *serial, char *desc, FT_HANDLE *h)
 {
 	lg("FT_GetDeviceInfoDetail(%lu)\n", (unsigned long)index);
-	if (flags) *flags = 0;
-	if (type) *type = 4;          /* FT_DEVICE_2232 */
-	if (id) *id = 0x04036010;
-	if (locid) *locid = 0;
+	if (wr_ok(flags, 4)) *flags = 0;
+	if (wr_ok(type, 4)) *type = 4;          /* FT_DEVICE_2232 */
+	if (wr_ok(id, 4)) *id = 0x04036010;
+	if (wr_ok(locid, 4)) *locid = 0;
 	if (serial && !IsBadWritePtr(serial, 16)) strcpy(serial, "A1");
 	if (desc && !IsBadWritePtr(desc, 64)) strcpy(desc, "MStar ISP I2C");
 	if (h) *h = NULL;
@@ -574,7 +580,7 @@ __declspec(dllexport) FT_STATUS FTAPI FT_GetDeviceInfoDetail(DWORD index, DWORD 
 }
 
 __declspec(dllexport) FT_STATUS FTAPI FT_GetQueueStatus(FT_HANDLE h, DWORD *rx)
-{ if (rx) *rx = 0; return FT_OK; }
+{ if (wr_ok(rx, 4)) *rx = 0; return FT_OK; }
 
 __declspec(dllexport) FT_STATUS FTAPI FT_SetUSBParameters(FT_HANDLE h, DWORD in, DWORD out)
 { lg("FT_SetUSBParameters(%lu,%lu)\n", (unsigned long)in, (unsigned long)out); return FT_OK; }
@@ -595,10 +601,10 @@ __declspec(dllexport) FT_STATUS FTAPI FT_SetEventNotification(FT_HANDLE h, DWORD
 { (void)mask;(void)param; lg("FT_SetEventNotification\n"); return FT_OK; }
 
 __declspec(dllexport) FT_STATUS FTAPI FT_GetDriverVersion(FT_HANDLE h, DWORD *v)
-{ if (v) *v = 0x020c00; return FT_OK; }
+{ if (wr_ok(v, 4)) *v = 0x020c00; return FT_OK; }
 
 __declspec(dllexport) FT_STATUS FTAPI FT_GetLibraryVersion(DWORD *v)
-{ if (v) *v = 0x020c00; return FT_OK; }
+{ if (wr_ok(v, 4)) *v = 0x020c00; return FT_OK; }
 
 __declspec(dllexport) FT_STATUS FTAPI FT_EEPROM_Read(FT_HANDLE h, void *d, DWORD s,
 					       void *m, void *p, void *s2)
