@@ -125,3 +125,26 @@ Wine 里用户态 `out` 必然触发 privileged instruction。这也解释了为
    转发到真正的 `/dev/i2c-18`（HDMI DDC）。
 
 这样不需要伪造 USB 设备、不需要骗过 SetupAPI，也不需要内核改动。
+
+## 八、结论（2026-12-11 12:4x）：这条路到极限了
+
+继续尝试的三种伪造都**没有**让工具进入 `FT_OpenEx`：
+
+| 尝试 | 结果 |
+|---|---|
+| 假 `ftd2xx.dll`（29 导出、正确回填 `FT_LIST_ALL` 的调用方缓冲、EEPROM 164 字节）| 枚举成功，但只有一次 `FT_Write(85 86 0a 00)`，从未 Open |
+| Wine 注册表注入 `Enum\ROOT\MSTARDB\*`（DeviceDesc=MSTAR 等）| 能被 SetupAPI 枚举到，仍不 Open |
+| 注入 **Ports 类**假串口（FriendlyName=`Mstar USB Debug Tool A`）| 仍不 Open，pty 一个字节都没有 |
+| `Port Index=2`（COM1）+ pty 桥接 | 工具不进 COM 路径，循环"ListDevices→FT_Close(0)"后以空指针崩溃 |
+
+⟹ 这个版本的 `ISP_Tool` 对**真实 FTDI 硬件**的校验比我们能伪造的更深（它连 D2XX 都不走到 Open），
+**Linux 侧模拟路线到此为止**。
+
+### 剩下三条现实路线
+
+1. **买那块 FTDI 串口板**（"支持 I²C 的 MTK/康佳串口板"，¥30–80，通常带 `Usb_tool_*.ept`）——
+   工具、loader（`9652_EISP_boot/mboot.bin`）、我们的 mboot 数据、官方文档都已齐全；
+2. **维修店 RT809H** 写两段（¥100–200，我们出文件与偏移）；
+3. **换板** `30800-000810`（¥415）。
+
+无论走哪条，**前置问题仍是**：电视的 ISP 端口是否在 HDMI/DDC 上应答（`DDC-ISP-PROBE.md`，15 分钟，不拆机）。
