@@ -57,6 +57,7 @@ struct shim_handle {
 };
 
 static struct shim_handle g_handles[SHIM_MAX_HANDLES];
+static char gp_desc[] = "MStar ISP I2C";
 static FILE *g_log;
 static int g_log_tried;
 
@@ -310,39 +311,50 @@ static void decode_mpsse(struct shim_handle *h, const uint8_t *b, size_t n)
 /* ------------------------------- exports -------------------------------- */
 
 __declspec(dllexport) FT_STATUS FTAPI FT_ListDevices(void *pArg1, void *pArg2,
-					      DWORD flags)
+						    DWORD flags)
 {
-	/* D2XX flag values, from ftd2xx.h */
+	/*
+	 * ftd2xx.h:
+	 *   FT_LIST_NUMBER_ONLY 0x80000000   pArg1 = DWORD* count
+	 *   FT_LIST_BY_INDEX    0x40000000   pArg1 = index, pArg2 = char[] description
+	 *   FT_LIST_ALL         0x20000000   pArg1 = DWORD* count,
+	 *                                    pArg2 = char*[] description array
+	 * The low bits are FT_OPEN_BY_* and only matter to FT_OpenEx.
+	 */
 	const DWORD NUMBER_ONLY = 0x80000000u;
 	const DWORD BY_INDEX    = 0x40000000u;
-	const DWORD ALL         = 0xa0000000u;
+	const DWORD ALL         = 0x20000000u;
 
 	lg("FT_ListDevices(arg1=%p arg2=%p flags=%#lx)\n", pArg1, pArg2,
 	   (unsigned long)flags);
 
-	if (flags == NUMBER_ONLY) {
+	if (flags & NUMBER_ONLY) {
 		if (pArg1 && !IsBadWritePtr(pArg1, 4))
 			*(DWORD *)pArg1 = 1;
+		lg("  -> count 1\n");
 		return FT_OK;
 	}
-	if (flags == ALL) {
+	if (flags & ALL) {
 		if (pArg1 && !IsBadWritePtr(pArg1, 4))
 			*(DWORD *)pArg1 = 1;
-		if (pArg1 && pArg2 && !IsBadWritePtr(pArg2, sizeof(char *))) {
+		if (pArg2 && !IsBadWritePtr(pArg2, sizeof(char *))) {
 			char **arr = (char **)pArg2;
-			arr[0] = "MStar ISP I2C";
+			arr[0] = (char *)gp_desc;
 		}
+		lg("  -> all: 1 device\n");
 		return FT_OK;
 	}
 	if (flags & BY_INDEX) {
-		/* pArg1 is the index, pArg2 the buffer for the description */
-		if ((DWORD)(uintptr_t)pArg1 == 0 && pArg2 &&
-		    !IsBadWritePtr(pArg2, 32))
-			strcpy((char *)pArg2, "MStar ISP I2C");
+		DWORD index = (DWORD)(uintptr_t)pArg1;
+		if (index == 0 && pArg2 && !IsBadWritePtr(pArg2, 32)) {
+			strncpy((char *)pArg2, gp_desc, 31);
+			((char *)pArg2)[31] = 0;
+		}
+		lg("  -> by index %lu\n", (unsigned long)index);
 		return FT_OK;
 	}
 	if (pArg2 && !IsBadWritePtr(pArg2, 32))
-		strcpy((char *)pArg2, "MStar ISP I2C");
+		strcpy((char *)pArg2, gp_desc);
 	return FT_OK;
 }
 
