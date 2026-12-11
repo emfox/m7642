@@ -24,6 +24,7 @@ import glob
 import os
 import struct
 import sys
+import time
 
 I2C_RDWR = 0x0707
 I2C_SMBUS = 0x0720
@@ -149,8 +150,9 @@ def try_isp_query(fd):
     return out
 
 
-def scan_bus(path, do_query):
-    print("== %s (%s)" % (path, bus_name(path)))
+def scan_bus(path, do_query, quiet=False):
+    if not quiet:
+        print("== %s (%s)" % (path, bus_name(path)))
     try:
         fd = os.open(path, os.O_RDWR)
     except OSError as e:
@@ -158,21 +160,22 @@ def scan_bus(path, do_query):
         return None
     try:
         edid = read_edid(fd)
-        if edid and edid[:8] == bytes.fromhex("00ffffffffffff00"):
-            print("   0x50 responds, EDID header ok -> this is a DDC bus with a sink")
-        elif edid:
-            print("   0x50 responds but the EDID header looks odd: %s" % edid.hex())
-        else:
+        edid_ok = bool(edid and edid[:8] == bytes.fromhex("00ffffffffffff00"))
+        if edid_ok:
+            if not quiet: print("   0x50 responds, EDID header ok -> this is a DDC bus with a sink")
+        elif edid and not quiet:
+            if not quiet: print("   0x50 responds but the EDID header looks odd: %s" % edid.hex())
+        elif not quiet:
             print("   0x50 does not respond (no DDC sink on this bus)")
 
         have_isp = probe_addr(fd, MSTAR_ISP_ADDR)
         have_ddcci = probe_addr(fd, DDC_CI_ADDR)
-        print("   0x49 (MStar ISP): %s" % ("ANSWERS" if have_isp else "no answer"))
-        print("   0x37 (DDC/CI)   : %s" % ("present" if have_ddcci else "absent"))
+        if not quiet: print("   0x49 (MStar ISP): %s" % ("ANSWERS" if have_isp else "no answer"))
+        if not quiet: print("   0x37 (DDC/CI)   : %s" % ("present" if have_ddcci else "absent"))
         verdict = None
         if have_isp and do_query:
             r = try_isp_query(fd)
-            print("   ISP query: %s" % r)
+            if not quiet: print("   ISP query: %s" % r)
             data = r.get("read", "")
             if data.startswith("ERR"):
                 verdict = "answers but rejects the ISP opcodes"
@@ -181,7 +184,12 @@ def scan_bus(path, do_query):
                            "session (a plain monitor does exactly this)")
             else:
                 verdict = "returned data for the ISP opcode -- worth pursuing"
-            print("   verdict: %s" % verdict)
+            if not quiet:
+                print("   verdict: %s" % verdict)
+        if quiet:
+            print("   %-12s EDID=%-3s 0x49=%-3s%s" % (
+                path, "ok" if edid_ok else "no", "yes" if have_isp else "no",
+                ("  -> " + verdict) if verdict else ""))
         return verdict
     finally:
         os.close(fd)
@@ -195,6 +203,11 @@ def main():
     ap.add_argument("--list", action="store_true", help="list adapters and stop")
     ap.add_argument("--no-query", action="store_true",
                     help="do not send the ISP read opcode, only probe addresses")
+    ap.add_argument("--repeat", type=int, default=1, metavar="N",
+                    help="scan N times (default 1); use with power-cycling to "
+                         "catch an ISP window that only opens early in boot")
+    ap.add_argument("--interval", type=float, default=0.5, metavar="S",
+                    help="seconds between scans with --repeat (default 0.5)")
     a = ap.parse_args()
 
     buses = sorted(glob.glob("/dev/i2c-*"), key=lambda p: int(p.rsplit("-", 1)[1]))
@@ -209,13 +222,26 @@ def main():
         return
 
     hits = []
-    for p in buses:
-        if not os.path.exists(p):
-            print("== %s missing" % p)
-            continue
-        v = scan_bus(p, not a.no_query)
-        if v:
-            hits.append((p, v))
+    quiet = a.repeat > 1
+    for n in range(a.repeat):
+        if quiet:
+            print("--- pass %d/%d" % (n + 1, a.repeat))
+        for p in buses:
+            if not os.path.exists(p):
+                if not quiet:
+                    print("== %s missing" % p)
+                continue
+            v = scan_bus(p, not a.no_query, quiet=quiet)
+            if v:
+                hits = [(q, w) for q, w in hits if q != p]
+                hits.append((p, v))
+                if "worth pursuing" in v:
+                    break
+        if hits and any("worth pursuing" in v for _, v in hits):
+            print("stopping early: an ISP opcode returned real data")
+            break
+        if n + 1 < a.repeat:
+            time.sleep(a.interval)
 
     print()
     if hits:

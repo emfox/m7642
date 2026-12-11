@@ -61,6 +61,19 @@ sudo ~/coding/m7642/tools/host/mstar-ddc-probe.py            # 扫全部总线
 sudo ~/coding/m7642/tools/host/mstar-ddc-probe.py --bus 18
 ```
 
+### 上电时机：为什么要加 `--repeat`
+
+按键时序是给 **mboot** 看的（软件层抢跑），我们这台 mboot 已损坏，按键/U 盘都没用。
+DDC 是纯电气接口，但 **ISP 处理程序可能只在启动早期短暂监听**，所以推荐：
+
+```bash
+# 先断电，运行下面这条，然后立刻给电视上电：
+sudo ./mstar-ddc-probe.py --repeat 60 --interval 0.5
+```
+
+每 0.5 秒扫一遍、共 30 秒，逐遍打印 `EDID / 0x49 / 判读`。
+一旦某个 ISP 命令返回**非 0xFF** 数据，脚本会立刻停止并提示——那才是真正的命中。
+
 脚本只做**读**与一次模式查询（`0x11` 读、`0x12` 结束、`0x24` 复位），不写 flash。
 
 ## 五、判读与下一步
