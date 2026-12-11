@@ -148,3 +148,30 @@ Wine 里用户态 `out` 必然触发 privileged instruction。这也解释了为
 3. **换板** `30800-000810`（¥415）。
 
 无论走哪条，**前置问题仍是**：电视的 ISP 端口是否在 HDMI/DDC 上应答（`DDC-ISP-PROBE.md`，15 分钟，不拆机）。
+
+## 九、2026-12-11 12:5x：**通了，而且抓到了完整流量**
+
+两个启动弹窗都解决了（`SpiFlashType=eMMC` + `Port Type=USB` + 描述对齐
+`Mstar USB Debug Tool A`），工具现在真的把我们的假 DLL 当设备用：
+
+```
+FT_OpenEx(Mstar USB Debug Tool A, flags=0x2)
+FT_SetLatencyTimer(16)
+FT_SetBitMode(0) / (0x2)          ← 进 MPSSE
+FT_Write (81): 80 ff fb 80 ff fb 80 fd fb 80 fc fb 11 00 00 92 13 00 ff ...
+```
+
+`ftd2xx-shim.log` 累计 **43,647 行**，即完整的 I²C 位操作流：
+`80 val dir` 设置引脚、`0x1x` 移出字节、`0x2x` 移入字节，
+其中可见 **START/STOP**（`80 fd fb` = SDA 拉低、`80 ff fb` = 释放）。
+`decode-mpsse.py` 是把它还原成可读操作的解析器（当前对 `0x1x/0x2x` 的长度语义还有偏差，
+需要按真实字节边界再校准一次）。
+
+### 还差最后一段
+
+在 shim 里实现**位级 I²C 状态机**：
+1. 跟踪 ADBUS0(SCL)/ADBUS1(SDA) 的每次变化；
+2. 在 SCL 上升沿采样数据位 → 组装地址/数据字节 → 转发到 `/dev/i2c-18`；
+3. 对 `0x2x`（移入）命令，把真实总线读到的位按 MPSSE 格式回填给 `FT_Read`。
+
+这一段是纯实现工作（约 300–500 行 + 调试），做完后 `Run` 写 loader 就会真的打到电视的 ISP 端口。
