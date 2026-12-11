@@ -45,6 +45,18 @@ export MSTAR_SHIM_LOG="$WORK/ftd2xx-shim.log"
 echo "mode=$mode conv=$conv bus=$bus"
 echo "work=$WORK"
 command -v wine >/dev/null || { echo "wine not installed -- install it or run this on a Windows box (see README.md)" >&2; exit 1; }
+# A valid COM1 keeps the tool off the LPT path, which faults inside Wine; the
+# bridge also captures anything it writes there.
+pkill -f "isp-pty-bridge.py" 2>/dev/null || true
+python3 "$HERE/isp-pty-bridge.py" --link /tmp/isp-com1 --log "$WORK/isp-pty.log" \
+	>/dev/null 2>&1 &
+BRIDGE=$!
+trap 'kill $BRIDGE 2>/dev/null || true' EXIT INT TERM
+sleep 1
+mkdir -p "$HOME/.wine/dosdevices"
+rm -f "$HOME/.wine/dosdevices/com1"
+ln -s /tmp/isp-com1 "$HOME/.wine/dosdevices/com1"
+
 cd "$WORK"
-python3 "$HERE/set-isp-json.py" "$WORK/isp_tool.json" 0
+python3 "$HERE/set-isp-json.py" "$WORK/isp_tool.json" 2
 exec wine ISP_Tool.exe
