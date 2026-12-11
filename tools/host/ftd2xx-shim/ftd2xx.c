@@ -57,7 +57,7 @@ struct shim_handle {
 };
 
 static struct shim_handle g_handles[SHIM_MAX_HANDLES];
-static char gp_desc[] = "MStar ISP I2C";
+static char gp_desc[64] = "MSTAR";   /* MSTAR_SHIM_DESC overrides */
 static FILE *g_log;
 static int g_log_tried;
 
@@ -483,10 +483,10 @@ static void fill_eeprom(struct ft_program_data *p)
 	p->Version = 2;
 	p->VendorId = 0x0403;
 	p->ProductId = 0x6010;          /* FT2232 */
-	strcpy(p->Manufacturer, "MStar");
+	strcpy(p->Manufacturer, "MSTAR");
 	strcpy(p->ManufacturerId, "MS");
-	strcpy(p->Description, "MStar ISP I2C");
-	strcpy(p->SerialNumber, "A1");
+	strncpy(p->Description, gp_desc, sizeof(p->Description) - 1);
+	strcpy(p->SerialNumber, "MSTAR");
 	p->MaxPower = 0;
 	p->PnP = 1;
 	p->SerNumEnable = 1;
@@ -612,6 +612,11 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID res)
 {
 	(void)inst; (void)res;
 	if (reason == DLL_PROCESS_ATTACH) {
+		const char *d = getenv("MSTAR_SHIM_DESC");
+		if (d && *d) {
+			strncpy(gp_desc, d, sizeof(gp_desc) - 1);
+			gp_desc[sizeof(gp_desc) - 1] = 0;
+		}
 		lg("=== ftd2xx shim attached (mode=%s bus=%s) ===\n",
 		   getenv("MSTAR_SHIM_MODE") ? getenv("MSTAR_SHIM_MODE") : "log",
 		   getenv("MSTAR_SHIM_BUS") ? getenv("MSTAR_SHIM_BUS") : "(default)");

@@ -33,6 +33,7 @@ else
 fi
 rm -f "$WORK/ftd2xx-shim.log"
 
+export MSTAR_SHIM_DESC=${MSTAR_SHIM_DESC:-MSTAR}
 export MSTAR_SHIM_MODE=$mode
 export MSTAR_SHIM_BUS=$bus
 export MSTAR_SHIM_LOG="$WORK/ftd2xx-shim.log"
