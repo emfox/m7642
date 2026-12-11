@@ -59,6 +59,7 @@ echo "bridge pid $BRIDGE, log $WORK/isp-pty.log"
 
 command -v wine >/dev/null || { echo "wine missing" >&2; exit 1; }
 cd "$WORK"
+python3 "$HERE/set-isp-json.py" "$WORK/isp_tool.json" 2
 
 # Keep the stand-in in place: without it the tool takes a startup path that
 # crashes inside Wine (0xc0fb007e at 0x7b673ad3) before it ever gets to the UI.

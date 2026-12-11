@@ -46,4 +46,5 @@ echo "mode=$mode conv=$conv bus=$bus"
 echo "work=$WORK"
 command -v wine >/dev/null || { echo "wine not installed -- install it or run this on a Windows box (see README.md)" >&2; exit 1; }
 cd "$WORK"
+python3 "$HERE/set-isp-json.py" "$WORK/isp_tool.json" 0
 exec wine ISP_Tool.exe
