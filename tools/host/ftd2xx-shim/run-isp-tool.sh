@@ -1,0 +1,37 @@
+#!/bin/sh
+# Run the vendor's ISP_Tool.exe against our ftd2xx stand-in instead of an FTDI board.
+#
+#   ./run-isp-tool.sh --log           # only decode/log what the tool sends (no bus access)
+#   ./run-isp-tool.sh --i2c /dev/i2c-18
+#
+# Requires: wine (32-bit) and the extracted package under ../.. (mt9652-isp).
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+PKG=${MSTAR_ISP_PKG:-$HOME/coding/m7642-build/mt9652-isp/MT9652 常用工具及文档/ISP烧录}
+
+mode=log
+bus=/dev/i2c-18
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--log) mode=log; shift ;;
+	--i2c) mode=i2c; bus=$2; shift 2 ;;
+	*) echo "usage: $0 [--log | --i2c /dev/i2c-N]" >&2; exit 2 ;;
+	esac
+done
+
+[ -d "$PKG" ] || { echo "package dir not found: $PKG" >&2; exit 1; }
+WORK=${MSTAR_ISP_WORK:-$HOME/coding/m7642-build/isp-tool-run}
+mkdir -p "$WORK"
+cp -f "$PKG/ISP_Tool.exe" "$WORK/" 2>/dev/null || true
+cp -f "$HERE/ftd2xx.dll" "$WORK/"
+rm -f "$WORK/ftd2xx-shim.log"
+
+export MSTAR_SHIM_MODE=$mode
+export MSTAR_SHIM_BUS=$bus
+export MSTAR_SHIM_LOG="$WORK/ftd2xx-shim.log"
+
+echo "mode=$mode bus=$bus"
+echo "work=$WORK"
+command -v wine >/dev/null || { echo "wine not installed -- install it or run this on a Windows box (see README.md)" >&2; exit 1; }
+cd "$WORK"
+exec wine ISP_Tool.exe

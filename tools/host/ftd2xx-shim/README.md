@@ -1,0 +1,66 @@
+# ftd2xx.dll 代理 —— 让 ISP_Tool 走 HDMI 的 DDC，而不走 FTDI 板
+
+> 目标：`ISP_Tool.exe` 以为自己在跟康佳那块"支持 I²C 的串口板"（FTDI FT2232）说话，
+> 实际上把 MPSSE 位操作翻译成真实的 I²C 事务，打到 **HDMI 的 DDC 总线**（或任意 `i2c-dev`）。
+
+## 一、为什么这条路可行（有据可查）
+
+解析 `ISP_Tool.exe`（32 位 PE）得到：
+
+1. **它的导入表里没有 `ftd2xx.dll`** —— 依赖只有 CFGMGR32/SETUPAPI/ADVAPI32/KERNEL32/
+   VERSION/COMCTL32/COMDLG32/GDI32/SHELL32/USER32/OLE32/OLEAUT32；
+2. 但二进制里存在 `.\ftd2xx.dll`、`FTD2XX.DLL` 字符串 ⟹ 它是 **`LoadLibrary` + `GetProcAddress` 动态加载**；
+3. 它查找的函数名一共 **13 个**（从二进制里提取）：
+
+```
+FT_Close  FT_EE_Program  FT_EE_Read  FT_EE_UARead  FT_EE_UASize  FT_EE_UAWrite
+FT_GetStatus  FT_ListDevices  FT_OpenEx  FT_Read  FT_SetBitMode
+FT_SetLatencyTimer  FT_Write
+```
+
+⟹ 我们只要提供一个导出这 13 个名字的 DLL，就能顶替那块板子。
+
+## 二、本目录的内容
+
+| 文件 | 说明 |
+|---|---|
+| `ftd2xx.c` | 代理源码（13 个导出 + MPSSE 解码 + i2c-dev 后端 + EEPROM 模拟）|
+| `build.sh` | `i686-w64-mingw32-gcc` 交叉编译 32 位 DLL（ISP_Tool 是 32 位）|
+| `ftd2xx.dll` | 产物（228,667 字节，13 个导出已核对）|
+| `run-isp-tool.sh` | 把 DLL 放到 ISP_Tool 旁边并按模式运行（log / i2c）|
+
+## 三、两种模式
+
+| 模式 | 用途 |
+|---|---|
+| `--log`（默认） | **只解码并记录** ISP_Tool 发的 MPSSE 流，不碰总线。先看清它的 I²C 时序 |
+| `--i2c /dev/i2c-18` | 在上面基础上真的把识别出的字节写到 DDC 总线（地址 `0x49`）|
+
+环境变量：`MSTAR_SHIM_MODE`、`MSTAR_SHIM_BUS`、`MSTAR_SHIM_LOG`。
+
+日志会记录：`FT_ListDevices/OpenEx/SetBitMode/Write/Read`、每个 `0x80/0x82` 引脚设置、
+每次 clock-bytes-out 的原始字节、`FT_EE_Read` 返回的 EEPROM 内容。
+
+## 四、怎么试
+
+```bash
+# 1) 编译（已编译好，改代码后再跑）
+./build.sh
+
+# 2) 只记录（不需要电视，先看 ISP_Tool 到底怎么说话）
+./run-isp-tool.sh --log
+
+# 3) 真跑 DDC（先把电视接在主机 HDMI 上）
+./run-isp-tool.sh --i2c /dev/i2c-18
+```
+
+跑完把 `~/coding/m7642-build/isp-tool-run/ftd2xx-shim.log` 发我。
+
+## 五、已知的未知（诚实说明）
+
+| 项 | 状态 |
+|---|---|
+| 调用约定 | D2XX 是 cdecl，我们按 cdecl 导出；若 Delphi 侧声明为 stdcall 会崩，届时加 `--add-stdcall-alias` 重编 |
+| EEPROM 判定 | 工具读 EEPROM 判断"是否支持 I²C"。我们先给一份 FT2232 + `MStar ISP I2C` 描述；真实期望值要看日志里它打印的 `[ReadEEPROM] EEPROM data:` |
+| MPSSE 语义 | 当前版本**忠实解码+记录**，i2c 后端只做了最基础的一次性写入；完整还原（start/stop/ACK/读回）要看日志后再精修 |
+| 关键前提 | 电视那侧 ISP 端口必须真的在 DDC 上应答（见 `DDC-ISP-PROBE.md`）。若探不到，这个代理再完美也没用 |
