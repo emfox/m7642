@@ -59,5 +59,13 @@ echo "bridge pid $BRIDGE, log $WORK/isp-pty.log"
 
 command -v wine >/dev/null || { echo "wine missing" >&2; exit 1; }
 cd "$WORK"
-trap 'kill $BRIDGE 2>/dev/null || true' EXIT INT TERM
-wine ISP_Tool.exe
+
+# The COM path does not involve the ftd2xx stand-in at all, and leaving it in
+# place makes the tool poll it and floods the terminal.  Move it aside.
+if [ -f ftd2xx.dll ]; then
+	mv -f ftd2xx.dll ftd2xx.dll.disabled
+	echo "ftd2xx.dll moved aside (not used on the COM path)"
+fi
+
+trap 'kill $BRIDGE 2>/dev/null || true; [ -f ftd2xx.dll.disabled ] && mv -f ftd2xx.dll.disabled ftd2xx.dll' EXIT INT TERM
+wine ISP_Tool.exe 2>"$WORK/wine.err"

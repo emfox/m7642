@@ -330,8 +330,20 @@ __declspec(dllexport) FT_STATUS FTAPI FT_ListDevices(void *pArg1, void *pArg2,
 	const DWORD BY_INDEX    = 0x40000000u;
 	const DWORD ALL         = 0x20000000u;
 
-	lg("FT_ListDevices(arg1=%p arg2=%p flags=%#lx)\n", pArg1, pArg2,
-	   (unsigned long)flags);
+	{
+		static DWORD last_flags;
+		static int repeats;
+
+		if (flags != last_flags) {
+			last_flags = flags;
+			repeats = 0;
+			lg("FT_ListDevices(arg1=%p arg2=%p flags=%#lx)\n",
+			   pArg1, pArg2, (unsigned long)flags);
+		} else if (++repeats < 3) {
+			lg("FT_ListDevices(flags=%#lx) again\n",
+			   (unsigned long)flags);
+		}
+	}
 
 	if (flags & NUMBER_ONLY) {
 		if (pArg1 && !IsBadWritePtr(pArg1, 4))
