@@ -11,11 +11,14 @@ PKG=${MSTAR_ISP_PKG:-$HOME/coding/m7642-build/mt9652-isp/MT9652 常用工具及�
 
 mode=log
 bus=/dev/i2c-18
+conv=cdecl
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--log) mode=log; shift ;;
 	--i2c) mode=i2c; bus=$2; shift 2 ;;
-	*) echo "usage: $0 [--log | --i2c /dev/i2c-N]" >&2; exit 2 ;;
+	--stdcall) conv=stdcall; shift ;;
+	--cdecl) conv=cdecl; shift ;;
+	*) echo "usage: $0 [--log | --i2c /dev/i2c-N] [--cdecl|--stdcall]" >&2; exit 2 ;;
 	esac
 done
 
@@ -23,14 +26,18 @@ done
 WORK=${MSTAR_ISP_WORK:-$HOME/coding/m7642-build/isp-tool-run}
 mkdir -p "$WORK"
 cp -f "$PKG/ISP_Tool.exe" "$WORK/" 2>/dev/null || true
-cp -f "$HERE/ftd2xx.dll" "$WORK/"
+if [ "$conv" = stdcall ]; then
+	cp -f "$HERE/ftd2xx-stdcall.dll" "$WORK/ftd2xx.dll"
+else
+	cp -f "$HERE/ftd2xx.dll" "$WORK/ftd2xx.dll"
+fi
 rm -f "$WORK/ftd2xx-shim.log"
 
 export MSTAR_SHIM_MODE=$mode
 export MSTAR_SHIM_BUS=$bus
 export MSTAR_SHIM_LOG="$WORK/ftd2xx-shim.log"
 
-echo "mode=$mode bus=$bus"
+echo "mode=$mode conv=$conv bus=$bus"
 echo "work=$WORK"
 command -v wine >/dev/null || { echo "wine not installed -- install it or run this on a Windows box (see README.md)" >&2; exit 1; }
 cd "$WORK"

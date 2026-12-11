@@ -30,6 +30,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef FTAPI
+#define FTAPI            /* cdecl by default */
+#endif
+
 typedef void *FT_HANDLE;
 typedef unsigned long FT_STATUS;
 
@@ -80,12 +84,18 @@ static void lg(const char *fmt, ...)
 {
 	FILE *f = log_file();
 	va_list ap;
-	if (!f)
-		return;
+
+	if (f) {
+		va_start(ap, fmt);
+		vfprintf(f, fmt, ap);
+		va_end(ap);
+		fflush(f);
+	}
+	/* also on stderr, which under Wine lands in the terminal */
 	va_start(ap, fmt);
-	vfprintf(f, fmt, ap);
+	vfprintf(stderr, fmt, ap);
 	va_end(ap);
-	fflush(f);
+	fflush(stderr);
 }
 
 static void lg_hex(const char *tag, const uint8_t *b, size_t n)
@@ -299,7 +309,7 @@ static void decode_mpsse(struct shim_handle *h, const uint8_t *b, size_t n)
 
 /* ------------------------------- exports -------------------------------- */
 
-__declspec(dllexport) FT_STATUS FT_ListDevices(void *pArg1, void *pArg2,
+__declspec(dllexport) FT_STATUS FTAPI FT_ListDevices(void *pArg1, void *pArg2,
 					      DWORD flags)
 {
 	/* D2XX flag values, from ftd2xx.h */
@@ -311,14 +321,14 @@ __declspec(dllexport) FT_STATUS FT_ListDevices(void *pArg1, void *pArg2,
 	   (unsigned long)flags);
 
 	if (flags == NUMBER_ONLY) {
-		if (pArg1)
+		if (pArg1 && !IsBadWritePtr(pArg1, 4))
 			*(DWORD *)pArg1 = 1;
 		return FT_OK;
 	}
 	if (flags == ALL) {
-		if (pArg1)
+		if (pArg1 && !IsBadWritePtr(pArg1, 4))
 			*(DWORD *)pArg1 = 1;
-		if (pArg1 && pArg2) {
+		if (pArg1 && pArg2 && !IsBadWritePtr(pArg2, sizeof(char *))) {
 			char **arr = (char **)pArg2;
 			arr[0] = "MStar ISP I2C";
 		}
@@ -326,16 +336,17 @@ __declspec(dllexport) FT_STATUS FT_ListDevices(void *pArg1, void *pArg2,
 	}
 	if (flags & BY_INDEX) {
 		/* pArg1 is the index, pArg2 the buffer for the description */
-		if ((DWORD)(uintptr_t)pArg1 == 0 && pArg2)
+		if ((DWORD)(uintptr_t)pArg1 == 0 && pArg2 &&
+		    !IsBadWritePtr(pArg2, 32))
 			strcpy((char *)pArg2, "MStar ISP I2C");
 		return FT_OK;
 	}
-	if (pArg2)
+	if (pArg2 && !IsBadWritePtr(pArg2, 32))
 		strcpy((char *)pArg2, "MStar ISP I2C");
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_OpenEx(void *pArg1, DWORD flags,
+__declspec(dllexport) FT_STATUS FTAPI FT_OpenEx(void *pArg1, DWORD flags,
 					 FT_HANDLE *pHandle)
 {
 	int i;
@@ -356,7 +367,7 @@ __declspec(dllexport) FT_STATUS FT_OpenEx(void *pArg1, DWORD flags,
 	return FT_DEVICE_NOT_OPENED;
 }
 
-__declspec(dllexport) FT_STATUS FT_Close(FT_HANDLE h)
+__declspec(dllexport) FT_STATUS FTAPI FT_Close(FT_HANDLE h)
 {
 	struct shim_handle *s = h;
 	lg("FT_Close(%p)\n", h);
@@ -368,7 +379,7 @@ __declspec(dllexport) FT_STATUS FT_Close(FT_HANDLE h)
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_Write(FT_HANDLE h, void *buf, DWORD len,
+__declspec(dllexport) FT_STATUS FTAPI FT_Write(FT_HANDLE h, void *buf, DWORD len,
 					 DWORD *written)
 {
 	struct shim_handle *s = h;
@@ -382,7 +393,7 @@ __declspec(dllexport) FT_STATUS FT_Write(FT_HANDLE h, void *buf, DWORD len,
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_Read(FT_HANDLE h, void *buf, DWORD len,
+__declspec(dllexport) FT_STATUS FTAPI FT_Read(FT_HANDLE h, void *buf, DWORD len,
 					DWORD *got)
 {
 	struct shim_handle *s = h;
@@ -395,7 +406,7 @@ __declspec(dllexport) FT_STATUS FT_Read(FT_HANDLE h, void *buf, DWORD len,
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_SetBitMode(FT_HANDLE h, unsigned char mask,
+__declspec(dllexport) FT_STATUS FTAPI FT_SetBitMode(FT_HANDLE h, unsigned char mask,
 					      unsigned char enable)
 {
 	struct shim_handle *s = h;
@@ -406,14 +417,14 @@ __declspec(dllexport) FT_STATUS FT_SetBitMode(FT_HANDLE h, unsigned char mask,
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_SetLatencyTimer(FT_HANDLE h,
+__declspec(dllexport) FT_STATUS FTAPI FT_SetLatencyTimer(FT_HANDLE h,
 						   unsigned char ms)
 {
 	lg("FT_SetLatencyTimer(%u)\n", ms);
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_GetStatus(FT_HANDLE h, DWORD *rx,
+__declspec(dllexport) FT_STATUS FTAPI FT_GetStatus(FT_HANDLE h, DWORD *rx,
 					     DWORD *tx, DWORD *ev)
 {
 	if (rx) *rx = 0;
@@ -474,10 +485,10 @@ static void fill_eeprom(struct ft_program_data *p)
 	p->A_USBVersion = 0x0200;
 }
 
-__declspec(dllexport) FT_STATUS FT_EE_Read(FT_HANDLE h, void *data)
+__declspec(dllexport) FT_STATUS FTAPI FT_EE_Read(FT_HANDLE h, void *data)
 {
 	lg("FT_EE_Read(%p)\n", data);
-	if (data) {
+	if (data && !IsBadWritePtr(data, sizeof(struct ft_program_data))) {
 		struct ft_program_data p;
 		fill_eeprom(&p);
 		memcpy(data, &p, sizeof(p));
@@ -486,13 +497,13 @@ __declspec(dllexport) FT_STATUS FT_EE_Read(FT_HANDLE h, void *data)
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_EE_Program(FT_HANDLE h, void *data)
+__declspec(dllexport) FT_STATUS FTAPI FT_EE_Program(FT_HANDLE h, void *data)
 {
 	lg("FT_EE_Program(%p) -- ignored\n", data);
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_EE_UASize(FT_HANDLE h, DWORD *size)
+__declspec(dllexport) FT_STATUS FTAPI FT_EE_UASize(FT_HANDLE h, DWORD *size)
 {
 	lg("FT_EE_UASize\n");
 	if (size)
@@ -500,7 +511,7 @@ __declspec(dllexport) FT_STATUS FT_EE_UASize(FT_HANDLE h, DWORD *size)
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_EE_UARead(FT_HANDLE h, void *buf, DWORD len,
+__declspec(dllexport) FT_STATUS FTAPI FT_EE_UARead(FT_HANDLE h, void *buf, DWORD len,
 					     DWORD *got)
 {
 	lg("FT_EE_UARead(len=%lu)\n", (unsigned long)len);
@@ -509,7 +520,7 @@ __declspec(dllexport) FT_STATUS FT_EE_UARead(FT_HANDLE h, void *buf, DWORD len,
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_EE_UAWrite(FT_HANDLE h, void *buf,
+__declspec(dllexport) FT_STATUS FTAPI FT_EE_UAWrite(FT_HANDLE h, void *buf,
 					      DWORD len)
 {
 	lg("FT_EE_UAWrite(len=%lu) -- ignored\n", (unsigned long)len);
@@ -518,25 +529,25 @@ __declspec(dllexport) FT_STATUS FT_EE_UAWrite(FT_HANDLE h, void *buf,
 
 
 /* ---- extra D2XX entry points, so whatever the tool resolves works ---- */
-__declspec(dllexport) FT_STATUS FT_Open(int index, FT_HANDLE *pHandle)
+__declspec(dllexport) FT_STATUS FTAPI FT_Open(int index, FT_HANDLE *pHandle)
 {
 	lg("FT_Open(%d)\n", index);
 	return FT_OpenEx("shim", 0, pHandle);
 }
 
-__declspec(dllexport) FT_STATUS FT_ResetDevice(FT_HANDLE h)
+__declspec(dllexport) FT_STATUS FTAPI FT_ResetDevice(FT_HANDLE h)
 { lg("FT_ResetDevice(%p)\n", h); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_Purge(FT_HANDLE h, DWORD mask)
+__declspec(dllexport) FT_STATUS FTAPI FT_Purge(FT_HANDLE h, DWORD mask)
 { lg("FT_Purge(mask=%#lx)\n", (unsigned long)mask); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_CreateDeviceInfoList(DWORD *n)
+__declspec(dllexport) FT_STATUS FTAPI FT_CreateDeviceInfoList(DWORD *n)
 { lg("FT_CreateDeviceInfoList\n"); if (n) *n = 1; return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_GetDeviceInfoList(void *list, DWORD *n)
+__declspec(dllexport) FT_STATUS FTAPI FT_GetDeviceInfoList(void *list, DWORD *n)
 { lg("FT_GetDeviceInfoList\n"); if (n) *n = 1; return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_GetDeviceInfoDetail(DWORD index, DWORD *flags,
+__declspec(dllexport) FT_STATUS FTAPI FT_GetDeviceInfoDetail(DWORD index, DWORD *flags,
 	DWORD *type, DWORD *id, DWORD *locid, char *serial, char *desc, FT_HANDLE *h)
 {
 	lg("FT_GetDeviceInfoDetail(%lu)\n", (unsigned long)index);
@@ -544,44 +555,44 @@ __declspec(dllexport) FT_STATUS FT_GetDeviceInfoDetail(DWORD index, DWORD *flags
 	if (type) *type = 4;          /* FT_DEVICE_2232 */
 	if (id) *id = 0x04036010;
 	if (locid) *locid = 0;
-	if (serial) strcpy(serial, "A1");
-	if (desc) strcpy(desc, "MStar ISP I2C");
+	if (serial && !IsBadWritePtr(serial, 16)) strcpy(serial, "A1");
+	if (desc && !IsBadWritePtr(desc, 64)) strcpy(desc, "MStar ISP I2C");
 	if (h) *h = NULL;
 	return FT_OK;
 }
 
-__declspec(dllexport) FT_STATUS FT_GetQueueStatus(FT_HANDLE h, DWORD *rx)
+__declspec(dllexport) FT_STATUS FTAPI FT_GetQueueStatus(FT_HANDLE h, DWORD *rx)
 { if (rx) *rx = 0; return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_SetUSBParameters(FT_HANDLE h, DWORD in, DWORD out)
+__declspec(dllexport) FT_STATUS FTAPI FT_SetUSBParameters(FT_HANDLE h, DWORD in, DWORD out)
 { lg("FT_SetUSBParameters(%lu,%lu)\n", (unsigned long)in, (unsigned long)out); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_SetChars(FT_HANDLE h, UCHAR e, UCHAR ec,
+__declspec(dllexport) FT_STATUS FTAPI FT_SetChars(FT_HANDLE h, UCHAR e, UCHAR ec,
 					    UCHAR r, UCHAR rc)
 { (void)h;(void)e;(void)ec;(void)r;(void)rc; lg("FT_SetChars\n"); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_SetTimeouts(FT_HANDLE h, DWORD rd, DWORD wr)
+__declspec(dllexport) FT_STATUS FTAPI FT_SetTimeouts(FT_HANDLE h, DWORD rd, DWORD wr)
 { lg("FT_SetTimeouts(%lu,%lu)\n", (unsigned long)rd, (unsigned long)wr); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_SetFlowControl(FT_HANDLE h, WORD c,
+__declspec(dllexport) FT_STATUS FTAPI FT_SetFlowControl(FT_HANDLE h, WORD c,
 						  UCHAR x, UCHAR y)
 { (void)c;(void)x;(void)y; lg("FT_SetFlowControl\n"); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_SetEventNotification(FT_HANDLE h, DWORD mask,
+__declspec(dllexport) FT_STATUS FTAPI FT_SetEventNotification(FT_HANDLE h, DWORD mask,
 							void *param)
 { (void)mask;(void)param; lg("FT_SetEventNotification\n"); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_GetDriverVersion(FT_HANDLE h, DWORD *v)
+__declspec(dllexport) FT_STATUS FTAPI FT_GetDriverVersion(FT_HANDLE h, DWORD *v)
 { if (v) *v = 0x020c00; return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_GetLibraryVersion(DWORD *v)
+__declspec(dllexport) FT_STATUS FTAPI FT_GetLibraryVersion(DWORD *v)
 { if (v) *v = 0x020c00; return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_EEPROM_Read(FT_HANDLE h, void *d, DWORD s,
+__declspec(dllexport) FT_STATUS FTAPI FT_EEPROM_Read(FT_HANDLE h, void *d, DWORD s,
 					       void *m, void *p, void *s2)
 { (void)d;(void)s;(void)m;(void)p;(void)s2; lg("FT_EEPROM_Read\n"); return FT_OK; }
 
-__declspec(dllexport) FT_STATUS FT_EEPROM_Program(FT_HANDLE h, void *d, DWORD s,
+__declspec(dllexport) FT_STATUS FTAPI FT_EEPROM_Program(FT_HANDLE h, void *d, DWORD s,
 						  void *m, void *p, void *s2)
 { (void)d;(void)s;(void)m;(void)p;(void)s2; lg("FT_EEPROM_Program\n"); return FT_OK; }
 
