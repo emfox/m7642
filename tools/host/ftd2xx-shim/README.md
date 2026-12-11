@@ -89,3 +89,39 @@ for name in "MStar USB Debug Tool A" "MSTAR" "FT2232"; do
   wine reg add "HKLM\\System\\CurrentControlSet\\Enum\\ROOT\\MSTARDB\\$k" /v HardwareID /t REG_MULTI_SZ /d "MSTARDB" /f
 done
 ```
+
+## 七、突破：它其实是**并口/串口位操作**，不是 USB
+
+工具退出时会在目录里写 `isp_tool.json`（**这是它自己生成的配置**，已存一份在
+`isp_tool.json`）。内容揭示了通信方式：
+
+```json
+"SpiProgram": {
+  "Port Index(0-1:LPT, 2-9:COM)": 0,     ← 0/1 = LPT，2..9 = COM
+  "Port Base Address": 888,               ← 0x378 = LPT1
+  "SDA_IN": 10, "SDA_OUT": 8,             ← 并口**引脚号**
+  "SCL_IN": 14, "SCL_OUT": 16,
+  ...
+},
+"ISPTool": {
+  "ISPSlaveAddr": 146,                    ← 0x92 = 7 位 0x49（ISP）
+  "SDSlaveAddr": 178,                     ← 0xB2 = 7 位 0x59（Serial Debug）
+  "SpiFlashType": "SPI"
+}
+```
+
+⟹ 默认配置下它**直接在 LPT 端口寄存器上 bit-bang I²C**（`out %al,(%dx)` 就是写 0x378），
+Wine 里用户态 `out` 必然触发 privileged instruction。这也解释了为什么 D2XX 怎么改都没用它：
+**它压根没打算用 USB 板**，除非你在界面里把调试板切成 FT2232。
+
+### 因此下一条可行路线（比假 USB 便宜得多）
+
+`Port Index` 支持 **2..9 = COM**。COM 口在 Wine 里是普通文件（`~/.wine/dosdevices/com1` → 可指向
+任意 tty/pty），所以可以：
+
+1. `isp_tool.json` 里把 `Port Index` 设为 2（COM1）；
+2. 用 `socat` 建一对 PTY，把 `com1` 指到其中一端；
+3. 写一个小守护进程读另一端，把字节里变化的 SDA/SCL 位还原成 I²C 事务，
+   转发到真正的 `/dev/i2c-18`（HDMI DDC）。
+
+这样不需要伪造 USB 设备、不需要骗过 SetupAPI，也不需要内核改动。

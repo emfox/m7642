@@ -1,0 +1,53 @@
+{
+	"SpiProgram":	{
+		"Port Index(0-1:LPT, 2-9:COM)":	0,
+		"Port Base Address":	888,
+		"Clock Delay Count":	170,
+		"Re Connect Item":	false,
+		"Read File Item":	true,
+		"Restore Item":	false,
+		"Erase":	true,
+		"File Area Item":	true,
+		"Erase Area Item":	false,
+		"Blank Item":	false,
+		"HDCP Key Item":	false,
+		"Program Item":	true,
+		"Verify Item":	false,
+		"Exit ISP Item":	true,
+		"WP Ctrl Item":	false,
+		"WP Log Item":	false,
+		"First Erase Item":	false,
+		"First Erase Size Item":	512,
+		"Partial Erase Item":	false,
+		"Global Offset Address Index":	0,
+		"Auto Check Partial Erase Item":	false,
+		"SDA_IN":	10,
+		"SDA_OUT":	8,
+		"SCL_IN":	14,
+		"SCL_OUT":	16,
+		"SDA_IN_HIGH":	0,
+		"SDA_OUT_HIGH":	0,
+		"SCL_IN_HIGH":	1,
+		"SCL_OUT_HIGH":	1
+	},
+	"ISPTool":	{
+		"ISPToolImageHistory":	{
+			"Count":	0
+		},
+		"AutoRunHotKey":	0,
+		"SPISpeed":	83,
+		"PIN1_Control":	false,
+		"CustomizeStatus":	false,
+		"FlashStatus":	63744,
+		"WPControl":	false,
+		"WriteKeyHDCPAlloc":	126976,
+		"EraseStartAddr":	0,
+		"EraseEndAddr":	135167,
+		"ISPSlaveAddr":	146,
+		"SDSlaveAddr":	178,
+		"SpiFlashType":	"SPI",
+		"WriteKeyHDCPKeyIndex":	0,
+		"ISPFileName":	"",
+		"HDCPFileName":	""
+	}
+}
