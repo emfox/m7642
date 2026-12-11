@@ -58,3 +58,22 @@ mmc write      0x20500000 0x1000 0x200000  # mboot.bin → user 区 LBA 0x1000 =
 2. 进 Android（数据未受损，userdata 里还有我们的 `/boot/our.img` 与 p12 黑盒记录）；
 3. `cat /proc/partitions` 应见 26 个分区；
 4. 之后 `tools/host/boot-file.sh ts3` 回到调试镜像，继续 FCIE 驱动工作。
+
+## 八、loader（EISP 辅助文件）的采购渠道（2026-12-11 检索）
+
+ISP_Tool 写 eMMC 必须配**平台专用的 4 个 EISP 文件**（两组 loader + 两组数据），
+loader 与 SoC/机芯绑定，换机芯必须换 loader。公开渠道：
+
+| 渠道 | 商品/内容 | 备注 |
+|---|---|---|
+| [zndswx 海信 MSD668(MT9632) 引导数据 4 个文件 + ISP_Tool_V4.96 + 配置](https://www.zndswx.com/post/30982.html) | 正是"4 个 EISP 文件 + 工具"的完整形态 | 售价 19.8 维修币；机型是 MT9632 |
+| [ifix：康佳各平台引导烧录工具手册](http://www.ifix.net.cn/forum.php?mod=viewthread&tid=113050) | 明示"**MT9652 常用工具+引导+解绑+文档** 已上传" | 同 SoC，需论坛账号/积分 |
+| [ifix：雷鸟 65R645C（M9652CH）eMMC 备份数据](http://www.ifix.net.cn/forum.php?mod=viewthread&tid=118091) | 整片 eMMC 备份（V8-T652T03-LF1V186）| 同软件家族；注意 RPMB |
+| [emmc.wang 求购引导数据](https://emmc.wang/forum.php?authorid=2&mod=viewthread&page=1&tid=595) / [按 BOM 售卖的示例](https://emmc.wang/thread-281-1-1.html) | 按 BOM/板号/主控报价，可选"809H 备份"或"官方线刷引导" | 例：30 金钱起 |
+| [forosdeelectronica 帖](https://forosdeelectronica.com/threads/mstar-isp-utility-como-alternativa-a-rt809f-h.185001/page-3) | 西班牙维修圈：必须用"**该板对应的 4 个 EISP 文件**"，随整机服务固件发放 | 印证 loader 是板级专用 |
+
+**我们的短板**：`muninn_EISP_*`（2017 年 scaler 时代命名）与 MT96xx 的"编号辅助文件"是两代东西；
+`rastack/`、`tools/` 全树无 loader，也无 ISP 工具包。
+
+**结论（保持）**：自己凑 loader + JIG + ISP 触发 + 解绑，未知项太多；
+**有 RT809H 的维修店用我们自带的数据写两段**仍是最确定、最便宜的路径。
