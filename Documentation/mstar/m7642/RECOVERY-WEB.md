@@ -125,3 +125,38 @@ loader 与 SoC/机芯绑定，换机芯必须换 loader。公开渠道：
 | 加密板的 DBBus 步骤是否受阻 | ❓ 未知，试了才知道 |
 | 分区表（LBA0..63）| 我们仍是零；若 EISP 的 user loader 在写 mboot 时**一并重建分区表**则自动解决，否则需另想办法 |
 
+## 十、康佳包里还有哪些有用资源（2026-12-11 盘查）
+
+| 资源 | 大小 | 有用性 |
+|---|---|---|
+| `ISP_Tool.exe` | 2.3 MB | ✅ 含 `@Tvemmcloaderservice`（TV eMMC loader 模式）|
+| `9652_EISP_boot.bin` / `9652_EISP_mboot.bin` | 5,148 / 8,220 | ✅ **就是缺的那两个 loader** |
+| `mboot.bin`（康佳）| 3,310,592 | ⚠ 同 SoC（`MT5888_M7642`）、同格式，但**不同板/屏参**，不能用于我们 |
+| `rom_emmc_boot.bin`（康佳）| 223,088 = `0x36770` | ⚠ 我们 boot 区完好，不需要 |
+| `解绑软件/*.bin` | 8.79 / 8.78 MB | ⚠ 康佳的绑定解除包；**方法**可借鉴（TCL 需自己的）|
+| `MT9652 常用工具及文档.docx` | 584 KB | ✅ 完整流程 + 加密板 DBBus 步骤 + 空板注意事项 |
+| **`MstarUpgrade.bin`（2.9 GB 整机包）** | 2,925,551,648 | ✅ **它的头部脚本是金矿**（见下）|
+
+### 整机包脚本暴露的厂方刷写配方
+
+```
+mmc slc 0 1
+mmc rmgpt                                   ← 删除分区表
+createMbootBak                              ← 建立 MBOOT/MBOOTBAK(=MPOOL) 相关项
+mmc create tvcertificate 0x00800000
+mmc create eeprom_a 0x00100000
+...（共 26 项，name + size）
+# File Partition: mboot
+mmc write.boot 1 0x55000000 0 0x36770       ← 写 boot 区（rom_emmc_boot，0x36770 = 223,088）
+mmc write.p 0x55000000 MBOOT 0x355A00       ← 写 MBOOT 分区（0x355A00 = 3,496,448）
+# File Partition: mbootbak
+mmc write.p 0x55000000 MBOOTBAK 0x355A00
+setenv bootcmd mmc read.p 0x23000000 dtb ...\; mmc read.p 0x25000000 boot ...\; bootm ...
+```
+
+**关键结论**：MStar 的分区表是 mboot 用 `mmc create` 现建出来的，不是出厂固化的。
+⟹ 只要 **mboot 能跑**，我们就可以用**自写的升级脚本**把分区表按 TCL 的真实布局重建
+（名字/大小来自 `PARTITIONS-BACKUP.txt` + `notes/confirmed-facts.md` 的 26 项）。
+
+这也解释了"空板只烧 mboot 也能救"：整机升级脚本第一步就是 `mmc rmgpt` + `createMbootBak` + `mmc create`。
+
