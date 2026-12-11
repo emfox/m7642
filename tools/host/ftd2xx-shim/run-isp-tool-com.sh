@@ -45,8 +45,9 @@ PY
 pkill -f "isp-pty-bridge.py" 2>/dev/null || true
 sleep 0.3
 : > "$WORK/isp-pty.log"
+# stdout stays on the terminal so the RX lines are visible live
 python3 "$HERE/isp-pty-bridge.py" --link "$LINK" --log "$WORK/isp-pty.log" \
-	${bus:+--bus "$bus"} >"$WORK/bridge.out" 2>&1 &
+	${bus:+--bus "$bus"} 2>"$WORK/bridge.err" &
 BRIDGE=$!
 sleep 1
 
