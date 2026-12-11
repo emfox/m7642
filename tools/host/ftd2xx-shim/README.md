@@ -64,3 +64,28 @@ FT_SetLatencyTimer  FT_Write
 | EEPROM 判定 | 工具读 EEPROM 判断"是否支持 I²C"。我们先给一份 FT2232 + `MStar ISP I2C` 描述；真实期望值要看日志里它打印的 `[ReadEEPROM] EEPROM data:` |
 | MPSSE 语义 | 当前版本**忠实解码+记录**，i2c 后端只做了最基础的一次性写入；完整还原（start/stop/ACK/读回）要看日志后再精修 |
 | 关键前提 | 电视那侧 ISP 端口必须真的在 DDC 上应答（见 `DDC-ISP-PROBE.md`）。若探不到，这个代理再完美也没用 |
+
+## 六、实机测试记录（2026-12-11，Wine + xvfb）
+
+| 观察 | 结论 |
+|---|---|
+| `--cdecl` | `FT_ListDevices` 一返回就 `EAccessViolation` ⟹ ISP_Tool 按 **stdcall** 调用 D2XX |
+| `--stdcall` | 枚举正常，但仍弹 "Can't find debug board" → 退 LPT → `out` 指令崩溃 |
+| 崩溃点 | `0x4A5B16: out %al,(%dx)`（并口 0x378 写）⟹ 不是 D2XX 的问题 |
+| `WINEDEBUG=+setupapi` | 工具**自己用 SetupAPI 枚举 `ROOT` 设备并读 `DeviceDesc`(属性 4)**，只看到 WINEBTH/WINEBUS/WINEUSB |
+| 注入假 ROOT 设备后 | 枚举里出现 `ROOT\MSTARDB\{FT,MSTAR,MStarU}`，但**仍不调用 `FT_OpenEx`**；只看到 `FT_Write(85 86 0a 00)`（MPSSE 初始化） |
+
+**结论**：设备识别是**两层**——D2XX 枚举 + SetupAPI 的 `DeviceDesc` 匹配；第二层的匹配规则还没逆出来。
+即使两层都打通，后面还有「MPSSE→I²C 翻译」和「电视 ISP 端口是否在 DDC 上应答」两道未知。
+
+假设备注入命令（可复用）：
+
+```bash
+for name in "MStar USB Debug Tool A" "MSTAR" "FT2232"; do
+  k=$(echo "$name" | tr -cd 'A-Za-z' | cut -c1-6)
+  wine reg add "HKLM\\System\\CurrentControlSet\\Enum\\ROOT\\MSTARDB\\$k" /v DeviceDesc /t REG_SZ /d "$name" /f
+  wine reg add "HKLM\\System\\CurrentControlSet\\Enum\\ROOT\\MSTARDB\\$k" /v ClassGUID /t REG_SZ /d "{4d36e97d-e325-11ce-bfc1-08002be10318}" /f
+  wine reg add "HKLM\\System\\CurrentControlSet\\Enum\\ROOT\\MSTARDB\\$k" /v Class /t REG_SZ /d "System" /f
+  wine reg add "HKLM\\System\\CurrentControlSet\\Enum\\ROOT\\MSTARDB\\$k" /v HardwareID /t REG_MULTI_SZ /d "MSTARDB" /f
+done
+```
