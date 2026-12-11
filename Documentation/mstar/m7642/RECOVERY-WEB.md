@@ -77,3 +77,51 @@ loader 与 SoC/机芯绑定，换机芯必须换 loader。公开渠道：
 
 **结论（保持）**：自己凑 loader + JIG + ISP 触发 + 解绑，未知项太多；
 **有 RT809H 的维修店用我们自带的数据写两段**仍是最确定、最便宜的路径。
+
+## 九、已到手：康佳 MT9652 工具包（2026-12-11）
+
+来源：ifix 购买的 `MT9652 常用工具+引导+解绑+文档.rar`（1.32 GB），解出到
+`m7642-build/mt9652-isp/`。**loader 缺口已填**：
+
+| 文件 | 大小 | 用途 |
+|---|---|---|
+| `ISP_Tool.exe` | 2,308,096 | 烧录工具（Windows，需 I²C 串口板）|
+| **`9652_EISP_boot.bin`** | 5,148 | **loader 1（boot 区）** |
+| **`9652_EISP_mboot.bin`** | 8,220 | **loader 2（user 区）** |
+| `rom_emmc_boot.bin`（康佳）| 223,088 | 数据：boot 区（**我们的 boot 区完好，不用写**）|
+| `mboot.bin`（康佳）| 3,310,592 | 数据：user 区 → **换成我们的** |
+| `解绑软件/*.bin` + `说明.txt` | — | 换 CPU/EMMC 后的绑定解除 |
+
+**同芯片验证**：康佳 `mboot.bin` 里的字符串是
+`MBOT-1106.0.10.1426731`、`Board=MT167B_10AT_MT5888_M7642`、`MBoot_IN=MMC_FLASH`，
+与我们的 dump 同格式；两者 chunk 头都是 `RomStart=0x2400, RamStart=0x27400000`：
+
+| | 文件大小 | payload |
+|---|---|---|
+| 康佳 mboot | 3,310,592（3.16 MB）| 3,300,624（3.15 MB）|
+| **我们的 p1 dump** | 5,242,880（5.00 MB，整分区）| 2,949,184（2.81 MB）|
+
+⟹ **数据槽（user 区）直接放我们的 `mboot-part-full.bin`（整 MBOOT 分区 5 MiB）**。
+
+### 官方文档要点（`MT9652 常用工具及文档.docx`）
+
+1. **串口板必须先烧固件**：`MProg.exe` → `Usb_tool_KONKA.ept` → erase → 写入
+   （**`.ept` 不在包里**，通常随"支持 I²C 的串口板"一起卖）；
+2. 烧 mboot：串口板连接主板与 PC → 打开 `ISP_Tool.exe` → 确认 Config 两个参数 →
+   点 **Connect**（成功有提示）→ **加密板（2019-12-23 之后 MediaTek）**需先让
+   "**DBBus access node is enabled successfully**" → 点 **emmc** → **more** →
+   按 **1/2/3/4 顺序** 选 4 个 bin → 关闭 → **Run**；
+3. **空板或 mboot 进不去时**：可**省略** 之前串口里 `du` 那一步 —— 正是我们的情况；
+4. 文档原话：**"对于硬件未损坏的主板，即使 mboot 无法进入，也可以通过刷写 mboot，再刷写
+   MstarUpgrade.bin 来修复"** ⟹ 我们的场景在官方支持范围内；
+5. 刷完 mboot 后通常还要用 `MstarUpgrade.bin` 做一次 U 盘升级才开机（我们已有 V8 包）。
+
+### 仍然缺的
+
+| 项 | 状态 |
+|---|---|
+| **支持 I²C 的串口板（带 Konka 固件）** | ❌ 包里只有驱动流程，没有 `.ept` 与板子 |
+| 板上**调试口（4 pin）物理接入** | ❌ 需开壳（无需焊接，可用探针/夹子）|
+| 加密板的 DBBus 步骤是否受阻 | ❓ 未知，试了才知道 |
+| 分区表（LBA0..63）| 我们仍是零；若 EISP 的 user loader 在写 mboot 时**一并重建分区表**则自动解决，否则需另想办法 |
+
