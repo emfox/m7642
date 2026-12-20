@@ -150,3 +150,63 @@ cpp -nostdinc -I include -I arch/arm64/boot/dts -undef -D__DTS__ \
 	-x assembler-with-cpp -o m.dts m7642-tcl-65s535d.dts
 scripts/dtc/dtc -I dts -O dtb -o m.dtb m.dts      # 无 warning
 ```
+
+---
+
+## 八、物理入口：HDMI2（2026-12-20 实测可用）
+
+**入口**：HDMI2 端口的 **2/14/17 针**（17 脚按 HDMI 标准是 DDC/CEC 地）接到 FT2232 调试板。
+串口走**通道 B**，主机上是 **`/dev/ttyUSB1`**；**115200 8N1**。通道 A（`/dev/ttyUSB0`）无输出。
+
+**旁证（不同机型，不是本机证据）**：长虹 ZLS58GIH（MStar）把串口 RX/TX 放在 HDMI2 的 2、14 脚
+（[iFix 81803](http://www.ifix.net.cn/forum.php?mod=viewthread&action=printable&tid=81803)）；
+`rastack/web/mboot/sboot/Config.in` 也有 `HDMI_USE_AS_DEBUG_PORT`（"Use HDMI as debug port,
+it will switch UART to HDMI"）。说明这种接法在 MStar 平台常见，但本机结论以本节实测为准。
+
+**驱动**：这块板在 USB 上枚举为 `0403:6010`，两个接口都是 vendor-specific class
+（字符串 `Mstar USB Debug Tool`），所以 `ftdi_sio` 默认没加载。**`sudo modprobe ftdi_sio`**
+之后两个接口都自动绑上，`/dev/ttyUSB0`、`/dev/ttyUSB1` 出现。
+
+**实测**（2026-12-20 22:54，冷启动；原始日志
+`~/coding/m7642-build/logs/serial-20261220-225424/ch1.bin`，11,447 B）：
+
+```
+UART_115200 / AC_ON / 02-2L-SM-19-20201208B / BIST0-OK / MIU0_DQS-OK
+optee teeloader ... 
+NOTICE:  BL3-1: v1.1(debug):5815aa61      (Built 03:29:45, Jul 29 2022)   ← ATF
+U-Boot 2011.06-00000-gc44ec26-dirty (Sep 17 2022 - 16:03:44)              ← mboot
+eMMC: HS400 5.1 200MHz / eMMC 29.12 GB / DRAM : 3072MB
+Starting kernel ...
+... 厂方 Android 内核日志 → console:/ $ 
+```
+
+- 输入方向也通：发一个 `\r` 得到 `\r\r\nconsole:/ $ `（**只发过这 1 个字节**）。
+- 这段日志包含 **ATF → U-Boot(mboot) → 内核** 全段，是之前唯一缺的"早期通道"；
+  对 FCIE/显示/启动链的早期挂死、以及下一次救砖，都是第一手证据。
+
+**边界**：mboot 本身被写坏时串口救不了砖（12-11 事故就是这种：mboot 没了，
+mboot 阶段的 UART 输出也就无从谈起），最终手段仍是烧录器/ISP。串口是观测通道，不是救砖通道。
+
+### 用我们自己的内核时还要做的
+
+1. DTS：`uart0` 的 `status = "okay"`；补 `uart2`（`0x1F220D00`，123 MHz，活体读数 irq 82，
+   `reg-shift = <3>`、`reg-io-width = <4>`）节点。
+2. `CONFIG_SERIAL_OF_PLATFORM=y` —— base005 里是 **not set**（7.4 里名字是它，不是旧的
+   `SERIAL_8250_OF`）。
+3. bootargs 加 `console=ttyS0,115200n8 earlycon`；**mboot 阶段是 ttyS2，两个口都要开**（§五）。
+   `earlycon` 靠 `chosen/stdout-path`（板级 DTS 现指向 `serial0`）。
+4. 主机侧工具：`tools/host/serial-capture.sh`（见该文件头注释；先 `modprobe ftdi_sio`）。
+5. 先在 `base005-ns` 上验证：串口能同时收到我们的内核日志，再拿它做 FCIE 的早期观测。
+6. **未知项**：U-Boot(mboot) 用 UART2，厂内核用 UART0，物理上却同一个口；
+   谁做的 pad 复用（mboot 留下的状态 / 厂内核的 pinctrl）我们还没有查。
+   我们目前没有 pinctrl 驱动——先试 mboot 留下的状态；若 UART0 不出字，再查 pad mux 寄存器。
+
+### 注意（别把观测通道变成新的坑）
+
+- 电平按 **3.3V TTL**；地接 17 脚；**不要接 18 脚 +5V**；不要用 RS-232 电平；只接 HDMI2。
+- **12-20 用的 ISP 烧录器也是 `0403:6010` "Mstar USB Debug Tool"**。如果手里是同一块板，
+  `ftdi_sio` 占着时 ISP Utility（D2XX）会打不开它：要烧录前 `sudo modprobe -r ftdi_sio`
+  （或 unbind），烧完再加载。**别在烧录器占用时去读串口**。
+- `console:/ $` 是一个 **shell 提示符**（不是纯 dmesg）：不要往里面打不确定的命令。
+  只读日志 / 发一个 CR 最安全。
+

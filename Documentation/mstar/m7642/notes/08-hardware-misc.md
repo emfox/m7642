@@ -658,7 +658,9 @@ CONFIG_ARM64_ERRATUM_843419=y / 1024718=y
 社区自发主线化，**没有厂方支持、NDA 不可签**；覆盖 MSC313E（Breadbee）等，**不是** M7642。
 方法论**分轮**：Round1 架构 + UART console → Round2 DTS 基础（SRAM/PMU/reset）→
 Round3 INTC → Round4 GPIO → Round5 时钟。
-⟹ **方法可借，代码不可借**（型号相邻 ≠ 可复用）。他们 Round1 是 UART console，**我们做不到**，
+⟹ **方法可借，代码不可借**（型号相邻 ≠ 可复用）。他们 Round1 是 UART console，**我们做不到**
+（**2026-12-20 更正**：HDMI2 的 2/14/17 针已实测可出 UART，见 [uart.md](uart.md) §八；
+上面这句只描述当时没有物理入口，结论已不成立），
 所以我们的 Round1 必须换成"屏幕纯色 + 哨兵字"。
 
 ---
