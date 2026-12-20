@@ -1,0 +1,233 @@
+From d29252afd3d023dcc0c2c8d5c9c54840dc14db48 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 21 Dec 2026 01:54:23 +0800
+Subject: [PATCH 2/2] clk: mstar: add the M7642 CLKGEN0 clock controller
+
+CLKGEN0 contains the source mux and gate for the eMMC controller clock.
+The driver exposes that clock and supports the modelled inputs: the 12 MHz
+crystal and the 1x/2x outputs of the M7642 eMMC PLL.
+
+The mux writes follow the vendor source-change sequence, clearing the
+select bit, waiting a reference cycle, changing the source field and
+setting the select bit again.  The gate bit is active high disable.
+
+This has only been compile-tested; the eMMC controller driver is not
+upstream yet.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/clk/mstar/Kconfig             |  11 ++
+ drivers/clk/mstar/Makefile            |   1 +
+ drivers/clk/mstar/clk-m7642-clkgen0.c | 175 ++++++++++++++++++++++++++
+ 3 files changed, 187 insertions(+)
+ create mode 100644 drivers/clk/mstar/clk-m7642-clkgen0.c
+
+diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
+index b9bcb5e02814..f3daa406b614 100644
+--- a/drivers/clk/mstar/Kconfig
++++ b/drivers/clk/mstar/Kconfig
+@@ -14,3 +14,14 @@ config MSTAR_MSC313_MPLL
+ 	help
+ 	  Support for the MPLL PLL and dividers block present on
+ 	  MStar/Sigmastar SoCs.
++
++config MSTAR_M7642_CLKGEN0
++	tristate "MStar M7642 CLKGEN0 clock controller"
++	depends on ARCH_MSTAR || COMPILE_TEST
++	help
++	  Support for the CLKGEN0 clock controller on the MStar M7642 SoC.
++	  It provides the source mux and gate for the eMMC controller clock.
++
++	  Without it the eMMC controller has no clock on this SoC.
++
++	  Say M or Y here if you have an M7642 based board.
+diff --git a/drivers/clk/mstar/Makefile b/drivers/clk/mstar/Makefile
+index 17d97eedcd36..7f8452c284c9 100644
+--- a/drivers/clk/mstar/Makefile
++++ b/drivers/clk/mstar/Makefile
+@@ -5,3 +5,4 @@
+ 
+ obj-$(CONFIG_MSTAR_MSC313_CPUPLL) += clk-msc313-cpupll.o
+ obj-$(CONFIG_MSTAR_MSC313_MPLL) += clk-msc313-mpll.o
++obj-$(CONFIG_MSTAR_M7642_CLKGEN0) += clk-m7642-clkgen0.o
+diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
+new file mode 100644
+index 000000000000..64f94d5c166f
+--- /dev/null
++++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
+@@ -0,0 +1,175 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar M7642 CLKGEN0 clock controller.
++ *
++ * CLKGEN0 contains source muxes and gates for peripheral clocks.  This driver
++ * describes the eMMC controller clock: its source mux and gate share the
++ * CLKGEN0 eMMC register.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/clk-provider.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++
++/* CLKGEN0 index 0x64, byte offset in the CLKGEN0 register bank. */
++#define M7642_CKG_FCIE_REG	0x190
++#define M7642_CKG_FCIE_GATE	BIT(0)
++#define M7642_CKG_FCIE_SRC_MASK	GENMASK(5, 2)
++#define M7642_CKG_FCIE_SRC_SEL	BIT(6)
++
++struct m7642_clkgen0_mux {
++	struct device		*dev;
++	void __iomem		*reg;
++	struct clk_hw		hw;
++};
++
++static inline struct m7642_clkgen0_mux *
++to_m7642_clkgen0_mux(struct clk_hw *hw)
++{
++	return container_of(hw, struct m7642_clkgen0_mux, hw);
++}
++
++static const struct clk_parent_data m7642_clkgen0_parents[] = {
++	{ .fw_name = "xtal" },
++	{ .fw_name = "emmc_pll_1x" },
++	{ .fw_name = "emmc_pll_2x" },
++};
++
++/* Source field values of the parents above. */
++static const u32 m7642_clkgen0_parent_vals[] = { 0x0, 0xb, 0xc };
++
++static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
++{
++	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
++	u32 val = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg));
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_parent_vals); i++)
++		if (m7642_clkgen0_parent_vals[i] == val)
++			return i;
++
++	dev_warn_once(mux->dev, "unmodelled clock source %u\n", val);
++	return 0;
++}
++
++static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
++{
++	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
++	u32 val;
++
++	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_vals))
++		return -EINVAL;
++
++	/*
++	 * Match the vendor source-change sequence: clear the select bit, wait
++	 * a reference cycle, change the mux and set the select bit again.
++	 */
++	val = readl(mux->reg);
++	writel(val & ~M7642_CKG_FCIE_SRC_SEL, mux->reg);
++	readl(mux->reg);
++	udelay(7);
++
++	val = readl(mux->reg);
++	writel((val & ~M7642_CKG_FCIE_SRC_MASK) |
++	       FIELD_PREP(M7642_CKG_FCIE_SRC_MASK,
++			  m7642_clkgen0_parent_vals[index]),
++	       mux->reg);
++	readl(mux->reg);
++
++	val = readl(mux->reg);
++	writel(val | M7642_CKG_FCIE_SRC_SEL, mux->reg);
++	readl(mux->reg);
++
++	return 0;
++}
++
++static int m7642_clkgen0_determine_rate(struct clk_hw *hw,
++					struct clk_rate_request *req)
++{
++	return clk_mux_determine_rate_flags(hw, req, 0);
++}
++
++static const struct clk_ops m7642_clkgen0_mux_ops = {
++	.get_parent	= m7642_clkgen0_get_parent,
++	.set_parent	= m7642_clkgen0_set_parent,
++	.determine_rate	= m7642_clkgen0_determine_rate,
++};
++
++static int m7642_clkgen0_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct clk_hw_onecell_data *clk_data;
++	struct m7642_clkgen0_mux *mux;
++	struct clk_init_data init = { };
++	struct clk_hw *gate;
++	char *mux_name, *gate_name;
++	void __iomem *base;
++	int ret;
++
++	base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(base))
++		return PTR_ERR(base);
++
++	mux = devm_kzalloc(dev, sizeof(*mux), GFP_KERNEL);
++	if (!mux)
++		return -ENOMEM;
++
++	mux->dev = dev;
++	mux->reg = base + M7642_CKG_FCIE_REG;
++
++	mux_name = devm_kasprintf(dev, GFP_KERNEL, "%s-mux", dev_name(dev));
++	gate_name = devm_kasprintf(dev, GFP_KERNEL, "%s-fcie", dev_name(dev));
++	if (!mux_name || !gate_name)
++		return -ENOMEM;
++
++	init.name = mux_name;
++	init.ops = &m7642_clkgen0_mux_ops;
++	init.flags = CLK_SET_RATE_PARENT;
++	init.parent_data = m7642_clkgen0_parents;
++	init.num_parents = ARRAY_SIZE(m7642_clkgen0_parents);
++	mux->hw.init = &init;
++
++	ret = devm_clk_hw_register(dev, &mux->hw);
++	if (ret)
++		return ret;
++
++	gate = devm_clk_hw_register_gate_parent_hw(dev, gate_name, &mux->hw,
++						   CLK_SET_RATE_PARENT,
++						   mux->reg, 0,
++						   CLK_GATE_SET_TO_DISABLE, NULL);
++	if (IS_ERR(gate))
++		return PTR_ERR(gate);
++
++	clk_data = devm_kzalloc_flex(dev, *clk_data, hws, 1);
++	if (!clk_data)
++		return -ENOMEM;
++
++	clk_data->num = 1;
++	clk_data->hws[0] = gate;
++
++	return devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, clk_data);
++}
++
++static const struct of_device_id m7642_clkgen0_of_match[] = {
++	{ .compatible = "mstar,m7642-clkgen0" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, m7642_clkgen0_of_match);
++
++static struct platform_driver m7642_clkgen0_driver = {
++	.probe	= m7642_clkgen0_probe,
++	.driver	= {
++		.name		= "mstar-m7642-clkgen0",
++		.of_match_table	= m7642_clkgen0_of_match,
++	},
++};
++module_platform_driver(m7642_clkgen0_driver);
++
++MODULE_AUTHOR("Emfox Zhou <emfox@debian.org>");
++MODULE_DESCRIPTION("MStar M7642 CLKGEN0 clock controller");
++MODULE_LICENSE("GPL");

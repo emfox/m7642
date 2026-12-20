@@ -1,0 +1,43 @@
+From d29252afd3d023dcc0c2c8d5c9c54840dc14db48 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 21 Dec 2026 01:58:01 +0800
+Subject: [PATCH 0/2] clk: mstar: add the M7642 CLKGEN0 clock controller
+
+The M7642 is the TV SoC that MStar designed and that MediaTek sells as the
+MT9652.  SoC support and the eMMC PLL are being submitted separately; this
+series adds the CLKGEN0 clock controller that owns the eMMC clock source
+mux and gate.
+
+CLKGEN0's eMMC register selects the clock source with bits 5:2 and gates it
+with bit 0.  The driver exposes that clock to the eMMC controller and
+supports the inputs that have clock providers in the current tree: the
+12 MHz crystal and the 1x/2x outputs of the eMMC PLL.  The clock generator
+has other inputs to this mux; they are not described until the clock
+generator itself has a provider.
+
+The mux's remaining inputs come from the clock generator and are not
+described until that has a clock provider.  The node is a single
+clock-controller node, not one node per mux.
+
+The driver has only been compile-tested.  The eMMC controller driver is not
+upstream yet, so there is no consumer to test it against.
+
+base-commit: 1e61db4fe7c354e8414e0ea90424301678ab0d41
+
+Emfox Zhou (2):
+  dt-bindings: clock: add the MStar M7642 CLKGEN0 clock controller
+  clk: mstar: add the M7642 CLKGEN0 clock controller
+
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   |  63 +++++++
+ MAINTAINERS                                   |   1 +
+ drivers/clk/mstar/Kconfig                     |  11 ++
+ drivers/clk/mstar/Makefile                    |   1 +
+ drivers/clk/mstar/clk-m7642-clkgen0.c         | 175 ++++++++++++++++++
+ .../dt-bindings/clock/mstar-m7642-clkgen0.h   |   7 +
+ 6 files changed, 258 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+ create mode 100644 drivers/clk/mstar/clk-m7642-clkgen0.c
+ create mode 100644 include/dt-bindings/clock/mstar-m7642-clkgen0.h
+
+
+base-commit: 1e61db4fe7c354e8414e0ea90424301678ab0d41

@@ -30,7 +30,7 @@ not a mechanical fix of the six Sashiko findings.  The DTS v3 series drops the
 Model decision (2026-12-21): the PLL is a clock provider of its own
 (one reg range, no CLKGEN0 reference); the source mux and gate are a separate
 clock in the CLKGEN0 clock controller.  DTS draft:
-`patches/emmc-pll-dts/0001-arm64-dts-mstar-add-the-M7642-eMMC-PLL.patch`.
+`patches/emmc-clock-dts/0001-arm64-dts-mstar-add-the-M7642-eMMC-PLL.patch`.
 Details and the vendor register evidence:
 [notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md).
 

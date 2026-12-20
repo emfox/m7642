@@ -18,9 +18,9 @@
 这同时回答了 12-10 v1 线程里 Conor 的评论：
 <https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.org/>
 
-**DTS 草稿**：`patches/emmc-pll-dts/0001-arm64-dts-mstar-add-the-M7642-eMMC-PLL.patch`，
-基于 `upstream-dts-v3`（`c619556`），分支 `emmc-pll-dts-wip`（`48d02358bb75`）。
-它只加 PLL 节点，`#clock-cells = <1>`，输出 1x/2x（ID 见 `include/dt-bindings/clock/mstar-m7642-emmc-pll.h`）。
+**DTS 草稿**：`patches/emmc-clock-dts/` 两封，基于 `upstream-dts-v3`（`c619556`），
+分支 `emmc-clk-dts-wip`（`f44f859b9d68`）。第一封加 PLL 节点（`#clock-cells = <1>`，1x/2x），
+第二封加 CLKGEN0 节点（`#clock-cells = <1>`，输出 `FCIE`）。
 
 ```dts
 	emmc_pll: clock-controller@1f247e00 {
@@ -31,21 +31,34 @@
 	};
 ```
 
-以后 CLKGEN0 出来时的形状（草稿，**不是这次要加的**）：
+CLKGEN0 节点（第二封草稿，driver 已写）：
 
 ```dts
 	clkgen0: clock-controller@1f201600 {
 		compatible = "mstar,m7642-clkgen0";
 		reg = <0x0 0x1f201600 0x0 0x200>;
-		#clock-cells = <1>;
 		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
 			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>;
+		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x";
+		#clock-cells = <1>;
 	};
 
 	mmc@1f222600 {
-		clocks = <&clkgen0 MSTAR_M7642_CLKGEN_FCIE>;
+		clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
 	};
 ```
+
+## CLKGEN0 v1（2026-12-21 已写，见 `patches/upstream-clkgen0-v1/`）
+
+- 一个 `clock-controller@1f201600` 节点，不是每个 mux 一个节点；`#clock-cells = <1>`，
+  目前只有一个输出 `MSTAR_M7642_CLKGEN0_FCIE`。
+- 该输出 = CLKGEN0 index 0x64 的 16 选 1 源 mux（bits5:2）+ 同一寄存器 bit0 的 gate
+  （1 = 关）。driver 用 custom mux ops 镜像 vendor 的切换序列（清 bit6、等 7 µs、
+  改 bits5:2、再置 bit6），bit7 原样保留。
+- 目前只登记了 3 个 parent：`xtal`（源值 0x0）、`emmc_pll_1x`（0xB）、`emmc_pll_2x`
+  （0xC）。bootloader 若选了别的源，`get_parent()` 会 warn 并退回 crystal。
+- clock_gen 的其余源和 300 kHz 识别档还没建模（见下面第 4 条）；serial/SD 识别路径
+  因此还没完整。
 
 ## 寄存器证据（为什么 v1 的模型不对）
 
@@ -115,7 +128,7 @@ binding：
   和表编程，没有 power 位；eMMC 路径上的 enable 是 CLKGEN0 的 gate（归
   CLKGEN0 clock controller）。`reg_emmcpll_0x68` bit0 的 `reg_emmc_en` 和 bit1
   `reg_emmc_ddr_en` 是 pad/PHY 设置，不是 PLL clock gate。
-- 等 gate 真的建模时再说 CLKGEN0 的 binding，不塞进本 binding。
+- CLKGEN0 的 binding 已在 `patches/upstream-clkgen0-v1/` 单独做，不塞进本 binding。
 
 driver：
 
@@ -125,8 +138,8 @@ driver：
 
 ## 还没定 / 要实机确认
 
-1. **bit6 / bit7 到底是什么**：vendor 两条路径都置 bit6、bit7 从不碰。要确认
-   它们不是某种 enable，否则 CLKGEN0 驱动还得处理。
+1. **bit6 / bit7 到底是什么**：CLKGEN0 driver 现在按 vendor 序列操作 bit6
+   （清→改源→置），bit7 保持不动；bit7 是否 enable 仍未确认，但它不是 PLL gate。
 2. ~~PLL 是否有独立的 power/enable 位~~（2026-12-21 核实）：**没有**。vendor 的
    `eMMC_pll_setting()` 只写 reset/DDFSET/fbdiv/pdiv/test；gate 在 CLKGEN0。
    `reg_emmcpll_0x68` bit0/1 的 `reg_emmc_en`/`reg_emmc_ddr_en` 是 pad/PHY 的
@@ -136,8 +149,8 @@ driver：
 4. **clock_gen 的 14 个源**（12M/20M/32M/36M/40M/43.2M/54M/62M/72M/86M/24M/48M）
    和 300 kHz 档。PLL 最低只有 20 MHz，eMMC 识别要 400 kHz 级别的时钟，
    所以 CLKGEN0 clock controller 必须把这些源也建模出来，eMMC host 节点才能完整。
-5. CLKGEN0 是一个 clock-controller 节点（带 clock ID），还是像 Daniel WIP 那样
-   每个 mux 一个节点——等开始写 CLKGEN0 驱动时定。
+5. ~~CLKGEN0 是一个 clock-controller 节点还是每个 mux 一个节点~~（2026-12-21 定）：
+   一个 `mstar,m7642-clkgen0` clock-controller 节点，输出用 clock ID。
 
 ## 参考
 

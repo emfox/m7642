@@ -66,7 +66,7 @@ Evidence is in [notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md).
 
 `ARCH_MSTAR` is added by the arm64 M7642 DTS v3 series, which is prepared but
 not sent either.  Until that series is merged this driver is only buildable
-with `COMPILE_TEST`.  The DTS node draft in `patches/emmc-pll-dts/` was updated
+with `COMPILE_TEST`.  The DTS node draft in `patches/emmc-clock-dts/` was updated
 for the v2 binding (no `clock-names`, `#clock-cells = <1>`), but it cannot be
 validated against the in-tree schemas until this binding is applied.
 
