@@ -80,7 +80,7 @@ vendor 切换代码，**bit6 实际是 glitch-free enable**（source 切换前�
 | `0x7` | 62 MHz | clock_gen |
 | `0x8` | 72 MHz | clock_gen |
 | `0x9` | 86 MHz | clock_gen |
-| `0xA` | **`g_nfie_clk_emmcpll`**（vendor `gu8clkeMMCtable[10]`） | **速率/作用未证实**；header 没有 `BIT_` 名。可能是 PLL base/4x，见下 |
+| `0xA` | **`g_nfie_clk_emmcpll`**（vendor `gu8clkeMMCtable[10]`） | **速率/作用未证实**；header 没有 `BIT_` 名。可能是 PLL base/4x，见下。注意 MST786 同位置是 80MHz，不能套用 |
 | `0xB` | eMMC PLL 1x | `BIT_FCIE_CLK_EMMC_PLL_1X` |
 | `0xC` | eMMC PLL 2x | `BIT_FCIE_CLK_EMMC_PLL_2X` |
 | `0xD` | 300 kHz | clock_gen；另需 `reg_emmcpll_0x1d` bit0 |
@@ -132,6 +132,9 @@ vendor 代码里注释掉的备选值 `0x22/0x8f5c` 反而正好给出 200.0 MHz
 4. CLKGEN1 的 M7642 per-clock 寄存器表（本机不需要给 eMMC 用）；
 5. PLL 200M 行的实际输出频率；
 6. clock_gen 其余 source 的 parent PLL/clock provider（12M/20M/... 的来源）。
+7. vendor Android 的 `/sys/kernel/debug/clk/clk_summary` 只有表头（没有注册任何 CCF clock），
+   `mik.ko`/`misck.ko`/`kdrv_platform.ko` 里也没有 `nfie_clk`/`clkgen` 字样；
+   厂商的 CLKM 不在可见的 Linux 模块里，无法从 Android 反查这些源的名字/频率。
 
 ## 参考
 
