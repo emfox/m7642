@@ -1,6 +1,6 @@
-From b42139a71d16dc4a8a4ad51867fce14b380944cd Mon Sep 17 00:00:00 2001
+From 274fae5b6d4a22a9902cb18c3d35335cfa41933f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Mon, 21 Dec 2026 00:09:33 +0800
+Date: Mon, 21 Dec 2026 00:12:53 +0800
 Subject: [PATCH v3 0/4] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
