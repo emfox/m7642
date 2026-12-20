@@ -164,6 +164,17 @@ Debian 的 `/` 就是 `p26[/local/root]`，所以同一个文件有三个视角�
 工具：`tools/host/boot-file.sh <tag>`（scp → p26 → 校验 md5 → 打 BCB → 切插座 → 等 Debian），
 `tools/host/powercycle`。实测：40 s 后 ping 通，**178 s** 时 ssh 进 Debian 13.8。
 
+> **2026-12-20 深夜更正**：厂方 U 盘整机包把 `recoverycmd` 重置回了原厂值
+> （`mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 recovery 0x02000000; bootm 0x25000000`）；
+> 于是 `adb reboot recovery` 进的是 stock recovery（屏幕“没有指令”），不是我们的文件启动。
+> 已从 stock recovery 的 **HDMI2 串口 root shell** 把 `recoverycmd` 写回文件启动值
+> （env block md5 `05a8330440a59f4a4992b5098de08100`，两副本读回一致）。
+> 现在的起镜像路径：镜像放到 `/data/local/root/boot/our.img` → 确认 env `recoverycmd` 是文件启动值 →
+> **`adb reboot recovery`**（不需要在 Android 里写 `misc`）。
+> 厂方 Android 上 `su -c` 不提升（uid 2000）、`su -p -c` 虽 euid 0 但 SELinux 仍拒绝块设备；
+> `boot-file.sh` 的 Android `env_read`/`env_write`/`arm_bcb` 因此不可用，详见
+> [RESUME-2026-12-20.md](RESUME-2026-12-20.md) §七。
+
 ---
 
 ## 3. `ANDROID!` 容器格式（实测）

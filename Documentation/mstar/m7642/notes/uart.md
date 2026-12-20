@@ -187,19 +187,33 @@ Starting kernel ...
 **边界**：mboot 本身被写坏时串口救不了砖（12-11 事故就是这种：mboot 没了，
 mboot 阶段的 UART 输出也就无从谈起），最终手段仍是烧录器/ISP。串口是观测通道，不是救砖通道。
 
-### 用我们自己的内核时还要做的
+**我们自己的内核（2026-12-20 23:10 实测）**：工作区 `ser1` = `base005-ns` +
+`CONFIG_SERIAL_OF_PLATFORM=y`；内核分支 `serial-console-20261220`（在 `fcie-wip-20261211`
+之上）：`uart0` `status="okay"`、bootargs 前加 `console=ttyS0,115200n8 earlycon`。
+镜像 `out/m7642-ser1.img`，md5 `8d20c4af…`。
 
-1. DTS：`uart0` 的 `status = "okay"`；补 `uart2`（`0x1F220D00`，123 MHz，活体读数 irq 82，
-   `reg-shift = <3>`、`reg-io-width = <4>`）节点。
-2. `CONFIG_SERIAL_OF_PLATFORM=y` —— base005 里是 **not set**（7.4 里名字是它，不是旧的
-   `SERIAL_8250_OF`）。
-3. bootargs 加 `console=ttyS0,115200n8 earlycon`；**mboot 阶段是 ttyS2，两个口都要开**（§五）。
-   `earlycon` 靠 `chosen/stdout-path`（板级 DTS 现指向 `serial0`）。
-4. 主机侧工具：`tools/host/serial-capture.sh`（见该文件头注释；先 `modprobe ftdi_sio`）。
-5. 先在 `base005-ns` 上验证：串口能同时收到我们的内核日志，再拿它做 FCIE 的早期观测。
-6. **未知项**：U-Boot(mboot) 用 UART2，厂内核用 UART0，物理上却同一个口；
-   谁做的 pad 复用（mboot 留下的状态 / 厂内核的 pinctrl）我们还没有查。
-   我们目前没有 pinctrl 驱动——先试 mboot 留下的状态；若 UART0 不出字，再查 pad mux 寄存器。
+- `uname -a` = `Linux (none) 7.4.0-rc6+ #2 SMP PREEMPT Sun Dec 20 23:10:59 CST 2026 aarch64 GNU/Linux`；
+- dmesg 有 `earlycon: ns16550a0 MMIO32:0x000000001f201300` 和
+  `printk: console [ttyS0] enabled`；主机在 `/dev/ttyUSB1` 上持续收到内核自己的 `m7642w:` 日志；
+- ⟹ **HDMI2 串口对自定义内核可用**，而且 UART0 在 mboot 之后就是通的（pad 复用不需要我们补）。
+- 启动路径：env `recoverycmd` 必须是文件启动值（见 RESUME §七；这次它被厂包重置成原厂值过），
+  然后用 `adb reboot recovery` 启动 `/data/local/root/boot/our.img` —— 不需要在 Android 里写 BCB。
+- 屏幕无画面是这个 `base005-ns` 镜像的预期（不驱动显示）。本次没有保存**冷启动第一屏**
+  的串口原文；存证是 `m7642-build/logs/ser1-dmesg.txt` 与 `serial-ser1-live.out`。
+
+### 用我们自己的内核：已验证配置与剩余项（2026-12-20）
+
+1. DTS：`uart0` 的 `status = "okay"` —— **ser1 已做并验证**。`uart2` 节点目前还没在本树里加
+   （本次不需要；`0x1F220D00`，123 MHz，活体读数 irq 82，`reg-shift = <3>`、`reg-io-width = <4>`）。
+2. `CONFIG_SERIAL_OF_PLATFORM=y` —— **ser1 已打开**（base005 里是 not set；7.4 里名字是它，
+   不是旧的 `SERIAL_8250_OF`）。
+3. bootargs 加 `console=ttyS0,115200n8 earlycon` —— **ser1 已验证**；mboot 阶段仍是 ttyS2（§五），
+   两者都从 HDMI2 这个口出来。`earlycon` 靠 `chosen/stdout-path`（板级 DTS 指向 `serial0`）。
+4. 主机侧工具：`tools/host/serial-capture.sh`（先 `modprobe ftdi_sio`）。
+5. **已在 `base005-ns` 上验证**：见上一段的 ser1 实测；下一步可以拿它做 FCIE 的早期观测。
+6. **pad 复用**：UART0 在我们的内核下直接出字，mboot 的 UART2 也在同一个口上出字节——不必由我们
+   再做 pad mux（谁切的仍未知，但不阻塞使用）。
+
 
 ### 注意（别把观测通道变成新的坑）
 
