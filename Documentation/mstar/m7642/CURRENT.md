@@ -99,6 +99,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 - 显示：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、
   [notes/DISPLAY-OPTIONS.md](notes/DISPLAY-OPTIONS.md)
 - FCIE：[FCIE-LEDGER.md](FCIE-LEDGER.md)
+- CLKGEN DTS 参数结论：[notes/clkgenx-dts-parameters.md](notes/clkgenx-dts-parameters.md)
 - CLKGEN 寄存器/实测：[notes/clkgen-registers.md](notes/clkgen-registers.md)
 - 上游 MStar 补丁：[patches/upstream-wdt-v3/README.md](patches/upstream-wdt-v3/README.md)、
   [patches/upstream-clk-v2/README.md](patches/upstream-clk-v2/README.md)、
