@@ -68,7 +68,7 @@ CLKGEN0 节点（第二封草稿，driver 已写）：
 |---|---|---|
 | 0 | `BIT_FCIE_CLK_GATING` | **gate，1 = 关**；vendor 只清不置 |
 | 1 | `BIT_FCIE_CLK_INVERSE` | 反相 |
-| 5:2 | `BIT_CLKGEN_FCIE_MASK` | **4 bit 源选择**：`0xB` = PLL 1x，`0xC` = PLL 2x，`0xD` = 300 kHz，其余是 clock_gen 档；`0xA` 空 |
+| 5:2 | `BIT_CLKGEN_FCIE_MASK` | **4 bit 源选择**：`0xB` = PLL 1x，`0xC` = PLL 2x，`0xD` = 300 kHz，其余是 clock_gen 档；`0xA` 在 header 里没定义，但 vendor 时钟名表索引 10 是 `g_nfie_clk_emmcpll` |
 | 6 | `BIT_FCIE_CLK_SRC_SEL` | vendor 在 PLL 和 clock_gen **两条路径都置 1**（每次切换先清后置）；作用未定，**不是 gate** |
 | 7 | — | 厂方正常态 `0x00f0` 里是 1，vendor 代码不动它 |
 
@@ -100,11 +100,14 @@ PLL 输出（2026-12-21 核实）：
   硬件还有 **2x** 输出，eMMC 的 clock mux 用 `0xB`/`0xC` 选 1x/2x。
 - 这次 v2 把 1x/2x 都注册为 PLL 的输出（`#clock-cells = <1>`）：1x 是表驱动的
   主时钟，2x 是它的固定 2 倍。
-- `CLK_SRC_EMMC_PLL_4X_CLK` 这个宏在 vendor 里**没有被使用**；eMMC clock mux 也
-  没有 4x 的输入值（`0xA` 是空的）。`reg_emmcpll_0x1c` 的 bit8/bit9 注释为
-  "meta issue of clk4x and skew"，属于 pad/PHY 的 HS200/HS400 设置（SDR/DDR 置
-  bit9，HS200/HS400 置 bit8），不是 clock mux 的源选择。所以 4x 不是 eMMC
-  控制器的可选时钟，不在 PLL clock provider 里暴露。
+- `CLK_SRC_EMMC_PLL_4X_CLK` 这个宏在 vendor 里**没有被使用**；`reg_emmcpll_0x1c`
+  的 bit8/bit9 注释为 "meta issue of clk4x and skew"，属于 pad/PHY 的
+  HS200/HS400 设置（SDR/DDR 置 bit9，HS200/HS400 置 bit8），不是 clock mux 的源选择。
+- **4x 仍未坐实**：header 里没有 `0xA` 的名字，但 vendor 的
+  `gu8clkeMMCtable[16]`（`eMMC_platform.c:81-96`）索引 10 = `g_nfie_clk_emmcpll`，
+  所以 `0xA` 很可能是 PLL 的 base/4x 源，而不是“空”。本次 v2 只暴露 1x/2x，
+  `0xA`（以及它是否就是 4x tap）留待实机/更多资料确认；不能把“4x 不是 mux 输入”
+  当成已证实结论。
 
 ## 为什么不是 syscon
 

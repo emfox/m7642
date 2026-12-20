@@ -65,7 +65,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 | 系列 | 状态 |
 |---|---|
-| eMMC PLL | v1 已发；**v2 已准备**：binding 去掉 CLKGEN0 gate range / clock-names，PLL 暴露 1x/2x 两个输出（4x 不是 eMMC mux 输入，不暴露；PLL 块无独立 power bit）；driver 修完 Sashiko 项；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clk-v2/`，未发。模型见 `notes/emmc-pll-dts-model.md`，DTS 节点草稿在 `patches/emmc-clock-dts/`。DTS v3 仍暂不移回 `emmc_pll` 节点 |
+| eMMC PLL | v1 已发；**v2 已准备**：binding 去掉 CLKGEN0 gate range / clock-names，PLL 暴露 1x/2x 两个输出（0xA 的 vendor 名是 `g_nfie_clk_emmcpll`，可能是 4x/base PLL，尚未建模；PLL 块无独立 power bit）；driver 修完 Sashiko 项；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clk-v2/`，未发。模型见 `notes/emmc-pll-dts-model.md`，DTS 节点草稿在 `patches/emmc-clock-dts/`。DTS v3 仍暂不移回 `emmc_pll` 节点 |
 | CLKGEN0 | **v1 已准备**：CLKGEN0 clock controller（eMMC source mux + gate，1 个输出 `FCIE`；parents = xtal + eMMC PLL 1x/2x）；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clkgen0-v1/`，未发。clock_gen 其余输入和 300 kHz 识别档尚未建模 |
 | watchdog | v1 → v2；**v3 已准备**：只保留 binding fallback（`mstar,m7642-wdt` + `mstar,msc313e-wdt`），驱动补丁去掉；`dt_binding_check` 通过；未发 |
 | arm64 DTS | v1 → v2；**v3 已准备**：修 Sashiko 项（timer clocks、fixed-clock 名、watchdog fallback、移除 emmc_pll 节点）；前两封保留 Conor Acked-by；依赖 watchdog binding v3；未发 |

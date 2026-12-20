@@ -26,7 +26,8 @@ The output ID `MSTAR_M7642_CLKGEN0_FCIE` is in
 ## What is not modelled yet
 
 The mux has further inputs from the clock generator (12M/20M/32M/36M/40M/
-43.2M/54M/62M/72M/86M/24M/48M, 300 kHz).  Those clock providers do not exist
+43.2M/54M/62M/72M/86M/24M/48M, 300 kHz) and `0xa` (the vendor name table
+calls it `g_nfie_clk_emmcpll`; possibly the PLL base/4x tap).  Those clock providers do not exist
 in the tree, so the binding only lists `xtal`, `emmc_pll_1x` and
 `emmc_pll_2x`.  An unsupported source left by the bootloader makes
 `get_parent()` warn and fall back to the crystal index.  The 300 kHz

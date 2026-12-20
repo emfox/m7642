@@ -21,9 +21,9 @@ Changes in v2:
    clock from there.  The second register range, reg-names, clock-names and
    the gate enable/disable ops are gone.
  - the PLL now exposes its 1x and 2x outputs (two cells).  The 2x output is
-   a fixed factor of the 1x table rate.  The eMMC controller's clock mux has
-   no input for the 4x tap and the vendor stack only exposes 1x and 2x to
-   this controller, so the 4x tap is not a clock output here.
+   a fixed factor of the 1x table rate.  The vendor clock generator also has
+   a source value 0xa named g_nfie_clk_emmcpll; its relation to the 4x tap is
+   not confirmed and it is not modelled here.
  - the PLL block has no power or enable bit of its own.  The gate on this
    path is the CLKGEN0 bit that the separate clock controller owns; the
    PHY enable at 0x1a0 belongs with the pad/PHY setup, not with the PLL.

@@ -35,11 +35,12 @@ the `ARCH_MSTAR` availability is an ordering dependency (see below):
 
 The 4x tap and the power bit, followed up after v2:
 
-- the vendor eMMC clock mux only has 1x and 2x inputs (`0xb`/`0xc`); there is
-  no 4x input (`0xa` is empty) and the vendor stack only names
-  `g_nfie_clk_1x_p`/`2x_p`.  `CLK_SRC_EMMC_PLL_4X_CLK` is defined but unused;
-  the `clk4x` bits in `reg_emmcpll_0x1c` are HS200/HS400 pad settings, not a
-  mux source.  The 4x tap is therefore not exposed as a clock output.
+- the vendor `gu8clkeMMCtable` has 16 names; index 10 (`0xa`) is
+  `g_nfie_clk_emmcpll`, while the vendor header defines `0xb`/`0xc` as the 1x/2x
+  PLL outputs.  The `0xa` source's rate/role is not confirmed; it may be the
+  PLL base/4x tap.  `CLK_SRC_EMMC_PLL_4X_CLK` is defined but unused.  This
+  series only exposes the confirmed 1x/2x outputs; `0xa`/4x remain unmodelled
+  pending hardware confirmation.
 - the PLL block has no power/enable bit: the vendor PLL sequence only writes
   reset, DDFSET, feedback divider, post divider and test.  The gate in
   CLKGEN0 is the enable on this path (owned by the CLKGEN0 clock controller);
