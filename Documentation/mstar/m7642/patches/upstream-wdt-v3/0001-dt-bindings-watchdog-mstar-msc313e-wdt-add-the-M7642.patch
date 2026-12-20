@@ -1,0 +1,34 @@
+From db2077b0e44dadf4eb2a0437d86d9561b734892b Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sun, 20 Dec 2026 23:55:42 +0800
+Subject: [PATCH v3 1/1] dt-bindings: watchdog: mstar,msc313e-wdt: add the
+ M7642 fallback
+
+The M7642 watchdog is the same register block as the MSC313e one.
+Document the M7642-specific compatible as a fallback of
+mstar,msc313e-wdt so the existing driver binds it without a driver
+change.
+
+Link: https://lore.kernel.org/all/20261210115236.7-1-emfox@debian.org/
+---
+ .../devicetree/bindings/watchdog/mstar,msc313e-wdt.yaml    | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/watchdog/mstar,msc313e-wdt.yaml b/Documentation/devicetree/bindings/watchdog/mstar,msc313e-wdt.yaml
+index 33794711c594..35e9098ea61c 100644
+--- a/Documentation/devicetree/bindings/watchdog/mstar,msc313e-wdt.yaml
++++ b/Documentation/devicetree/bindings/watchdog/mstar,msc313e-wdt.yaml
+@@ -15,8 +15,11 @@ allOf:
+ 
+ properties:
+   compatible:
+-    enum:
+-      - mstar,msc313e-wdt
++    oneOf:
++      - const: mstar,msc313e-wdt
++      - items:
++          - const: mstar,m7642-wdt
++          - const: mstar,msc313e-wdt
+ 
+   reg:
+     maxItems: 1
