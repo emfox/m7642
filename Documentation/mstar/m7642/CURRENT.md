@@ -1,17 +1,108 @@
-# M7642（TCL 65S535D Pro）Linux 移植 —— 当前状态（CURRENT）
+# M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
-> ## ⚠️ 2026-12-20 更新：事故与接力点
->
-> **2026-12-11 一次整盘 `dd` 写测试把 MStar 分区表 + mboot 前 2 MiB 清零，电视变砖，
-> 恢复用了近 10 天；12-20 19:50 已完全恢复原厂 Android。**
-> 先读 [INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md) 与文首
-> [RULES.md](RULES.md)「第一要务」；事故前进度与现在的接力点见
-> [RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
-> 本文其余部分是 2026-12-08 的状态快照，除"事故与恢复"外没有逐条更新。
->
-> **同日新增**：HDMI2 的 2/14/17 针已实测可出串口（FT2232 通道 B = `/dev/ttyUSB1`，
-> 115200 8N1）；冷启动可见 **ATF → U-Boot(mboot) → 内核** 全段日志。见
-> [notes/uart.md](notes/uart.md) §八。
+> **2026-12-21 更新。本文是唯一交接入口。**
+> **第一要务：`RULES.md` 文首「绝不整盘裸写 eMMC」。**
+> 事故记录：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)；
+> 恢复过程/事故前进度：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
+
+## 2026-12-21 交接总纲
+
+### 一句话
+
+电视已恢复原厂 Android（`192.168.10.61`），HDMI2 串口（`/dev/ttyUSB1`，115200 8N1）已实测可用，
+厂方固件和我们的 ser1 内核都能在上面出日志；整机包清掉了 `/data/local/root` 的 Debian 根，
+现在只有按需重建的 `/data/local/root/boot/our.img`（ser1）。**显示仍然 blocked；串口不是显示的解法。**
+故障前的 FCIE WIP 已提交；上游 M7642 的 watchdog v3 和 arm64 DTS v3 已准备、**未发送**；
+eMMC PLL v2 还没开始（等时钟模型决定）。
+
+### 板子 / 启动 / 串口（接手先看）
+
+- **电视**：原厂 Android 正常（adb `sys.boot_completed=1`，ping 通）；分区表与 mboot 已于 12-20
+  写回并校验。当前**没有 Debian 根文件系统**。
+- **串口**：HDMI2 2/14/17 → FT2232 通道 B → `/dev/ttyUSB1`，115200 8N1；`sudo modprobe ftdi_sio`
+  （当前已加载）。捕获工具 `tools/host/serial-capture.sh`。ATF → U-Boot → 内核日志已实测；
+  ser1 内核也输出 `m7642w:` 日志。**用 ISP 工具前先 `sudo modprobe -r ftdi_sio`。**
+- **起我们的镜像**：env `recoverycmd` 已恢复成文件启动值（两副本读回，env block md5
+  `05a8330440a59f4a4992b5098de08100`）。在 Android 上 `adb reboot recovery` 会起
+  `/data/local/root/boot/our.img`（当前是 ser1，镜像 md5 `8d20c4af3e639f7a400002e2876d2236`）；
+  不需要在 Android 里写 BCB。`recoverycmd` 第一条 `mmc erase.p misc` 会清 BCB ⟹ 下次冷启动回 Android。
+  这条路径只在 **env 是文件启动值且 `our.img` 在位** 时成立。
+- **env 被重置过**：12-20 深夜实测发现 `recoverycmd` 一度是原厂值（`mmc read.p ... recovery ...`），
+  结果 `adb reboot recovery` 进了 stock recovery，屏幕“没有指令”；已用 HDMI2 串口进 stock recovery 的
+  root shell 把它写回文件启动值（修法见 RESUME §七）。触发原因未实证（头号怀疑是整机包/恢复流程）。
+- **当前 Android 的权限坑**：`ro.build.type=user`；`su -c` 只给 uid 2000，`su -p -c` 给 euid 0
+  但 SELinux 仍拒绝块设备。**`boot-file.sh` 的 Android `--env` / `arm_bcb` 路径不可用**；
+  手动 `adb push` + `su -p -c cp` 后 `adb reboot recovery`。别在这台 Android 上试 `boot-file.sh --env`。
+- **Debian rootfs 没了**：整机包清掉了 `/data/local/root`；现在只有
+  `/data/local/root/boot/our.img`。要跑 Debian 用户态实验（显示、FCIE 旧测试脚本）要先恢复 rootfs。
+- **p12 黑匣子**：整机包后未逐项核对，默认按已清空对待。
+- **串口 shell 提醒**：`console:/ $` 是 Android 的 shell，不是纯 dmesg；别输入不确定的命令。
+  本机铁律仍然是：**写测试只写 by-name 白名单分区，绝不整盘裸写。**
+
+### 代码 / 分支 / 产物
+
+| 物件 | 状态 |
+|---|---|
+| `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
+| `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
+| 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
+| 内核 `ser1` 实测 | `uname` = `7.4.0-rc6+ #2`；dmesg 有 `earlycon: ns16550a0 MMIO32:0x1f201300`、`printk: console [ttyS0] enabled`；串口收到 `m7642w:` |
+| `kernel/linux-up-dts` `upstream-dts-v3` @ `c619556` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/` |
+| `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 1 封 patch 在 `patches/upstream-wdt-v3/` |
+| `kernel/linux-up-clk` `upstream-clk-v2` @ `a52bcc7` | 里面还是 v1；v2 未开始；设计阻塞见 `patches/upstream-clk/README.md` |
+
+- 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。
+- 最近文档/补丁提交：`a7a526b`（v3 补丁 sign-off）、`5d86f13`、`70592f6`、`3390a9a`；
+  m7642 仓库仍有 **11 个修改 + 32 个未跟踪**（12-11 之后的恢复期 ftd2xx-shim 等工具，故意没混进故障前提交）。
+- 上游准备目录：`patches/upstream-wdt-v3/`、`patches/upstream-batch-1-v3/`；**均未发送**。
+
+### 上游 M7642 补丁（对照 `linux-kernel/REPORT.md`）
+
+`REPORT.md` 抓取到 12-19；其中“MStar 三条都卡在电视 MBOOT、需拆机恢复”已过期——MBOOT 已恢复。
+
+| 系列 | 状态 |
+|---|---|
+| eMMC PLL | v1 已发；**v2 未开始**。Conor 要 gate 走 syscon/可能两个 clock，Daniel 给了 sigmastar WIP DTS 树参考；driver 的 Sashiko 项也记在 README。DTS v3 已暂时移掉 `emmc_pll` 节点 |
+| watchdog | v1 → v2；**v3 已准备**：只保留 binding fallback（`mstar,m7642-wdt` + `mstar,msc313e-wdt`），驱动补丁去掉；`dt_binding_check` 通过；未发 |
+| arm64 DTS | v1 → v2；**v3 已准备**：修 Sashiko 项（timer clocks、fixed-clock 名、watchdog fallback、移除 emmc_pll 节点）；前两封保留 Conor Acked-by；依赖 watchdog binding v3；未发 |
+
+- DTS v3 已用 watchdog binding v3 验证 `m7642-ffalcon-65s535d-pro.dtb`（`ARCH_MSTAR=y`）；
+  `dt-validate` 仍报一条：`serial@1f201300: reg-shift: 3 is not one of [0,1,2]`（来自通用
+  `reg.yaml`，32 位 `sigmastar/mstar-v7.dtsi` 也有同一 `reg-shift = <3>`）。要解决需 dtschema/特定
+  UART binding 的决策，不在 Sashiko 的 8 条里。
+- 发送顺序建议：先 watchdog binding v3；`reg-shift` 问题有结论后再发 DTS v3。**以上都没有发邮件。**
+
+### 下一步（按优先级）
+
+1. **上游**：决定是否发送 watchdog v3；处理 DTS v3 的 `reg-shift = <3>` 警告；eMMC PLL v2 需要先
+   定 clock 模型（syscon / CLKGEN0 clock-controller / two clocks）。
+2. **板子/主线**：要跑 FCIE、显示等旧用户态实验，先恢复 Debian rootfs；FCIE 主线仍停在
+   “CMD9 稳定化”，G1 只是成功过一次，G2/G3 未坐实（见 FCIE-LEDGER + RESUME）。
+3. **显示**：仍 blocked。串口只给日志；缺厂方运行期初始化数据、缺 capture、无参考机。
+   详见 `notes/DISPLAY-CONCLUSION-2026-12-07.md` 与下方旧 §10.1（仍被其他文档引用）。
+4. **安全**：任何写盘前过 RULES 文首「第一要务」；不进 Android 写 block；不用 `boot-file.sh --env`
+   在这台厂方 Android 上；串口里不敲不确定命令。
+
+### 文档入口
+
+- 规则：[RULES.md](RULES.md)（文首第一要务）
+- 事故：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)
+- 事故恢复/事故前接力：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)
+- 串口：[notes/uart.md](notes/uart.md) §八
+- 厂方运行时 DT / 硬件：[notes/hardware.md](notes/hardware.md)
+- 显示：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、
+  [notes/DISPLAY-OPTIONS.md](notes/DISPLAY-OPTIONS.md)
+- FCIE：[FCIE-LEDGER.md](FCIE-LEDGER.md)
+- 上游 MStar 补丁：[patches/upstream-wdt-v3/README.md](patches/upstream-wdt-v3/README.md)、
+  [patches/upstream-batch-1-v3/README.md](patches/upstream-batch-1-v3/README.md)、
+  [patches/upstream-clk/README.md](patches/upstream-clk/README.md)
+- 上游状态原始报告：`~/coding/linux-kernel/REPORT.md`（12-19 快照，MBOOT 状态已过期）
+
+---
+
+# 附：2026-12-08 旧 CURRENT 快照（历史，不是当前状态）
+
+> 以下章节号（如 §10.1 显示）仍被其他文档引用，故保留。当前状态只看上面的交接总纲。
 
 ## 〇、内核源码仓库（2026-12-08 变更）
 
