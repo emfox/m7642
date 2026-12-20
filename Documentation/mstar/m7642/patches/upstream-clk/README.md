@@ -1,4 +1,9 @@
-# eMMC PLL v2 — model decided, v2 not started (status 2026-12-21)
+# eMMC PLL v1 — superseded by v2 (status 2026-12-21)
+
+> **v1 patches (2)** are still in `patches/` under this directory.  The
+> reworked v2 series is in [../upstream-clk-v2/](../upstream-clk-v2/README.md).
+> The review notes below are kept as the v1 record.
+
 
 The v1 review is in the v1 thread:
 <https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.org/>
@@ -44,4 +49,4 @@ With the model above, v2 also drops the CLKGEN0 gate from binding and driver
 entirely (second reg, reg-names, enable/disable/is_enabled); `#clock-cells`
 stays `<0>` for now.  The PLL node name becomes `clock-controller@1f247e00`.
 
-No v2 patches have been generated yet.
+v2 has since been generated; see ../upstream-clk-v2/.

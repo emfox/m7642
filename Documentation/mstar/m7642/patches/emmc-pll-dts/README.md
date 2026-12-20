@@ -8,7 +8,7 @@ Adds the `emmc_pll` node to `m7642.dtsi` with the model decided in
   CLKGEN0 clock controller, which is a separate provider.
 
 Patch is against `upstream-dts-v3` (`c619556`), worktree branch
-`emmc-pll-dts-wip` @ `8ff5c6aa3b95`.
+`emmc-pll-dts-wip` @ `b53263cae99c`.
 
 Validation: the board DTS compiles with cpp + dtc (no schema check yet — the
 `mstar,m7642-emmc-pll` binding v2 must be in the tree first, and it drops the

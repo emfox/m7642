@@ -19,7 +19,7 @@
 <https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.org/>
 
 **DTS 草稿**：`patches/emmc-pll-dts/0001-arm64-dts-mstar-add-the-M7642-eMMC-PLL.patch`，
-基于 `upstream-dts-v3`（`c619556`），分支 `emmc-pll-dts-wip`（`8ff5c6aa3b95`）。
+基于 `upstream-dts-v3`（`c619556`），分支 `emmc-pll-dts-wip`（`b53263cae99c`）。
 它只加 PLL 节点，`#clock-cells = <0>`（即表里的 1x 频率）；2x/4x tap 暂不建模。
 
 ```dts
@@ -27,7 +27,6 @@
 		compatible = "mstar,m7642-emmc-pll";
 		reg = <0x0 0x1f247e00 0x0 0x100>;
 		clocks = <&xtal>;
-		clock-names = "ref";
 		#clock-cells = <0>;
 	};
 ```
@@ -100,12 +99,12 @@ PLL 输出不止一路：
   <https://github.com/fifteenhex/linux/tree/intern-miyoo-master/arch/arm/boot/dts/sigmastar>）。
   这样 PLL 节点不用引用 CLKGEN0，4 字节 carve 的问题自然消失。
 
-## 对 clk v2 的影响（下一步要改的）
+## 对 clk v2 的影响（2026-12-21 已按此写出，见 `patches/upstream-clk-v2/`）
 
 binding：
 
 - 删掉第二个 `reg`、`reg-names`、gate 的描述；只保留 PLL 自己的一个 range；
-- `#clock-cells` 保持 `<0>`（先只暴露 1x）；
+- `#clock-cells` 保持 `<0>`（先只暴露 1x），`clocks` 只留一个 parent，去掉不需要的 `clock-names`；
 - `examples` 删掉 Conor 说的「provider 节点」（工具会 falsify 一个）；
   节点名用通用的 `clock-controller@...`，不要 `emmc-pll@...`；
 - 等 gate 真的建模时再说 CLKGEN0 的 binding，不塞进本 binding。

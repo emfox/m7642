@@ -14,7 +14,7 @@
 现在只有按需重建的 `/data/local/root/boot/our.img`（ser1）。**显示仍然 blocked；串口不是显示的解法。**
 故障前的 FCIE WIP 已提交；上游 M7642 的 watchdog v3 和 arm64 DTS v3 已准备、**未发送**；
 eMMC PLL 的 DT 模型已定（PLL 独立 clock provider；CLKGEN0 的 mux+gate 归 CLKGEN0 clock
-controller），DTS 节点草稿已备，clk v2 补丁还没开始。
+controller），DTS 节点草稿已备，clk v2 两封补丁已准备（未发）。
 
 ### 板子 / 启动 / 串口（接手先看）
 
@@ -50,13 +50,13 @@ controller），DTS 节点草稿已备，clk v2 补丁还没开始。
 | 内核 `ser1` 实测 | `uname` = `7.4.0-rc6+ #2`；dmesg 有 `earlycon: ns16550a0 MMIO32:0x1f201300`、`printk: console [ttyS0] enabled`；串口收到 `m7642w:` |
 | `kernel/linux-up-dts` `upstream-dts-v3` @ `c619556` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/` |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 1 封 patch 在 `patches/upstream-wdt-v3/` |
-| `kernel/linux-up-clk` `upstream-clk-v2` @ `a52bcc7` | 里面还是 v1；v2 未开始；clock 模型已定，见 `notes/emmc-pll-dts-model.md`、`patches/upstream-clk/README.md` |
-| `kernel/linux-up-dts` 分支 `emmc-pll-dts-wip` @ `8ff5c6aa3b95` | eMMC PLL 节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-pll-dts/`；未并入 v3/v4 |
+| `kernel/linux-up-clk` `upstream-clk-v2` @ `ff4370f7e483` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
+| `kernel/linux-up-dts` 分支 `emmc-pll-dts-wip` @ `b53263cae99c` | eMMC PLL 节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-pll-dts/`；未并入 v3/v4 |
 
 - 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。
 - 最近文档/补丁提交：`a7a526b`（v3 补丁 sign-off）、`5d86f13`、`70592f6`、`3390a9a`；
   m7642 仓库仍有 **11 个修改 + 32 个未跟踪**（12-11 之后的恢复期 ftd2xx-shim 等工具，故意没混进故障前提交）。
-- 上游准备目录：`patches/upstream-wdt-v3/`、`patches/upstream-batch-1-v3/`、`patches/emmc-pll-dts/`；**均未发送**。
+- 上游准备目录：`patches/upstream-wdt-v3/`、`patches/upstream-batch-1-v3/`、`patches/upstream-clk-v2/`、`patches/emmc-pll-dts/`；**均未发送**。
 
 ### 上游 M7642 补丁（对照 `linux-kernel/REPORT.md`）
 
@@ -64,7 +64,7 @@ controller），DTS 节点草稿已备，clk v2 补丁还没开始。
 
 | 系列 | 状态 |
 |---|---|
-| eMMC PLL | v1 已发；**v2 未开始**。模型已定：PLL 是独立 clock provider（只留自己的 reg range，`#clock-cells=<0>`），CLKGEN0 的 source mux+gate 是另一个 clock、归 CLKGEN0 clock controller；DTS 节点草稿在 `patches/emmc-pll-dts/`；driver 的 Sashiko 项仍记在 README。DTS v3 仍暂不移回 `emmc_pll` 节点 |
+| eMMC PLL | v1 已发；**v2 已准备**：binding 去掉 CLKGEN0 gate range / clock-names，driver 修完 Sashiko 项；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clk-v2/`，未发。模型见 `notes/emmc-pll-dts-model.md`，DTS 节点草稿在 `patches/emmc-pll-dts/`。DTS v3 仍暂不移回 `emmc_pll` 节点 |
 | watchdog | v1 → v2；**v3 已准备**：只保留 binding fallback（`mstar,m7642-wdt` + `mstar,msc313e-wdt`），驱动补丁去掉；`dt_binding_check` 通过；未发 |
 | arm64 DTS | v1 → v2；**v3 已准备**：修 Sashiko 项（timer clocks、fixed-clock 名、watchdog fallback、移除 emmc_pll 节点）；前两封保留 Conor Acked-by；依赖 watchdog binding v3；未发 |
 
@@ -76,9 +76,9 @@ controller），DTS 节点草稿已备，clk v2 补丁还没开始。
 
 ### 下一步（按优先级）
 
-1. **上游**：决定是否发送 watchdog v3；处理 DTS v3 的 `reg-shift = <3>` 警告；eMMC PLL 的 DT 模型
-   已定（`notes/emmc-pll-dts-model.md`），下一步按它写 binding/driver v2，并把
-   `patches/emmc-pll-dts/` 的节点并进 DTS 下一版。
+1. **上游**：决定是否发送 watchdog v3；处理 DTS v3 的 `reg-shift = <3>` 警告；eMMC PLL v2
+   （binding + driver）已准备，见 `patches/upstream-clk-v2/`，待决定发送时机；
+   `patches/emmc-pll-dts/` 的节点要等 binding v2 进树后并进 DTS 下一版。
 2. **板子/主线**：要跑 FCIE、显示等旧用户态实验，先恢复 Debian rootfs；FCIE 主线仍停在
    “CMD9 稳定化”，G1 只是成功过一次，G2/G3 未坐实（见 FCIE-LEDGER + RESUME）。
 3. **显示**：仍 blocked。串口只给日志；缺厂方运行期初始化数据、缺 capture、无参考机。
@@ -97,6 +97,7 @@ controller），DTS 节点草稿已备，clk v2 补丁还没开始。
   [notes/DISPLAY-OPTIONS.md](notes/DISPLAY-OPTIONS.md)
 - FCIE：[FCIE-LEDGER.md](FCIE-LEDGER.md)
 - 上游 MStar 补丁：[patches/upstream-wdt-v3/README.md](patches/upstream-wdt-v3/README.md)、
+  [patches/upstream-clk-v2/README.md](patches/upstream-clk-v2/README.md)、
   [patches/emmc-pll-dts/README.md](patches/emmc-pll-dts/README.md)、
   [notes/emmc-pll-dts-model.md](notes/emmc-pll-dts-model.md)、
   [patches/upstream-batch-1-v3/README.md](patches/upstream-batch-1-v3/README.md)、
