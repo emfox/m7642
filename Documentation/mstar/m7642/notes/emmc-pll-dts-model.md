@@ -8,7 +8,7 @@
 **选 CLKGEN0 clock-controller + 独立的 PLL provider。**
 
 - `mstar,m7642-emmc-pll` 只描述 PLL 自己那一段（`0x1f247e00`，0x100 字节），
-  `clocks = <&xtal>`，`#clock-cells = <0>`，**不再引用 CLKGEN0**；
+  `clocks = <&xtal>`，`#clock-cells = <1>`（1x/2x），**不再引用 CLKGEN0**；
 - CLKGEN0 里给 eMMC 用的 source mux + gate 是**另一个 clock**，归 M7642 的
   CLKGEN0 clock controller（节点/驱动以后单独加），eMMC host 的 `clocks` 指向
   那个最终时钟；
@@ -19,15 +19,15 @@
 <https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.org/>
 
 **DTS 草稿**：`patches/emmc-pll-dts/0001-arm64-dts-mstar-add-the-M7642-eMMC-PLL.patch`，
-基于 `upstream-dts-v3`（`c619556`），分支 `emmc-pll-dts-wip`（`b53263cae99c`）。
-它只加 PLL 节点，`#clock-cells = <0>`（即表里的 1x 频率）；2x/4x tap 暂不建模。
+基于 `upstream-dts-v3`（`c619556`），分支 `emmc-pll-dts-wip`（`48d02358bb75`）。
+它只加 PLL 节点，`#clock-cells = <1>`，输出 1x/2x（ID 见 `include/dt-bindings/clock/mstar-m7642-emmc-pll.h`）。
 
 ```dts
 	emmc_pll: clock-controller@1f247e00 {
 		compatible = "mstar,m7642-emmc-pll";
 		reg = <0x0 0x1f247e00 0x0 0x100>;
 		clocks = <&xtal>;
-		#clock-cells = <0>;
+		#clock-cells = <1>;
 	};
 ```
 
@@ -38,8 +38,8 @@
 		compatible = "mstar,m7642-clkgen0";
 		reg = <0x0 0x1f201600 0x0 0x200>;
 		#clock-cells = <1>;
-		clocks = <&xtal>, <&emmc_pll>;
-		clock-names = "xtal", "emmc_pll";
+		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
+			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>;
 	};
 
 	mmc@1f222600 {
@@ -81,13 +81,17 @@ PLL 自己那段（`eMMC_platform.c`，寄存器号是 16-bit index，字节偏�
 | `reg_ddfset_23_16` | 0x19 | 0x64 | |
 | `reg_emmcpll_0x1d` | 0x1d | 0x74 | 300 kHz 相关 bit0 |
 
-PLL 输出不止一路：
+PLL 输出（2026-12-21 核实）：
 
-- PDIV 的值 1/2/4/7 对应注释里的 PostDIV 2/4/8/16，所以硬件上同时存在
-  **1x** 和 **2x** tap（mux 的 `0xB`/`0xC`）；
-- `eMMC_linux.h:237-239` 还有 `CLK_SRC_EMMC_PLL_4X_CLK`，即可能有 4x tap；
-- 这次 DTS 草稿只建模 **1x**（`#clock-cells = <0>`）。以后要支持 DDR/HS400
-  再多加一个 cell / 输出；不影响现在把 PLL 节点加上。
+- PDIV 的值 1/2/4/7 对应注释里的 PostDIV 2/4/8/16。表里的频率是 **1x** 输出；
+  硬件还有 **2x** 输出，eMMC 的 clock mux 用 `0xB`/`0xC` 选 1x/2x。
+- 这次 v2 把 1x/2x 都注册为 PLL 的输出（`#clock-cells = <1>`）：1x 是表驱动的
+  主时钟，2x 是它的固定 2 倍。
+- `CLK_SRC_EMMC_PLL_4X_CLK` 这个宏在 vendor 里**没有被使用**；eMMC clock mux 也
+  没有 4x 的输入值（`0xA` 是空的）。`reg_emmcpll_0x1c` 的 bit8/bit9 注释为
+  "meta issue of clk4x and skew"，属于 pad/PHY 的 HS200/HS400 设置（SDR/DDR 置
+  bit9，HS200/HS400 置 bit8），不是 clock mux 的源选择。所以 4x 不是 eMMC
+  控制器的可选时钟，不在 PLL clock provider 里暴露。
 
 ## 为什么不是 syscon
 
@@ -104,9 +108,13 @@ PLL 输出不止一路：
 binding：
 
 - 删掉第二个 `reg`、`reg-names`、gate 的描述；只保留 PLL 自己的一个 range；
-- `#clock-cells` 保持 `<0>`（先只暴露 1x），`clocks` 只留一个 parent，去掉不需要的 `clock-names`；
+- `#clock-cells` 为 `<1>`（1x、2x 两个输出），加 `include/dt-bindings/clock/mstar-m7642-emmc-pll.h`；`clocks` 只留一个 parent，去掉不需要的 `clock-names`；
 - `examples` 删掉 Conor 说的「provider 节点」（工具会 falsify 一个）；
   节点名用通用的 `clock-controller@...`，不要 `emmc-pll@...`；
+- PLL 块没有独立的 power/enable 位：vendor 的 `eMMC_pll_setting()` 只做 reset
+  和表编程，没有 power 位；eMMC 路径上的 enable 是 CLKGEN0 的 gate（归
+  CLKGEN0 clock controller）。`reg_emmcpll_0x68` bit0 的 `reg_emmc_en` 和 bit1
+  `reg_emmc_ddr_en` 是 pad/PHY 设置，不是 PLL clock gate。
 - 等 gate 真的建模时再说 CLKGEN0 的 binding，不塞进本 binding。
 
 driver：
@@ -119,8 +127,10 @@ driver：
 
 1. **bit6 / bit7 到底是什么**：vendor 两条路径都置 bit6、bit7 从不碰。要确认
    它们不是某种 enable，否则 CLKGEN0 驱动还得处理。
-2. PLL 是否有独立的 power/enable 位（Daniel 说的 power bit）：vendor 的
-   `eMMC_pll_setting()` 没写任何 power 位，目前没找到；不要凭空加。
+2. ~~PLL 是否有独立的 power/enable 位~~（2026-12-21 核实）：**没有**。vendor 的
+   `eMMC_pll_setting()` 只写 reset/DDFSET/fbdiv/pdiv/test；gate 在 CLKGEN0。
+   `reg_emmcpll_0x68` bit0/1 的 `reg_emmc_en`/`reg_emmc_ddr_en` 是 pad/PHY 的
+   上电/模式设置（`eMMC_pads_switch()` 写），不属于 PLL clock provider。
 3. **CLKGEN2** 的 `reg_ckg_fcie_syn`（0x1f201430，bit0/1 必须 `01`）属于哪个
    clock；它不是 PLL，也不在 CLKGEN0 的 0x64 字里。
 4. **clock_gen 的 14 个源**（12M/20M/32M/36M/40M/43.2M/54M/62M/72M/86M/24M/48M）

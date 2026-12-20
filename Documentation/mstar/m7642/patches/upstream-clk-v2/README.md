@@ -5,7 +5,7 @@ Previous thread: <https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.or
 
 The two patches are in this directory (`0000` cover, `0001` binding, `0002`
 driver).  The branch in `kernel/linux-up-clk` is `upstream-clk-v2`
-(`ff4370f7e483`); the old v1 commit is kept as branch `upstream-clk-v1`.
+(`62441a8db26b`); the old v1 commit is kept as branch `upstream-clk-v1`.
 
 ## What changed from v1
 
@@ -16,7 +16,9 @@ the `ARCH_MSTAR` availability is an ordering dependency (see below):
   register range.  The source mux and the gate in CLKGEN0 are separate clocks
   for the M7642 CLKGEN0 clock controller; the PLL binding does not reference
   CLKGEN0 at all.  The driver loses its gate `ioremap`, enable/disable and
-  is_enabled ops, `#clock-cells` stays `<0>`.
+  is_enabled ops.  `#clock-cells` is now `<1>`: the PLL exposes its 1x table
+  clock and a 2x output (a fixed factor of the 1x rate); the IDs are in
+  `include/dt-bindings/clock/mstar-m7642-emmc-pll.h`.
 - **binding**: dropped the second `reg`, `reg-names`, `clock-names` and the
   driver-policy sentence; dropped the fixed-clock provider from the example;
   the example node is now `clock-controller@1f247e00`.
@@ -31,9 +33,20 @@ the `ARCH_MSTAR` availability is an ordering dependency (see below):
   prepared state; switching the eMMC mux away from the PLL before a rate
   change is the CLKGEN0 clock controller's job.  The cover letter says so.
 
-The power bit Daniel mentioned has not been found in the vendor eMMC PLL
-sequence and is not modelled; see
-[notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md).
+The 4x tap and the power bit, followed up after v2:
+
+- the vendor eMMC clock mux only has 1x and 2x inputs (`0xb`/`0xc`); there is
+  no 4x input (`0xa` is empty) and the vendor stack only names
+  `g_nfie_clk_1x_p`/`2x_p`.  `CLK_SRC_EMMC_PLL_4X_CLK` is defined but unused;
+  the `clk4x` bits in `reg_emmcpll_0x1c` are HS200/HS400 pad settings, not a
+  mux source.  The 4x tap is therefore not exposed as a clock output.
+- the PLL block has no power/enable bit: the vendor PLL sequence only writes
+  reset, DDFSET, feedback divider, post divider and test.  The gate in
+  CLKGEN0 is the enable on this path (owned by the CLKGEN0 clock controller);
+  `reg_emmcpll_0x68` bit0/1 (`reg_emmc_en`/`reg_emmc_ddr_en`) are pad/PHY
+  settings written by `eMMC_pads_switch()`, not a PLL clock gate.
+
+Evidence is in [notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md).
 
 ## Validation
 
@@ -54,7 +67,7 @@ sequence and is not modelled; see
 `ARCH_MSTAR` is added by the arm64 M7642 DTS v3 series, which is prepared but
 not sent either.  Until that series is merged this driver is only buildable
 with `COMPILE_TEST`.  The DTS node draft in `patches/emmc-pll-dts/` was updated
-for the v2 binding (no `clock-names`), but it cannot be validated against the
-in-tree schemas until this binding is applied.
+for the v2 binding (no `clock-names`, `#clock-cells = <1>`), but it cannot be
+validated against the in-tree schemas until this binding is applied.
 
 No mail has been sent.

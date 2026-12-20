@@ -1,12 +1,12 @@
-From 95776eaf0243612c1e2b87c3d961766471f61a43 Mon Sep 17 00:00:00 2001
+From 4475643e39478499825ba6d00d8479304b59f298 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Mon, 21 Dec 2026 01:08:52 +0800
+Date: Mon, 21 Dec 2026 01:35:11 +0800
 Subject: [PATCH v2 1/2] dt-bindings: clock: add the MStar M7642 eMMC PLL
 
 The eMMC PLL on the MStar M7642 (sold by MediaTek as the MT9652) has no
 continuous frequency control: it is programmed from a table of sixteen
 enumerated settings, each an integer part, a 16-bit fractional part and a
-post divider.
+post divider.  Each setting yields a 1x clock and a 2x clock.
 
 The PLL is a clock provider of its own.  The source mux that selects its
 output and the gate that supplies the eMMC controller live in CLKGEN0, so
@@ -14,17 +14,19 @@ they are separate clocks and are not described by this binding.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- .../bindings/clock/mstar,m7642-emmc-pll.yaml  | 52 +++++++++++++++++++
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml  | 53 +++++++++++++++++++
  MAINTAINERS                                   |  1 +
- 2 files changed, 53 insertions(+)
+ .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |  8 +++
+ 3 files changed, 62 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+ create mode 100644 include/dt-bindings/clock/mstar-m7642-emmc-pll.h
 
 diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
 new file mode 100644
-index 000000000000..26023f222a52
+index 000000000000..472b3088330c
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,53 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -41,10 +43,10 @@ index 000000000000..26023f222a52
 +
 +  The block has no continuous frequency control: it is programmed from a
 +  table of enumerated settings, each an integer part, a 16-bit fractional
-+  part and a post divider.
++  part and a post divider.  Each setting yields a 1x clock and a 2x clock.
 +
-+  The mux that selects the PLL output and the gate that supplies the eMMC
-+  controller are part of CLKGEN0, not of this block.
++  The mux that selects between those outputs and the gate that supplies the
++  eMMC controller are part of CLKGEN0, not of this block.
 +
 +properties:
 +  compatible:
@@ -58,7 +60,8 @@ index 000000000000..26023f222a52
 +      - description: reference oscillator the PLL multiplies
 +
 +  "#clock-cells":
-+    const: 0
++    const: 1
++    description: 0 is the 1x output, 1 is the 2x output.
 +
 +required:
 +  - compatible
@@ -74,7 +77,7 @@ index 000000000000..26023f222a52
 +        compatible = "mstar,m7642-emmc-pll";
 +        reg = <0x1f247e00 0x100>;
 +        clocks = <&xtal>;
-+        #clock-cells = <0>;
++        #clock-cells = <1>;
 +    };
 +...
 diff --git a/MAINTAINERS b/MAINTAINERS
@@ -89,3 +92,17 @@ index 108f16c465a4..0136b0cb0896 100644
  F:	Documentation/devicetree/bindings/clock/mstar,msc313-mpll.yaml
  F:	Documentation/devicetree/bindings/gpio/mstar,msc313-gpio.yaml
  F:	arch/arm/boot/dts/sigmastar/
+diff --git a/include/dt-bindings/clock/mstar-m7642-emmc-pll.h b/include/dt-bindings/clock/mstar-m7642-emmc-pll.h
+new file mode 100644
+index 000000000000..0238f2bd20da
+--- /dev/null
++++ b/include/dt-bindings/clock/mstar-m7642-emmc-pll.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++#ifndef _DT_BINDINGS_CLOCK_MSTAR_M7642_EMMC_PLL_H
++#define _DT_BINDINGS_CLOCK_MSTAR_M7642_EMMC_PLL_H
++
++#define MSTAR_M7642_EMMC_PLL_1X	0
++#define MSTAR_M7642_EMMC_PLL_2X	1
++
++#endif
