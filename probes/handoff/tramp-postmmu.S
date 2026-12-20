@@ -76,8 +76,18 @@
 	.text
 	.globl	_start
 _start:
-	mov	x5, xzr			/* MMU off: physical addressing */
-	b	1f
+	/* MMU-off entry (code1 / primary_entry).  Do NOT set x5 and do NOT go
+	 * through the common path:
+	 *   - the common path reloads x0/x1/x2 from boot_args, and boot_args is
+	 *     only filled by preserve_boot_args(), which has not run yet (the
+	 *     image carries zeros there) -> the factory kernel would be entered
+	 *     with x0=x1=x2=0 and die silently;
+	 *   - x5 is also mboot's handoff value (abort1.S:11: "x0/x1/x2/x5 are left
+	 *     untouched: they are mboot's handoff values"), so clearing it here
+	 *     breaks the handover just as badly.
+	 * 8: only reads SCTLR_EL1, clears M/C/I and branches to HANDOVER_PA --
+	 * exactly the state mboot gives the factory kernel. */
+	b	8f
 
 	/* Pinned: the checkpoint patch is "bl Image+0x36c010", so this entry must
 	 * stay at blob offset 0x10.  It drifted to 0x8 once when _start grew to two

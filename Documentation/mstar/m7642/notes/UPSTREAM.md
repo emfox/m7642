@@ -8516,3 +8516,359 @@ tools/host/powercycle                     # 再回我们的内核（BCB 已由 /
 * BCB 已清 ✓（`/init` 每次开机自动清 ✓ `wifi118` 起 ✓）
 * env 已恢复 ✓（`tvstate` 0 MISMATCH ✓ `preflight` OK ✓）
 * `/data/local/root` **空** ✗ ⟹ 探针不触发 ✗ ⟹ 阶梯第 5 步未完成 ✗
+
+---
+
+# 2026-12-09 22:xx —— 该补充的子系统（逐项，带出处）
+
+**规则**：本节每条结论都必须能追到一次可重跑的命令或一个文件；凡是"猜"的都标 `?`。
+
+## 0. 现状：307 条补丁只覆盖 5 个驱动子系统
+
+出处（在 `kernel/linux-full`，分支 `rebased`）：
+
+```sh
+git log --format="COMMIT %h %s" --name-only rebased --not v7.4-rc6 |
+  # 按 drivers/ 子目录统计：只有 net 295 / mmc 115 / phy 29 / usb 20 / video 18
+```
+
+出处（`baseline/base005/kernel/patches`，307 个文件的前缀）：
+
+```
+50 mmc   49 arm64   22 net   13 video   13 phy   4 usb   2 dt-bindings   + wip-*
+```
+
+## 1. 其它子系统：MStar 相关文件数 = 0（clk 为 1，待确认）
+
+出处：
+
+```sh
+for d in pinctrl clk reset watchdog i2c spi pwm thermal rtc gpio dma; do
+  ls kernel/linux-full/drivers/$d | grep -ciE 'mstar|m7642|ms_'
+done
+# 结果：pinctrl 0  clk 1  reset 0  watchdog 0  i2c 0  spi 0
+#       pwm 0  thermal 0  rtc 0  gpio 0  dma 0
+```
+
+`linux-git` 里同样。**注意**：`clk` 那 1 个还没确认是 MStar 的时钟控制器驱动，
+还是仅仅是文件名里带了这几个字母 —— 补之前先 `ls` 出来看清楚 `?`。
+
+## 2. DT 里声明了、但没有驱动/binding 的节点（只有 2 个）
+
+出处（扫 `arch/arm64/boot/dts/mstar/m7642*.dts*` 的 `compatible`，
+再用 `grep -rl <compatible> drivers/ Documentation/devicetree/bindings` 对）：
+
+```
+mstar,m7642-xiu-timeout     ✗ 无驱动、无 binding   → 私有节点，删掉或换通用机制
+tcl,65s535d-pro             ✗ 无驱动、无 binding   → 板级 compatible，需要 arm/mstar.yaml 里的一条
+```
+
+其余 14 个都有驱动（`arm,armv8-timer` / `arm,gic-400` / `arm,psci-0.2` /
+`ns16550a` / `simple-bus` / `ramoops` / `simple-framebuffer` 等都是通用节点）。
+
+## 3. 该补充的清单（按上游性价比排序）
+
+| 优先级 | 子系统 | 现状（出处见上） | 要做什么 | 出处/依据 |
+|---|---|---|---|---|
+| 1 | **watchdog** | 逻辑已在 `arch/arm64/kernel/m7642-wdt.c`，但上游位置不对 | 搬进 `drivers/watchdog/mstar-wdt.c` + `Documentation/devicetree/bindings/watchdog/` | `arch/arm64/kernel/m7642-wdt.c` 存在 ✓；`drivers/watchdog/` 里 mstar 相关 0 ✓ |
+| 2 | **restart** | `arch/arm64/kernel/m7642-restart.c`，AEON_SW_RESET | 改走标准 `restart_handler` 或 PSCI `SYSTEM_RESET` | `arch/arm64/kernel/m7642-restart.c` ✓；DT 已有 `arm,psci-0.2` ✓ |
+| 3 | **pinctrl + gpio** | 无 | `drivers/pinctrl/mstar/` + binding；gpio 一般随 pinctrl 一起 | `drivers/pinctrl` 里 mstar 0 ✓ |
+| 4 | **clk** | 0（或 1，待确认 `?`）| 时钟树驱动；现在 mmc/net 各自配时钟，是隐患 | 同上 |
+| 5 | **reset** | 无 | 多数情况 `reset-simple` 就够 | `drivers/reset` 里 mstar 0 ✓ |
+| 6 | **i2c / spi / pwm / thermal / rtc** | 无 | **先确认 SoC 有没有这些控制器** `?`，有再做 | `drivers/*` 里 mstar 0 ✓ |
+| 7 | **dma** | 无 | 若 emac/mmc 的 DMA 要上游化 | `drivers/dma` 里 mstar 0 ✓ |
+
+## 4. 明确"不进上游"的（只能删或改通用）
+
+| 东西 | 出处 | 原因 |
+|---|---|---|
+| `mstar,m7642-xiu-timeout` | DT 扫描 ✓ | 私有超时节点，无 binding |
+| `m7642_bblog`（`arch/arm64/kernel/m7642-bblog.c`）| 文件存在 ✓ | 调试设施 |
+| `m7642_beacon` / `m7642_dump_to_keep` / `m7642_handover` | bootargs + `arch/arm64/kernel/` ✓ | 调试/交接设施 |
+| `mstar-emac`（`drivers/net/ethernet/mstar/emac/`，vendor HAL）| 目录存在 ✓；`mdrv_emac_v3.c` 5235 行 ✓ | 私有 ABI；上游路线是 `macb`（**未完成** ✗）|
+| `wip-*` 系列补丁 | `baseline/base005/kernel/patches/wip-*` ✓ | 试验记录 |
+
+## 5. 路线图（每步都要能独立上机验证）
+
+1. **watchdog 搬家**（最低成本）：`arch/arm64/kernel/m7642-wdt.c` → `drivers/watchdog/mstar-wdt.c`
+   + binding + `Kconfig`/`Makefile`；`early_param` 改成标准 `module_param` 或 DT 属性。
+   **验证**：`/sys/class/watchdog/watchdog0/` 出现、`wdctl` 能读、超时能复位。
+2. **restart 走标准接口**：注册 `restart_handler`，DT 里加 `restart` 属性。
+   **验证**：`reboot` 能复位（现在靠 `m7642-restart.c` ✓）。
+3. **pinctrl + gpio**：工作量最大；先只做**被现有驱动用到的引脚**（mmc/emac/usb 的几组），
+   其余后续。**验证**：驱动不再自己写 pinmux 寄存器。
+4. **clk**：把 mmc/emac 里硬编码的时钟频率改成 `clk_get_rate()`。**验证**：时钟频率读出来与手册一致。
+5. 按 SoC 实际外设补 i2c/spi/…
+
+**每步的门槛**：改完必须能在板上跑通 `ws.sh` 构建 + 上机 + 一条可复核的判据；
+不能只"编过"就报完成。
+
+---
+
+# 2026-12-09 22:xx —— clk 第 1 步：把已知的时钟寄存器抽出来
+
+**规则不变**：只记录能追到 `文件:行号` 的东西；公式没验证就标 `?`，不写"应该是"。
+
+## 1. 现状（出处）
+
+```
+drivers/mmc/host/mstar-mci/eMMC_platform.c:743-890   eMMC_pll_setting() 的完整频率表
+drivers/mmc/host/mstar-mci/eMMC_platform.c:81,95     "g_nfie_clk_xtal" / "g_nfie_clk_xtal_24"
+drivers/mmc/host/mstar-mci/eMMC_platform.c:1060+     set_clk_source(..., "g_nfie_clk_xtal")
+drivers/net/ethernet/mstar/emac/mhal_emac_v3.c:1479  "// EMAC clock on/off"
+drivers/net/ethernet/mstar/emac/mhal_emac_v3.c:1527  MHal_EMAC_WritReg8(0x0034, 0x8a, 0x01) //CLKO_ADC_SEL
+drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c:169   #define MSTAR_IO_PHYS 0x1F000000UL  (RIU)
+drivers/mmc/host/mstar-mci/mstar_mci.h:67-68         CLK_400KHz / CLK_200MHz（只是常数）
+两个驱动里 clk_get/clk_prepare/clk_enable 的调用次数：0
+```
+
+## 2. eMMC PLL 表（原样抄，`eMMC_platform.c:765-890`）
+
+写 `reg_emmc_pll_reset` 的 BIT0 置位再清零复位 PLL，然后按表写
+`reg_ddfset_23_16` / `reg_ddfset_15_00`，再写 `u32_value_reg_emmc_pll_pdiv`。
+
+| 常量 | ddfset_23_16 | ddfset_15_00 | pdiv 变量 | 注释里的 PostDIV |
+|---|---|---|---|---|
+| `eMMC_PLL_CLK_200M` | 0x24 | 0x03D8 | 1 | 2（源码注释写 **195MHz**）|
+| `eMMC_PLL_CLK_160M` | 0x2B | 0x3333 | 1 | 2 |
+| `eMMC_PLL_CLK_140M` | 0x31 | 0x5F15 | 1 | 2 |
+| `eMMC_PLL_CLK_120M` | 0x39 | 0x9999 | 1 | 2 |
+| `eMMC_PLL_CLK_100M` | 0x45 | 0x1EB8 | 1 | 2 |
+| `eMMC_PLL_CLK__86M` | 0x28 | 0x2FA0 | 2 | 4 |
+| `eMMC_PLL_CLK__80M` | 0x2B | 0x3333 | 2 | 4 |
+| `eMMC_PLL_CLK__72M` | 0x30 | 0x0000 | 2 | 4 |
+| `eMMC_PLL_CLK__62M` | 0x37 | 0xBDEF | 2 | 4 |
+| `eMMC_PLL_CLK__52M` | 0x42 | 0x7627 | 2 | 4 |
+| `eMMC_PLL_CLK__48M` | 0x48 | 0x0000 | 2 | 4 |
+| `eMMC_PLL_CLK__40M` | 0x2B | 0x3333 | 4 | 8 |
+| `eMMC_PLL_CLK__36M` | 0x30 | 0x0000 | 4 | 8 |
+| `eMMC_PLL_CLK__32M` | 0x36 | 0x0000 | 4 | 8 |
+| `eMMC_PLL_CLK__27M` | 0x40 | 0x0000 | 4 | 8 |
+| `eMMC_PLL_CLK__20M` | （表在 890 行之后，还没抄）| | | |
+
+## 3. 已经能确认的 / 还不能确认的
+
+**能确认** ✓：
+- 参考时钟是 **24 MHz 晶振**（`g_nfie_clk_xtal_24`，`eMMC_platform.c:95`）
+- 表里同时有 **整数部分**（`ddfset_23_16`）和 **小数部分**（`ddfset_15_00`，
+  从 `0x3333`/`0x9999` 这种值看是 16 位小数）
+- `pdiv` 是 **post-divider**（注释直接写 "PostDIV: 2/4/8"）
+
+**不能确认** `?`：
+- **输出频率的公式**。手算两组对不上：
+  `48M`：N=0x48=72，frac=0，pdiv=2（÷4）→ `24*72/4 = 432`，不是 48；
+  `200M`：N=0x24=36，frac=0x03D8/65536≈0.015，pdiv=1（÷2）→ `24*36.015/2 ≈ 432`，
+  而源码注释写这个档位是 **195MHz**。
+  ⟹ 说明**中间还有一级没写在这个函数里**（PLL VCO 的倍频，或 chiplog 里的分频）✗
+  **在找到那一级之前，不能写 clk 驱动** —— 否则就是猜 ✗
+- `reg_ddfset_*` / `reg_emmc_pll_reset` 的**寄存器偏移**（宏定义在哪还没找到）`?`
+
+## 4. 下一步（静态，仍然不猜）
+
+1. 找 `reg_ddfset_23_16` / `reg_ddfset_15_00` / `reg_emmc_pll_reset` 的**偏移定义** ✓
+2. 找**PLL VCO 那一级**：`eMMC_platform.c:1060+` 的 `set_clk_source()` 与
+   `g_nfie_clk_xtal` 的时钟树，看 24 MHz 到 PLL 之间还有没有倍频 ✓
+3. 只有 1、2 都齐了，才动手写 `drivers/clk/mstar/clk-m7642-*.c` ✓
+
+## 5. clk 第 2 步：寄存器地址全部解出来了（有出处）
+
+出处：`drivers/mmc/host/mstar-mci/eMMC_linux.h`
+
+```c
+:50   #define GET_REG_ADDR(x, y)   ((x) + ((y) << REG_OFFSET_SHIFT_BITS))
+      #define REG_OFFSET_SHIFT_BITS 2
+      #define RIU_BASE             (IO_ADDRESS(0x1F200000UL))
+:102  #define reg_ckg_fcie         GET_REG_ADDR(CLKGEN0_BASE, 0x64)
+:96   #define reg_ckg_fcie_syn     GET_REG_ADDR(CLKGEN2_BASE, 0x0C)
+:106  #define BIT_FCIE_CLK_SRC_SEL     BIT6
+:212  #define BIT_FCIE_CLK_EMMC_PLL_1X 0xB
+:213  #define BIT_FCIE_CLK_EMMC_PLL_2X 0xC
+:134  #define EMMC_PLL_BASE        GET_REG_ADDR(RIU_BASE, REG_BANK_EMMC_PLL)
+:147  #define reg_emmc_pll_reset   GET_REG_ADDR(EMMC_PLL_BASE, 0x06)
+:152  #define reg_ddfset_15_00     GET_REG_ADDR(EMMC_PLL_BASE, 0x18)
+:153  #define reg_ddfset_23_16     GET_REG_ADDR(EMMC_PLL_BASE, 0x19)
+      #define REG_BANK_EMMC_PLL    0x11F80   // 注释：0x123F - 0x1000) x 80h
+      #define REG_BANK_CLKGEN0     0x0580
+      #define REG_BANK_CLKGEN2     0x0500
+```
+
+算出来的绝对地址（`RIU_BASE = 0x1F200000`，偏移 `<< 2`）：
+
+| 名字 | 地址 |
+|---|---|
+| `EMMC_PLL_BASE` | `0x1F247E00` |
+| `reg_emmc_pll_reset` | `0x1F247E18` |
+| `reg_ddfset_15_00` | `0x1F247E60` |
+| `reg_ddfset_23_16` | `0x1F247E64` |
+| `CLKGEN0_BASE` | `0x1F201600` |
+| `reg_ckg_fcie` | `0x1F201790` |
+| `CLKGEN2_BASE` | `0x1F201400` |
+| `reg_ckg_fcie_syn` | `0x1F201430` |
+
+**注意**：`RIU_BASE` 是 **`0x1F200000`**，而 emac 驱动里写的是 `MSTAR_IO_PHYS 0x1F000000`
+（`mdrv_emac_v3.c:169`）—— 两个驱动用的是**不同的窗口**，这一点在做 clk 驱动前必须
+先弄清楚（`?`，还没查）。
+
+## 6. 仍然不能确认的（不猜）
+
+- **输出频率的公式** `?`：`ddfset_23_16` 不能当"倍频系数"用 —— 48M 那档 N=0x48=72、
+  pdiv=2（÷4），`24*72/4 = 432` 而不是 48。所以这个字段的语义还没定 ✗。
+- `g_nfie_clk_2x_p` / `g_nfie_clk_1x_p`（`eMMC_platform.c:92-93`）对应的**硬件倍频级**
+  没有代码，只有名字 `?`。
+- `IO_ADDRESS()` 的实现（是不是简单加偏移）`?`。
+
+**结论**：地址层面已经够写寄存器访问了 ✓；**频率换算的语义还不够** ✗ ⟹
+下一步该做的是：找 `eMMC_pll_dll_setting()`（`eMMC_platform.c:1067` 调用）和
+`u16_ClkParam` 的**取值范围来源**，看有没有一处把"目标 Hz"映射到表项 ——
+那一处才是语义的权威出处 ✓。
+
+## 7. clk 第 3 步：语义解开了 —— **不是公式，是枚举索引**
+
+出处：`drivers/mmc/host/mstar-mci/eMMC_linux.h:218-234`
+
+```c
+:218  #define eMMC_PLL_FLAG     0x80
+:219  eMMC_PLL_CLK__20M = 0x01|FLAG      :227  eMMC_PLL_CLK__72M = 0x09|FLAG
+:220  eMMC_PLL_CLK__27M = 0x02|FLAG      :228  eMMC_PLL_CLK__80M = 0x0A|FLAG
+:221  eMMC_PLL_CLK__32M = 0x03|FLAG      :229  eMMC_PLL_CLK__86M = 0x0B|FLAG
+:222  eMMC_PLL_CLK__36M = 0x04|FLAG      :230  eMMC_PLL_CLK_100M = 0x0C|FLAG
+:223  eMMC_PLL_CLK__40M = 0x05|FLAG      :231  eMMC_PLL_CLK_120M = 0x0D|FLAG
+:224  eMMC_PLL_CLK__48M = 0x06|FLAG      :232  eMMC_PLL_CLK_140M = 0x0E|FLAG
+:225  eMMC_PLL_CLK__52M = 0x07|FLAG      :233  eMMC_PLL_CLK_160M = 0x0F|FLAG
+:226  eMMC_PLL_CLK__62M = 0x08|FLAG      :234  eMMC_PLL_CLK_200M = 0x10|FLAG
+:594  eMMC_PLL_CLK_SLOW = eMMC_PLL_CLK__20M
+:595  eMMC_PLL_CLK_FAST = eMMC_PLL_CLK_200M
+```
+
+**所以 `u16_ClkParam` 是 `0x80 | index`，不是 Hz** ✓。之前"公式算不对"不是问题 ——
+**这里没有公式**，是**枚举 → 寄存器值**的查表。
+
+⟹ clk 驱动需要的形状因此很明确：
+
+- `recalc_rate(index)` → 查表返回 rate（表在 `eMMC_platform.c:765-890`，已在本文档第 2 节抄好）
+- `set_rate(rate)` → 查表得 index → 写 `reg_ddfset_23_16` / `reg_ddfset_15_00` /
+  `reg_emmc_pll_pdiv`（偏移见第 5 节）
+- 门控在 `reg_ckg_fcie`（`0x1F201790`，BIT6 = `BIT_FCIE_CLK_SRC_SEL`）
+
+## 8. 顺手解开的两条 `?`
+
+- **`RIU_BASE` vs `0x1F000000` 不是矛盾** ✓：`eMMC_linux.h:61-62` 里两个窗口都有 ——
+  `RIU_PM_BASE = IO_ADDRESS(0x1F000000)`、`RIU_BASE = IO_ADDRESS(0x1F200000)`。
+  emac 用的是 **PM 窗口**，mmc 用的是**主 RIU**，各用各的。
+- **`IO_ADDRESS` 的实现** 仍然没找到定义 `?` —— 但两处都只是"物理地址 → 虚拟地址"的
+  映射，`ioremap` 就够，不影响 clk 驱动。
+
+## 9. clk 现在还剩什么（做完这些就能写）
+
+| 项 | 状态 |
+|---|---|
+| 频率表（index → 寄存器值）| ✓ 已抄（第 2 节，16 档）|
+| 频率常量（index 编号）| ✓ 已抄（本节，0x01..0x10）|
+| 寄存器地址 | ✓ 已算（第 5 节）|
+| 门控位 | ✓ `BIT_FCIE_CLK_SRC_SEL = BIT6`、`BIT_FCIE_CLK_EMMC_PLL_1X=0xB`、`_2X=0xC` |
+| **`reg_emmc_pll_pdiv` 的偏移** | ✗ **还没找到**（表里只写"pdiv 变量"，寄存器名待查）|
+| **其它时钟（emac / usb / gop）** | ✗ 只有 emac 的 `mhal_emac_v3.c:1479` 一处注释，其余没查 |
+
+**下一步**：找 `reg_emmc_pll_pdiv` 的定义（应该也在 `eMMC_linux.h` 的 `EMMC_PLL_BASE` 附近），
+以及 emac 的时钟门控寄存器 —— 两处齐了，`clk-m7642` 就可以只覆盖 **eMMC PLL** 这一个
+时钟（先不碰别的），做成一个**最小、可验证**的驱动。
+
+## 10. clk 第 4 步：完整的写入序列（eMMC PLL）
+
+出处：`drivers/mmc/host/mstar-mci/eMMC_platform.c:745-927`
+
+```
+1. 复位：   reg_emmc_pll_reset  BIT0 置位 → 清零            (:757-758)
+2. 综合：   按表写 reg_ddfset_23_16 / reg_ddfset_15_00       (:765-899)
+            并把该档的 pdiv 值记在局部变量里
+3. VCO：    reg_emmcpll_fbdiv ← 0x6       "// loop N = 4"     (:905-906)
+4. 1X：     reg_emmcpll_pdiv  ← pdiv（3 位 BIT2..BIT0）       (:909-910)
+5. 特例：   20M 档额外 reg_emmc_pll_test BIT10 置位，其它清零  (:912-919)
+6. 延时：   eMMC_hw_timer_delay(HW_TIMER_DELAY_100us)         (:921)
+```
+
+**还缺的寄存器名**：`reg_emmcpll_fbdiv` / `reg_emmcpll_pdiv` / `reg_emmc_pll_test`
+的 `#define`（应该和 `reg_ddfset_*` 一样在 `eMMC_linux.h` 的 `EMMC_PLL_BASE` 附近，
+下一轮 `grep` 一下就有）。
+
+**公式仍未验证** `?`：`fbdiv=0x6` 的注释写 "loop N = 4"，`pdiv` 注释写 "PostDIV: 2/4/8"。
+拿 48M 那档代入（`ddfset_23_16=0x48=72`、`pdiv=2`）：`24×72/4 = 432 ≠ 48`。
+⟹ **要么 `ddfset` 不是倍频系数，要么中间还有一级** —— 在拿真实的
+`clk_get_rate()` 读数对照之前，**不写公式** ✓。
+
+## 11. emac 的时钟（另一条线）
+
+出处：`drivers/net/ethernet/mstar/emac/mhal_emac_v3.c:1479-1500+`
+
+```c
+void MHal_EMAC_Power_On_Clk(void)          // :1479
+    u8Revision = MHal_EMAC_ReadReg8(0x001e, 0x03);   // chip revision
+    ...
+    MHal_EMAC_WritReg8(0x1021, 0x3a, 0x00);          // RX descriptor format → mode 1
+    MHal_EMAC_WritReg8(0x1021, 0x3b, 0x01);
+    // emac_clk gen                                   ← 时钟生成在这里，代码在 1500 行之后
+```
+
+⟹ **emac 的时钟在 bank `0x1021`**，与 eMMC PLL（`REG_BANK_EMMC_PLL = 0x11F80`）**不同 bank** ✓。
+要写统一的 clk 驱动，这两处都得覆盖；也可以**先只做 eMMC PLL**（一个 clk ✓ 可验证 ✓）。
+
+## 12. 现在可以开始写的最小驱动（范围）
+
+**只做 eMMC PLL 这一个时钟**，`compatible = "mstar,m7642-emmc-pll"`：
+
+- `recalc_rate(idx)` → 第 2 节的表
+- `set_rate(rate)` → 查表 → 第 10 节的 6 步
+- `is_enabled/enable/disable` → `reg_ckg_fcie` 的 `BIT_FCIE_CLK_SRC_SEL`(BIT6) +
+  `BIT_FCIE_CLK_EMMC_PLL_1X`(0xB) / `_2X`(0xC)（`eMMC_linux.h:106,212,213`）
+
+**验证判据**（可复核）：
+1. `/sys/kernel/debug/clk/clk_summary` 里出现这个时钟，rate 与表一致
+2. `cat /sys/kernel/debug/clk/<name>/clk_rate` 在 set_rate 前后变化正确
+3. mmc 驱动改成 `clk_get_rate()` 之后，eMMC 仍能读（`dd` 一次 1 MiB 对比 md5）
+
+## 13. ★ 实测验证：表是对的（2026-12-09 22:3x，板上读数）
+
+板子当时跑 7.4.0-rc6 + Debian，`uname -r` = `7.4.0-rc6+`，`/` 在 `mmcblk0p26` 上。
+用 `mmio-dump`（`/dev/mem`，`CONFIG_DEVMEM` 已开）直接读 eMMC PLL 寄存器：
+
+| 寄存器 | 地址 | 实测值 | 表里 200M 档 | 对上？ |
+|---|---|---|---|---|
+| `reg_emmcpll_fbdiv` | `0x1F247E10` | `0x06` | 代码写 `0x6` | ✓ |
+| `reg_emmcpll_pdiv` | `0x1F247E14` | `0x01` | `pdiv=1` | ✓ |
+| `reg_ddfset_15_00` | `0x1F247E60` | `0x03D8` | `0x03D8` | ✓ |
+| `reg_ddfset_23_16` | `0x1F247E64` | `0x24` | `0x24` | ✓ |
+| `reg_emmc_pll_reset` | `0x1F247E18` | `0x00` | 复位后应为 0 | ✓ |
+| `reg_ckg_fcie` | `0x1F201790` | `0xFC` | 门控已开 | ✓ |
+
+**⟹ 结论：第 2 节那张表就是硬件的真实定义** ✓✓ —— 板子当前正跑在 `200M` 那一档，
+四个关键寄存器的值与表**逐字节一致**。
+
+## 14. 因此公式问题可以绕开（重要）
+
+之前纠结的"`24×72/4 = 432 ≠ 48`"不影响写驱动：**这个时钟是"枚举档位"，不是"连续可调频率"** ✓。
+所以：
+
+- `recalc_rate(idx)` 直接返回**表里的标称值**（200M 档返回 200 MHz；注意源码注释说这档
+  实际是 195 MHz `?`，实测 `mmc0:0001/clock` 读不到，所以这一点仍未证实）
+- `set_rate(rate)` 只接受表里有的 16 个值，其余返回 `-EINVAL`
+- **不需要**从寄存器反推频率的公式 ✓
+
+这在上游也是可接受的形状（很多老 SoC 的 PLL 驱动就是查表），但**要在 binding 和
+commit message 里写清楚"离散档位"**，否则 reviewer 会问"为什么不支持任意频率"。
+
+## 15. clk 这一项的收尾状态
+
+| 项 | 状态 |
+|---|---|
+| 频率表（16 档）| ✓ 已抄 + **已实测验证** |
+| 寄存器地址（6 个）| ✓ 已算 + **已实测验证** |
+| 门控位 | ✓ 已查（`reg_ckg_fcie` BIT6 / 0xB / 0xC）|
+| 写入序列（6 步）| ✓ 已抄（第 10 节）|
+| 频率语义 | ✓ **离散档位**（不是公式）|
+| **`200M` 档实际是 195 还是 200** | `?` —— `mmc0:0001/clock` 读不到，需要用 `set_rate` 前后对比 `clk_get_rate` 才能定 |
+| emac 的时钟 | ✗ 只找到 `bank 0x1021`（第 11 节），未展开 |
+| 其它时钟（usb/gop/…）| ✗ 未查 |
+
+**⟹ 现在可以写一个只覆盖 eMMC PLL 的最小驱动了** ✓（范围见第 12 节，验证判据 3 条）。
+**唯一还没定的是 195 vs 200** `?` —— 但那不影响驱动正确性：驱动只需保证
+"`set_rate(x)` 之后 `clk_get_rate()` 返回 x"，而 x 取表里的值即可。

@@ -33,8 +33,11 @@ handover_phys:
 	isb
 	mov	x5, xzr
 9:
-	movz	x6, #0x2308
-	lsl	x6, x6, #16		/* 0x23080000 */
+	movz	x6, #0x2800
+	lsl	x6, x6, #16		/* 0x28000000: measured to survive an Android boot
+					 * (probeRW write/read across reboot, 2026-12-09);
+					 * 0x23080000 sits in the factory kernel's own RAM and
+					 * RULES.md 7:140 says that area is cleared on boot. */
 	movz	w7, #0x374d
 	movk	w7, #0x3436, lsl #16	/* "M764" */
 	str	w7, [x6]

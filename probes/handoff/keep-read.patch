@@ -1,0 +1,31 @@
+--- /home/emfox/coding/m7642-build/out/tramp-postmmu.S.bak	2026-12-08 23:04:26.073807967 +0800
++++ tramp-postmmu.S	2026-12-09 05:54:08.400071668 +0800
+@@ -288,6 +288,28 @@
+ 	tlbi	vmalle1
+ 	dsb	nsh
+ 	isb
++	/*
++	 * keep-read: /init leaves its ver=9 marker on the page at PA 0x23090000, which
++	 * survives the AEON reset (notes/01-emmc-storage.md 7.4).  Copy it into
++	 * the save block while the kernel's linear map is still live, so the
++	 * vendor kernel's boot does not matter.
++	 */
++	movz	x6, #0x0000
++	movk	x6, #0x2309, lsl #16
++	movk	x6, #0xffc0, lsl #32
++	movk	x6, #0xffff, lsl #48		/* x6 = linear map of PA 0x23090000 (RULES.md 147 ver=9 page) */
++	movz	x7, #(SAVE_VA & 0xffff)
++	movk	x7, #((SAVE_VA >> 16) & 0xffff), lsl #16
++	movk	x7, #((SAVE_VA >> 32) & 0xffff), lsl #32
++	movk	x7, #((SAVE_VA >> 48) & 0xffff), lsl #48
++	add	x7, x7, #0x100
++	movz	x8, #16				/* 64 bytes */
++9:
++	ldr	w9, [x6], #4
++	str	w9, [x7], #4
++	subs	x8, x8, #1
++	b.ne	9b
++	dsb	sy
+ #if (M7642_PANIC_DUMP_VA != 0)
+ 	/* dump the kernel log before handing over (see §34.64) */
+ 	movz	x16, #(M7642_PANIC_DUMP_VA & 0xffff)

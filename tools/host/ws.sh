@@ -20,6 +20,7 @@ export PATH=$TOOLCHAIN:$PATH
 die() { echo "ws: FAIL: $*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
 ok()  { printf '   ok: %s\n' "$*"; }
+warn() { printf 'ws: WARNING: %s\n' "$*" >&2; }
 
 # Every step must prove its own outcome.  A step that "ran" but produced nothing used to pass
 # silently -- which is exactly how the workspace's init was never compiled from init.c and every

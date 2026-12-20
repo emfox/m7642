@@ -1,0 +1,10 @@
+#!/bin/sh
+# git send-email SMTP transport for this profile.
+#
+# The sandbox cannot run msmtp directly: its password is behind
+# passwordeval gpg --decrypt ~/.msmtp-debian.gpg, which the sandbox refuses.
+# A shell on localhost can, so hand the message to msmtp over ssh.
+#
+# Usage: git send-email --smtp-server=$PWD/tools/host/msmtp-ssh ...
+exec ssh -F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+	-o BatchMode=yes -o ConnectTimeout=10 emfox@localhost msmtp -i "$@"

@@ -1,0 +1,28 @@
+Subject: [PATCH 0/2] clk: mstar: add the M7642 eMMC PLL
+
+The M7642 is the TV SoC that MStar designed and that MediaTek sells as the
+MT9652.  SoC support is being submitted separately (arm64: mstar: add the
+M7642 SoC and the FFALCON 65S535D Pro); this series adds one clock block
+from it.
+
+The eMMC PLL offers discrete frequencies, not a continuous divider.
+
+The gate is not in the PLL block but in CLKGEN0, hence the two register
+ranges in the binding.
+
+Tested on the FFALCON 65S535D Pro (M7642, arm64) with 7.4-rc6: the clock
+appears in clk_summary, reports 200000000 Hz, hardware enable reads back as
+Y from the gate bit, and eMMC throughput is unchanged.
+
+Emfox Zhou (2):
+  dt-bindings: clock: add the MStar M7642 eMMC PLL
+  clk: mstar: add the M7642 eMMC PLL driver
+
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml       |  53 +++++
+ MAINTAINERS                                        |   1 +
+ drivers/clk/mstar/Kconfig                          |  10 ++
+ drivers/clk/mstar/Makefile                         |   1 +
+ drivers/clk/mstar/clk-m7642-emmc-pll.c             | 224 +++++++++++++++++++++
+ 5 files changed, 289 insertions(+)
+
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c

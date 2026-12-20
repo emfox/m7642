@@ -84,6 +84,13 @@ case "${1:-}" in
 	env_read || { echo "cannot read env (state: $(state))"; exit 1; }
 	cp "$LOGD/primary.bin" "$LOGD/rollback-$(date +%H%M%S).bin"
 	python3 "$ROOT/tools/host/envtool.py" set "$LOGD/primary.bin" "recoverycmd=$WANT" >/dev/null
+	# STAGE_ADDR 让 stagecmd 的暂存地址可改（04-boot-mboot.md §4：0x30000000 的 32 MiB
+	# 与 MI_CM4_VOICE_ADR 0x30F00000、MI_DISP_FRC_R2_ADR 0x31D03000 重叠）。
+	if [ -n "${STAGE_ADDR:-}" ]; then
+		python3 "$ROOT/tools/host/envtool.py" set "$LOGD/primary.bin" \
+			"stagecmd=mmc read.p $STAGE_ADDR boot 0x2000000" >/dev/null && \
+			echo "== stagecmd -> mmc read.p $STAGE_ADDR boot 0x2000000"
+	fi
 	python3 "$ROOT/tools/host/envtool.py" verify "$LOGD/primary.bin" >/dev/null || { echo "ABORT: verify failed"; exit 1; }
 	env_write "$LOGD/primary.bin" || { echo "ABORT: env write failed"; exit 1; }
 	echo "== recoverycmd now:"; env_read && python3 "$ROOT/tools/host/envtool.py" get "$LOGD/primary.bin" recoverycmd

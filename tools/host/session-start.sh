@@ -19,10 +19,10 @@ echo "===== 1. repo state"
 git -C "$REPO" log --oneline -3 2>/dev/null
 echo "--- uncommitted:"; git -C "$REPO" status --porcelain 2>/dev/null | head -5
 echo
-echo "===== 2. current state + next action from HANDOVER.md (read this first)"
-sed -n '/^## 一、/,/^## 二、/p' "$DOC/HANDOVER.md" 2>/dev/null | head -30
-echo "--- next steps / TODO (HANDOVER.md section 10) ---"
-sed -n '/^## 十、/,/^### 10\.2/p' "$DOC/HANDOVER.md" 2>/dev/null | head -40
+echo "===== 2. current state + next action from CURRENT.md (read this first)"
+sed -n '/^## 一、/,/^## 二、/p' "$DOC/CURRENT.md" 2>/dev/null | head -30
+echo "--- next steps / TODO (CURRENT.md section 10) ---"
+sed -n '/^## 十、/,/^### 10\.2/p' "$DOC/CURRENT.md" 2>/dev/null | head -40
 echo
 echo "===== 3. probes already in the tree (grep before writing a new one)"
 ls -1 "$REPO"/probes/handoff/*.S "$REPO"/probes/fcie/*.S 2>/dev/null | \

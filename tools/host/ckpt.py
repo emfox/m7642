@@ -23,6 +23,13 @@ LADDER = {
                      "and x25,x19,#0x1fffff -> mov x25,xzr (2 MB alignment)"),
     "zfix_nop":     ("preserve_boot_args", 0x20,
                      "b __pi_dcache_inval_poc -> nop"),
+    # --- head.S，早于 start_kernel；用来把"内核死在 head.S"和"死在 start_kernel"分开 ---
+    # 注意：这些站点在交接时**不返回**，所以不需要重放被替换的指令（0xc0 限制只对 save 系成立）。
+    # 入口：primary_entry 处 MMU 还是关的 ⟹ 用 =pa；__primary_switched 之后 MMU 已开 ⟹ 用 =kva。
+    "pe":           ("primary_entry", 0x0, "primary_entry entry (MMU off -> =pa)"),
+    "ps":           ("__primary_switch", 0x0, "__primary_switch entry (MMU off -> =pa)"),
+    "mmen":         ("__enable_mmu", 0x0, "__enable_mmu entry (MMU off -> =pa)"),
+    "emm":          ("__primary_switched", 0x0, "first C instruction after MMU on -> =kva"),
     # --- checkpoints, in execution order ---
     "start_kernel": ("start_kernel", 0x0, "start_kernel entry"),
     "setup_arch":   ("setup_arch", 0x0, "setup_arch entry"),

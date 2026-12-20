@@ -1,0 +1,81 @@
+From 60a11b2e95e7b36420280e9dfe9ef17841632cb9 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 10 Dec 2026 19:36:52 +0800
+Subject: [PATCH v2 2/2] watchdog: msc313e: add support for the M7642
+
+The watchdog on the M7642 (MediaTek MT9652) is the same block as the one
+on the MSC313e: 0x00 loads the counter, 0x10 and 0x14 are the two halves
+of the timeout, both sit at +0x6000 in their SoC, and xtal_div2 on the
+MSC313e works out to the same 12 MHz this one counts at.
+
+So add the compatible rather than a second driver, and while here:
+
+ - allow ARCH_MSTAR as well as ARCH_MSTARV7, which is 32-bit only, so the
+   driver can be built for the arm64 M7642 at all;
+ - add the nowayout parameter the v1 driver had, since the driver declares
+   WDIOF_MAGICCLOSE and a board that wants the watchdog to actually
+   protect an unattended device had no way to ask for that;
+ - stop the identity and the module description naming a single SoC,
+   since one driver now serves two MStar parts.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/watchdog/Kconfig       |  2 +-
+ drivers/watchdog/msc313e_wdt.c | 11 +++++++++--
+ 2 files changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index 9123f72b2fae..c56bba8d8329 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -1150,7 +1150,7 @@ config VISCONTI_WATCHDOG
+ 
+ config MSC313E_WATCHDOG
+ 	tristate "MStar MSC313e watchdog"
+-	depends on ARCH_MSTARV7 || COMPILE_TEST
++	depends on ARCH_MSTARV7 || ARCH_MSTAR || COMPILE_TEST
+ 	select WATCHDOG_CORE
+ 	help
+ 	  Say Y here to include support for the Watchdog timer embedded
+diff --git a/drivers/watchdog/msc313e_wdt.c b/drivers/watchdog/msc313e_wdt.c
+index a88825a17034..053ba896af9f 100644
+--- a/drivers/watchdog/msc313e_wdt.c
++++ b/drivers/watchdog/msc313e_wdt.c
+@@ -100,8 +100,13 @@ static int msc313e_wdt_settimeout(struct watchdog_device *wdev, unsigned int new
+ 	return 0;
+ }
+ 
++static bool nowayout = WATCHDOG_NOWAYOUT;
++module_param(nowayout, bool, 0);
++MODULE_PARM_DESC(nowayout, "Watchdog cannot be stopped once started (default="
++		 __MODULE_STRING(WATCHDOG_NOWAYOUT) ")");
++
+ static const struct watchdog_info msc313e_wdt_ident = {
+-	.identity = "MSC313e watchdog",
++	.identity = "MStar watchdog",
+ 	.options = WDIOF_MAGICCLOSE | WDIOF_KEEPALIVEPING | WDIOF_SETTIMEOUT,
+ };
+ 
+@@ -115,6 +120,7 @@ static const struct watchdog_ops msc313e_wdt_ops = {
+ 
+ static const struct of_device_id msc313e_wdt_of_match[] = {
+ 	{ .compatible = "mstar,msc313e-wdt", },
++	{ .compatible = "mstar,m7642-wdt", },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, msc313e_wdt_of_match);
+@@ -154,6 +160,7 @@ static int msc313e_wdt_probe(struct platform_device *pdev)
+ 	platform_set_drvdata(pdev, priv);
+ 
+ 	watchdog_init_timeout(&priv->wdev, timeout, dev);
++	watchdog_set_nowayout(&priv->wdev, nowayout);
+ 	watchdog_stop_on_reboot(&priv->wdev);
+ 	watchdog_stop_on_unregister(&priv->wdev);
+ 	watchdog_stop_ping_on_suspend(&priv->wdev);
+@@ -221,5 +228,5 @@ static struct platform_driver msc313e_wdt_driver = {
+ module_platform_driver(msc313e_wdt_driver);
+ 
+ MODULE_AUTHOR("Daniel Palmer <daniel@thingy.jp>");
+-MODULE_DESCRIPTION("Watchdog driver for MStar MSC313e");
++MODULE_DESCRIPTION("Watchdog driver for MStar SoCs");
+ MODULE_LICENSE("GPL v2");

@@ -118,7 +118,14 @@ echo "$E" | grep -q "recoverycmd=.*run stagecmd"      && ok "recoverycmd stages 
 # Both look exactly like "this image does not boot", so assert on them.
 echo "$E" | grep -q "recoverycmd=.*0x25000000"         && bad "recoverycmd load address" "uses 0x25000000 (clobbers mboot logo buffers) -> set-env-rec.sh" || ok "recoverycmd load address != 0x25000000"
 echo "$E" | grep -q "recoverycmd=.*mmc read.p 0x23000000 dtb" && bad "recoverycmd dtb read" "reads the factory dtb to 0x23000000 -> steals our cmdline -> set-env-rec.sh" || ok "recoverycmd does not steal the dtb"
-echo "$E" | grep -q "^stagecmd=mmc read.p 0x30000000 boot" && ok "stagecmd present" || bad "stagecmd" "missing -> hand-over cannot work"
+# 地址不再写死：04-boot-mboot.md §4 指出 0x30000000 的 32 MiB 与
+# MI_CM4_VOICE_ADR(0x30F00000)、MI_DISP_FRC_R2_ADR(0x31D03000) 重叠，暂存区要重新选址。
+SC=$(echo "$E" | sed -n "s/^stagecmd=//p")
+if echo "$SC" | grep -q "^mmc read.p 0x[0-9a-fA-F]\+ boot"; then
+	ok "stagecmd present" "$SC"
+else
+	bad "stagecmd" "missing -> hand-over cannot work"
+fi
 echo "$E" | grep -q "verify=n"    && ok "verify=n" || bad "verify" "not 'n'; mboot may reject our unsigned image"
 echo "$E" | grep -q "upgrade_mode=null" && ok "upgrade_mode=null" || bad "upgrade_mode" "not null; mboot may take the upgrade path"
 w=$(echo "$E" | sed -n 's/^WDT_ENABLE=\(.*\)$/\1/p' | head -1)
