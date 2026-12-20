@@ -20,6 +20,21 @@
 ⟹ 设备**不是**从 DT 实例化的，是 `drivers/mstar2/` + mach 代码硬编码创建的
 （这也是 4.9 内核必须有私有平台层的原因）。主线内核拿这棵 DT 什么都发现不了。
 
+## 一补、重新取运行时 DT（2026-12-20 复核）
+
+- `adb exec-out 'su -p -c "cat /sys/firmware/fdt"' > vendor-runtime.dtb` → **23,283 B**。
+  `/sys/firmware/fdt` 是 root 0400，shell 读不了；`su -c` 只给 uid 2000，`su -p -c` 才给 euid 0。
+- 也可以从 `/sys/firmware/devicetree/base`（shell 可读）tar 出来，用 `dtc -I fs` 反编译。
+- 用 `dtc -I dtb -O dts` 反编译；与 `artifacts/dt/M7642-live.dts`（11-17 从 `/proc/device-tree` 取的）
+  以及 `reference/m7642-factory.dts` 在 `dtc -s` 归一后是**同一棵树**，没有运行时新增节点。
+- ⚠ **FDT 里的 `chosen/bootargs` 不是实际 cmdline**：反编译看到的是
+  `root=/dev/ram0 rw init=/sbin/init ip=dhcp console=ttyS0,38400,LX_MEM=0x03000000`。
+  实际 Android cmdline 由 mboot 单独传入，读 `/proc/cmdline`（12-20 实测是
+  `console=ttyS0,115200 androidboot.console=ttyS0 ... root=/dev/mmcblk0p22 ...`）。
+- **厂方 kernel 的 DTS 源文件本机没有**：`m7642-build/kernel/mstar-4.9` 只有 m7322 的 DTS，
+  `ref/m7642-dt/dt.tgz` 是 Android 设备工程（prebuilt kernel），不是 kernel DTS。现在只能拿到
+  编译后的 FDT / 反编译树；要 `.dts` 源文件得向厂方要。
+
 ## 二、硬件清单（逐个带证据）
 
 | # | 设备 | 设备上的证据 | 厂商驱动 | 主线支持 |
