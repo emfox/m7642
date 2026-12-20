@@ -134,7 +134,7 @@ vendor 代码里注释掉的备选值 `0x22/0x8f5c` 反而正好给出 200.0 MHz
 
 1. `0xA`（`g_nfie_clk_emmcpll`）的速率/它和 4x 的关系；
 2. bit7 的真实用途（MST786 写 Reserved；M7642 上 R/W，默认 1，外部日志可为 0）；
-3. CLKGEN2 `reg_ckg_fcie_syn` 的语义（只知 bits1:0 必须 01）；
+3. CLKGEN2 `reg_ckg_fcie_syn` 的四个 parent 名称/速率（bits1:0 已判定为 source select，`01` 值已验证）；
 4. CLKGEN1 的 M7642 per-clock 寄存器表（本机不需要给 eMMC 用）；
 5. PLL 200M 行的实际输出频率；
 6. clock_gen 其余 source 的 parent PLL/clock provider（12M/20M/... 的来源）。
