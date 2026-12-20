@@ -51,7 +51,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `kernel/linux-up-dts` `upstream-dts-v3` @ `c619556` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/` |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 1 封 patch 在 `patches/upstream-wdt-v3/` |
 | `kernel/linux-up-clk` `upstream-clk-v2` @ `62441a8db26b` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
-| `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `d29252afd3d0` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |
+| `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `cea48ddd51e5` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
 
 - 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。
@@ -66,7 +66,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | 系列 | 状态 |
 |---|---|
 | eMMC PLL | v1 已发；**v2 已准备**：binding 去掉 CLKGEN0 gate range / clock-names，PLL 暴露 1x/2x 两个输出（0xA 的 vendor 名是 `g_nfie_clk_emmcpll`，可能是 4x/base PLL，尚未建模；PLL 块无独立 power bit）；driver 修完 Sashiko 项；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clk-v2/`，未发。模型见 `notes/emmc-pll-dts-model.md`，DTS 节点草稿在 `patches/emmc-clock-dts/`。DTS v3 仍暂不移回 `emmc_pll` 节点 |
-| CLKGEN0 | **v1 已准备**：CLKGEN0 clock controller（eMMC source mux + gate，1 个输出 `FCIE`；parents = xtal + eMMC PLL 1x/2x）；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clkgen0-v1/`，未发。clock_gen 其余输入和 300 kHz 识别档尚未建模 |
+| CLKGEN0 | **v1 已准备**：CLKGEN0 clock controller（eMMC source mux + gate，1 个输出 `FCIE`；parents = xtal + eMMC PLL 1x/2x）；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clkgen0-v1/`，未发。bit6 = glitch-free enable（MST786 datasheet）；CLKGEN1/2 基址和 CLKGEN2 `fcie_syn` 字段已实测（见 `notes/clkgen-registers.md`）；clock_gen 其余输入、300 kHz 识别档、`0xA` 尚未建模 |
 | watchdog | v1 → v2；**v3 已准备**：只保留 binding fallback（`mstar,m7642-wdt` + `mstar,msc313e-wdt`），驱动补丁去掉；`dt_binding_check` 通过；未发 |
 | arm64 DTS | v1 → v2；**v3 已准备**：修 Sashiko 项（timer clocks、fixed-clock 名、watchdog fallback、移除 emmc_pll 节点）；前两封保留 Conor Acked-by；依赖 watchdog binding v3；未发 |
 
@@ -99,6 +99,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 - 显示：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、
   [notes/DISPLAY-OPTIONS.md](notes/DISPLAY-OPTIONS.md)
 - FCIE：[FCIE-LEDGER.md](FCIE-LEDGER.md)
+- CLKGEN 寄存器/实测：[notes/clkgen-registers.md](notes/clkgen-registers.md)
 - 上游 MStar 补丁：[patches/upstream-wdt-v3/README.md](patches/upstream-wdt-v3/README.md)、
   [patches/upstream-clk-v2/README.md](patches/upstream-clk-v2/README.md)、
   [patches/upstream-clkgen0-v1/README.md](patches/upstream-clkgen0-v1/README.md)、

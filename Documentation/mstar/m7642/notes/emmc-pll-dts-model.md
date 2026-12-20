@@ -109,6 +109,10 @@ PLL 输出（2026-12-21 核实）：
   `0xA`（以及它是否就是 4x tap）留待实机/更多资料确认；不能把“4x 不是 mux 输入”
   当成已证实结论。
 
+另：PLL 16 行表里除 200M 行外，`rate * DDFSET` 都精确落在 6912/2^k（pdiv 1/2/4/7）；
+200M 行算出约 191.9MHz，vendor 注释也写 195MHz。详见
+[clkgen-registers.md](clkgen-registers.md) §5，未实测前不改 driver 表。
+
 ## 为什么不是 syscon
 
 - Conor 的原话是「gate 那 4 字节应该是对别的 syscon 的引用」。如果做成
@@ -141,17 +145,21 @@ driver：
 
 ## 还没定 / 要实机确认
 
-1. **bit6 / bit7 到底是什么**：CLKGEN0 driver 现在按 vendor 序列操作 bit6
-   （清→改源→置），bit7 保持不动；bit7 是否 enable 仍未确认，但它不是 PLL gate。
+1. **bit6 / bit7 到底是什么**：MST786 datasheet 的同一 CLKGEN0 字段定义 bit6 为
+   **glitch free enable**、bit7 为 Reserved；M7642 上 bit6 是 vendor 所称的
+   `CLK_SRC_SEL`，bit7 实测 R/W（默认 1，外部日志也见 0）。CLKGEN0 driver 按 vendor
+   序列操作 bit6、保持 bit7 不动。详见 [clkgen-registers.md](clkgen-registers.md)。
 2. ~~PLL 是否有独立的 power/enable 位~~（2026-12-21 核实）：**没有**。vendor 的
    `eMMC_pll_setting()` 只写 reset/DDFSET/fbdiv/pdiv/test；gate 在 CLKGEN0。
    `reg_emmcpll_0x68` bit0/1 的 `reg_emmc_en`/`reg_emmc_ddr_en` 是 pad/PHY 的
    上电/模式设置（`eMMC_pads_switch()` 写），不属于 PLL clock provider。
 3. **CLKGEN2** 的 `reg_ckg_fcie_syn`（0x1f201430，bit0/1 必须 `01`）属于哪个
    clock；它不是 PLL，也不在 CLKGEN0 的 0x64 字里。
-4. **clock_gen 的 14 个源**（12M/20M/32M/36M/40M/43.2M/54M/62M/72M/86M/24M/48M）
-   和 300 kHz 档。PLL 最低只有 20 MHz，eMMC 识别要 400 kHz 级别的时钟，
-   所以 CLKGEN0 clock controller 必须把这些源也建模出来，eMMC host 节点才能完整。
+4. **clock_gen 的源**：vendor `eMMC_clock_setting()` 给出 12M/20M/32M/36M/40M/43.2M/
+   54M/62M/72M/86M/300k/24M/48M 的速率（见 [clkgen-registers.md](clkgen-registers.md)），
+   但这些源自身的 parent/PLL provider 还不在树里；`0xA` 的 `g_nfie_clk_emmcpll` 速率仍未知。
+   PLL 最低只有 20 MHz，eMMC 识别要 400 kHz 级别的时钟，所以 CLKGEN0 的完整模型
+   还需要这些源。
 5. ~~CLKGEN0 是一个 clock-controller 节点还是每个 mux 一个节点~~（2026-12-21 定）：
    一个 `mstar,m7642-clkgen0` clock-controller 节点，输出用 clock ID。
 

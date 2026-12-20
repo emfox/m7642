@@ -49,6 +49,15 @@ The 4x tap and the power bit, followed up after v2:
 
 Evidence is in [notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md).
 
+A static check of the PLL table (see
+[notes/clkgen-registers.md](../../notes/clkgen-registers.md) section 5): all
+rows but the 200 MHz one satisfy `rate * (hi + lo/65536) = 6912 >> k` for
+pdiv 1/2/4/7; the 200 MHz row gives 7203, i.e. about 191.9 MHz.  The vendor
+comment next to the active row says 195 MHz and its commented-out alternative
+would give 200 MHz.  The driver still reports 200000000 for that row; this
+is a static finding and needs a hardware frequency measurement before it is
+changed.
+
 ## Validation
 
 - `make ARCH=arm64 dt_binding_check
