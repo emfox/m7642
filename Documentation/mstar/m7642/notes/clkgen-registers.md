@@ -149,3 +149,46 @@ vendor 代码里注释掉的备选值 `0x22/0x8f5c` 反而正好给出 200.0 MHz
   `emmcpll-ser1-0x1f247e00.hex`。
 - 外部 MStar TV 日志：RT809 L49M2-AA（`reg_ckg_fcie 0x574` / 300K）、
   DEXP U43D9100H 与康佳 D34A（`0x6C`/`0xEC` / 50MHz），见 web 检索记录。
+
+## 7. 当前能写进 DTS 的参数（2026-12-21）
+
+### CLKGEN0（eMMC clock，已进 draft）
+
+```dts
+clkgen0: clock-controller@1f201600 {
+        compatible = "mstar,m7642-clkgen0";
+        reg = <0x0 0x1f201600 0x0 0x200>;
+        clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
+                 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>;
+        clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x";
+        #clock-cells = <1>;
+};
+```
+
+已确定的 DTS 参数：base/size/compatible、3 个已有 provider 的 parent、
+`#clock-cells = <1>`、输出 ID `MSTAR_M7642_CLKGEN0_FCIE`。
+
+还不能写进 DTS 的 mux input：`0xA`（`g_nfie_clk_emmcpll`，速率未知）、
+其余 clock_gen source 的 parent provider。因此现在 `clocks` 只有 3 项；
+bootloader 若选未建模的源，`get_parent()` 会 fallback。
+
+### CLKGEN2
+
+已确定：base `0x1f201400`、size `0x200`、index `0x0C`（`0x1f201430`）
+是一个只有 bits1:0 可写的 `reg_ckg_fcie_syn` 字段，当前必须 `01`。
+**还不确定它是不是一个 DTS clock provider 的 clock**，所以先不加
+CLKGEN2 DTS 节点；eMMC host 未来要么把它当独立 `FCIE_SYN` clock，
+要么在 host 驱动里作为 strap 配置。
+
+### CLKGEN1
+
+已确定：base `0x1f206600`、size `0x200`；不在 eMMC 路径上，per-clock 表未解；
+暂不加 DTS 节点。
+
+### 还没有的（也是“all DTS parameters”的剩余部分）
+
+- `0xA` 的速率（可能是 PLL base/4x）与 `0xA` 是否应该是一个 DTS clock input；
+- clock_gen sources 的 provider/父时钟；
+- CLKGEN2 `FCIE_SYN` 的语义及 parent；
+- CLKGEN1 的 per-clock 表和消费者；
+- PLL 200M 行的实际频率。
