@@ -1,4 +1,4 @@
-From e93416bde632ceec47ca8f85339035c00f1533b9 Mon Sep 17 00:00:00 2001
+From e0b6b6d2d130b22961a46f81c47dca51b3d275e6 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v3 3/4] arm64: dts: mstar: add the M7642 SoC
@@ -7,6 +7,8 @@ The m7642 is a TV SoC that MediaTek markets as the MT9652: four
 Cortex-A73 cores, a GIC-400, the ARMv8 architected timer and an 8250
 UART with an eight-byte register stride, plus the 12 MHz crystal and
 the watchdog, whose binding is on the list separately.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
  MAINTAINERS                          |  6 ++
  arch/arm64/Kconfig.platforms         | 12 ++++

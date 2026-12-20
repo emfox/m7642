@@ -1,6 +1,6 @@
-From db2077b0e44dadf4eb2a0437d86d9561b734892b Mon Sep 17 00:00:00 2001
+From 9e6e9b07eebe804810c7c99b6c43fbcc29067e4f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sun, 20 Dec 2026 23:57:18 +0800
+Date: Mon, 21 Dec 2026 00:13:14 +0800
 Subject: [PATCH v3 0/1] dt-bindings: watchdog: mstar,msc313e-wdt: add the M7642 fallback
 
 The M7642 watchdog is the same register block as the MSC313e one.  Add the
@@ -10,6 +10,8 @@ existing driver binds it without a driver change.
 v3 drops the driver patch from v2.  ARCH_MSTAR is not in the tree yet, and
 the nowayout and identity changes are independent of this binding and can
 be submitted separately later.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 Link: https://lore.kernel.org/all/20261210115236.7-1-emfox@debian.org/
 

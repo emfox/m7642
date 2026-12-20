@@ -1,6 +1,6 @@
-From 274fae5b6d4a22a9902cb18c3d35335cfa41933f Mon Sep 17 00:00:00 2001
+From c619556869cd073c21164f26b0cff26bc6339a1d Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Mon, 21 Dec 2026 00:12:53 +0800
+Date: Mon, 21 Dec 2026 00:13:23 +0800
 Subject: [PATCH v3 0/4] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
@@ -18,6 +18,8 @@ Changes in v3:
  - use mstar,msc313e-wdt as the fallback for the watchdog, matching the
    separately sent watchdog binding v3.
  - the first two patches keep their Acked-by.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 Link: https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.org/
 
