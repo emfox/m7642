@@ -1,7 +1,7 @@
 # CLKGEN0 clock controller — v1 prepared 2026-12-21, not sent
 
 Base: `1e61db4fe7c3` (v7.4-rc7).
-Branch in `kernel/linux-up-clk`: `upstream-clkgen0-v1` @ `cea48ddd51e5`.
+Branch in `kernel/linux-up-clk`: `upstream-clkgen0-v1` @ `41c955e87de0`.
 Two patches:
 `0001` binding (adds the dt-bindings header and MAINTAINERS entry) and
 `0002` driver.

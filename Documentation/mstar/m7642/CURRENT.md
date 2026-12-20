@@ -51,7 +51,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `kernel/linux-up-dts` `upstream-dts-v3` @ `c619556` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/` |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 1 封 patch 在 `patches/upstream-wdt-v3/` |
 | `kernel/linux-up-clk` `upstream-clk-v2` @ `62441a8db26b` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
-| `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `cea48ddd51e5` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |
+| `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `41c955e87de0` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
 
 - 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。
