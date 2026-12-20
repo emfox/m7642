@@ -1,0 +1,141 @@
+# eMMC PLL 的 DT 模型（2026-12-21）
+
+> 目的：在写 clk v2 binding/driver 之前，先把 eMMC PLL 在设备树里怎么表示定下来。
+> 对应上游 TODO：`CURRENT.md`「eMMC PLL v2 需要先定 clock 模型（syscon / CLKGEN0 clock-controller / two clocks）」。
+
+## 结论
+
+**选 CLKGEN0 clock-controller + 独立的 PLL provider。**
+
+- `mstar,m7642-emmc-pll` 只描述 PLL 自己那一段（`0x1f247e00`，0x100 字节），
+  `clocks = <&xtal>`，`#clock-cells = <0>`，**不再引用 CLKGEN0**；
+- CLKGEN0 里给 eMMC 用的 source mux + gate 是**另一个 clock**，归 M7642 的
+  CLKGEN0 clock controller（节点/驱动以后单独加），eMMC host 的 `clocks` 指向
+  那个最终时钟；
+- 这样 Conor 的两条意见都成立：第二个 reg 不再从别人的时钟块里 carve 4 字节；
+  PLL 和 gate 确实是两个 clock（两个 provider）。
+
+这同时回答了 12-10 v1 线程里 Conor 的评论：
+<https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.org/>
+
+**DTS 草稿**：`patches/emmc-pll-dts/0001-arm64-dts-mstar-add-the-M7642-eMMC-PLL.patch`，
+基于 `upstream-dts-v3`（`c619556`），分支 `emmc-pll-dts-wip`（`8ff5c6aa3b95`）。
+它只加 PLL 节点，`#clock-cells = <0>`（即表里的 1x 频率）；2x/4x tap 暂不建模。
+
+```dts
+	emmc_pll: clock-controller@1f247e00 {
+		compatible = "mstar,m7642-emmc-pll";
+		reg = <0x0 0x1f247e00 0x0 0x100>;
+		clocks = <&xtal>;
+		clock-names = "ref";
+		#clock-cells = <0>;
+	};
+```
+
+以后 CLKGEN0 出来时的形状（草稿，**不是这次要加的**）：
+
+```dts
+	clkgen0: clock-controller@1f201600 {
+		compatible = "mstar,m7642-clkgen0";
+		reg = <0x0 0x1f201600 0x0 0x200>;
+		#clock-cells = <1>;
+		clocks = <&xtal>, <&emmc_pll>;
+		clock-names = "xtal", "emmc_pll";
+	};
+
+	mmc@1f222600 {
+		clocks = <&clkgen0 MSTAR_M7642_CLKGEN_FCIE>;
+	};
+```
+
+## 寄存器证据（为什么 v1 的模型不对）
+
+`reg_ckg_fcie` = CLKGEN0 index 0x64 = **0x1f201790**（vendor `eMMC_linux.h:102`）：
+
+| 位 | vendor 名 | 实际语义 |
+|---|---|---|
+| 0 | `BIT_FCIE_CLK_GATING` | **gate，1 = 关**；vendor 只清不置 |
+| 1 | `BIT_FCIE_CLK_INVERSE` | 反相 |
+| 5:2 | `BIT_CLKGEN_FCIE_MASK` | **4 bit 源选择**：`0xB` = PLL 1x，`0xC` = PLL 2x，`0xD` = 300 kHz，其余是 clock_gen 档；`0xA` 空 |
+| 6 | `BIT_FCIE_CLK_SRC_SEL` | vendor 在 PLL 和 clock_gen **两条路径都置 1**（每次切换先清后置）；作用未定，**不是 gate** |
+| 7 | — | 厂方正常态 `0x00f0` 里是 1，vendor 代码不动它 |
+
+厂方正常态 `0x00F0`（`notes/confirmed-facts.md` §34.46）：
+bit0 = 0（gate 通）、mask = `0xC`（PLL 2x）、bit6 = 1、bit7 = 1。
+
+- 上游 v1 driver 把 **bit6 当 gate**（enable 时置 1）——错的；真正的 gate 是 bit0，
+  而且极性是 1 = 关。本地 `serial-console-20261220` 的
+  `drivers/clk/mstar/clk-m7642-emmc-pll.c` 已经改成 bit0/bit1/mask/bit6 的语义，
+  但**上游 v1 patch 还是旧版**。
+- `CURRENT-NEXT-STEPS.md` 里「bit6 = 源选择（1 = PLL）」的说法也只说对了一半：
+  bit6 在 clock_gen 路径同样会置 1。真正的 16 选 1 在 bits5:2。
+
+PLL 自己那段（`eMMC_platform.c`，寄存器号是 16-bit index，字节偏移要 `<< 2`）：
+
+| 项 | index | 字节偏移 | 说明 |
+|---|---|---|---|
+| `reg_emmcpll_fbdiv` | 0x04 | 0x10 | 写 `6` |
+| `reg_emmcpll_pdiv` | 0x05 | 0x14 | PostDIV |
+| `reg_emmc_pll_reset` | 0x06 | 0x18 | bit0 |
+| `reg_emmc_pll_test` | 0x07 | 0x1c | 只有 20 MHz 档置 bit10 |
+| `reg_ddfset_15_00` | 0x18 | 0x60 | |
+| `reg_ddfset_23_16` | 0x19 | 0x64 | |
+| `reg_emmcpll_0x1d` | 0x1d | 0x74 | 300 kHz 相关 bit0 |
+
+PLL 输出不止一路：
+
+- PDIV 的值 1/2/4/7 对应注释里的 PostDIV 2/4/8/16，所以硬件上同时存在
+  **1x** 和 **2x** tap（mux 的 `0xB`/`0xC`）；
+- `eMMC_linux.h:237-239` 还有 `CLK_SRC_EMMC_PLL_4X_CLK`，即可能有 4x tap；
+- 这次 DTS 草稿只建模 **1x**（`#clock-cells = <0>`）。以后要支持 DDR/HS400
+  再多加一个 cell / 输出；不影响现在把 PLL 节点加上。
+
+## 为什么不是 syscon
+
+- Conor 的原话是「gate 那 4 字节应该是对别的 syscon 的引用」。如果做成
+  syscon，PLL 驱动就要去 poke **别的块**的寄存器，而且 CLKGEN0 那个字里
+  除了 gate 还有 4-bit 源选择；syscon 只会让 PLL 驱动继续兼职时钟树。
+- CLKGEN0 自己就是一个 clock controller（Daniel 的 WIP 树就是这么分的：
+  `clkgen` 节点 + gate/mux provider，见
+  <https://github.com/fifteenhex/linux/tree/intern-miyoo-master/arch/arm/boot/dts/sigmastar>）。
+  这样 PLL 节点不用引用 CLKGEN0，4 字节 carve 的问题自然消失。
+
+## 对 clk v2 的影响（下一步要改的）
+
+binding：
+
+- 删掉第二个 `reg`、`reg-names`、gate 的描述；只保留 PLL 自己的一个 range；
+- `#clock-cells` 保持 `<0>`（先只暴露 1x）；
+- `examples` 删掉 Conor 说的「provider 节点」（工具会 falsify 一个）；
+  节点名用通用的 `clock-controller@...`，不要 `emmc-pll@...`；
+- 等 gate 真的建模时再说 CLKGEN0 的 binding，不塞进本 binding。
+
+driver：
+
+- 删掉 `gate` 的 `ioremap`、`enable`/`disable`/`is_enabled`、`M7642_CKG_EMMC_PLL`；
+- 保留 `CLK_SET_RATE_GATE`（PLL 在用时不能重编程）；
+- 其余 Sashiko 项照 `patches/upstream-clk/README.md` 修。
+
+## 还没定 / 要实机确认
+
+1. **bit6 / bit7 到底是什么**：vendor 两条路径都置 bit6、bit7 从不碰。要确认
+   它们不是某种 enable，否则 CLKGEN0 驱动还得处理。
+2. PLL 是否有独立的 power/enable 位（Daniel 说的 power bit）：vendor 的
+   `eMMC_pll_setting()` 没写任何 power 位，目前没找到；不要凭空加。
+3. **CLKGEN2** 的 `reg_ckg_fcie_syn`（0x1f201430，bit0/1 必须 `01`）属于哪个
+   clock；它不是 PLL，也不在 CLKGEN0 的 0x64 字里。
+4. **clock_gen 的 14 个源**（12M/20M/32M/36M/40M/43.2M/54M/62M/72M/86M/24M/48M）
+   和 300 kHz 档。PLL 最低只有 20 MHz，eMMC 识别要 400 kHz 级别的时钟，
+   所以 CLKGEN0 clock controller 必须把这些源也建模出来，eMMC host 节点才能完整。
+5. CLKGEN0 是一个 clock-controller 节点（带 clock ID），还是像 Daniel WIP 那样
+   每个 mux 一个节点——等开始写 CLKGEN0 驱动时定。
+
+## 参考
+
+- vendor：`m7642-build/kernel/linux-git/drivers/mmc/host/mstar-mci/eMMC_linux.h`、
+  `eMMC_platform.c`（`eMMC_clock_setting()` / `eMMC_pll_setting()`）
+- 本地已修正的驱动：`kernel/linux-full` 分支 `serial-console-20261220`，
+  `drivers/clk/mstar/clk-m7642-emmc-pll.c`
+- Daniel 的 WIP：<https://github.com/fifteenhex/linux/tree/intern-miyoo-master/arch/arm/boot/dts/sigmastar>
+- 文档：`notes/confirmed-facts.md` §34.46（CLKGEN0 位解码）、
+  `CURRENT-NEXT-STEPS.md`「四·补.2 / 四·补.3」
