@@ -1,5 +1,11 @@
 # RECOVERY-WEB.md —— mboot 写坏后的救砖方案（网上资料汇总 + 对本机的落地）
 
+> **结局（2026-12-20 19:50）**：已恢复。走了 §三 的 A/C 路线（¥105 Mstar USB Debug Tool +
+> 官方 ISP Utility V5.1.2 的 eISP By SRAM 窗口），写回 mboot 与重建分区表；
+> 最终在 tv shell 里写回**原版分区表**后，屏幕与 Android 均正常。
+> 事故经过/损失/教训见 [INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)，
+> 物证见 `m7642-build/20261220-分区表mboot复原-存证/`。
+
 > 起因：本人 2026-12-11 误写导致 **mboot（user 区 0x200000..0x3FFFFF）与 MStar 分区表（LBA0..63）** 被清零，
 > 症状：**黑屏、无背光、U 盘升级无反应**（因为"按键进升级模式"的逻辑在 mboot 内部）。
 

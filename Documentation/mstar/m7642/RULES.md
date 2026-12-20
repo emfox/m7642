@@ -4,6 +4,38 @@
 > 可机检的部分由 `tools/host/preflight.sh` 强制（跑任何镜像前必须 PASS）。
 > 事实与结论在 `confirmed-facts.md`，台阶在 `BASELINES.md`。
 
+---
+
+## ⛔ 第一要务（2026-12-11 事故之后）：绝不整盘裸写 eMMC
+
+**任何写盘动作之前先确认：`of=` 的是分区（by-name），不是整盘。写测试只许写白名单分区。**
+
+- **事故**：2026-12-11 为测写吞吐执行了
+  `dd if=/dev/zero of=/dev/mmcblk0 bs=1M count=4`（**整盘、偏移 0**）。
+  LBA 0..8191 被清零：MStar 分区表（LBA0..63）、厂商裸头（LBA64..4095）、
+  **mboot 前 2 MiB（LBA4096..8191）**。电视黑屏/无背光/U 盘升级失效
+  （升级模式在 mboot 内），**近 10 天**（12-11 → 12-20）才恢复。
+  详见 [INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md) 与
+  `m7642-build/20261220-分区表mboot复原-存证/`。
+- **写介质只用 by-name 分区节点**（`/dev/block/by-name/<分区>` 或 `/dev/mmcblk0pN`）。
+  **禁止对 `/dev/mmcblk0` / `/dev/block/mmcblk0` 做写测试**；也不要用 `seek=0` 的整盘 dd 去"测速度"。
+  §5 旧笔记里的"整盘写静默无效"只在当时那条 Android 路径成立，**不能当安全保证**——
+  这次在我们自己的 FCIE 内核里整盘写**完全生效**。
+- **写测试白名单**：默认只用 `cache`（p17）或**事先在 `ws.conf`/实验单里写明**的 scratch 分区。
+  先备份原内容并记 md5，写完回读比对，再原样恢复；测试前 `cat /proc/partitions` / `lsblk`
+  核对设备名、大小、偏移，算清"写坏它会丢什么"。
+  **只看到部分分区节点（如 `p1..p5`）时不许"退而求其次"写整盘**。
+- **整盘裸偏移只有两处是文档化的**：env（MPOOL，`seek=736/752` 4 KiB 块，即
+  `+0x2E0000/+0x2F0000`）与恢复流程中的 LBA0..63 分区表。两者都必须**先备份、先记 md5**；
+  其它偏移一律禁止。
+- **真写坏了，第一动作不是断电**：趁系统还在跑，先把分区表/几何/缓存内容落盘
+  （能写回就先写回），再谈验证。这次先断电，缓存几何丢了，只能重建（第二个错误）。
+- **恢复物只读**：`m7642-build/20261220-分区表mboot复原-存证/data/`（原版 ptable、mboot）
+  与 `m7642-build/logs/boot-file/*.bin`（env 备份）是救生舱，只读不写。
+  原版分区表 32 KiB md5 `b132d82209bd6da813e68e3c9377b009`。
+
+---
+
 ## 0 结论与赌注
 
 1. 结论分三档：**实测 / 有对照的推论 / 推测**；拿不到证据写"待确认"，不写推测当结论。
@@ -104,8 +136,10 @@ tools/host/ws.sh verify <ws>                       # 上机 + 记录到 runs/
 - `preflight.sh` 里记着每个构建树的「effective config」哈希；**只要配置变了就要同步那个值**，否则 preflight 直接 FAIL（正确行为，别绕过）。
 - 基线配置里还有两个**不可改**的项：`CONFIG_MSTAR_M7642_PARTITION=y`（没有它就没有任何分区节点）
   与 `CONFIG_MMC_BLOCK_MINORS=32`（=8 时 `p8` 以上全部 `ENXIO`；我们的解析器仍会打印 26 个，别被骗）。
-- **写 eMMC 只走 `by-name` 分区设备**；整盘 `/dev/block/mmcblk0` 的写是**静默无效**的
-  （env 在 `MPOOL`：`seek=736` / `752`，即 `+0x2E0000` / `+0x2F0000`）。
+- **写 eMMC 只走 `by-name` 分区设备**（**2026-12-11 事故后升级为文首第一要务；整盘写
+  `/dev/mmcblk0` 绝不允许**。此处"整盘写静默无效"是 2026-11 那条 Android 路径的观测，
+  只说明那次没写进去，**不是安全保证**；env 在 `MPOOL`：`seek=736` / `752`，
+  即 `+0x2E0000` / `+0x2F0000`，属于文档化的例外且必须先备份）。
 - 偏移算错前先查 `~/coding/m7642-build/ref/emmcboot/e64.bin`（eMMC 前 64 MB 归档）：
   2026-11-27 那次把 `MPOOL+0x2E000` 当成 env 写了两块 64 KiB，事后用它证明那片**本来就是全零**，
   没有损伤。**归档 e64 是"我到底写坏了什么"的判据**。
@@ -126,7 +160,8 @@ tools/host/ws.sh verify <ws>                       # 上机 + 记录到 runs/
 | `maxcpus=2` + 邮箱路线（RISU 邮箱 / 主线 spin-table / 无栈桩 / 晚期重试） | 全不灵：厂方走 **PSCI**（`psci` 节点 + `enable-method="psci"`），**并且 bootargs 里的 `maxcpus=1` 必须去掉**。见 [static/M-smp-psci.md](static/M-smp-psci.md) §5 |
 | 屏幕颜色当判据 | 不可用（本机无视觉通道） |
 | XIU 总线超时 | 当前配置下救不了 bulk 硬挂，`vendor-wdt-xiu.md` §二 |
-| 整盘 `/dev/block/mmcblk0` 写 | 静默无效；改走 `by-name` 分区 |
+| 整盘 `/dev/block/mmcblk0` 写 | 静默无效；改走 `by-name` 分区。**这条只在当时 Android 路径成立，不是安全保证——见 12-11 事故与文首第一要务** |
+| **整盘写测试** `dd if=/dev/zero of=/dev/mmcblk0 bs=1M count=4` | **2026-12-11 事故**：MStar 分区表 + mboot 前 2 MiB 清零，近 10 天恢复（[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)）。**写测试只许 by-name 白名单分区** |
 | `wdt-beacon.md` 的"WDT 不咬" | 寄存器找错；真寄存器与用法见 `vendor-wdt-xiu.md` |
 | `recoverycmd` 少 `run stagecmd` | 所有镜像交接失败（今天锁死三次的根因） |
 | 自制小体积升级包 | 命令数太少被判 `Empty Script` 拒收 |
@@ -197,6 +232,10 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 
 `run-image.sh`、`ladder-down.sh`、`wifi-round.sh` 开头都会调用它；手工上机动作前也先跑一次。
 主机侧依赖清单见 `BASELINES.md` 的「基线依赖的主机环境」一节。
+
+**任何写介质的动作（`dd of=`、`mmc write`、`flash-*`）之前，先过一遍文首「第一要务」**：
+`of=` 必须是 by-name 分区或文档化的 env 偏移；写测试必须是白名单分区且有备份、有回读。
+凡是 `of=/dev/mmcblk0` 且 `seek=0` 的命令，**不执行**。
 
 ## 9 厂商代码怎么用（provenance）与"平台胶水"判据
 
@@ -357,6 +396,8 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 
 | 文档 | 作用 |
 |---|---|
+| [`INCIDENT-2026-12-11-emmc.md`](INCIDENT-2026-12-11-emmc.md) | **2026-12-11 整盘写事故**：经过、损失、根因、恢复路径、写盘纪律（与文首第一要务配套）|
+| [`RESUME-2026-12-20.md`](RESUME-2026-12-20.md) | **事故恢复后的接力点**：事故前进度停在哪、现在板子/资产什么状态、怎么接回去 |
 | [`WORKFLOW.md`](WORKFLOW.md) | **工作区与工作流规范**：四个区域、`ws.sh` 命令、硬约束 |
 | [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方构成、G0–G6 闸门、16 条禁止事项 |
 | [`baseline.md`](baseline.md) | 当前唯一基线 `base003` 的登记（**`CONFIG_MODULES` 关着**，display 实验不能用它直接派生）|
