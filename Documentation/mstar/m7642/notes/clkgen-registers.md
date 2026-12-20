@@ -97,10 +97,16 @@ bootloader 若选了 `0xA` 或其他未建模值，`get_parent()` 会 warn 并�
 
 - 地址 `0x1f201430` = CLKGEN2 index 0x0C，vendor 名 `reg_ckg_fcie_syn`。
 - 实测 bits1:0 R/W，bits2+ 写不进去；当前/vendor 要求值 `0x01`。
-- 语义未解：vendor 只做 `(v & 3) != 1` 的检查和“清 bits1:0 后置 bit0”；
-  它不像 CLKGEN0 的时钟设置寄存器（若按 bit0=disable 解释，`01` 反而是关）。
-  因此不能把 CLKGEN0 的 8-bit 字段布局直接套到 CLKGEN2；等 CLKGEN2 的
-  datasheet 或 eMMC 控制器的消费者实验再定。
+- 语义未完全解，但已可排除“它是 CLKGEN0 那种门控寄存器”：
+  - vendor 只做 `(v & 3) != 1` 的检查，然后清 bits1:0 再置 bit0；
+  - 若按 CLKGEN0 的 bit0=disable 解释，`01` 反而是关，明显不成立。
+  - MST786 同族 datasheet 的 CLKGEN1 有一批 `CKG_*_SYN` 寄存器，例如
+    `CKG_FUART0_SYN[3:0]`：**bits1:0 是四选一 clock source select**
+    （`01` = MEMPLL_CLK，默认也是 `0x01`），没有 gate/invert。
+  - 因此 `reg_ckg_fcie_syn` 很可能是 **2-bit 四选一 source mux**，`01` 选某个
+    PLL/固定源；它不是 gate，也不是 divider。M7642 的四个 parent 名称/速率仍无资料。
+  - 等 CLKGEN2 的 datasheet 或 eMMC host 消费者实验再定 parent 表；在此之前
+    不能把它当 CLKGEN0 的 clock-gate 字段。
 - 目前 `clkgen0` 驱动不碰 CLKGEN2；eMMC host 节点将来需要同时处理 `FCIE` 和
   `FCIE_SYN` 两个时钟源（SigmaStar 新 SoC 的 DTS 也是 `clk_fcie` + `clk_fcie_syn`）。
 
@@ -175,10 +181,11 @@ bootloader 若选未建模的源，`get_parent()` 会 fallback。
 ### CLKGEN2
 
 已确定：base `0x1f201400`、size `0x200`、index `0x0C`（`0x1f201430`）
-是一个只有 bits1:0 可写的 `reg_ckg_fcie_syn` 字段，当前必须 `01`。
-**还不确定它是不是一个 DTS clock provider 的 clock**，所以先不加
-CLKGEN2 DTS 节点；eMMC host 未来要么把它当独立 `FCIE_SYN` clock，
-要么在 host 驱动里作为 strap 配置。
+是一个只有 bits1:0 可写的 `reg_ckg_fcie_syn` 字段，当前必须 `01`。根据 MST786
+同族 `CKG_*_SYN` 字段的布局，它应是 **2-bit 四选一 source select**（不是 gate），
+但 M7642 的 4 个 parent 名称/速率还不知道；因此还不能为它写 `clocks` 列表，
+暂不加 CLKGEN2 DTS 节点；eMMC host 未来需要把它当独立 `FCIE_SYN` clock（或
+由 host 驱动配置 strap，直到 CLKGEN2 provider 出现）。
 
 ### CLKGEN1
 
