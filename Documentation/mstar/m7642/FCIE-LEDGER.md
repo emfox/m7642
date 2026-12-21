@@ -68,6 +68,18 @@
 
 ## 五、进度日志
 
+### 2026-12-21 16:1x —— HS400ES 加上 timing=HS400 强制 200MHz 仍失败
+- 对照 vendor `mstar_mci_set_ios()`：timing 切到 HS400 时 vendor 不依赖 core 传的
+  ios->clock，而是直接用 `FCIE_DEFAULT_CLK`（200M）重新 pad/clock。于是在 FCIE
+  set_ios 中增加：timing==HS400 时强制 clk_set_rate(200M)。
+- 重新测试 HS400ES 原型（HS400_1_8 + HS400_ES、0x1100、HS400_5_1 PLL、block138 4 条表、
+  2X source）：仍 `mmc_select_hs400es failed, error -110`，卡初始化失败。
+- 已回退；工作树 clean at 4ba13e8a1ced；板子回 Android。Android debugfs 仍证明 vendor
+  stack 在该板跑 HS400 ES @200MHz/1.8V。
+- 当前无法从公开寄存器/表推出 FCIE HS400ES 的 strobe/PHY 初始化；继续猜寄存器风险高
+  且不可能可推送上游。建议将 HS200/HS400/DDR 标记为 vendor-only，不纳入通用 FCIE
+  上游支持范围；通用基线保持 8-bit HS52。
+
 ### 2026-12-21 16:0x —— Android 实测 HS400 ES；mainline HS400ES 原型仍失败
 - Android vendor 的 `/sys/kernel/debug/mmc0/ios`：
   - clock **200000000 Hz**
