@@ -1,30 +1,34 @@
-From 62441a8db26bb1c61dcb5ae98e2243ba3c0a1fb3 Mon Sep 17 00:00:00 2001
+From 0292c9f6326ae6147d913c0765f1cfc0b8fdf103 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:12 +0800
 Subject: [PATCH v2 2/2] clk: mstar: add the M7642 eMMC PLL driver
 
 The PLL offers discrete frequencies, not a continuous divider: it is
-programmed from a table of sixteen settings.  It provides a 1x output, the
-rate from that table, and a 2x output that is a fixed factor of it.  It is
-the clock provider for the PLL block only; the mux and gate that feed the
-eMMC controller are in CLKGEN0 and belong to that block's clock controller.
+programmed from a table of sixteen settings.  It provides a 1x output,
+the rate from that table, and a 2x output that is a fixed factor of it.
+It is the clock provider for the PLL block only; the mux and gate that
+feed the eMMC controller are in CLKGEN0 and belong to that block's clock
+controller.
 
-Programming uses read-modify-write on the 16-bit RIU registers, reads back
-the reset pulse before releasing it, and reads back after the last write so
-the writes are ordered before the settle delay.  The clock is registered
-with CLK_SET_RATE_GATE so the PLL cannot be reprogrammed while it has
-prepared users.
+Programming uses read-modify-write on the 16-bit RIU registers, reads
+back the reset pulse before releasing it, and reads back after the last
+write so the writes are ordered before the settle delay.  The clock is
+registered with CLK_SET_RATE_GATE so the PLL cannot be reprogrammed
+while it has prepared users.
 
-The rate table was exercised on the FFALCON 65S535D Pro (M7642, arm64): the
-200000000 Hz row reads back from the hardware.  The reworked register
-handling in this revision has been compile-tested only.
+The vendor calls the 0x24/0x03d8 row 200 MHz, but MStar's programming
+table and eMMC IP-verify comments document that setting as 195 MHz; the
+table reports 195000000.  The rate table was exercised on the FFALCON
+65S535D Pro (M7642, arm64): the row reads back from the hardware.  The
+reworked register handling in this revision has been compile-tested
+only.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
  drivers/clk/mstar/Kconfig              |  10 +
  drivers/clk/mstar/Makefile             |   1 +
- drivers/clk/mstar/clk-m7642-emmc-pll.c | 308 +++++++++++++++++++++++++
- 3 files changed, 319 insertions(+)
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 309 +++++++++++++++++++++++++
+ 3 files changed, 320 insertions(+)
  create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
 
 diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
@@ -56,10 +60,10 @@ index 17d97eedcd36..1513aecad94b 100644
 +obj-$(CONFIG_MSTAR_M7642_EMMC_PLL) += clk-m7642-emmc-pll.o
 diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
 new file mode 100644
-index 000000000000..f73ae6b35966
+index 000000000000..c7a343a44797
 --- /dev/null
 +++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,309 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MStar M7642 eMMC PLL clock.
@@ -110,11 +114,12 @@ index 000000000000..f73ae6b35966
 +};
 +
 +/*
-+ * The 200 MHz row was read back from a running board; the others come from the
-+ * programming table and have not been checked against hardware.
++ * The vendor names the 0x24/0x03d8 row "200 MHz", but its programming table
++ * and eMMC IP-verify comments call that setting 195 MHz.  Report the rate the
++ * vendor documents; a consumer must request 195 MHz rather than 200 MHz.
 + */
 +static const struct m7642_pll_setting m7642_pll_table[] = {
-+	{ 200000000, 0x24, 0x03d8, 1 },
++	{ 195000000, 0x24, 0x03d8, 1 },
 +	{ 160000000, 0x2b, 0x3333, 1 },
 +	{ 140000000, 0x31, 0x5f15, 1 },
 +	{ 120000000, 0x39, 0x9999, 1 },

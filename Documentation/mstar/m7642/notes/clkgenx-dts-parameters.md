@@ -30,10 +30,12 @@ clkgen0: clock-controller@1f201600 {
 | `clock-names` | `xtal`, `emmc_pll_1x`, `emmc_pll_2x` | driver 查找顺序 |
 
 寄存器参数（不进 DTS，但决定 driver）：eMMC 时钟寄存器是 CLKGEN0 index `0x64`
-（`0x1f201790`），bit0 disable、bit1 invert、bits5:2 source、bit6 glitch-free enable、
+（`0x1f201790`），bit0 disable、bit1 invert、bits5:2 source、
+bit6 glitch-free/最终 source select：bit6=0 退回 12MHz xtal，bit6=1 选 bits5:2 的源；
 bit7 reserved/R-W 但保持。source 表：`0x0` 12MHz、`0x1` 20M、`0x2` 32M、
 `0x3` 36M、`0x4` 40M、`0x5` 43.2M、`0x6` 54M、`0x7` 62M、`0x8` 72M、
-`0x9` 86M、`0xA` 名字 `g_nfie_clk_emmcpll` 但速率未定、`0xB` PLL 1x、
+`0x9` 86M、`0xA` 在当前代 MStar eMMC source map 中保留/未用（旧代 Napoli/Einstein
+才把它当 eMMC PLL）、`0xB` PLL 1x、
 `0xC` PLL 2x、`0xD` 300kHz、`0xE` 24M、`0xF` 48M。
 
 ## CLKGENx 地址参数
@@ -49,12 +51,15 @@ bit7 reserved/R-W 但保持。source 表：`0x0` 12MHz、`0x1` 20M、`0x2` 32M�
 这些不是 CLKGEN0 DTS 节点本身的属性，而是当前树里不存在的时钟 provider 或无法
 测量的硬件问题：
 
-1. `0xA`（`g_nfie_clk_emmcpll`）的速率和是否与 4x 相关；
-2. clock_gen 其他 source（20/32/36/40/43.2/54/62/72/86/24/48MHz、300k）的
+1. clock_gen 其他 source（20/32/36/40/43.2/54/62/72/86/24/48MHz、300k）的
    parent PLL/clock provider；
 3. CLKGEN2 `reg_ckg_fcie_syn` 的 4 个 parent 名称/速率（bits1:0 已确认是 source select）；
 4. CLKGEN1 per-clock 表（本机 eMMC 不使用）；
-5. PLL 200MHz 行实际接近 192MHz 还是 200MHz，需频率实测。
+5. PLL 200MHz 行的精确频率：vendor 源码标注 195MHz，静态公式约 191.9MHz，
+   仍需硬件测量才能钉死；v2 driver 已按 vendor 文档改为报 195MHz。
+
+注：`0xA` 不再列在未定项中——当前代 eMMC driver 不选择它，DTS 不需要把它
+作为 parent；它只在旧代 MStar（Napoli/Einstein）上是 `BIT_FCIE_CLK_EMMC_PLL`。
 
 一旦这些 provider/资料出现，CLKGEN0 的 `clocks` 列表可以增加对应 parent，
 CLKGEN2 可以按其 source select 建 mux 节点；在那之前强行写 fixed-clock 或猜 parent

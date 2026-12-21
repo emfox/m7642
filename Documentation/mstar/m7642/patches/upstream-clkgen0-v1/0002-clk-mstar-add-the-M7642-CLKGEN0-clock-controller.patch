@@ -1,4 +1,4 @@
-From 41c955e87de03ba2b75a019321ea925f03d752d9 Mon Sep 17 00:00:00 2001
+From 958150d4e3607829e8e21b9b6ecfaacf5ac6ea5e Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:23 +0800
 Subject: [PATCH 2/2] clk: mstar: add the M7642 CLKGEN0 clock controller
@@ -8,8 +8,10 @@ The driver exposes that clock and supports the modelled inputs: the 12 MHz
 crystal and the 1x/2x outputs of the M7642 eMMC PLL.
 
 The mux writes follow the vendor source-change sequence, clearing the
-glitch-free enable (bit 6), waiting a reference cycle, changing the source
-field and enabling it again.  The gate bit is active high disable.
+glitch-free/final source select bit 6, waiting a reference cycle, changing
+the source field and enabling it again.  When bit 6 is clear the final
+output is the 12 MHz crystal; get_parent reports that.  The gate bit is
+active high disable.
 
 This has only been compile-tested; the eMMC controller driver is not
 upstream yet.
@@ -18,8 +20,8 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
  drivers/clk/mstar/Kconfig             |  11 ++
  drivers/clk/mstar/Makefile            |   1 +
- drivers/clk/mstar/clk-m7642-clkgen0.c | 177 ++++++++++++++++++++++++++
- 3 files changed, 189 insertions(+)
+ drivers/clk/mstar/clk-m7642-clkgen0.c | 185 ++++++++++++++++++++++++++
+ 3 files changed, 197 insertions(+)
  create mode 100644 drivers/clk/mstar/clk-m7642-clkgen0.c
 
 diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
@@ -52,10 +54,10 @@ index 17d97eedcd36..7f8452c284c9 100644
 +obj-$(CONFIG_MSTAR_M7642_CLKGEN0) += clk-m7642-clkgen0.o
 diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
 new file mode 100644
-index 000000000000..7ee8efb75f93
+index 000000000000..1c6454390d37
 --- /dev/null
 +++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,185 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MStar M7642 CLKGEN0 clock controller.
@@ -78,7 +80,7 @@ index 000000000000..7ee8efb75f93
 +#define M7642_CKG_FCIE_REG	0x190
 +#define M7642_CKG_FCIE_GATE	BIT(0)
 +#define M7642_CKG_FCIE_SRC_MASK	GENMASK(5, 2)
-+#define M7642_CKG_FCIE_GFSW	BIT(6)
++#define M7642_CKG_FCIE_GFSW	BIT(6) /* 0: xtal, 1: nfie_p source */
 +
 +struct m7642_clkgen0_mux {
 +	struct device		*dev;
@@ -104,9 +106,15 @@ index 000000000000..7ee8efb75f93
 +static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
 +{
 +	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
-+	u32 val = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg));
++	u32 reg = readl(mux->reg);
++	u32 val;
 +	unsigned int i;
 +
++	/* Bit 6 clear selects the 12 MHz xtal instead of the nfie_p source. */
++	if (!(reg & M7642_CKG_FCIE_GFSW))
++		return 0;
++
++	val = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, reg);
 +	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_parent_vals); i++)
 +		if (m7642_clkgen0_parent_vals[i] == val)
 +			return i;
@@ -125,9 +133,11 @@ index 000000000000..7ee8efb75f93
 +
 +	/*
 +	 * Match the vendor source-change sequence.  Bit 6 is named
-+	 * BIT_FCIE_CLK_SRC_SEL in the vendor header; the MStar CLKGEN register
-+	 * description calls it the glitch-free enable: disable it, wait a
-+	 * reference cycle, change the mux and enable it again.
++	 * BIT_FCIE_CLK_SRC_SEL in the vendor header; the MStar clock manager
++	 * model has it select between the 12 MHz xtal and the nfie_p source
++	 * (the MStar register description calls it the glitch-free enable).
++	 * Clear it to pass xtal, wait a reference cycle, change the source
++	 * field and set it to pass the selected source again.
 +	 */
 +	val = readl(mux->reg);
 +	writel(val & ~M7642_CKG_FCIE_GFSW, mux->reg);

@@ -1,6 +1,6 @@
-From 62441a8db26bb1c61dcb5ae98e2243ba3c0a1fb3 Mon Sep 17 00:00:00 2001
+From 0292c9f6326ae6147d913c0765f1cfc0b8fdf103 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Mon, 21 Dec 2026 01:38:06 +0800
+Date: Mon, 21 Dec 2026 08:46:30 +0800
 Subject: [PATCH v2 0/2] clk: mstar: add the M7642 eMMC PLL
 
 The M7642 is the TV SoC that MStar designed and that MediaTek sells as the
@@ -21,12 +21,17 @@ Changes in v2:
    clock from there.  The second register range, reg-names, clock-names and
    the gate enable/disable ops are gone.
  - the PLL now exposes its 1x and 2x outputs (two cells).  The 2x output is
-   a fixed factor of the 1x table rate.  The vendor clock generator also has
-   a source value 0xa named g_nfie_clk_emmcpll; its relation to the 4x tap is
-   not confirmed and it is not modelled here.
+   a fixed factor of the 1x table rate.  The vendor clock manager name table
+   has a source value 0xa named g_nfie_clk_emmcpll, but current-generation
+   MStar eMMC source maps leave 0xa unused (only older Napoli/Einstein parts
+   used it as BIT_FCIE_CLK_EMMC_PLL); it is not modelled here.
  - the PLL block has no power or enable bit of its own.  The gate on this
    path is the CLKGEN0 bit that the separate clock controller owns; the
    PHY enable at 0x1a0 belongs with the pad/PHY setup, not with the PLL.
+ - the vendor labels the 0x24/0x03d8 row 200 MHz, but its programming table
+   and eMMC IP-verify comments document that setting as 195 MHz.  The driver
+   reports 195000000; a consumer must request 195 MHz (or use a 195 MHz
+   max-frequency) rather than the nominal 200 MHz.
  - binding: describe only the PLL hardware and drop the driver policy
    wording; drop the fixed-clock provider from the example; use the generic
    clock-controller node name.
@@ -39,9 +44,10 @@ Changes in v2:
    series adds.  Until that series is merged the driver can only be built
    with COMPILE_TEST.
 
-The 200 MHz row was read back on the FFALCON 65S535D Pro (M7642, arm64)
-with 7.4-rc6.  The register handling and the 2x output are compile-tested
-only.
+The 0x24/0x03d8 setting (vendor's 200 MHz row, documented as 195 MHz) was
+read back on the FFALCON 65S535D Pro (M7642, arm64) with 7.4-rc6.  The
+register handling, the corrected rate reporting and the 2x output are
+compile-tested only.
 
 Link: https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.org/
 
@@ -53,9 +59,9 @@ Emfox Zhou (2):
  MAINTAINERS                                   |   1 +
  drivers/clk/mstar/Kconfig                     |  10 +
  drivers/clk/mstar/Makefile                    |   1 +
- drivers/clk/mstar/clk-m7642-emmc-pll.c        | 308 ++++++++++++++++++
+ drivers/clk/mstar/clk-m7642-emmc-pll.c        | 309 ++++++++++++++++++
  .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |   8 +
- 6 files changed, 381 insertions(+)
+ 6 files changed, 382 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
  create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
  create mode 100644 include/dt-bindings/clock/mstar-m7642-emmc-pll.h

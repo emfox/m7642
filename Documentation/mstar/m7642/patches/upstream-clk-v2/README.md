@@ -5,7 +5,7 @@ Previous thread: <https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.or
 
 The two patches are in this directory (`0000` cover, `0001` binding, `0002`
 driver).  The branch in `kernel/linux-up-clk` is `upstream-clk-v2`
-(`62441a8db26b`); the old v1 commit is kept as branch `upstream-clk-v1`.
+(`0292c9f6326a`); the old v1 commit is kept as branch `upstream-clk-v1`.
 
 ## What changed from v1
 
@@ -22,6 +22,10 @@ the `ARCH_MSTAR` availability is an ordering dependency (see below):
 - **binding**: dropped the second `reg`, `reg-names`, `clock-names` and the
   driver-policy sentence; dropped the fixed-clock provider from the example;
   the example node is now `clock-controller@1f247e00`.
+- **driver rate table**: the vendor calls the 0x24/0x03d8 row 200 MHz, but its
+  programming table and eMMC IP-verify comments document that setting as
+  195 MHz; the table now reports `195000000`.  Consumers must request 195 MHz
+  (the nominal 200 MHz is not a supported exact rate).
 - **driver**: `recalc_rate()` returns 0 for rows the table does not describe;
   reset/DDFSET/feedback-divider writes use read-modify-write; the reset pulse
   and the final write are read back before their delays; the redundant
@@ -36,11 +40,11 @@ the `ARCH_MSTAR` availability is an ordering dependency (see below):
 The 4x tap and the power bit, followed up after v2:
 
 - the vendor `gu8clkeMMCtable` has 16 names; index 10 (`0xa`) is
-  `g_nfie_clk_emmcpll`, while the vendor header defines `0xb`/`0xc` as the 1x/2x
-  PLL outputs.  The `0xa` source's rate/role is not confirmed; it may be the
-  PLL base/4x tap.  `CLK_SRC_EMMC_PLL_4X_CLK` is defined but unused.  This
-  series only exposes the confirmed 1x/2x outputs; `0xa`/4x remain unmodelled
-  pending hardware confirmation.
+  `g_nfie_clk_emmcpll`, while the vendor headers define `0xb`/`0xc` as the 1x/2x
+  PLL outputs.  Current-generation MStar mboot source maps leave 0xa unused
+  (older Napoli/Einstein parts defined it as `BIT_FCIE_CLK_EMMC_PLL`), and the
+  M7642 vendor driver never selects it.  `CLK_SRC_EMMC_PLL_4X_CLK` is defined
+  but unused.  This series only exposes the confirmed 1x/2x outputs.
 - the PLL block has no power/enable bit: the vendor PLL sequence only writes
   reset, DDFSET, feedback divider, post divider and test.  The gate in
   CLKGEN0 is the enable on this path (owned by the CLKGEN0 clock controller);
@@ -49,14 +53,17 @@ The 4x tap and the power bit, followed up after v2:
 
 Evidence is in [notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md).
 
-A static check of the PLL table (see
-[notes/clkgen-registers.md](../../notes/clkgen-registers.md) section 5): all
-rows but the 200 MHz one satisfy `rate * (hi + lo/65536) = 6912 >> k` for
-pdiv 1/2/4/7; the 200 MHz row gives 7203, i.e. about 191.9 MHz.  The vendor
-comment next to the active row says 195 MHz and its commented-out alternative
-would give 200 MHz.  The driver still reports 200000000 for that row; this
-is a static finding and needs a hardware frequency measurement before it is
-changed.
+The 200 MHz row is mislabeled by the vendor table; see
+[notes/clkgen-registers.md](../../notes/clkgen-registers.md) section 5.  A
+static check of the other rows fits `rate * (hi + lo/65536) = 6912 >> k`;
+the 200 MHz row gives 7203 (about 191.9 MHz).  MStar's mboot source labels
+the active `0x24/0x03d8` setting "195MHz" and explicitly notes
+`eMMC_PLL_CLK_200M` is `195/4=48.75` MHz (`eMMC_ip_verify.c:1581`); the
+commented-out `0x22/0x8f5c` alternative is the 200 MHz setting.  The driver now
+reports the row as 195000000; an eMMC host must request 195 MHz (or use a
+195 MHz max-frequency) rather than 200 MHz.  The exact hardware frequency
+still needs measurement to reconcile the vendor's 195 MHz label with the
+~191.9 MHz implied by the table arithmetic.
 
 ## Validation
 
@@ -68,8 +75,8 @@ changed.
 - `checkpatch.pl --strict`: 0 errors / 0 warnings on the binding; the driver
   only gets the generic new-file MAINTAINERS warning (the file is under the
   existing `drivers/clk/mstar/` entry).
-- **Not tested on hardware.**  The 200 MHz row was read back with the v1
-  driver; the v2 register handling changes are compile-tested only.  The cover
+- **Not tested on hardware.**  The 195 MHz row was read back (register
+  values) with the v1 driver; the v2 register handling changes are compile-tested only.  The cover
   letter says this.
 
 ## Dependencies / ordering
