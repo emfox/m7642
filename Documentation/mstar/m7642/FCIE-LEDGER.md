@@ -68,6 +68,13 @@
 
 ## 五、进度日志
 
+### 2026-12-21 11:0x —— ser1-fcie 用 BCB 启动成功；CMD9 通，EXT_CSD 数据仍全 0
+- 全功能 root 已确认：`tvroot` init 服务运行（`uid=0`，`CapPrm/CapEff/CapBnd=0000003fffffffff`）；`su` 只是 `/factory/su` setuid mksh，`su -p` euid 0 但 shell CapBnd 仅 0xc0，拿不到块设备/模块能力，这是 Android 当前边界，不等于 `tvroot` 失败。
+- 用 `tvroot` 写 `misc` BCB 后 **powercycle 冷启动**，成功进入 `ser1-fcie`；实测 `ip route` 有 `default via 192.168.10.1`（init.c 新增），从 WireGuard 源 192.168.250.3 可以 SSH。
+- 加载 `regmap-mmio` / `clk-m7642-emmc-pll` / `mstar-fcie` 成功。CMD0/1/2/3/9（R2）成功，CID=`BJTD4R`，`M7642 csd raw ... capacity=2097152`；但 `M7642 ext_csd raw: 00 ...`，EXT_CSD 512-byte 数据仍全 0，卡最后是 `0 B`。
+- ADMA 路径（`SD_CTRL` 0x22e、描述符环、`MIU_DMA_LEN=0x10`）与旧的 direct 路径都没让 EXT_CSD 数据落地；暂存 patch 在 `m7642-build/tmp/fcie-adma.patch`。`f_min=48 MHz` 试验使 CMD2 失败，已恢复 f_min=300k。FCIE 代码当前 map 修正/时钟注释在 `fcie-dev-20261221` @ `9d5663b28f8a`。
+- 下一步：数据引擎（S4）仍为唯一大阻塞；先让同一卡上 EXT_CSD 数据落地，再谈 `dd`/写。板子当前在 `ser1-fcie` 镜像（SSH 可用）。
+
 ### 2026-12-21 10:0x —— 复用 ser1 的模块化尝试与启动入口阻塞
 - DTS / clk 工作已打 tag 保存：up-dts `dts-saved-20261221`、`emmc-clk-dts-saved-20261221`；up-clk `clk-saved-20261221-clkgen0`、`clk-saved-20261221-pll`。
 - FCIE 分支 `fcie-dev-20261221` @ `82a1fc079c2d`：`host->f_init = 48MHz`（此前注释要求设置但代码缺失）；`MSTAR_M7642_EMMC_PLL` Kconfig 改 tristate，便于作为模块加载。
