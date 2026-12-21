@@ -68,6 +68,26 @@
 
 ## 五、进度日志
 
+### 2026-12-21 14:2x —— suspend/resume 代码；PM 测试被系统/网络恢复阻塞
+- 提交 `29d489f66c53`：为 FCIE 增加标准 `DEFINE_SIMPLE_DEV_PM_OPS` /
+  `pm_sleep_ptr`：
+  - suspend: `clk_disable_unprepare(fcie->clk)`；
+  - resume: 重新 enable 时钟，`mstar_fcie_reset()` + `mstar_fcie_hw_init()`；
+  - 不调用旧 vendor 的 `mmc_suspend_host/resume_host`（主线 7.4 已无该 API，卡设备
+    suspend/resume 由 MMC bus/class 负责）。PM 关闭时仍可编译。
+- 为测试在 `work/ser1-fcie/ws.conf` 临时启用
+  `CONFIG_PM=y CONFIG_SUSPEND=y CONFIG_PM_DEBUG=y`，重建/打包并换入我们的
+  `our.img`；`/sys/power/pm_test` 可用。
+- 实测 `echo devices > /sys/power/pm_test; echo mem > /sys/power/state`：
+  - 加载 FCIE 后板子失联；即使**不加载 FCIE**也必须用 `pm_test` 前同样失联，
+    网络/系统设备 resume 本身不恢复；加后台网络恢复/延迟 reboot 也未恢复。
+  - 结论：当前无串口/HDMI 的 PM 测试方式无法验证 FCIE resume；**不能据此判定 FCIE
+    回调正确或错误**。PM 代码已编译进入 PM-enabled 内核；需要串口/显示或挑选只
+    测试该设备的平台级测试环境再验。
+- 当前板子回到 Android（BCB 清除后冷启动），PM-enabled image 在
+  `/data/local/root/boot/our.img`；FCIE polling 模块未加载。下一步继续 HS200/HS400
+  与 tuning，之后再用合适环境复验 suspend/resume。
+
 ### 2026-12-21 14:0x —— 按序补齐：max_req_size、CMD23；IRQ 实测无硬件中断
 - `5736bc11f6a7`：设置 `host->max_req_size = max_seg_size`（512 KiB）。之前
   `max_hw_sectors_kb=4`（mmc_alloc_host 默认 PAGE_SIZE）；修复后 512，实测 p1 512 KiB 读、
