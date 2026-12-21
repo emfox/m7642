@@ -6,8 +6,7 @@ Previous thread: <https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.or
 Fixes the Sashiko v2 items:
 
 - removed the `clocks` property from the ARMv8 timer; the binding forbids it.
-  The explicit 12 MHz `clock-frequency` stays because the bootloader does not
-  program CNTFRQ_EL0;
+  No `clock-frequency` is needed: the firmware sets `CNTFRQ_EL0` to 12 MHz;
 - renamed the fixed-clock node from `oscillator` to `clock-12m`;
 - the eMMC PLL node is **removed from this series**.  Its binding is being
   reworked (the gate is in CLKGEN0, not in the PLL block, and Conor asked for
@@ -18,7 +17,9 @@ Fixes the Sashiko v2 items:
 
 Validation: built `m7642-ffalcon-65s535d-pro.dtb` with `ARCH_MSTAR=y` and ran
 `dt-validate` against the v7.4 bindings.  The watchdog schema matches
-`mstar,msc313e-wdt`; one warning remains:
+`mstar,msc313e-wdt`.  CNTFRQ_EL0 was read directly on the board as
+0xb71b00 (12 MHz), so the timer does not need a fixed clock-frequency
+property.  One warning remains:
 
     serial@1f201300 (ns16550a): reg-shift: 3 is not one of [0, 1, 2]
     from schema $id: http://devicetree.org/schemas/reg.yaml

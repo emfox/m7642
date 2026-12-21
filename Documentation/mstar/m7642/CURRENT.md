@@ -16,8 +16,11 @@ serial console DTS 补丁；307 条 kernel patch + 1 条 UART 补丁 = 308。Deb
 `baseline/base006/rootfs-overlay/REBUILD.md`。HDMI2 串口（`/dev/ttyUSB1`，115200 8N1）可用；
 **显示仍 blocked；串口不是显示的解法。**
 
-**base006-ns 也已建立**：base005-ns 的 no-storage initramfs + Linux 7.4 final；FCIE 换成最新
-13-patch（PLL/CLKGEN0 split clock + mstar-fcie），本地 DTS 保留 USB/EMAC/WiFi 并加串口；
+**base006-ns 也已建立并回到底座**：base005-ns 的 no-storage initramfs + Linux 7.4 final；
+FCIE 换成最新 13-patch（PLL/CLKGEN0 split clock + mstar-fcie）。DTS 以 **upstream base v3**
+（含 FFALCON/M7642 binding）为底，叠加 FCIE 和本基线必要的私有节点：仅保留 UART0，另加
+EMAC（DMA window/local MAC/fixed-link）、USB3/PHY3 + usb_dma_pool（MT7663 WiFi）、
+m7642-channel（本地 logdump）和串口 bootargs；不再保留 UART2/显示/ramoops/EHCI1,2,4 等。
 MCI=n、FCIE=m。加载前无 `/dev/mmcblk*`；手动 `busybox insmod mstar-fcie.ko` 后识别 BJTD4R
 29.1 GiB / 26 分区，rmmod/insmod 复测通过。见 `baseline/base006-ns/`。
 故障前的 FCIE WIP 已提交；arm64 DTS v3 已 rebase 到 v7.4 final，watchdog 改用现有
@@ -56,12 +59,12 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | 物件 | 状态 |
 |---|---|
 | **`baseline/base006`** | **当前 Debian 基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像不入库，md5 `3a9e729e...` |
-| **`baseline/base006-ns`** | **当前 no-storage 基线**：base006 + FCIE 13-patch，MCI=n/FCIE=m，本地 USB/EMAC/WiFi DTS；321 patches；2026-12-21 initramfs SSH + FCIE module 实测 |
+| **`baseline/base006-ns`** | **当前 no-storage 基线**：v3 DTS 底 + FCIE 13-patch + 必要 EMAC/USB3/WiFi 私有节点，MCI=n/FCIE=m；324 patches；2026-12-22 串口/SSH/FCIE 实测 |
 | `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
 | 内核 `ser1` 实测 | `uname` = `7.4.0-rc6+ #2`；dmesg 有 `earlycon: ns16550a0 MMIO32:0x1f201300`、`printk: console [ttyS0] enabled`；串口收到 `m7642w:` |
-| `kernel/linux-up-dts` `upstream-dts-v3` @ `d85d1a0` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4 |
+| `kernel/linux-up-dts` `upstream-dts-v3` @ `33d242e` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 binding 暂缓，未发；base v3 直接用 msc313e |
 | `kernel/linux-up-clk` `upstream-clk-v2` @ `c2ac748f18b7` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
 | `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `958150d4e360` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |
