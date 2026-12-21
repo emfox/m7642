@@ -1,6 +1,6 @@
-From f315714559884f871ecc3b696c30c3ebf0d7007b Mon Sep 17 00:00:00 2001
+From d85d1a0ca9b1cc63222a40aa573feb4e6716d88d Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Mon, 21 Dec 2026 23:34:49 +0800
+Date: Tue, 22 Dec 2026 00:05:45 +0800
 Subject: [PATCH v3 0/4] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
@@ -11,13 +11,13 @@ describes its three memory windows and the serial console.
 
 The watchdog is the existing MStar MSC313e block, so this version uses the
 existing "mstar,msc313e-wdt" compatible directly and does not need a new
-watchdog binding.  The binding patch that was on the list separately is no
-longer a prerequisite for this series.
+watchdog binding.
 
 Changes in v3:
  - drop the eMMC PLL node; its clock binding needs rework because the gate
    lives in CLKGEN0, not in the PLL block
- - remove clocks from the armv8 timer; arm,arch_timer forbids it
+ - remove clocks from the armv8 timer; arm,arch_timer forbids it, and keep
+   the explicit 12 MHz clock-frequency
  - rename the fixed-clock node to clock-12m
  - use the existing mstar,msc313e-wdt compatible for the watchdog; no new
    watchdog binding is needed
@@ -26,6 +26,7 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 Link: https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.org/
 ---
+
 Emfox Zhou (4):
   dt-bindings: vendor-prefixes: add FFalcon Technology
   dt-bindings: arm: mstar: add the M7642 and the FFALCON
@@ -38,9 +39,9 @@ Emfox Zhou (4):
  arch/arm64/Kconfig.platforms                  | 12 +++
  arch/arm64/boot/dts/Makefile                  |  1 +
  arch/arm64/boot/dts/mstar/Makefile            |  2 +
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 45 +++++++++
- arch/arm64/boot/dts/mstar/m7642.dtsi          | 94 +++++++++++++++++++
- 8 files changed, 168 insertions(+)
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 46 +++++++++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 99 +++++++++++++++++++
+ 8 files changed, 174 insertions(+)
  create mode 100644 arch/arm64/boot/dts/mstar/Makefile
  create mode 100644 arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
  create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi

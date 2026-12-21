@@ -5,7 +5,9 @@ Previous thread: <https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.or
 
 Fixes the Sashiko v2 items:
 
-- removed the `clocks` property from the ARMv8 timer (the binding forbids it);
+- removed the `clocks` property from the ARMv8 timer; the binding forbids it.
+  The explicit 12 MHz `clock-frequency` stays because the bootloader does not
+  program CNTFRQ_EL0;
 - renamed the fixed-clock node from `oscillator` to `clock-12m`;
 - the eMMC PLL node is **removed from this series**.  Its binding is being
   reworked (the gate is in CLKGEN0, not in the PLL block, and Conor asked for
