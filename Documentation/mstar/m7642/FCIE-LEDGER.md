@@ -68,6 +68,22 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:4x —— runtime-PM 失败尝试；系统 suspend/resume 仍不可观测
+- 尝试给 FCIE 加 runtime PM（同一 clock gate/resume helper，`pm_runtime` + 1 s
+  autosuspend），希望不用整机 suspend 就能验证 clock gate/resume：
+  - 在 `mmc_add_host()` 前 enable：卡初始化时 host 已 runtime suspended，
+    `mstar-fcie: cannot set 400000 Hz`，`mmc0: error -110`；
+  - 改为 `mmc_add_host()` 后再 enable、并先 `pm_runtime_get_sync()` 持有引用、5 s
+    autosuspend，仍然在初次卡扫描时被 suspend，400/300 kHz 设置失败；
+  - 结论是当前简单 runtime-PM 实现与 MMC 初次扫描时序不兼容，**已完全回退**，
+    没有提交 runtime PM 代码（工作树回到 4ba13e8a1ced）。
+- 再次做 `pm_test=devices` + 后台脚本（suspend 后 20 s 挂 p17 写 marker）：
+  - 板子仍失联；后台 marker 没有写入；
+  - powercycle 到 Android 后 `/cache/pm-resume.txt` 不存在。无法区分“系统未 resume”
+    还是“resume 后网络/marker 进程失败”，但 **system suspend/resume 仍未得到正向验证**。
+- 当前工作树 clean at 4ba13e8a1ced；板子已回 Android。IRQ 模式、260K/8MiB、
+  RPMB read-counter、fstrim 等既有测试仍成立。
+
 ### 2026-12-21 15:3x —— **IRQ 打通**：MStar INTC gate + mstar,mst-intc
 - 根因：FCIE 的 SPI5 不是直连 GIC；所有外设还要经过 **MStar INTC gate at
   0x1f2032d0**（16-bit mask bank，bit spi%16，1=masked；见 ehci/emac 已有注释）。
