@@ -68,6 +68,19 @@
 
 ## 五、进度日志
 
+### 2026-12-21 13:0x —— 去掉临时 1-bit 限制：8-bit CMD6 与 boot0/1 同时恢复
+- 此前 probe 里 `host->caps &= ~(MMC_CAP_4_BIT_DATA|MMC_CAP_8_BIT_DATA)` 是 bring-up 临时
+  限制；在 DATA_END/CMD12/busy 修复都到位后去掉它并重新冷启动（提交 `666834ae3801`）：
+  - dmesg **没有** `switch to bus width 8 failed`，8-bit CMD6 切换成功（4-bit 回退未单独强制测试）；
+  - `mmcblk0` 仍为 29.1 GiB、26 分区；
+  - `mmcblk0boot0` / `boot1` 都可读，`dd bs=512 count=1` 返回 0：
+    boot0 首 32 B = `aa 5e 3f da d0 1d df 4a ...`，boot1 全 0；
+  - dmesg 中看到 `__mmc_switch index=179 value=9/10`（boot 分区 access 位）成功。
+  - 在 8-bit 下再次做 p17 cache 的 ext4 rw 挂载/建文件/读回/删除/卸载，全部成功；
+    `p1` 重复读 MD5 仍为 `8b3acbaf60f15e496703bafcbe30801c`。
+- 结论：当前没有单独的 boot 分区缺失实现；此前的 boot0/1 I/O error 与 1-bit 工作区/旧
+  CMD6 状态相关，去掉临时 cap 限制后两条路径都通过。
+
 ### 2026-12-21 12:5x —— **G4/G5 达成**：cache 分区 rw ext4 挂载、建/读/删文件、umount
 - 只读挂载 `p26` 已通过；本轮选已知可丢弃的 **p17 cache**（32768 块，ext4）做 rw 挂载测试。
 - 两次失败的现象：`EXT4-fs ... error loading journal`、`JBD2: journal reset failed`、
