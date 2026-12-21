@@ -204,6 +204,7 @@ DDR_FREQ = (MPLL_FREQ * 128 * LOOP_DIV1 * LOOP_DIV2)
   `eMMC_platform.c`（source 切换、`gu8clkeMMCtable`、PLL table）。
 - ser1 实测日志：
   `m7642-build/logs/clkgen-ser1-0x1f201000-0x1f201a00.hex`、
+  `m7642-build/logs/pll-ddfset-check-20261221.txt`（16 行 DDFSET 公式核对）、
   `clkgen-ser1-sweep-20261221.txt`、`clkgen-ser1-bit-tests-20261221.txt`、
   `emmcpll-ser1-0x1f247e00.hex`。
 - 外部 MStar TV 日志：RT809 L49M2-AA（`reg_ckg_fcie 0x574` / 300K）、
