@@ -68,6 +68,23 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:3x —— **IRQ 打通**：MStar INTC gate + mstar,mst-intc
+- 根因：FCIE 的 SPI5 不是直连 GIC；所有外设还要经过 **MStar INTC gate at
+  0x1f2032d0**（16-bit mask bank，bit spi%16，1=masked；见 ehci/emac 已有注释）。
+  DT 原来只有 `interrupts = <GIC_SPI 5>`，gate bit5 一直 masked，所以 `INT` 已置但
+  GIC 不计数。
+- 修复（提交 `4ba13e8a1ced`）：
+  - 在 `m7642.dtsi` 增加 `mst_intc: interrupt-controller@1f2032d0`，
+    `compatible="mstar,mst-intc"`, `mstar,irqs-map-range=<0 63>`, reg 0x30；
+  - FCIE 改为 `interrupt-parent=<&mst_intc>; interrupts=<0 5 LEVEL_HIGH>`；
+  - `drivers/irqchip/Kconfig` 的 `MST_IRQ` 依赖加 `ARCH_MSTAR`；
+  - FCIE 请求 IRQ，并用 waitqueue 事件路径处理命令/数据，request_irq 失败时才退回 polling。
+- 实测（新的 MST_IRQ image）：
+  `17: 114 ... mst-intc 5 Level 1f222600.mmc`；
+  HS 枚举 29.1 GiB/26 分区，512 KiB p1 读、p17 rw ext4 建/读/删/卸载正常；
+  计数随 I/O 从 114 增到 482，无 data-wait/I/O 错误。
+- PM/PM_TEST 与 IRQ 无关的 resume 失联仍未复验；HS400 私有 timing table 仍待建模。
+
 ### 2026-12-21 15:2x —— fstrim 通过；7.4 内核已无 MMC_CAP_ERASE
 - 尝试给 FCIE 加 vendor 的 `MMC_CAP_ERASE` / `MMC_CAP2_HC_ERASE_SZ` 时发现主线 7.4
   `include/linux/mmc/host.h` 已没有这两个 cap（erase 由 core 统一处理，不再是 host
