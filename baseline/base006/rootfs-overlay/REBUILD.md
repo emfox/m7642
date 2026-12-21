@@ -21,6 +21,7 @@ tar -C baseline/base006/rootfs-overlay -cf /tmp/base006-overlay.tar \
 adb push /home/emfox/coding/m7642-build/debian-arm64/rootfs-trixie.tar \
     /data/local/tmp/rootfs-trixie.tar
 adb push /tmp/base006-overlay.tar /data/local/tmp/base006-overlay.tar
+adb push baseline/base006/rootfs-overlay/restore-rootfs.sh /data/local/tmp/restore-rootfs.sh
 ```
 
 注意：`/factory/su -p` 虽然有 euid 0，但没有 CAP_CHOWN，SELinux 也处于
@@ -31,11 +32,7 @@ Enforcing；它解出的文件会归 shell(2000)。因此解包后用 `tvroot` i
 
 ```sh
 # 解包（可以容忍 chown 警告；文件内容已经解出）
-adb shell '/factory/su -p -c "sh /data/local/tmp/restore.sh"'
-# restore.sh 至少做：
-#   find /data/local/root -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-#   /system/bin/tar -xf /data/local/tmp/rootfs-trixie.tar -C /data/local/root
-#   /system/bin/tar -xf /data/local/tmp/base006-overlay.tar -C /data/local/root
+adb shell '/factory/su -p -c "sh /data/local/tmp/restore-rootfs.sh"'
 
 # 修正 owner（tvroot 服务有 CAP_CHOWN；命令超时只是回读超时，服务仍会执行）
 tools/tv/tvroot.sh 'chown -R 0:0 /data/local/root; \
