@@ -196,8 +196,11 @@ mboot 阶段的 UART 输出也就无从谈起），最终手段仍是烧录器/I
 - dmesg 有 `earlycon: ns16550a0 MMIO32:0x000000001f201300` 和
   `printk: console [ttyS0] enabled`；主机在 `/dev/ttyUSB1` 上持续收到内核自己的 `m7642w:` 日志；
 - ⟹ **HDMI2 串口对自定义内核可用**，而且 UART0 在 mboot 之后就是通的（pad 复用不需要我们补）。
-- 启动路径：env `recoverycmd` 必须是文件启动值（见 RESUME §七；这次它被厂包重置成原厂值过），
-  然后用 `adb reboot recovery` 启动 `/data/local/root/boot/our.img` —— 不需要在 Android 里写 BCB。
+- 启动路径：env `recoverycmd` 必须是文件启动值（见 RESUME §七；这次它被厂包重置成原厂值过）。
+  **2026-12-21 复核更正**：12-20 实际成功启动 ser1 的路径是经 HDMI2 UART 进 stock recovery，
+  写 env 并写 `misc` 的 BCB `boot-recovery` 后 powercycle/reboot（`exp/env_restore_and_boot.sh`、
+  `exp/bcb_and_boot.sh`）；仅在 Android 上 `adb reboot recovery` 没有复现 SSH，旧“不需要 BCB”的注记
+  不成立。详见 CURRENT.md 与 FCIE-LEDGER.md。
 - 屏幕无画面是这个 `base005-ns` 镜像的预期（不驱动显示）。本次没有保存**冷启动第一屏**
   的串口原文；存证是 `m7642-build/logs/ser1-dmesg.txt` 与 `serial-ser1-live.out`。
 

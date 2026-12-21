@@ -23,11 +23,15 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 - **串口**：HDMI2 2/14/17 → FT2232 通道 B → `/dev/ttyUSB1`，115200 8N1；`sudo modprobe ftdi_sio`
   （当前已加载）。捕获工具 `tools/host/serial-capture.sh`。ATF → U-Boot → 内核日志已实测；
   ser1 内核也输出 `m7642w:` 日志。**用 ISP 工具前先 `sudo modprobe -r ftdi_sio`。**
-- **起我们的镜像**：env `recoverycmd` 已恢复成文件启动值（两副本读回，env block md5
-  `05a8330440a59f4a4992b5098de08100`）。在 Android 上 `adb reboot recovery` 会起
-  `/data/local/root/boot/our.img`（当前是 ser1，镜像 md5 `8d20c4af3e639f7a400002e2876d2236`）；
-  不需要在 Android 里写 BCB。`recoverycmd` 第一条 `mmc erase.p misc` 会清 BCB ⟹ 下次冷启动回 Android。
-  这条路径只在 **env 是文件启动值且 `our.img` 在位** 时成立。
+- **起我们的镜像（2026-12-21 复核更正）**：env `recoverycmd` 确实已是文件启动值（两副本
+  `05a8330440a59f4a4992b5098de08100`），但 12-20 实际成功启动 ser1 的脚本是
+  `m7642-build/exp/env_restore_and_boot.sh` / `bcb_and_boot.sh`：经 HDMI2 UART 进 stock recovery，
+  恢复 env、**写 `misc` 的 BCB `boot-recovery`**，再 powercycle/reboot；结果见
+  `logs/serial-bcb-write.out`、`logs/powercycle-after-ser1.log`、`logs/ser1-dmesg.txt`。
+  **只在 Android 上 `adb reboot recovery`（不写 BCB）在 12-21 未复现 SSH**；旧注记“不写 BCB”是过度推断。
+  当前 `/dev/ttyUSB1`（FT2232 串口）不存在，Android 的 `su -p` 也无块设备写权限，所以暂时不能重走
+  BCB 路径。当前 `/data/local/root/boot/our.img` 是 `ser1-fcie`（md5 `328cc2489d269fbe0c1fd92ee4c0e7a3`），
+  不是 ser1。
 - **env 被重置过**：12-20 深夜实测发现 `recoverycmd` 一度是原厂值（`mmc read.p ... recovery ...`），
   结果 `adb reboot recovery` 进了 stock recovery，屏幕“没有指令”；已用 HDMI2 串口进 stock recovery 的
   root shell 把它写回文件启动值（修法见 RESUME §七）。触发原因未实证（头号怀疑是整机包/恢复流程）。
