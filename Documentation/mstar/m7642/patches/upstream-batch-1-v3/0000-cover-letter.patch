@@ -1,6 +1,6 @@
-From c619556869cd073c21164f26b0cff26bc6339a1d Mon Sep 17 00:00:00 2001
+From f315714559884f871ecc3b696c30c3ebf0d7007b Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Mon, 21 Dec 2026 00:13:23 +0800
+Date: Mon, 21 Dec 2026 23:34:49 +0800
 Subject: [PATCH v3 0/4] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
@@ -9,19 +9,24 @@ describes four Cortex-A73 cores, the GIC-400, the architected timer, the
 8-byte-stride 8250 UART, the 12 MHz crystal and the watchdog; the board
 describes its three memory windows and the serial console.
 
+The watchdog is the existing MStar MSC313e block, so this version uses the
+existing "mstar,msc313e-wdt" compatible directly and does not need a new
+watchdog binding.  The binding patch that was on the list separately is no
+longer a prerequisite for this series.
+
 Changes in v3:
  - drop the eMMC PLL node; its clock binding needs rework because the gate
-   lives in CLKGEN0, not in the PLL block.  The node will return with the
-   updated clock binding.
- - remove clocks from the armv8 timer; arm,arch_timer forbids it.
- - rename the fixed-clock node to clock-12m.
- - use mstar,msc313e-wdt as the fallback for the watchdog, matching the
-   separately sent watchdog binding v3.
- - the first two patches keep their Acked-by.
+   lives in CLKGEN0, not in the PLL block
+ - remove clocks from the armv8 timer; arm,arch_timer forbids it
+ - rename the fixed-clock node to clock-12m
+ - use the existing mstar,msc313e-wdt compatible for the watchdog; no new
+   watchdog binding is needed
+ - the first two patches keep their Acked-by
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 Link: https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.org/
+
 
 Emfox Zhou (4):
   dt-bindings: vendor-prefixes: add FFalcon Technology
@@ -43,4 +48,4 @@ Emfox Zhou (4):
  create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
 
 
-base-commit: 1e61db4fe7c354e8414e0ea90424301678ab0d41
+base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88

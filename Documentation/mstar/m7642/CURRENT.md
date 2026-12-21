@@ -20,7 +20,8 @@ serial console DTS 补丁；307 条 kernel patch + 1 条 UART 补丁 = 308。Deb
 13-patch（PLL/CLKGEN0 split clock + mstar-fcie），本地 DTS 保留 USB/EMAC/WiFi 并加串口；
 MCI=n、FCIE=m。加载前无 `/dev/mmcblk*`；手动 `busybox insmod mstar-fcie.ko` 后识别 BJTD4R
 29.1 GiB / 26 分区，rmmod/insmod 复测通过。见 `baseline/base006-ns/`。
-故障前的 FCIE WIP 已提交；上游 M7642 的 watchdog v3 和 arm64 DTS v3 已准备、**未发送**；
+故障前的 FCIE WIP 已提交；arm64 DTS v3 已 rebase 到 v7.4 final，watchdog 改用现有
+`mstar,msc313e-wdt` compatible（watchdog v3 binding 暂缓，**均未发送**）；
 eMMC PLL 的 DT 模型已定（PLL 独立 clock provider；CLKGEN0 的 mux+gate 归 CLKGEN0 clock
 controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock controller 也已准备（未发）。
 
@@ -60,8 +61,8 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
 | 内核 `ser1` 实测 | `uname` = `7.4.0-rc6+ #2`；dmesg 有 `earlycon: ns16550a0 MMIO32:0x1f201300`、`printk: console [ttyS0] enabled`；串口收到 `m7642w:` |
-| `kernel/linux-up-dts` `upstream-dts-v3` @ `c619556` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/` |
-| `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 1 封 patch 在 `patches/upstream-wdt-v3/` |
+| `kernel/linux-up-dts` `upstream-dts-v3` @ `f315714` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4 |
+| `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 binding 暂缓，未发；base v3 直接用 msc313e |
 | `kernel/linux-up-clk` `upstream-clk-v2` @ `c2ac748f18b7` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
 | `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `958150d4e360` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
@@ -79,18 +80,20 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 |---|---|
 | eMMC PLL | v1 已发；**v2 已准备**：binding 去掉 CLKGEN0 gate range / clock-names，PLL 暴露 1x/2x 两个输出（0xA 的 vendor 名是 `g_nfie_clk_emmcpll`，当前代 eMMC source map 未使用；PLL 块无独立 power bit）；driver 修完 Sashiko 项；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clk-v2/`，未发。模型见 `notes/emmc-pll-dts-model.md`，DTS 节点草稿在 `patches/emmc-clock-dts/`。DTS v3 仍暂不移回 `emmc_pll` 节点。PLL 表检查：DDFSET 公式给出 200M 行实际约 191.92MHz（vendor 的 195MHz 注释不准确；备选值才是 200MHz），v2 driver 已改为 192M；精确值待频率实测，见 `notes/clkgen-registers.md` §5 |
 | CLKGEN0 | **v1 已准备**：CLKGEN0 clock controller（eMMC source mux + gate，1 个输出 `FCIE`；parents = xtal + eMMC PLL 1x/2x）；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clkgen0-v1/`，未发。bit6 = glitch-free/final source select（0=12MHz xtal，1=nfie_p；MStar mboot 源码 + MST786 datasheet）；CLKGEN1/2 基址和 CLKGEN2 `fcie_syn` 字段已实测（见 `notes/clkgen-registers.md`）；clock_gen 其余输入、300 kHz 识别档尚未建模；`0xA` 当前代 eMMC source map 未使用（旧代 Napoli/Einstein 才用） |
-| watchdog | v1 → v2；**v3 已准备**：只保留 binding fallback（`mstar,m7642-wdt` + `mstar,msc313e-wdt`），驱动补丁去掉；`dt_binding_check` 通过；未发 |
-| arm64 DTS | v1 → v2；**v3 已准备**：修 Sashiko 项（timer clocks、fixed-clock 名、watchdog fallback、移除 emmc_pll 节点）；前两封保留 Conor Acked-by；依赖 watchdog binding v3；未发 |
+| watchdog | v1 → v2；**v3 binding 暂缓**：base DTS v3 直接使用现有 `mstar,msc313e-wdt`；独立 Kconfig（ARCH_MSTAR）、nowayout/identity 后续单独做；未发 |
+| arm64 DTS | v1 → v2；**v3 已准备并 rebase 到 v7.4**：修 Sashiko 项（timer clocks、fixed-clock 名、移除 emmc_pll 节点、watchdog 直接用 msc313e）；前两封保留 Conor Acked-by；无 watchdog 依赖；未发 |
 
-- DTS v3 已用 watchdog binding v3 验证 `m7642-ffalcon-65s535d-pro.dtb`（`ARCH_MSTAR=y`）；
-  `dt-validate` 仍报一条：`serial@1f201300: reg-shift: 3 is not one of [0,1,2]`（来自通用
-  `reg.yaml`，32 位 `sigmastar/mstar-v7.dtsi` 也有同一 `reg-shift = <3>`）。要解决需 dtschema/特定
-  UART binding 的决策，不在 Sashiko 的 8 条里。
-- 发送顺序建议：先 watchdog binding v3；`reg-shift` 问题有结论后再发 DTS v3。**以上都没有发邮件。**
+- DTS v3 已在 v7.4 final 上重新构建 `m7642-ffalcon-65s535d-pro.dtb`（`ARCH_MSTAR=y`），并用现有
+  `mstar,msc313e-wdt` binding 验证；`watchdog@1f006000` 无 schema 错误。`dt-validate` 仍报一条：
+  `serial@1f201300: reg-shift: 3 is not one of [0,1,2]`（来自通用 `reg.yaml`，32 位
+  `sigmastar/mstar-v7.dtsi` 也有同一 `reg-shift = <3>`）。要解决需 dtschema/特定 UART binding 的
+  决策，不在 Sashiko 的 8 条里。
+- 发送顺序建议：watchdog v3 binding 暂缓，不再是前置；`reg-shift` 问题有结论后即可发 DTS v3。
+  **以上都没有发邮件。**
 
 ### 下一步（按优先级）
 
-1. **上游**：决定是否发送 watchdog v3；处理 DTS v3 的 `reg-shift = <3>` 警告；eMMC PLL v2
+1. **上游**：处理 DTS v3 的 `reg-shift = <3>` 警告并发送 DTS v3；watchdog v3 binding 暂缓；eMMC PLL v2
    （binding + driver）和 CLKGEN0 v1 都已准备，见 `patches/upstream-clk-v2/`、
    `patches/upstream-clkgen0-v1/`，待决定发送时机；`patches/emmc-clock-dts/` 的节点要等两个
    binding 进树后并进 DTS 下一版。

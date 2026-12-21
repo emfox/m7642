@@ -1,4 +1,4 @@
-From 8bf5366596321f6501c53395fa3c97db9236fc8e Mon Sep 17 00:00:00 2001
+From 424353a48a321e2b6863e5e1ad7aa99ff44368e7 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:18 +0800
 Subject: [PATCH v3 1/4] dt-bindings: vendor-prefixes: add FFalcon Technology

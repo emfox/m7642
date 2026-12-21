@@ -1,4 +1,4 @@
-From c619556869cd073c21164f26b0cff26bc6339a1d Mon Sep 17 00:00:00 2001
+From f315714559884f871ecc3b696c30c3ebf0d7007b Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v3 4/4] arm64: dts: mstar: add the FFALCON 65S535D Pro

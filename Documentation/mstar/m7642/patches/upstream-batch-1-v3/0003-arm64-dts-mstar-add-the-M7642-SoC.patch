@@ -1,12 +1,9 @@
-From e0b6b6d2d130b22961a46f81c47dca51b3d275e6 Mon Sep 17 00:00:00 2001
+From 26e10b604e7bf02cce120f12dfe53eb335558bd9 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v3 3/4] arm64: dts: mstar: add the M7642 SoC
 
-The m7642 is a TV SoC that MediaTek markets as the MT9652: four
-Cortex-A73 cores, a GIC-400, the ARMv8 architected timer and an 8250
-UART with an eight-byte register stride, plus the 12 MHz crystal and
-the watchdog, whose binding is on the list separately.
+The m7642 is a TV SoC that MediaTek markets as the MT9652: four Cortex-A73 cores, a GIC-400, the ARMv8 architected timer and an 8250 UART with an eight-byte register stride, plus the 12 MHz crystal and the watchdog, which uses the existing mstar,msc313e-wdt compatible.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
@@ -80,7 +77,7 @@ index 000000000000..f66554cd5c45
 +# SPDX-License-Identifier: GPL-2.0
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
 new file mode 100644
-index 000000000000..6bd2ec56ef02
+index 000000000000..36812abe24a3
 --- /dev/null
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
 @@ -0,0 +1,94 @@
@@ -163,7 +160,7 @@ index 000000000000..6bd2ec56ef02
 +	};
 +
 +	watchdog: watchdog@1f006000 {
-+		compatible = "mstar,m7642-wdt", "mstar,msc313e-wdt";
++		compatible = "mstar,msc313e-wdt";
 +		reg = <0x0 0x1f006000 0x0 0x40>;
 +		clocks = <&xtal>;
 +	};

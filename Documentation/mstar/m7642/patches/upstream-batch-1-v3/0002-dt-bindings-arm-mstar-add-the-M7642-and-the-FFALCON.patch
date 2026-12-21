@@ -1,4 +1,4 @@
-From cc2271158697a8d2c60b5ee0d6d485f9866f61ea Mon Sep 17 00:00:00 2001
+From ec44e55a8f714523d324170baec92c21af405450 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v3 2/4] dt-bindings: arm: mstar: add the M7642 and the FFALCON
