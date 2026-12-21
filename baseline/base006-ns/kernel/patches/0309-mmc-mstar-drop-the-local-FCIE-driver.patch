@@ -1,7 +1,7 @@
 From 499615026fb6eacf79406224ba7404e0360a2830 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 22:38:54 +0800
-Subject: [PATCH 309/321] mmc: mstar: drop the local FCIE driver
+Subject: [PATCH 309/324] mmc: mstar: drop the local FCIE driver
 
 The base006-ns baseline will use the reviewed 13-patch upstream-style
 FCIE driver and its split PLL/CLKGEN0 clock model instead.

@@ -1,7 +1,7 @@
 From 8f2eb9b28fe4ad8be2be8bec9a0afed3c9607072 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 081/321] usb: ehci: use 128-byte descriptor alignment on the
+Subject: [PATCH 081/324] usb: ehci: use 128-byte descriptor alignment on the
  MStar UHC
 
 This controller fetches and writes back qTDs and QHs in 128-byte lines,

@@ -1,7 +1,7 @@
 From 5166a868037783e79acb4dfeb600c72834095c58 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 03:23:47 +0800
-Subject: [PATCH 276/321] mmc: mstar-fcie: port the MStar/SigmaStar FCIE driver
+Subject: [PATCH 276/324] mmc: mstar-fcie: port the MStar/SigmaStar FCIE driver
  to m7642
 
 Takes Daniel Palmer's msc313 FCIE driver (single file, regmap with 16-bit

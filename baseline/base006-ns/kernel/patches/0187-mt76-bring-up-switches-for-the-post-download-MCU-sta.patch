@@ -1,7 +1,7 @@
 From 1bd316e6b9a9fefec738a2b4e972d65685ea20a8 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:30 +0800
-Subject: [PATCH 187/321] mt76: bring-up switches for the post-download MCU
+Subject: [PATCH 187/324] mt76: bring-up switches for the post-download MCU
  stall
 
 Measured sequence on this box, in order: the firmware dumps "Wifi ASSERT:

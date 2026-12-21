@@ -1,7 +1,7 @@
 From bfa3ae273877ad48804c66e8ee0e8bda71556ceb Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:31 +0800
-Subject: [PATCH 194/321] mt76: mt7615 -- send the vendor's flat STA record
+Subject: [PATCH 194/324] mt76: mt7615 -- send the vendor's flat STA record
  (0x13) and BSS-connected (0x16)
 
 The vendor's production station notification is not the TLV form mt76 uses: it is

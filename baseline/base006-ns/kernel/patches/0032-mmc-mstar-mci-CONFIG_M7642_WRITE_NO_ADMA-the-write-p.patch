@@ -1,7 +1,7 @@
 From a6d58fcdeb2dcdfed86ac9dae3474192f353e3a4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:08 +0800
-Subject: [PATCH 032/321] mmc: mstar-mci: CONFIG_M7642_WRITE_NO_ADMA - the
+Subject: [PATCH 032/324] mmc: mstar-mci: CONFIG_M7642_WRITE_NO_ADMA - the
  write path sets BIT_ADMA_EN while ADMA descriptors are compiled out
  (ENABLE_FCIE_ADMA=0); reads do not set it and work. Suspected cause of the
  write hang.

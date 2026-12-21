@@ -1,7 +1,7 @@
 From 7e30dfae07830c4284620df9810dc8e0c1783761 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 075/321] phy: mstar m7642 usb2: delete the self-inflicted
+Subject: [PATCH 075/324] phy: mstar m7642 usb2: delete the self-inflicted
  sweep, use the disassembled port-3 windows, and run the vendor's MIU
  programming
 

@@ -1,7 +1,7 @@
 From becfdb0cdc76addef90cf613f62c7669d8c7bf7e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:19 +0800
-Subject: [PATCH 103/321] arm64: m7642: emmc wtest writes into the dtb
+Subject: [PATCH 103/324] arm64: m7642: emmc wtest writes into the dtb
  partition's blank tail
 
 The real DTB is ~23 KiB of a 1 MiB partition, so 64 KiB in is blank and can be

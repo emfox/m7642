@@ -1,7 +1,7 @@
 From 33aa1e627ed04a53dcafa367450840d103b344a4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 074/321] Split of 8b998dc08 (part 2/2): only the 08-dts files.
+Subject: [PATCH 074/324] Split of 8b998dc08 (part 2/2): only the 08-dts files.
 
 Original subject: phy: mstar m7642 usb2: use the real port-3 windows and follow the vendor's order
 ---

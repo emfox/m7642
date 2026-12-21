@@ -1,7 +1,7 @@
 From eab43068c370ab42daefc35a51744924f1d6de49 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:29 +0800
-Subject: [PATCH 185/321] mt76: make the probe-time HIF endpoint reset opt-in
+Subject: [PATCH 185/324] mt76: make the probe-time HIF endpoint reset opt-in
  (default off)
 
 A dump_stack through the runtime module swap named the caller of the control

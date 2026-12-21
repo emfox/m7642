@@ -1,7 +1,7 @@
 From 641f946a93dbddcb2e8b4ef829b89e8a4b534080 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:12 +0800
-Subject: [PATCH 054/321] mmc: core: really disable the card write cache with
+Subject: [PATCH 054/324] mmc: core: really disable the card write cache with
  CMD6, reverting the harmful cache_size hack
 
 The subagent analysis found that clearing card->ext_csd.cache_size was

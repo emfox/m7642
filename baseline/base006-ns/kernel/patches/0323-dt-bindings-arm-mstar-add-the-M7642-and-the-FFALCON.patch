@@ -1,0 +1,32 @@
+From 31258411d2fe66da13faf10e3560c3410bf05f38 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 00:38:35 +0800
+Subject: [PATCH 323/324] dt-bindings: arm: mstar: add the M7642 and the
+ FFALCON
+
+The m7642 is a TV SoC that MediaTek markets as the MT9652. The 65S535D
+Pro is a 65 inch 4K television from FFALCON, the TCL FFALCON brand.
+
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ Documentation/devicetree/bindings/arm/mstar/mstar.yaml | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/arm/mstar/mstar.yaml b/Documentation/devicetree/bindings/arm/mstar/mstar.yaml
+index 937059fcc7b3..d9ec936ec66b 100644
+--- a/Documentation/devicetree/bindings/arm/mstar/mstar.yaml
++++ b/Documentation/devicetree/bindings/arm/mstar/mstar.yaml
+@@ -37,6 +37,12 @@ properties:
+               - thingyjp,breadbee # thingy.jp BreadBee
+           - const: mstar,infinity3
+ 
++      - description: m7642 boards (MediaTek MT9652)
++        items:
++          - enum:
++              - ffalcon,65s535d-pro # FFALCON 65S535D Pro
++          - const: mstar,m7642
++
+       - description: mercury5 boards
+         items:
+           - enum:

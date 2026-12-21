@@ -1,7 +1,7 @@
 From 72d948b554ed1a7a5313ba1383d75745d9045e70 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:13 +0800
-Subject: [PATCH 060/321] mmc: mstar-mci: back to SGDMA, ADMA is worse in the
+Subject: [PATCH 060/324] mmc: mstar-mci: back to SGDMA, ADMA is worse in the
  64-bit port. Switching to the vendor ADMA branch - the one they actually
  shipped and ran - made it fail earlier: the O_DIRECT readback no longer
  matched, so the data did not even reach the card buffer, whereas SGDMA at

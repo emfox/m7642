@@ -1,7 +1,7 @@
 From 420dc23827c848494a0c85e368e26c0cbbf71917 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 157/321] cleanup(mstar-emac): drop the dead RX polling
+Subject: [PATCH 157/324] cleanup(mstar-emac): drop the dead RX polling
  fallback
 
 m7642_rx_poll_start() was never called and m7642_rx_poll_cb() only existed to serve

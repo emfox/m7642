@@ -1,7 +1,7 @@
 From 90c75a63c1899604d1e152561f8a565e0e81bd4f Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:17 +0800
-Subject: [PATCH 094/321] Split of b0985eb19 (part 2/2): only the 07-arm64
+Subject: [PATCH 094/324] Split of b0985eb19 (part 2/2): only the 07-arm64
  files.
 
 Original subject: arm64: m7642: beacon keeps a reset-surviving copy; has_tt behind a switch

@@ -1,7 +1,7 @@
 From 631aa6cea59ea05ca3dd0c76a70a19c21e152bc7 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:26 +0800
-Subject: [PATCH 162/321] Split of e5ec5f1aa (part 2/2): only the 08-dts files.
+Subject: [PATCH 162/324] Split of e5ec5f1aa (part 2/2): only the 08-dts files.
 
 Original subject: Revert "net: mstar: give the MAC a dma-ranges bus and use coherent memory"
 ---

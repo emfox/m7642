@@ -1,7 +1,7 @@
 From 020d912f22486523f9df9695b3c3b82e2f5e6b7f Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 142/321] Split of 6d6f8ef79 (part 2/2): only the 08-dts files.
+Subject: [PATCH 142/324] Split of 6d6f8ef79 (part 2/2): only the 08-dts files.
 
 Original subject: net: mstar: take the MAC from DT and use the SoC's internal PHY
 ---

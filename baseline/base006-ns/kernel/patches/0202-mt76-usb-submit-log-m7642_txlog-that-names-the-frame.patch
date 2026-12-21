@@ -1,7 +1,7 @@
 From 2c9fd35928f4daaa288ca2cee78df1c4eb60a702 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:33 +0800
-Subject: [PATCH 202/321] mt76: usb -- submit log (m7642_txlog) that names the
+Subject: [PATCH 202/324] mt76: usb -- submit log (m7642_txlog) that names the
  frames which never complete
 
 Each submission is recorded (length, qid, frame control, receiver address) and marked

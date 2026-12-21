@@ -1,7 +1,7 @@
 From 5352c526b51fadad0ee7f0df1f63e031ce568377 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 05:44:04 +0800
-Subject: [PATCH 289/321] wip(m7642): force the vendor's network configuration
+Subject: [PATCH 289/324] wip(m7642): force the vendor's network configuration
  value
 
 Diffing the two drivers' register write sequences, now that both feed the black

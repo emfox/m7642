@@ -1,7 +1,7 @@
 From 2a99aeb75de81dd0470383fdb07b65898d1856bb Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:08 +0800
-Subject: [PATCH 027/321] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FPA?=
+Subject: [PATCH 027/324] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FPA?=
  =?UTF-8?q?NIC=5FLOG=EF=BC=88kmsg=5Fdump=20=E2=86=92=20PA=200x230a0000?=
  =?UTF-8?q?=EF=BC=89?=
 MIME-Version: 1.0

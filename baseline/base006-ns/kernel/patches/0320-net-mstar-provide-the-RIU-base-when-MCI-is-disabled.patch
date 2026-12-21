@@ -1,7 +1,7 @@
 From f4a4e377bc704f0791d012cb02363f713bbf595c Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 22:47:23 +0800
-Subject: [PATCH 320/321] net: mstar: provide the RIU base when MCI is disabled
+Subject: [PATCH 320/324] net: mstar: provide the RIU base when MCI is disabled
 
 The no-storage base006-ns builds MMC_MSTAR_MCI=n, but the EMAC HAL still
 uses mstar_pm_base.  Keep the definition available in that configuration

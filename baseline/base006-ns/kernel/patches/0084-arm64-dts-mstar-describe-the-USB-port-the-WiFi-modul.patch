@@ -1,7 +1,7 @@
 From 384a431ed4fb43dffda5c7914a1e5c77688f489d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:16 +0800
-Subject: [PATCH 084/321] arm64: dts: mstar: describe the USB port the WiFi
+Subject: [PATCH 084/324] arm64: dts: mstar: describe the USB port the WiFi
  module sits on
 
 Port 3 is the one the MT7663 is wired to (vendor: Mstar-ehci-3, GIC SPI

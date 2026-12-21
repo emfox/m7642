@@ -1,7 +1,7 @@
 From 45882b35788e59a81ae526c631ca34b597e7bd18 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:32 +0800
-Subject: [PATCH 200/321] mt76: mt7615 -- WTBL read-back dump (m7642_wtbl_dump)
+Subject: [PATCH 200/324] mt76: mt7615 -- WTBL read-back dump (m7642_wtbl_dump)
 
 Reading the WTBL back makes the unicast-versus-multicast difference inspectable
 without guessing: entry 1 shows w0=0x16000000, w2=0x00000040 (CCMP).  The key area

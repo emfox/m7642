@@ -10,7 +10,7 @@
 | FCIE driver | 旧本地驱动（已移除） | **最新 13-patch mstar-fcie** |
 | eMMC clocks | 无 split model | **PLL/CLKGEN0 built-in，split model** |
 | FCIE interrupt | 无 | **mst_intc + MST_IRQ** |
-| DTS | 本地私有 USB/EMAC/WiFi，无 FCIE clock model | 同一份本地私有节点 + **13-patch FCIE/clock nodes** |
+| DTS | 本地私有 USB/EMAC/WiFi，无 FCIE clock model | **upstream v3 base + 13-patch FCIE + 必要 EMAC/USB3/logdump 私有节点**（仅 UART0） |
 | console | ttyS0 + tty0 | 同 base006 |
 | initramfs | Debian rootfs switch | **base005-ns no-storage dropbear initramfs** |
 | 存储出现条件 | 启动即 mmcblk（MCI） | 启动无 mmcblk；手动 insmod FCIE 后出现 |

@@ -1,7 +1,7 @@
 From 6e13f0b8950cfe31ff4d354bac864a0f8d372d04 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 141/321] net: mstar: take the MAC from DT and use the SoC's
+Subject: [PATCH 141/324] net: mstar: take the MAC from DT and use the SoC's
  internal PHY
 
 * local-mac-address in the emac node (2c:e0:32:54:eb:a8, the value the vendor kernel

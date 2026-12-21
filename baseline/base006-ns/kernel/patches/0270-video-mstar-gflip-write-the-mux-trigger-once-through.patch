@@ -1,7 +1,7 @@
 From 965fe3666eea49e098ff4c8b20d1790e86b8d0d3 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sun, 6 Dec 2026 22:55:19 +0800
-Subject: [PATCH 270/321] video: mstar-gflip: write the mux trigger once,
+Subject: [PATCH 270/324] video: mstar-gflip: write the mux trigger once,
  through gop0's bank
 
 probe() had its own inline '0x7c <- 0x4000' into g->bank_global, i.e. gop2's
