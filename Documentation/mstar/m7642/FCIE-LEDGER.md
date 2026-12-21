@@ -68,6 +68,19 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:8x —— HS200 最后排除项：CLKGEN2 syn 已为 1，0x17e timer 仍失败
+- 进一步对照 vendor：HS200 还需要
+  - `FCIE_RD/WR_SBIT_TIMER = SBIT_TIMER_EN | 0x17e`（部分原测试还是 0x7fff）；
+  - `reg_ckg_fcie_syn`（CLKGEN2_BASE=0x1f201400，偏移 0x30）应为 1。
+- 实测板子该寄存器本来就是 `0x00000001`；加上 0x1000 DDR_MODE、完整 HS200 PLL 位、
+  0x17e timer 后，仍然 `mmc_select_hs200 failed, error -110`，卡初始化失败。
+- 结论更明确：HS200 的 CMD13 失败不是这些时钟/模式位，而是缺少 HS200 采样/PLL
+  PHY tuning（vendor 的 HS200 table block 134/135 为空，BuildHS200TimingTable 空实现）。
+  MMC core 的 HS400 又必须先通过 HS200，所以当前无法按标准上游路径进入 HS400。
+- 全部 HS200 试验代码已回退，工作树 clean at 4ba13e8a1ced；板子已回 Android。
+- 当前仅剩 HS200/HS400/DDR 上游建模和 RPMB 认证（无 key）未完成；PM 的
+  pm_test=devices（网络设备 unbind）已成功验证。
+
 ### 2026-12-21 15:7x —— 再试 HS200（修正 DDR_MODE=0x1000）仍失败；HS400 表结构已确认
 - 对照 vendor `eMMC_pads_switch()` 重新确认 HS200 的 DDR_MODE 应为 **0x1000**：
   vendor 先 clear `BIT_MACRO_MODE_MASK|BIT_CLK2_SEL`（0x6400 -> 0），再 set
