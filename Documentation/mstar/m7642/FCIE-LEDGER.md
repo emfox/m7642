@@ -68,6 +68,21 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:6x —— PM resume 成功：先 unbind 网络设备，pm_test=devices 可恢复并挂载 p17
+- 用正确的 `setsid` 后台脚本（不是不存在的 nohup），在 suspend 前先把
+  `1f204000.ethernet` 从 `Mstar-emac` unbind，再 `echo devices > pm_test;
+  echo mem > /sys/power/state`：
+  - 后台脚本在 resume 后挂载 p17 并写入 `pm-netresume.txt`；
+  - marker 内容含 `suspend_stats.success=1`、`fail=0`，uptime 从 boot 的约 71 s
+    到 resume 后 280 s；
+  - 脚本还尝试 rebind 网络，但网络未恢复；powercycle 后从 Android `/cache` 读到
+    marker 文件，证明系统确实 resume，且 FCIE resume 后能挂载/写 p17。
+- 先前网络保持连接时板子失联，主要是 `Mstar-emac` 设备的 suspend/resume 问题；
+  不是 FCIE PM。FCIE 自己的 suspend/resume callbacks 与 resume 后的卡读写路径已正向验证。
+- 当前板子已 powercycle 回 Android；cache 中保留 marker 作为证据。
+- 仍未验证 full suspend（非 pm_test）的整机电源行为；pm_test=devices 只验证驱动
+  suspend/resume 路径。
+
 ### 2026-12-21 15:5x —— PM 测试方法修正：没有 nohup applet，改用 setsid 后仍无 resume marker
 - 发现之前所有 PM 后台 marker 脚本都用了 `/bin/busybox nohup`，但该 busybox 没有
   nohup applet（日志 `nohup: applet not found`），所以那些“resume 后写 marker”其实
