@@ -68,6 +68,16 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:2x —— fstrim 通过；7.4 内核已无 MMC_CAP_ERASE
+- 尝试给 FCIE 加 vendor 的 `MMC_CAP_ERASE` / `MMC_CAP2_HC_ERASE_SZ` 时发现主线 7.4
+  `include/linux/mmc/host.h` 已没有这两个 cap（erase 由 core 统一处理，不再是 host
+  capability）；编译失败后已回退，没有提交死代码。
+- 直接对已挂载的 `p17` cache 跑 ext4 `fstrim`：
+  `/tmp/p17: 25980928 bytes trimmed`，fstrim_rc=0，umount_rc=0；dmesg 无 I/O
+  错误、无 discard 超时。说明 FCIE + block queue 的 discard/erase 路径可用。
+- p17 是已知可丢弃 cache；fstrim 仅丢弃空闲块。当前板子在 ser1-fcie 镜像，8-bit HS，
+  卡 29.1 GiB、26 分区。
+
 ### 2026-12-21 15:1x —— RPMB read-counter 成功
 - 修正 `rpmb_read_counter` 的 ioctl flags：此前误用 `MMC_RSP_R1=0x7`（实际应为
   `PRESENT|CRC|OPCODE = 0x15`）且缺少 `MMC_RSP_SPI_R1 (1<<7)`；按 mmc-utils 改成
