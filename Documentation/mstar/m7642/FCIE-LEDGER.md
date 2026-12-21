@@ -68,6 +68,24 @@
 
 ## 五、进度日志
 
+### 2026-12-21 12:4x —— G3 写通路打通；只读挂载 p26 通过；未做 rw 挂载
+- 写测试在**已知 p6 misc 的最后 512 B**进行（不碰整盘/未知分区，也不碰 BCB 首块）：
+  原块 md5 `bf619eac0cdf3f68d496ea9344137e8b`（全 0），先备份 512 B 到
+  `m7642-build/logs/p6-last-before-20261221.bin`。
+- 现象：读通后，最初的写请求 `SD_STS=0xff02`（bit1=写 CRC 错），direct 与 ADMA 单块都失败；
+  DATA_END/ERR 为 `int=0005`。说明不是地址/数据缓冲，而是 **命令与写数据被合在同一个 job**。
+- 修法：照厂方 `eMMC_CMD24_MIU` 的顺序，**CMD24/25 先单独发命令、等 D0 高，再单独启动写数据相**
+  （`DTRX|DIR_W|ADMA|ERR_DET`，不再带 CMD_EN/RSP_EN）；写统一走 ADMA。见提交 `95fe65040028`。
+- 写验证：写入 512 B 模式 `bytes(range(256))*2`，`dd` 返回 0、读回 md5 `f5c8e3c31c044bae0e65569560b54332`
+  完全一致；随后写回原 0 块，读回 `bf619eac0cdf3f68d496ea9344137e8b`，`dd` 返回 0。p6 已恢复。
+- 顺带清掉 `PREP`/`dw`/`desc after`/cmd-resp 的逐请求日志，只保留错误（`data wait failed` 等）。
+- 只读挂载：`mount -t ext4 -o ro,noload /dev/mmcblk0p26 /tmp/p26` 成功，能列出 Android 用户区
+  顶层（`adb/app/data/...`），`umount` 成功。这验证了 G5 的只读挂载路径。
+- 仍不做 rw 挂载/p26 写入（会改用户数据）；G4/G5 的“安全写目标”尚需确定（例如专用测试分区，
+  或仅继续在 misc 的最后块做带备份的写测试）。boot0/boot1 读仍报错，4/8-bit 切换和 1-bit
+  临时工作区仍在。板子当前在 `ser1-fcie`，写测试后出现 `mmc0: Card stuck being busy` 警告，
+  下一次操作前应冷启动。
+
 ### 2026-12-21 12:0x —— **G1/G2 达成**：DATA_END 被误清是“概率性超时”的根因
 - 根因：`mstar_fcie_wait_event()` 等 `CMD_END` 后，把**整个 `INT` 读值**写回清零；数据命令的
   `DATA_END` 若与 `CMD_END` 同一次读出，就被一并清掉，随后 `wait_data()` 永远等不到事件。
