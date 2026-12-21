@@ -54,7 +54,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 | 物件 | 状态 |
 |---|---|
-| **`baseline/base006`** | **当前 Debian 基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像 `artifacts/m7642-b006.img` |
+| **`baseline/base006`** | **当前 Debian 基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像不入库，md5 `3a9e729e...` |
 | **`baseline/base006-ns`** | **当前 no-storage 基线**：base006 + FCIE 13-patch，MCI=n/FCIE=m，本地 USB/EMAC/WiFi DTS；321 patches；2026-12-21 initramfs SSH + FCIE module 实测 |
 | `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |

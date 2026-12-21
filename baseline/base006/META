@@ -8,6 +8,11 @@ kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
 kernel_tip: 3b679a728e3c1247539b1f1d671b4555b2b8275a
 kernel_patches: 308
 commits: 308
+image_policy: |
+  **镜像不进 git**。本目录只保存源码、config、DTS、initramfs 和 rootfs-overlay；
+  镜像用 `tools/host/ws.sh image b006` 重新生成。本次验证过的镜像仍保存在
+  `/home/emfox/coding/m7642-build/out/m7642-b006.img`，md5
+  `3a9e729e270da83b54e1d2516f6ff93e`（不入库）。
 verified:
   - Debian 13.8, / rw, PID1 init
   - uname 7.4.0+
