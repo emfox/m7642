@@ -68,6 +68,26 @@
 
 ## 五、进度日志
 
+### 2026-12-21 23:1x —— 最新 13-patch FCIE 的 PM 复验：pm_test=devices 正向通过，串口可见
+- 用 base006-ns + PM 配置测试镜像（`work/b006ns-pm`，在 base006-ns 上加
+  `CONFIG_PM=y CONFIG_SUSPEND=y CONFIG_PM_DEBUG=y`；`/sys/power/pm_test` 可用；
+  `CONFIG_PM_TEST_SUSPEND` 因无 RTC_CLASS 未编入，但本测试不用它）。
+- FCIE 用最新 13-patch 模块：`insmod mstar-fcie.ko` 后 mmc0/BJTD4R/26 分区，p17 ext4
+  可挂载。按之前的做法先 unbind `1f204000.ethernet`（`Mstar-emac`），再由 `setsid`
+  后台脚本执行 `echo devices > /sys/power/pm_test; echo mem > /sys/power/state`，
+  resume 后挂 p17 写 marker、卸载，然后尝试 rebind emac。
+- 串口实测到完整路径：
+  `PM: suspend entry (s2idle)` → `PM: suspend debug: Waiting for 5 second(s)` →
+  `PM: suspend exit`；p17 在 resume 后挂载/写入/卸载；marker 中的
+  `/sys/power/suspend_stats` 为 `success=1 fail=0`、`last_failed_dev` 空。
+  从 Android 读取 `/cache/pm-fcie-resume.txt`（6185 B）确认 marker 落盘。
+  文件：`m7642-build/tmp/uart-fcie-pm2.log`、`m7642-build/tmp/fcie-pm-resume.txt`。
+- 结论：**FCIE 的 suspend/resume callbacks 在本轮最新 13-patch 驱动上正向通过**；
+  `pm_test=devices` 只验证设备 suspend/resume，不等价于 full suspend 的整机电源行为。
+  FCIE 无失败记录；此次仍有与 FCIE 无关的 `mt7663u` USB resume warning，以及
+  emac rebind 失败（`MDev_EMAC_init returned -1`），与之前的网络 resume 问题一致。
+- 当前板子已回 Android；FCIE 代码树仍是 base006-ns @ 636d669（未改代码）。
+
 ### 2026-12-21 16:1x —— HS400ES 加上 timing=HS400 强制 200MHz 仍失败
 - 对照 vendor `mstar_mci_set_ios()`：timing 切到 HS400 时 vendor 不依赖 core 传的
   ios->clock，而是直接用 `FCIE_DEFAULT_CLK`（200M）重新 pad/clock。于是在 FCIE
