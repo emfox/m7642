@@ -68,6 +68,22 @@
 
 ## 五、进度日志
 
+### 2026-12-21 12:0x —— **G1/G2 达成**：DATA_END 被误清是“概率性超时”的根因
+- 根因：`mstar_fcie_wait_event()` 等 `CMD_END` 后，把**整个 `INT` 读值**写回清零；数据命令的
+  `DATA_END` 若与 `CMD_END` 同一次读出，就被一并清掉，随后 `wait_data()` 永远等不到事件。
+  修复：poll/IRQ 两路都只清 `val & want`（只消费 `CMD_END`）。提交 `aabd0698ad0d`。
+  （另在数据失败重试间加 FCIE reset+hw_init 作为恢复，但修好后本轮未触发。）
+- 冷启动结果（`ser1-fcie`，1-bit，400k 请求→300k 时钟）：
+  - `EXT_CSD` 一次读对：`SEC_COUNT=61071360 rev=8`，`mmcblk0: BJTD4R 29.1 GiB`；
+  - **完整 26 个 mboot 分区**：`p1..p26`，`p6=misc`、`p7=recovery`、`p26≈25.2 GiB`；
+  - `p1` 连续 3 次 `dd bs=512 count=1` md5 完全一致（`8b3acbaf60f15e496703bafcbe30801c`）；
+  - `p26` 偏移 1024 字节读到 ext4 超级块魔数 `53 ef`；`p6` 全 0；无 data 超时/无 reinit 日志。
+  - 结论：G1（CMD9/枚举/分区）与 G2（读通路）稳定，数据相不再是概率性；此前的 7 分区只是
+    DATA_END 丢失导致的部分解析。
+- 仍遗留：`mmcblk0boot0/1` 读报 I/O error（eMMC boot 分区访问位未开/未处理，不影响 G1/G2）；
+  4/8-bit CMD6 切换仍未通，当前临时 1-bit；调试日志仍多。下一步才进入 G3（写）前需先定
+  **安全测试目标**（不能整盘/未知分区），并清理日志。
+
 ### 2026-12-21 11:4x —— G1：EXT_CSD 读出、卡 29.1 GiB、mboot 7 个分区；单分区读仍不稳
 - 找到两处真实数据相 bug 并已提交：
   1. 数据相不能清 `FUNC_CTL.EMMC_ACTIVE`（厂方工作快照 `func=0x1002`）；保留 ACTIVE 后，冷启动首次出现正确 EXT_CSD。
