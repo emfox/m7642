@@ -68,6 +68,25 @@
 
 ## 五、进度日志
 
+### 2026-12-21 14:4x —— SWIOTLB 段上限修复；discard / boot1 写 / RPMB 探测
+- 提交 `a33eaf8a4317`：`max_seg_size` 从 512 KiB 降到 **256 KiB**，`max_req_size` 保持
+  512 KiB。大 I/O 时 512 KiB 单段映射触发 `swiotlb buffer is full`（SWIOTLB 单 mapping
+  上限 `IO_TLB_SEGSIZE*2 KiB=256 KiB`）；ADMA 用多个 256 KiB descriptor 即可。
+  - 验证：p1 512 KiB 读（`08571b...`）、32 MiB 非零 pattern 写/读回 MD5 一致
+    （`9abdb84f...`），无 swiotlb 警告；`max_hw_sectors_kb=512`、`max_segment_size=262144`。
+- **discard/erase**（p17 cache，已知可丢弃，32 MiB 完整备份 `d7fd9f25...`）：
+  - `blkdiscard /dev/mmcblk0p17` 返回 0；内容 MD5 立即变为 `58f06dd5...`；
+  - 从 /tmp 文件写回 32 MiB 备份成功，MD5 恢复 `d7fd9f25...`。
+  - 过程中先用 SSH stdin 直接 `dd of=` 恢复得到错误内容（tmp 文件恢复正确）；说明大块
+    恢复必须走文件而不是未校验的 SSH stdin 管道，不是 FCIE 写入错误。
+- **boot 分区写**：`/dev/mmcblk0boot1` 最后一块（8191）经 `force_ro=0` + `dd` 写入
+  512 B pattern，读回 `f5c8e3...`；写回全 0，读回 `bf619eac...`，恢复 `force_ro=1`。
+- **RPMB**：`/dev/mmcblk0rpmb` 已注册（char 252:0）；无密钥直接 `dd` 读返回
+  `Invalid argument`；需要 RPMB key/认证工具，未做写验证。
+- 当前 p17 已恢复原始 32 MiB 备份（MD5 d7fd...）；没有写整盘或未知分区；p17 是 cache。
+- 其余仍待：HS200/HS400 需板级电压与 vendor timing table；IRQ 无 GIC 触发；PM 无法在本
+  test harness 验证 resume。
+
 ### 2026-12-21 13:xx —— HS200 原型验证：卡支持，但 FCIE 200 MHz 命令相失败，需厂商 timing table
 - 从 Android vendor host 的 debugfs ext_csd 读出：`byte196=0x57`（HS400_1_8=False、
   HS400_1_2=True、HS200_1_8=True、DDR52 1.8/3.3 都 True）；Android 当前 `HS_TIMING(185)=3`，
