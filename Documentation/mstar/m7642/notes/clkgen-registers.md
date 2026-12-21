@@ -161,6 +161,8 @@ DDR_FREQ = (MPLL_FREQ * 128 * LOOP_DIV1 * LOOP_DIV2)
   `0x399999`/pdiv1 → 120.000019 MHz、`0x360000`/pdiv4 → 32.000000 MHz；
 - 200M 行的 `0x2403D8`/pdiv1 → **191.919955 MHz**；
 - vendor 注释掉的备选值 `0x228F5C`/pdiv1 → **200.000014 MHz**。
+- ser1 的 PLL dump（`m7642-build/logs/emmcpll-ser1-0x1f247e00.hex`）在
+  0x60/0x64 读出 `0x03d8`/`0x24`、pdiv=1，说明板子当前就是上述 191.92MHz 行。
 
 因此：
 
