@@ -1,0 +1,10 @@
+3a9e729e270da83b54e1d2516f6ff93e
+image: m7642-b006.img
+kernel: 7.4.0+ (3b679a728e3c, 308 patches from 87b69755cfd3)
+debian: 13.8
+eth0: 2c:e0:32:54:eb:a8 LOWER_UP 192.168.10.61/24
+wifi: wlan0 present
+cpus: 4, psci arm,psci-0.2, GICC 0x2000
+serial: ttyS0 115200n8, getty on ttyS0 (autologin root)
+verified: 2026-12-21 ws.sh verify b006 / ping 192.168.10.1
+series: 308 real commits (307 base005 commits on v7.4 + serial-console DTS)

@@ -1,0 +1,86 @@
+From 77680fb743b1208c287702374be5397038d031e0 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 00:07:47 +0800
+Subject: [PATCH 273/308] video: mstar-gflip: make the GOP instance a module
+ parameter
+
+The device is registered by hand (of_node is NULL), so "mstar,gop-instance" could
+never be read and the instance was a hard-coded 2 -- which is why editing the DT
+changed nothing.  It is now a module parameter with default 0.
+
+Measured tonight on the boot path, with the same verified 8 MB frame:
+* instance 2, 16 bpp: the whole panel takes our colour (pink field) -- geometry
+  right, colour wrong.
+* instance 2, 32 bpp: the image shows quarter-size, tiled left/right, green
+  field, stripes below -- format right, geometry wrong.
+* instance 0, 32 bpp: nothing; the panel keeps the bootloader's logo.
+
+So gop2 is the instance wired to the panel on this boot (GOP_MUX 0x42 maps mux0
+to it), while Android's visible gop0 only works because Android reprograms
+GOP_MUX to 0x81 first.  Next iteration: instance 2, 16 bpp, and fix the colour
+at the CSC.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      | 10 +++++++++-
+ drivers/video/fbdev/mstar-gflip.c             | 19 ++++++++++++++++++-
+ 2 files changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index 8499f2904f6f..f8b5b0adab72 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -325,7 +325,15 @@ fixed-link {
+ 	gflip: display@1f200000 {
+ 		compatible = "mstar,m7642-gflip";
+ 		reg = <0x0 0x1f200000 0x0 0x80000>;
+-		mstar,gop-instance = <2>;
++		/*
++		 * 2026-12-07 00:0x: Android's visible layer is gop0 (mux1): its
++		 * window0 reads CTRL0 0x4051, addr 0x2f100000, stretch 960/1080,
++		 * scale 0x800 -- i.e. exactly the parameters this driver uses.
++		 * gop2, the instance we had been driving, has its window disabled
++		 * on Android (CTRL0 0x0060).  So drive the one that is actually
++		 * wired to the panel.
++		 */
++		mstar,gop-instance = <0>;
+ 		mstar,gop-window = <0>;
+ 		status = "okay";
+ 	};
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index 0d7929b6aef7..919366dbe3b7 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -120,6 +120,15 @@
+  * constant flicker, and a single commit at load is enough for a static test.
+  */
+ static unsigned int flips_per_sec;
++
++/*
++ * Which GOP instance to drive.  Android's visible layer is 0; the bootloader's
++ * logo on the boot path sits on 2.  Default 0 since 2026-12-07: match the
++ * instance that is actually wired to the panel on Android.
++ */
++static unsigned int gop_instance = 0;
++module_param(gop_instance, uint, 0444);
++MODULE_PARM_DESC(gop_instance, "GOP instance to drive (0 = Android's visible one)");
+ module_param(flips_per_sec, uint, 0644);
+ MODULE_PARM_DESC(flips_per_sec, "Software flip rate; 0 disables the timer");
+ struct mstar_gflip {
+@@ -499,9 +508,17 @@ static int mstar_gflip_probe(struct platform_device *pdev)
+ 	if (IS_ERR(g->riu))
+ 		return PTR_ERR(g->riu);
+ 
++	/*
++	 * The device is registered by hand (see the comment above
++	 * mstar_gflip_pdev), so dev.of_node is NULL and a DT property can never
++	 * be read here -- that is why the instance used to be a hard 2.  Take it
++	 * from a module parameter instead, so switching instances does not need
++	 * a rebuild.
++	 */
++	g->instance = gop_instance;
+ 	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-instance",
+ 				 &g->instance))
+-		g->instance = 2;	/* the vendor calls this one "1G" */
++		g->instance = gop_instance;
+ 	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-window",
+ 				 &g->window))
+ 		g->window = 0;

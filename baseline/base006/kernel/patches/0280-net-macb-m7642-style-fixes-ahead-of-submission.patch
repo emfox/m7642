@@ -1,0 +1,100 @@
+From a9e9712c579848f5a0cfad0372000b08670e60a4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 06:39:15 +0800
+Subject: [PATCH 280/308] net: macb: m7642: style fixes ahead of submission
+
+Mechanical cleanups that checkpatch --strict asks for, none of which change
+behaviour:
+
+- collapse runs of blank lines;
+- close block comments on their own line;
+- usleep_range() instead of udelay() in the internal PHY power-up;
+- wrap the m7642_clk_init() prototype and align its continuations.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 24 +++++++++++-------------
+ 1 file changed, 11 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index c95859e8b42d..21e38499a196 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -307,8 +307,6 @@ static int macb_init_dflt(struct platform_device *pdev);
+ 
+ extern bool m7642_bblog_ready(void);
+ 
+-
+-
+ /*
+  * Gated off by default: macb must not claim the ethernet node at boot, or the box
+  * loses its management link exactly when the probe goes wrong.  See the gate in
+@@ -343,7 +341,6 @@ static bool m7642_enable = true;
+ module_param_named(m7642_enable, m7642_enable, bool, 0644);
+ MODULE_PARM_DESC(m7642_enable, "allow macb to claim the m7642 ethernet node");
+ 
+-
+ /*
+  * m7642: allocate descriptor memory that the MAC can actually reach.
+  *
+@@ -398,7 +395,6 @@ static void m7642_free_linear(size_t size, void *p)
+ 		free_pages((unsigned long)p, get_order(size + 0x4000));
+ }
+ 
+-
+ /*
+  * The descriptor rings are ours, not the DMA API's: m7642_alloc_linear() hands
+  * out linear-map pages, so nothing in dma_map_single()/dma_sync_*() ever touches
+@@ -480,7 +476,8 @@ static void __iomem *m7642_xiu32;
+  *   CFG2 (0x100) = 0xf011, CFG3 (0x104) = 0x000f, 0x136 = 0x3244,
+  *   0x138 = 0x0105, and the three 0x0100 words at 0x274/0x278/0x27c that
+  *   select RX descriptor format "mode 1".
+- * ---------------------------------------------------------------------- */
++ * ----------------------------------------------------------------------
++ */
+ #define M7642_RIU_PHYS		0x1f000000UL
+ #define M7642_RIU_LEN		0x300000UL
+ 
+@@ -595,7 +592,7 @@ static void m7642_emac_phy_up(void)
+ 		return;
+ 	bmcr = m7642_riu_win + 0x6400;	/* MII_BMCR of the internal PHY */
+ 	writel(0x1000, bmcr);		/* BMCR_ANENABLE */
+-	udelay(100);
++	usleep_range(100, 200);
+ 	writel(0x1000, bmcr);
+ }
+ 
+@@ -615,8 +612,6 @@ static u32 m7642_irq_dbg;
+ static bool m7642_is_bp;
+ static u32 m7642_wr32_dbg_left = 32;
+ 
+-
+-
+ static u32 m7642_rd32_hi(int off)
+ {
+ 	u32 lo = readl(m7642_xiu16 + (off << 1)) & 0xffff;
+@@ -867,9 +862,10 @@ static bool __maybe_unused m7642_cmdline_has(const char *key)
+  * never reached late_initcall, and removing the node made the same image boot).
+  * The MAC only needs *a* clock to enable, so register one here instead.
+  */
+-static int __maybe_unused m7642_clk_init(struct platform_device *pdev, struct clk **pclk,
+-			  struct clk **hclk, struct clk **tx_clk,
+-			  struct clk **rx_clk, struct clk **tsu_clk)
++static int __maybe_unused m7642_clk_init(struct platform_device *pdev,
++					 struct clk **pclk, struct clk **hclk,
++					 struct clk **tx_clk, struct clk **rx_clk,
++					 struct clk **tsu_clk)
+ {
+ 	/*
+ 	 * No clocks at all: clk_prepare()/clk_enable() are NULL-safe in this tree
+@@ -991,8 +987,10 @@ static int m7642_unmask_intc(struct platform_device *pdev)
+ 	if (!m7642_xiu16) {
+ 		m7642_xiu16 = ioremap(MSTAR_XIU16_PHYS, 0x1000);
+ 		if (m7642_xiu16) {
+-			/* A/B: window programming disabled to see whether the XIU16 write
+-			 * is what kills the machine. */
++			/*
++			 * A/B: window programming disabled to see whether the
++			 * XIU16 write is what kills the machine.
++			 */
+ 			dev_info(&pdev->dev, "mstar: XIU16 mapped (window NOT programmed)\n");
+ 		} else {
+ 			dev_err(&pdev->dev, "mstar: cannot map the XIU16 aperture\n");

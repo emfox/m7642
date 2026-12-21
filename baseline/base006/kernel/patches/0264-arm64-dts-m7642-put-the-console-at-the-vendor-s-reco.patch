@@ -1,0 +1,88 @@
+From cab926e2a98936c1fdcf1373358f7c7b05fb2a08 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@example.com>
+Date: Sun, 6 Dec 2026 15:10:54 +0800
+Subject: [PATCH 264/308] arm64: dts: m7642: put the console at the vendor's
+ recovery_fbaddr
+
+mboot's environment carries recovery_fbaddr=0x2D100000, and the vendor's
+own recovery fb driver parses exactly that parameter (__setup ->
+MDrv_SYS_SetGraphicAddr -> its fb base); without it mstar_fb_probe bails
+out with -ENOTTY.  The vendor's MI mmap table reserves the same range as
+MI_GOP_GWIN_RB (config/MMAP/MMAP_MI_m7642_3G_AN_KERNEL_MODE_IOMMU_UMA_UI4K.h
+on the tvconfig partition).
+
+Point /chosen's simple-framebuffer at that reserved node instead of at
+MI_BOOTLOGO_BUF (0x24E00000).  The bootlogo buffer only ever held the
+decoded boot logo image, which is why writing the console there never
+changed what the panel showed.
+
+Still 1920x1080x32 with a 7680 stride, which is 0x7e9000 -- exactly the
+size of the framebuffer@2d100000 reservation.
+
+Measured after this change: the kernel reports
+  simple-framebuffer chosen:framebuffer@2d100000: framebuffer at 0x2d100000, 0x7e9000 bytes
+and /proc/cmdline carries recovery_fbaddr=0x2D100000.  Our kernel does not
+implement the parameter yet, so on this side it is documentation, but the
+boot environment now matches the vendor's recovery boot.
+---
+ .../boot/dts/mstar/m7642-tcl-65s535d.dts      | 38 ++++++++++---------
+ 1 file changed, 21 insertions(+), 17 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+index e4a653b83ea5..caa5b5443166 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-tcl-65s535d.dts
+@@ -43,7 +43,7 @@ chosen {
+ 		 * them here, in git.
+ 		 * is deliberately NOT in the default list (it writes
+ 		 * to the recovery slot); add it only for that experiment. */
+-		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_load_mods m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1 mt76_usb.force_ep_idx=5 mt7615_common.dmas_vendor=1 mt7615_common.no_wtbl_key=1 mt7615_common.no_wtbl_rates=1 mt7615_common.skip_wtbl_poll=1 mt7615_common.flat_sta_rec=1 mt7615_common.wmm_parms=1 mt7615_common.feature_to_fw=0 mt7615_common.vendor_bss=0";
++		bootargs = "console=tty0 ignore_loglevel fbcon=nodefer recovery_fbaddr=0x2D100000 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_load_mods m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1 mt76_usb.force_ep_idx=5 mt7615_common.dmas_vendor=1 mt7615_common.no_wtbl_key=1 mt7615_common.no_wtbl_rates=1 mt7615_common.skip_wtbl_poll=1 mt7615_common.flat_sta_rec=1 mt7615_common.wmm_parms=1 mt7615_common.feature_to_fw=0 mt7615_common.vendor_bss=0";
+ 		stdout-path = "serial0:115200n8";
+ 
+ 		/*
+@@ -68,24 +68,28 @@ chosen {
+ 		 * simplefb_parse_dt() prefers it).
+ 		 */
+ 		/*
+-		 * 16 bits per pixel on purpose: mboot programs GOP window 4 with
+-		 * pitch 1920 and size 0x3F4800, i.e. 1920*1080*2 -- the window scans
+-		 * two bytes per pixel.  Writing 32-bit words there is exactly what the
+-		 * old bring-up notes recorded as "only the low 16 bits are used" and
+-		 * "colour judgement reversed".  Matched here instead of changed in the
+-		 * GOP, because the window is mboot's.
+-		 */
+-		/*
+-		 * 4K at 16 bpp: the panel maps the layer 1:1 across x, so a
+-		 * 1920-wide layer only fills the left half, and the GOP can only
+-		 * reach the first part of MIU space (0x24E00000 -> 0x04E00000
+-		 * works, 0x26FF0000 does not).  3840x2160x2 = 0xFD2000 fits the
+-		 * 16 MiB reserved here, and RGB555 is the 16-bit format the
+-		 * clrType enum actually offers.
++		 * Where to put the console, and why:
++		 *
++		 * 0x2D100000 is the address the vendor's own recovery path uses:
++		 * mboot's bootargs carry recovery_fbaddr=0x2D100000 (read out of
++		 * the MBOOT environment), and the vendor's MI mmap table reserves
++		 * the same range as MI_GOP_GWIN_RB
++		 * (config/MMAP/MMAP_MI_m7642_3G_AN_KERNEL_MODE_IOMMU_UMA_UI4K.h
++		 * on the tvconfig partition, p5).  The framebuffer@2d100000 node
++		 * below reserves exactly that range, 0x7e9000 = 1920*1080*4.
++		 *
++		 * 0x24E00000 (MI_BOOTLOGO_BUF) is NOT scan-out memory: mboot only
++		 * uses it to hold the decoded boot logo, which is why writing the
++		 * console there never changed the picture.
++		 *
++		 * recovery_fbaddr is also on the cmdline for the same reason: the
++		 * vendor's fb driver parses it (__setup -> MDrv_SYS_SetGraphicAddr
++		 * -> its fb base) and refuses to probe without it.  Our kernel does
++		 * not implement the parameter yet, so it is documentation today.
+ 		 */
+-		framebuffer@24e00000 {
++		framebuffer@2d100000 {
+ 			compatible = "simple-framebuffer";
+-			memory-region = <&bootlogo>;
++			memory-region = <&framebuffer>;
+ 			width = <1920>;
+ 			height = <1080>;
+ 			/*

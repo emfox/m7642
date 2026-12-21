@@ -1,0 +1,201 @@
+From fab4509d2e456b6b7e2909eb8aee0d31eb489f21 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 03:31:34 +0800
+Subject: [PATCH 286/308] wip(m7642): narrow the transmit failure with runtime
+ switches
+
+Receive is fully verified: frames from the wired segment arrive, are counted in
+the descriptor ring and the drivers consumes them, including the ping requests the
+host sends to this interface.  Transmit is not: the counters advance, nothing ever
+appears on the wire and TSR does not change at all.
+
+Four explanations have now been tried on the board and excluded, each behind a
+switch so they can be revisited:
+
+  - m7642_tx_addr_mode: the address put into TAR.  Both the bus address (what the
+    vendor writes) and the physical address fail.
+  - m7642_tx_desc_mode: programming the low priority TX descriptor ring at open
+    (base 0x15e, enable at 0x166).  The vendor's TX_QUEUE_4 path never touches
+    those, but disabling them changes nothing.
+  - writing TAR/TCR as two XIU16 half words instead of one XIU32 store.
+  - enabling the "new TX queue" block at 0x148 (bit 15), which reads back as zero.
+
+TAR and TCR read back as zero after every write, which may just mean they are
+write-only, so it does not separate "the store is lost" from "the MAC ignores it".
+---
+ drivers/net/ethernet/cadence/macb_main.c | 99 +++++++++++++++++++++---
+ 1 file changed, 90 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index aacc86ec17ed..8b304d5aaa86 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -339,6 +339,23 @@ MODULE_PARM_DESC(m7642_no_tx, "leave the transmitter disabled");
+  * same MAC.  Binding at boot avoids that entirely: macb owns the node from the start.
+  */
+ static bool m7642_enable;	/* DIAG: gate closed */
++/*
++ * Which address the transmit address register gets: 0 = the bus address macb
++ * holds (physical minus the MIU0 base, which is what the vendor writes), 1 = the
++ * physical address itself.  A switch because the bus-address form has never put a
++ * frame on the wire, and both can be compared inside one boot.
++ */
++static uint m7642_tx_addr_mode;
++module_param_named(m7642_tx_addr_mode, m7642_tx_addr_mode, uint, 0644);
++MODULE_PARM_DESC(m7642_tx_addr_mode, "TAR address form: 0=bus, 1=physical");
++/*
++ * Program the low priority TX descriptor ring at open.  Off by default: the ring
++ * is never filled, and an enabled descriptor engine that finds no descriptors is
++ * a good reason for the MAC to ignore the single-frame TAR/TCR path.
++ */
++static bool m7642_tx_desc_mode;
++module_param_named(m7642_tx_desc_mode, m7642_tx_desc_mode, bool, 0644);
++MODULE_PARM_DESC(m7642_tx_desc_mode, "program the TX descriptor ring at open");
+ module_param_named(m7642_enable, m7642_enable, bool, 0644);
+ MODULE_PARM_DESC(m7642_enable, "allow macb to claim the m7642 ethernet node");
+ 
+@@ -720,19 +737,26 @@ static void m7642_tr_put(u32 tag, u32 a, u32 b)
+ 	}
+ }
+ 
++static u32 m7642_tr_done;
++static u32 m7642_frames_seen;	/* received frames logged so far */
++
+ static void m7642_tr_flush(void)
+ {
+ 	static const char *const names[] = {
+-		"?", "ncr", "irq-in", "irq-out", "rx-in", "rx-out", "tx", "link",
++		"?", "ncr", "irq-in", "irq-out", "rx-in", "rx-out", "tx", "tsr",
++		"tarback", "tcrback",
+ 	};
+-	u32 i, n = m7642_tr_n;
++	u32 i, n = min(m7642_tr_n, (u32)M7642_TR_N);
+ 
+-	for (i = 0; i < n && i < M7642_TR_N; i++) {
++	/* Only what is new: re-emitting the whole ring every 200 ms buried the
++	 * interesting records under hundreds of duplicates. */
++	for (i = m7642_tr_done; i < n; i++) {
+ 		u32 t = m7642_tr[i].tag;
+ 
+ 		m7642_bb_log("tr %u %s %#x %#x", i, t < ARRAY_SIZE(names) ? names[t] : "?",
+ 			     m7642_tr[i].a, m7642_tr[i].b);
+ 	}
++	m7642_tr_done = n;
+ }
+ 
+ static void m7642_diag_work_fn(struct work_struct *w)
+@@ -760,11 +784,38 @@ static void m7642_diag_work_fn(struct work_struct *w)
+ 		struct macb_queue *q = &bp->queues[0];
+ 
+ 		m7642_tr_flush();
++		/*
++		 * Once, dump the first bytes of whatever the MAC has received.  The
++		 * headers say which network this cable is really on -- an ARP request
++		 * carries the sender's IP, which is more reliable than our guess.
++		 */
++		/*
++		 * Log the EtherType of every frame the MAC has finished writing, for the
++		 * first handful.  An ARP reply (0806) proves our transmit path reached the
++		 * peer; nothing but inbound IPv4 (0800) means our frames never got out.
++		 */
++		if (m7642_frames_seen < 12) {
++			int k;
++
++			for (k = 0; k < bp->rx_ring_size; k++) {
++				struct macb_dma_desc *d = macb_rx_desc(q, k);
++				u8 *b = macb_rx_buffer(q, k);
++
++				if (!(d->addr & MACB_BIT(RX_USED)))
++					continue;
++				m7642_frames_seen++;
++				m7642_bb_log("rx[%d] type=%02x%02x ip %u.%u.%u.%u->%u.%u.%u.%u",
++					     k, b[12], b[13],
++					     b[26], b[27], b[28], b[29],
++					     b[30], b[31], b[32], b[33]);
++			}
++		}
+ 		if ((i % 5) == 0)
+-			m7642_bb_log("mon %d: tail=%u ring=%u rx=%u tx=%u isr=%#x rsr=%#x ncr=%#x",
+-				     i, q->rx_tail, bp->rx_ring_size,
++			m7642_bb_log("mon %d: tail=%u rx=%u tx=%u isr=%#x rsr=%#x tsr=%#x ncr=%#x",
++				     i, q->rx_tail,
+ 				     nd->stats.rx_packets, nd->stats.tx_packets,
+ 				     m7642_readl(bp, MACB_ISR), m7642_readl(bp, MACB_RSR),
++				     m7642_readl(bp, MACB_TSR),
+ 				     m7642_readl(bp, MACB_NCR));
+ 		msleep(200);
+ 	}
+@@ -906,7 +957,7 @@ static bool m7642_hi_implemented(u32 off)
+ 	switch (off) {
+ 	case 0x100: case 0x104: case 0x108:
+ 	case 0x11c: case 0x120: case 0x124:
+-	case 0x138: case 0x144: case 0x158:
++	case 0x138: case 0x144: case 0x148: case 0x158:
+ 	case 0x15e: case 0x162: case 0x164: case 0x166:
+ 	case 0x168: case 0x16c: case 0x16e: case 0x170:
+ 	case 0x180: case 0x182: case 0x184: case 0x186:
+@@ -989,8 +1040,15 @@ static void m7642_writel(struct macb *bp, int offset, u32 value)
+ 			 * why tx_pkts advanced while no frame ever left.  It must be a
+ 			 * halfword store: a dword write would clobber 0x167.
+ 			 */
+-			m7642_wr32_hi(0x15e, value);
+-			writew(0x8020, m7642_xiu16 + (0x166 << 1));
++			/*
++			 * TEST: pointing the descriptor engine at a ring we never fill and
++			 * enabling it may be exactly what makes the MAC ignore TAR/TCR.
++			 * The vendor's TX_QUEUE_4 path never touches these two registers.
++			 */
++			if (m7642_tx_desc_mode) {
++				m7642_wr32_hi(0x15e, value);
++				writew(0x8020, m7642_xiu16 + (0x166 << 1));
++			}
+ 			m7642_bb_log("open: TX desc: base 0x15e=%#x, thr 0x166=%#x",
+ 				     value, (u32)readw(m7642_xiu16 + (0x166 << 1)));
+ 		}
+@@ -1005,6 +1063,16 @@ static void m7642_writel(struct macb *bp, int offset, u32 value)
+ 	 */
+ 	if (offset == MACB_NCR)
+ 		m7642_tr_put(1, value, 0);
++	/*
++	 * TEST: the vendor writes TAR and TCR through the XIU16 aperture as two
++	 * half-words (WritReg32_XIU16).  A single 32-bit store through XIU32 has
++	 * never produced a frame on the wire, so route these two the way the vendor
++	 * does and see whether anything leaves.
++	 */
++	if (m7642_xiu16 && (offset == MACB_TAR || offset == MACB_TCR)) {
++		m7642_wr32_hi(offset, value);
++		return;
++	}
+ 	if (m7642_xiu16 &&
+ 	    (offset == MACB_ISR || offset == MACB_IER ||
+ 	     offset == MACB_IDR || offset == MACB_IMR)) {
+@@ -2225,6 +2293,15 @@ static void macb_mac_link_up(struct phylink_config *config,
+ 		m7642_writel(bp, 0x28, 0x0200e437);	/* IER */
+ 		m7642_writel(bp, 0x04, 0x843);		/* CFG again, link-up bits */
+ 		m7642_writel(bp, 0x18, bp->queues[0].rx_ring_dma);	/* RBQP */
++		/*
++		 * TEST: the vendor has a "new TX queue" block at 0x148 whose enable bit
++		 * (15) reads back as 0 on this board.  Their own enabler is compiled out,
++		 * but nothing has ever confirmed that transmitted frames leave without
++		 * it -- and no reply has ever come back.
++		 */
++		m7642_writel(bp, 0x148, 0x8000 | (0x20 << 8));
++		m7642_bb_log("link_up: txq 0x148 set to %#x (reads %#x)",
++			     0x8000 | (0x20 << 8), m7642_readl(bp, 0x148));
+ 		m7642_bb_log("link_up: vendor enable tail replayed (CFG/CLRSTAT/IDR/IER/CFG/CFG/RBQP)");
+ 	}
+ 
+@@ -4030,8 +4107,12 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	skb_copy_bits(skb, 0, bp->m7642_tx_buf, len);
+ 
+ 	m7642_tr_put(6, bp->m7642_tx_buf_dma, len);
+-	macb_writel(bp, TAR, bp->m7642_tx_buf_dma);
++	macb_writel(bp, TAR, bp->m7642_tx_buf_dma +
++		    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
+ 	macb_writel(bp, TCR, len);
++	m7642_tr_put(7, macb_readl(bp, TSR), len);
++	m7642_tr_put(8, macb_readl(bp, TAR), 0);
++	m7642_tr_put(9, macb_readl(bp, TCR), 0);
+ 
+ 	netdev->stats.tx_packets++;
+ 	netdev->stats.tx_bytes += len;

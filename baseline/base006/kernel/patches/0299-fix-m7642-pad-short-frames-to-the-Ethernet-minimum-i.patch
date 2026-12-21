@@ -1,0 +1,58 @@
+From ece747f62d3f378040fd90d797ec7f83290b9291 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 10:32:23 +0800
+Subject: [PATCH 299/308] fix(m7642): pad short frames to the Ethernet minimum
+ instead of dropping them
+
+ndo_start_xmit refused anything under ETH_ZLEN, so the 42-byte ARP request never
+reached the MAC: an interface that could send IPv6 (frames already long enough) and
+never IPv4.  Frames are now padded with zeros, which is what the hardware expects.
+
+On the board this immediately shows the ARP request leaving (tx_packets climbs, the
+neighbour entry is in use) and the gateway still not answering -- the next thing to
+look at.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 18 +++++++++++-------
+ 1 file changed, 11 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index d95a54243660..6a4682695b91 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -4150,17 +4150,21 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ {
+ 	struct macb *bp = netdev_priv(netdev);
+ 	unsigned int len = skb->len;
++	unsigned int send_len;
+ 
+-	if (!bp->m7642_tx_buf || len < ETH_ZLEN || len > MACB_MAX_TX_LEN)
++	if (!bp->m7642_tx_buf || len < ETH_HLEN || len > MACB_MAX_TX_LEN)
+ 		goto drop;
+ 
+-	if (!(macb_readl(bp, TSR) & MACB_BIT(RM9200_BNQ))) {
+-		netif_stop_queue(netdev);
+-		return NETDEV_TX_BUSY;
+-	}
++	/*
++	 * Pad to the Ethernet minimum instead of dropping: an ARP request is 42
++	 * bytes, and discarding everything under 60 is what kept every IPv4 frame
++	 * off the wire while IPv6, whose frames are long enough, went out fine.
++	 */
++	send_len = max(len, (unsigned int)ETH_ZLEN);
+ 
++	memset(bp->m7642_tx_buf, 0, send_len);
+ 	skb_copy_bits(skb, 0, bp->m7642_tx_buf, len);
+-	m7642_clean_range(bp->m7642_tx_buf, len);
++	m7642_clean_range(bp->m7642_tx_buf, send_len);
+ 
+ 	m7642_tr_put(6, bp->m7642_tx_buf_dma, len);
+ 	/*
+@@ -4202,7 +4206,7 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	} else {
+ 		macb_writel(bp, TAR, bp->m7642_tx_buf_dma +
+ 			    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
+-		macb_writel(bp, TCR, len);
++		macb_writel(bp, TCR, send_len);
+ 	}
+ 	/*
+ 	 * Nothing in this path may sleep: it runs from the transmit softirq, and the

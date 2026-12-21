@@ -1,0 +1,44 @@
+From 44b8f8845b1fca8d2b1714e6ed8016e40fd20a2d Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 16:09:03 +0800
+Subject: [PATCH 003/308] arm64: mstar: add m7642 platform and TCL 65S535D
+ device tree
+
+Add the ARCH_MSTAR platform symbol so the device tree and the USB PHY
+driver have something to hang off, then describe the board: four Cortex-A73
+cores, a GIC-400, the architected timer, the 8250 console and the
+framebuffer the bootloader leaves scanning out.
+
+The console is a plain 8250 with an 8-byte register stride, so reg-shift is
+3 and accesses are 32 bits wide.  Memory is described as three windows
+because the vendor tree only publishes the first 128 MB and leaves the rest
+to the bootloader.
+
+The USB controllers and their PHYs are described but disabled: the ports
+cannot be brought up until the PHY sequence has been checked on hardware.
+
+Signed-off-by: emfox <emfox@debian.org>
+---
+ arch/arm64/Kconfig.platforms | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm64/Kconfig.platforms b/arch/arm64/Kconfig.platforms
+index c52dc955df5f..f4df347277d3 100644
+--- a/arch/arm64/Kconfig.platforms
++++ b/arch/arm64/Kconfig.platforms
+@@ -197,6 +197,15 @@ config ARCH_MEDIATEK
+ 	  This enables support for MediaTek MT27xx, MT65xx, MT76xx
+ 	  & MT81xx ARMv8 SoCs
+ 
++config ARCH_MSTAR
++	bool "MStar TV SoCs"
++	select ARM_GIC
++	select HAVE_ARM_ARCH_TIMER
++	help
++	  This enables support for MStar TV SoCs, now part of MediaTek.
++	  Currently covers the m7642, marketed as the MT9652.
++
++
+ config ARCH_MESON
+ 	bool "Amlogic Platforms"
+ 	help

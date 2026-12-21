@@ -1,0 +1,99 @@
+From 14a38e6b707d1c01b7061009920fa71643ff1992 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sun, 6 Dec 2026 22:36:43 +0800
+Subject: [PATCH 268/308] video: mstar-gflip: raise the output-mux trigger, and
+ let the window settle
+
+Three details from m7642's own GPL HAL (reference/m7642-hal), none of which
+this driver had:
+
+* REG_GOP_MUX_TRIGGER is word 0x7c bit 14 -> 0x1F2405F0.  The vendor writes it
+  inside the same commit that enables the window ("mux trigger need to
+  effective before enable GWIN").  We never wrote it because the address was
+  unknown.
+* The same word is REG_GOP_BANK_SEL_EX, so gop4's commit bit lives in 0x5F0,
+  not in 0x5FC where fire() was putting it.
+* Enabling a window must be preceded by mdelay(1): "because of the GWIN clock is
+  not gated, GOP clock is gated -- if we enable GWIN without delay, the GWIN
+  would fetch some garbage".  Garbage is this board's symptom.
+
+Sequence is now: program window -> scaler -> enable(+1ms) -> commit -> trigger
+-> fire, i.e. the vendor's order with the trigger inside the same commit.
+---
+ drivers/video/fbdev/mstar-gflip.c | 35 ++++++++++++++++++++++++++++++-
+ 1 file changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index d1f973c7c685..325e34a12f4a 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -44,6 +44,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/hrtimer.h>
+ #include <linux/ktime.h>
++#include <linux/delay.h>
+ 
+ #define DRIVER_NAME	"mstar-gflip"
+ 
+@@ -67,6 +68,14 @@
+ #define G_VSTRCH	0x36
+ #define G_OLDADDR	0x3b
+ #define G_BANK_SEL	0x7f
++/*
++ * m7642: word 0x7c is REG_GOP_BANK_SEL_EX *and* REG_GOP_MUX_TRIGGER.
++ * bit 4 commits GOP4 (it does not live in 0x7f), bit 14 is the output-mux
++ * trigger that the vendor insists must be raised together with the window
++ * enable.  Source: reference/m7642-hal/mhal_gflip_reg.h (m7642 GPL drop).
++ */
++#define G_BANK_SEL_EX	0x7c
++#define G_MUX_TRIGGER	BIT(14)
+ 
+ #define G_CTRL0_RST		BIT(0)
+ #define G_CTRL0_HVSYNC_RSV	(BIT(1) | BIT(2))
+@@ -148,7 +157,21 @@ static inline void gop_set16(struct mstar_gflip *g, unsigned int bank,
+ /* MHal_GFLIP_Fire(): raise this instance's bit in the bank select register. */
+ static void mstar_gflip_fire(struct mstar_gflip *g)
+ {
+-	gop_write16(g, g->bank_global, G_BANK_SEL, BIT(g->commit_bit));
++	if (g->instance < 4)
++		gop_write16(g, g->bank_global, G_BANK_SEL, BIT(g->commit_bit));
++	else
++		gop_write16(g, g->bank_global, G_BANK_SEL_EX, BIT(g->commit_bit));
++}
++
++/*
++ * Vendor: "mux trigger need to effective before enable GWIN".  The register
++ * was unknown when this driver was written, so it was never raised; that alone
++ * is enough to keep the window out of the output mux.
++ */
++static void mstar_gflip_mux_trigger(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_global, G_BANK_SEL_EX, G_MUX_TRIGGER,
++		  G_MUX_TRIGGER);
+ }
+ 
+ /* MHal_GFLIP_SetFlipToGop() with the force-write variant. */
+@@ -217,6 +240,15 @@ static void mstar_gflip_enable(struct mstar_gflip *g, bool on)
+ {
+ 	unsigned int off = GOP_WINDOW * 0x20;
+ 
++	/*
++	 * Vendor, mdrv_gflip.c: "because of the GWIN clock is not gated, GOP
++	 * clock is gated -- if we enable GWIN without delay, the GWIN would
++	 * fetch some garbage".  Garbage on screen is exactly what this board
++	 * does, so the millisecond is not optional.
++	 */
++	if (on)
++		mdelay(1);
++
+ 	gop_set16(g, g->bank_window, W_CTRL0 + off, on ? W_CTRL0_EN : 0,
+ 		  W_CTRL0_EN);
+ 	gop_set16(g, g->bank_global, G_CTRL0, on ? G_CTRL0_TRANSPARENT : 0,
+@@ -393,6 +425,7 @@ static int mstar_gflip_attach_fb(struct mstar_gflip *g)
+ 	}
+ 	mstar_gflip_enable(g, true);
+ 	mstar_gflip_commit(g);
++	mstar_gflip_mux_trigger(g);
+ 	mstar_gflip_fire(g);
+ 	mstar_gflip_flip_start(g);
+ 

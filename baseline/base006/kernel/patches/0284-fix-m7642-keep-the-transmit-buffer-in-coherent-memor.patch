@@ -1,0 +1,192 @@
+From ab699b40e8e7b277f8f7b85a2119e9ce093938de Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 21:59:32 +0800
+Subject: [PATCH 284/308] fix(m7642): keep the transmit buffer in coherent
+ memory, as it was
+
+The refactor that gave the transmit path a single persistent buffer also
+switched that buffer from dma_alloc_coherent() to the linear-page allocator.
+That was not a refactor: it changed the kind of memory the MAC reads from, and
+frames then stopped reaching the peer while the driver still counted them as
+sent.  The audit only asked for two things -- no allocation in softirq context
+and no freeing before the MAC has read the frame -- and both are satisfied by
+allocating the same coherent buffer once at open and releasing it at close.
+
+So the data path is now the one that worked before, with only the lifetime
+changed.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 93 ++++++++++++++++++++----
+ 1 file changed, 79 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 46b28d86983b..553ece155335 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -695,6 +695,48 @@ static void m7642_diag_log(struct macb *bp, const char *what)
+  * and what the MAC's status registers looked like at that moment -- which is the
+  * only way to tell "died on frame N" from "died for another reason".
+  */
++/*
++ * In-RAM trace ring.
++ *
++ * The interesting events (interrupt entry, descriptor consumption, the enable
++ * write) happen in contexts where the black box's mutex and file I/O are not
++ * allowed, and the machine dies quickly enough that anything sleeping is lost.
++ * So the events are appended to a plain array with no locking, and a workqueue
++ * flushes whatever is new to the eMMC every 200 ms.
++ */
++struct m7642_tr_ent {
++	u32 tag, a, b;
++};
++#define M7642_TR_N	512
++static struct m7642_tr_ent m7642_tr[M7642_TR_N];
++static u32 m7642_tr_n;		/* written only, read by the flusher */
++
++static void m7642_tr_put(u32 tag, u32 a, u32 b)
++{
++	u32 i = m7642_tr_n++;
++
++	if (i < M7642_TR_N) {
++		m7642_tr[i].tag = tag;
++		m7642_tr[i].a = a;
++		m7642_tr[i].b = b;
++	}
++}
++
++static void m7642_tr_flush(void)
++{
++	static const char *const names[] = {
++		"?", "ncr", "irq-in", "irq-out", "rx-in", "rx-out", "tx", "link",
++	};
++	u32 i, n = m7642_tr_n;
++
++	for (i = 0; i < n && i < M7642_TR_N; i++) {
++		u32 t = m7642_tr[i].tag;
++
++		m7642_bb_log("tr %u %s %#x %#x", i, t < ARRAY_SIZE(names) ? names[t] : "?",
++			     m7642_tr[i].a, m7642_tr[i].b);
++	}
++}
++
+ static void m7642_diag_work_fn(struct work_struct *w)
+ {
+ 	struct net_device *nd = m7642_diag_nd;
+@@ -705,17 +747,29 @@ static void m7642_diag_work_fn(struct work_struct *w)
+ 		return;
+ 	bp = netdev_priv(nd);
+ 
+-	for (i = 0; i < 30; i++) {
++	/*
++	 * Never stop: the point of this monitor is to be the last thing that wrote
++	 * to the eMMC before the machine locked up.  It logs every 200 ms while the
++	 * link is up, and one summary line per second.
++	 */
++	/*
++	 * Bounded on purpose: each record costs a mutex, a write and an fsync on the
++	 * eMMC that also carries the root filesystem, so logging every 200 ms for
++	 * ever starves the box (an earlier revision did exactly that and images then
++	 * "did not reach Debian").  90 s covers every run that has been useful.
++	 */
++	for (i = 0; i < 450; i++) {
+ 		struct macb_queue *q = &bp->queues[0];
+ 
+-		m7642_bb_log("mon %d: tail=%u ring=%u rx=%u tx=%u isr=%#x rsr=%#x ncr=%#x",
+-			     i, q->rx_tail, bp->rx_ring_size,
+-			     nd->stats.rx_packets, nd->stats.tx_packets,
+-			     m7642_readl(bp, MACB_ISR), m7642_readl(bp, MACB_RSR),
+-			     m7642_readl(bp, MACB_NCR));
+-		msleep(2000);
++		m7642_tr_flush();
++		if ((i % 5) == 0)
++			m7642_bb_log("mon %d: tail=%u ring=%u rx=%u tx=%u isr=%#x rsr=%#x ncr=%#x",
++				     i, q->rx_tail, bp->rx_ring_size,
++				     nd->stats.rx_packets, nd->stats.tx_packets,
++				     m7642_readl(bp, MACB_ISR), m7642_readl(bp, MACB_RSR),
++				     m7642_readl(bp, MACB_NCR));
++		msleep(200);
+ 	}
+-	m7642_bb_log("mon done");
+ }
+ 
+ static void m7642_diag_start(struct net_device *nd)
+@@ -951,6 +1005,8 @@ static void m7642_writel(struct macb *bp, int offset, u32 value)
+ 	 * re-reads ISR at the end of its loop -- an endless loop with bp->lock held
+ 	 * and interrupts off.  That is the "irq 1: entry, then nothing" trace.
+ 	 */
++	if (offset == MACB_NCR)
++		m7642_tr_put(1, value, 0);
+ 	if (m7642_xiu16 &&
+ 	    (offset == MACB_ISR || offset == MACB_IER ||
+ 	     offset == MACB_IDR || offset == MACB_IMR)) {
+@@ -2885,6 +2941,7 @@ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
+ 		m7642_invalidate_range(queue->rx_ring,
+ 					(size_t)queue->bp->rx_ring_size *
+ 					sizeof(struct macb_dma_desc));
++	m7642_tr_put(4, queue->rx_tail, 0);
+ 
+ 	struct macb *bp = queue->bp;
+ 	struct macb_dma_desc *desc;
+@@ -2994,6 +3051,7 @@ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
+ 	gem_rx_refill(ctx, q);
+ 
+ 	m7642_rx_ring_clean(queue);
++	m7642_tr_put(5, count, queue->rx_tail);
+ 	return count;
+ }
+ 
+@@ -3526,6 +3584,7 @@ static irqreturn_t macb_interrupt(int irq, void *dev_id)
+ 	bool hresp_err = false;
+ 	u32 status;
+ 
++	m7642_tr_put(2, 0, 0);
+ 	status = queue_readl(queue, ISR);
+ 
+ 	/*
+@@ -3612,6 +3671,7 @@ static irqreturn_t macb_interrupt(int irq, void *dev_id)
+ 
+ 		status = queue_readl(queue, ISR);
+ 	}
++	m7642_tr_put(3, status, 0);
+ 
+ 	spin_unlock(&bp->lock);
+ 
+@@ -3951,7 +4011,8 @@ static void m7642_free_tx_buf(struct macb *bp)
+ {
+ 	if (!bp->m7642_tx_buf)
+ 		return;
+-	m7642_free_linear(bp->m7642_tx_buf);
++	dma_free_coherent(&bp->pdev->dev, 2048, bp->m7642_tx_buf,
++			  bp->m7642_tx_buf_dma);
+ 	bp->m7642_tx_buf = NULL;
+ }
+ 
+@@ -3969,9 +4030,8 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	}
+ 
+ 	skb_copy_bits(skb, 0, bp->m7642_tx_buf, len);
+-	/* Ordinary cached memory: push the bytes out before the MAC reads them. */
+-	m7642_clean_range(bp->m7642_tx_buf, len);
+ 
++	m7642_tr_put(6, bp->m7642_tx_buf_dma, len);
+ 	macb_writel(bp, TAR, bp->m7642_tx_buf_dma);
+ 	macb_writel(bp, TCR, len);
+ 
+@@ -4889,10 +4949,15 @@ static int macb_open(struct net_device *netdev)
+ 		bp->rx_buffer_size = 0x800;
+ 		if (bp->rx_ring_size > 32)
+ 			bp->rx_ring_size = 32;
++		/*
++		 * Same kind of memory the per-packet path used: dma_alloc_coherent(),
++		 * i.e. uncached.  Only the lifetime changes -- allocated once here
++		 * instead of per packet -- so the transmit data path is unchanged.
++		 */
+ 		if (!bp->m7642_tx_buf) {
+-			bp->m7642_tx_buf = m7642_alloc_linear(&bp->pdev->dev,
+-							     MACB_MAX_TX_LEN,
+-							     &bp->m7642_tx_buf_dma);
++			bp->m7642_tx_buf = dma_alloc_coherent(&bp->pdev->dev, 2048,
++							      &bp->m7642_tx_buf_dma,
++							      GFP_KERNEL);
+ 			if (!bp->m7642_tx_buf)
+ 				return -ENOMEM;
+ 		}

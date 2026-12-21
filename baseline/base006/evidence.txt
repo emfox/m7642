@@ -1,0 +1,39 @@
+=== base006 (v7.4 final) acceptance ===
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+--- uname
+Linux emfox 7.4.0+ #8 SMP PREEMPT Mon Dec 21 22:02:32 CST 2026 aarch64 GNU/Linux
+--- debian
+13.8
+--- pid1
+    PID 
+      1 init
+--- nproc
+4
+--- root
+/dev/mmcblk0p26[/local/root] ext4 rw,relatime,resgid=1065
+--- eth0
+eth0             UNKNOWN        192.168.10.61/24 fd88:d2e4:6221:0:2ee0:32ff:fe54:eba8/64 2408:8240:631:e5a0:2ee0:32ff:fe54:eba8/64 fe80::2ee0:32ff:fe54:eba8/64 
+eth0             UNKNOWN        2c:e0:32:54:eb:a8 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+carrier=1
+--- net
+--- 192.168.10.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1014ms
+rtt min/avg/max/mdev = 0.685/0.726/0.768/0.041 ms
+--- usb
+[    0.126013] ehci-mstar 1f022600.usb: EHCI Host Controller
+[    0.126046] ehci-mstar 1f022600.usb: new USB bus registered, assigned bus number 1
+--- wifi
+eth0 lo sit0 wlan0 
+--- ttyS0
+[    0.000000] Kernel command line: console=ttyS0,115200n8 console=tty0 earlycon ignore_loglevel fbcon=nodefer recovery_fbaddr=0x2D100000 m7642_dump_to_keep m7642_reset_after_dump m7642_init_sleep_ms=5000 m7642_load_mods m7642_emac_late m7642_xiu m7642_bblog=5000 m7642_beacon_ms=200 panic=10 ramoops.mem_address=0x41940000 ramoops.mem_size=0x40000 ramoops.console_size=0x40000 mt76_usb.m7642_mcu_dbg=1 mt76_usb.force_ep_idx=5 mt7615_common.dmas_vendor=1 mt7615_common.no_wtbl_key=1 mt7615_common.no_wtbl_rates=1 mt7615_common.skip_wtbl_poll=1 mt7615_common.flat_sta_rec=1 mt7615_common.wmm_parms=1 mt7615_common.feature_to_fw=0 mt7615_common.vendor_bss=0 mt7615_common.prefer_offload_fw=0
+[    0.097734] printk: console [ttyS0] disabled
+--- getty
+root         655       1  0 00:00 tty1     00:00:00 /sbin/getty --noclear 38400 tty1
+root         656       1  0 00:00 tty2     00:00:00 /sbin/getty 38400 tty2
+root         657       1  0 00:00 tty3     00:00:00 /sbin/getty 38400 tty3
+root         658       1  0 00:00 tty4     00:00:00 /sbin/getty 38400 tty4
+root         659       1  0 00:00 tty5     00:00:00 /sbin/getty 38400 tty5
+root         660       1  0 00:00 tty6     00:00:00 /sbin/getty 38400 tty6
+root         856       1  0 00:00 ?        00:00:00 sshd: /usr/sbin/sshd [listener] 0 of 10-100 startups
+root         934     856  3 00:02 ?        00:00:00 sshd-session: root [priv]
+root         941     934  0 00:02 ?        00:00:00 sshd-session: root@notty

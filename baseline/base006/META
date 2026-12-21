@@ -1,0 +1,42 @@
+tag: base006
+date: 2026-12-21
+purpose: 第六份基线 —— base005 的 307 条补丁原样搬到 Linux 7.4 final，
+         加上 UART0 串口 console（ttyS0）以便观察启动。根文件系统从
+         rootfs-trixie.tar + rootfs-overlay 重建后再次验证。
+boot: boots
+kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
+kernel_tip: 3b679a728e3c1247539b1f1d671b4555b2b8275a
+kernel_patches: 308
+commits: 308
+verified:
+  - Debian 13.8, / rw, PID1 init
+  - uname 7.4.0+
+  - eth0 2c:e0:32:54:eb:a8, carrier=1, 192.168.10.61/24, ping 192.168.10.1 0% loss
+  - usb1 EHCI Host Controller, wlan0 present (not configured)
+  - nproc 4, psci arm,psci-0.2, GICC 0x2000
+  - UART0 ttyS0 115200n8 kernel console and ttyS0 getty autologin root
+verified_2026_12_21: |
+  在 base005 的 rootfs 被整机包清空后，用
+      /home/emfox/coding/m7642-build/debian-arm64/rootfs-trixie.tar
+  重建 /data/local/root，再铺 base006/rootfs-overlay；用 base006 镜像
+  （m7642-b006.img，md5 3a9e729e270da83b54e1d2516f6ff93e）启动，串口
+  收到 ttyS0 的内核日志，SSH 登录 Debian，uname=7.4.0+，eth0 收包正常。
+  rootfs-trixie.tar md5: 90c2b1f335658b4adfb57f6d12c5a974
+serial_console: |
+  307 条 base005 补丁在 v7.4 final 上全部干净应用；另加一条 DTS 补丁把
+  console=ttyS0,115200n8 console=tty0 earlycon 加进 board bootargs，
+  kernel config 增加 CONFIG_SERIAL_OF_PLATFORM=y（8250_of），
+  因此 ttyS0 注册为 8250 console。tty0 仍是 /dev/console；rootfs
+  inittab 另加 ttyS0 getty，方便串口登录。
+adaptations:
+  - 307 base005 patches rebased/cherry-applied to v7.4 final; no conflicts
+  - CONFIG_SERIAL_OF_PLATFORM=y
+  - one DTS patch: serial console bootargs
+  - rootfs rebuilt from rootfs-trixie.tar + rootfs-overlay; inittab stock
+    duplicate si/l2 entries removed so the custom sysv init scripts run,
+    ttyS0 getty added, authorized_keys and .m7642-switch-root included
+notes: |
+  base006 的镜像只含 kernel + initramfs；Debian 根仍在 /data/local/root。
+  当前板子在测试后已切回 Android。rootfs 重建步骤见
+  rootfs-overlay/REBUILD.md。镜像 md5 含时间戳，不作为可复现身份；
+  基线身份以 kernel_base、patch 计数、config 和实测行为为准。

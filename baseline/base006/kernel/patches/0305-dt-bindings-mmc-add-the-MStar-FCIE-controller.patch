@@ -1,0 +1,114 @@
+From 0c159fe685598e39b0e29da2985e583ad1d9503b Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 8 Dec 2026 18:40:21 +0800
+Subject: [PATCH 305/308] dt-bindings: mmc: add the MStar FCIE controller
+
+The FCIE block is the SD/eMMC/SDIO host of the MStar and SigmaStar SoCs.  Two
+compatibles so far; the clock and the interrupt are optional because the m7642 has
+neither a clock driver nor a known GIC mapping yet, and the driver falls back to
+whatever the bootloader left programmed and to polling.
+
+The controller node is added to the m7642 dtsi disabled: the vendor mstar-mci
+driver owns this block today and the root filesystem lives on it.
+---
+ .../devicetree/bindings/mmc/mstar,fcie.yaml   | 64 +++++++++++++++++++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 15 +++++
+ 2 files changed, 79 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+
+diff --git a/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+new file mode 100644
+index 000000000000..1081a29c7ea3
+--- /dev/null
++++ b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+@@ -0,0 +1,64 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/mmc/mstar,fcie.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MStar/SigmaStar FCIE SD/eMMC controller
++
++maintainers:
++  - Emfox Zhou <emfox@debian.org>
++
++description:
++  The FCIE block is the SD, eMMC and SDIO host controller of the MStar and
++  SigmaStar SoCs; the vendor documentation calls it the FCIE/SDIO engine.  One
++  instance serves each function, and the SoC integration (bus width, card
++  detect, the clock feeding it) differs between boards, so those come from the
++  device tree.
++
++allOf:
++  - $ref: mmc-controller.yaml#
++
++properties:
++  compatible:
++    enum:
++      - mstar,msc313-sdio
++      - mstar,m7642-fcie
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    maxItems: 1
++    description:
++      The clock feeding the block.  It is optional; where no clock driver
++      exists yet the driver leaves whatever rate the bootloader programmed
++      alone.
++
++  clock-names:
++    const: fcie
++
++  interrupts:
++    maxItems: 1
++    description:
++      Optional.  Where the interrupt is not described in the device tree the
++      driver polls the interrupt status register instead, which is what the
++      m7642 needs until its GIC mapping is known.
++
++required:
++  - compatible
++  - reg
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    mmc@1f222600 {
++        compatible = "mstar,m7642-fcie";
++        reg = <0x1f222600 0x1000>;
++        bus-width = <8>;
++        non-removable;
++        max-frequency = <52000000>;
++    };
++
++...
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 9d66c060bf76..a3e1f613e45c 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -169,6 +169,21 @@ timer {
+ 	 * 0x00/0x02/0x04.. and then shifts by two, which is the same thing
+ 	 * as reg-shift = <3> with 32-bit access.  123 MHz on real silicon.
+ 	 */
++	/*
++	 * The FCIE block drives the eMMC (and a second instance the SD slot).
++	 * Left disabled until the driver is enabled: the vendor mstar-mci
++	 * driver currently owns this block and the root filesystem lives on
++	 * it, so switching drivers needs the machine in front of you.
++	 */
++	fcie: mmc@1f222600 {
++		compatible = "mstar,m7642-fcie";
++		reg = <0x0 0x1f222600 0x0 0x1000>;
++		bus-width = <8>;
++		non-removable;
++		max-frequency = <52000000>;
++		status = "disabled";
++	};
++
+ 	uart0: serial@1f201300 {
+ 		compatible = "ns16550a";
+ 		reg = <0x0 0x1f201300 0x0 0x100>;

@@ -1,0 +1,114 @@
+From e6e6303380b0c4c57c4500c8afea168e7dd6057e Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 8 Dec 2026 20:43:48 +0800
+Subject: [PATCH 306/308] net/usb/wifi: adapt to v7.4 in one place
+
+Three things the rebase could not carry over, because -X theirs kept our side of each
+conflict: the emac ioctl op was renamed (ndo_eth_ioctl), v7.4 moved ehci_port_speed()
+into an inline in ehci.h that already carries the MStar branch (so our 3-argument copy
+goes and the callers pass the register value), and v7.4 added an skb length check in
+mt7615/mcu.c that has to sit next to our reply tracer.
+---
+ .../net/ethernet/mstar/emac/mdrv_emac_v3.c    |  2 +-
+ .../net/wireless/mediatek/mt76/mt7615/mcu.c   |  3 ++
+ drivers/usb/host/ehci-hub.c                   | 32 ++-----------------
+ drivers/usb/host/ehci.h                       |  1 -
+ 4 files changed, 7 insertions(+), 31 deletions(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index ca96d6dad78b..3c7b03fb444b 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -3878,7 +3878,7 @@ static const struct net_device_ops mstar_lan_netdev_ops = {
+         .ndo_start_xmit         = MDev_EMAC_tx,
+         .ndo_set_mac_address    = MDev_EMAC_set_mac_address,
+         .ndo_set_rx_mode        = MDev_EMAC_set_rx_mode,
+-        .ndo_do_ioctl           = MDev_EMAC_ioctl,
++        .ndo_eth_ioctl          = MDev_EMAC_ioctl,
+         .ndo_get_stats          = MDev_EMAC_stats,
+ };
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+index 7acd19f346e3..d08eea92cbff 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7615/mcu.c
+@@ -183,6 +183,9 @@ int mt7615_mcu_parse_response(struct mt76_dev *mdev, int cmd,
+ 	}
+ 
+ 	rxd = (struct mt7615_mcu_rxd *)skb->data;
++	/* v7.4 added the length check; keep it, and keep our reply tracer. */
++	if (skb->len < sizeof(*rxd))
++		return -EMSGSIZE;
+ 
+ 	/* m7642: a reply whose seq does not match is dropped silently by the retry
+ 	 * loop, so "no answer" and "answer with the wrong seq" look identical in the
+diff --git a/drivers/usb/host/ehci-hub.c b/drivers/usb/host/ehci-hub.c
+index 66c253cd1b6f..5826056b7c82 100644
+--- a/drivers/usb/host/ehci-hub.c
++++ b/drivers/usb/host/ehci-hub.c
+@@ -30,29 +30,6 @@
+ #define PORTSC_SPEED_BITS(a)	(((a) >> 26) & 3)
+ #define HOSTPC_SPEED_BITS(a)	(((a) >> 25) & 3)
+ 
+-/* Returns the speed of a device attached to a port on the root hub. */
+-static unsigned int ehci_port_speed(struct ehci_hcd *ehci,
+-				    unsigned int port, unsigned int speed)
+-{
+-#ifdef CONFIG_USB_EHCI_PORT_SPEED_HOOK
+-	if (ehci->get_port_speed)
+-		return ehci->get_port_speed(ehci, port);
+-#endif
+-
+-	if (!IS_ENABLED(CONFIG_USB_EHCI_ROOT_HUB_TT) || !ehci_is_TDI(ehci))
+-		return USB_PORT_STAT_HIGH_SPEED;
+-
+-	switch (speed) {
+-	case 0:
+-		return 0;
+-	case 1:
+-		return USB_PORT_STAT_LOW_SPEED;
+-	case 2:
+-	default:
+-		return USB_PORT_STAT_HIGH_SPEED;
+-	}
+-}
+-
+ #define	PORT_WAKE_BITS	(PORT_WKOC_E|PORT_WKDISC_E|PORT_WKCONN_E)
+ 
+ #ifdef	CONFIG_PM
+@@ -325,8 +302,7 @@ static int ehci_bus_suspend (struct usb_hcd *hcd)
+ 			 * sake, add a delay if we need one.
+ 			 */
+ 			if ((t2 & PORT_WKDISC_E) &&
+-			    ehci_port_speed(ehci, port,
+-					    PORTSC_SPEED_BITS(t2)) ==
++			    ehci_port_speed(ehci, t2) ==
+ 					    USB_PORT_STAT_HIGH_SPEED)
+ 				fs_idle_delay = true;
+ 			ehci_writel(ehci, t2, reg);
+@@ -1031,11 +1007,9 @@ int ehci_hub_control(
+ 			status |= USB_PORT_STAT_CONNECTION;
+ 			if (ehci->has_hostpc) {
+ 				temp1 = ehci_readl(ehci, hostpc_reg);
+-				status |= ehci_port_speed(ehci, wIndex,
+-							  HOSTPC_SPEED_BITS(temp1));
++				status |= ehci_port_speed(ehci, temp1);
+ 			} else {
+-				status |= ehci_port_speed(ehci, wIndex,
+-							  PORTSC_SPEED_BITS(temp));
++				status |= ehci_port_speed(ehci, temp);
+ 			}
+ 		}
+ 		if (temp & PORT_PE)
+diff --git a/drivers/usb/host/ehci.h b/drivers/usb/host/ehci.h
+index f2b9d78d7008..5f6734933fbb 100644
+--- a/drivers/usb/host/ehci.h
++++ b/drivers/usb/host/ehci.h
+@@ -736,7 +736,6 @@ ehci_port_speed(struct ehci_hcd *ehci, unsigned int portsc)
+ 	}
+ 	return USB_PORT_STAT_HIGH_SPEED;
+ }
+-
+ #else
+ 
+ #define	ehci_is_TDI(e)			(0)

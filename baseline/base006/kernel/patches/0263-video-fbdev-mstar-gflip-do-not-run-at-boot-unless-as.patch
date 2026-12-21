@@ -1,0 +1,150 @@
+From adc00be59e4f11b8d9363e96bce96818f10647b4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sun, 6 Dec 2026 10:11:36 +0800
+Subject: [PATCH 263/308] video: fbdev: mstar-gflip: do not run at boot unless
+ asked
+
+The driver writes display registers during probe, and one wrong value there hangs
+the machine before the network comes up, which is exactly what happened on the
+last flash.  Gate the whole thing behind mstar-gflip.enable=1 so an image with
+the driver built in still boots, and leave it off by default until the sequence
+is verified on a box we can afford to lose.
+---
+ drivers/video/fbdev/mstar-gflip.c | 75 +++++++++++++++++++++++++++++--
+ 1 file changed, 71 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+index c72ba39aa04c..92a61a795a25 100644
+--- a/drivers/video/fbdev/mstar-gflip.c
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -51,7 +51,9 @@
+ #define G_RATE		0x02
+ #define G_INT		0x08
+ #define G_RDMA_HT	0x0e
+-#define G_HS_PIPE	0x0f
++#define G_HS_PIPE	0x0f	/* HS_PIPE = panel HStart + mux * 6 + 0x7c */
++#define G_PIPE_MUX_STEP	6
++#define G_PIPE_PD	0x7c
+ #define G_BW		0x19
+ #define G_MIU_SEL	0x1f
+ #define G_SRAM_BORROW	0x1d
+@@ -108,6 +110,7 @@ struct mstar_gflip {
+ 	unsigned int		commit_bit;
+ 	unsigned int		instance;
+ 	unsigned int		window;
++	unsigned int		mux;
+ 
+ };
+ 
+@@ -165,6 +168,21 @@ static void mstar_gflip_init(struct mstar_gflip *g)
+ 	gop_set16(g, g->bank_global, G_OLDADDR, 0, BIT(0) | BIT(1));
+ }
+ 
++/*
++ * MHal_GOP_SetPipeDelay(): the GOP starts fetching HS_PIPE pixels into the
++ * line, which the vendor derives from the panel's HStart in the timing block
++ * (0x1F262010) plus a per-mux offset and a fixed pipeline delay.
++ */
++static void mstar_gflip_set_pipe_delay(struct mstar_gflip *g)
++{
++	u16 hstart = readw(g->riu + 0x262010);
++	u16 pipe = hstart + g->mux * G_PIPE_MUX_STEP + G_PIPE_PD;
++
++	gop_write16(g, g->bank_global, G_HS_PIPE, pipe);
++	dev_dbg(g->dev, "HStart %u -> HS_PIPE %u (mux %u)\n", hstart, pipe,
++		g->mux);
++}
++
+ /*
+  * _HAL_GOP_GWIN_SetDstPlane(OP0): send the layer to the OSD mixer rather
+  * than to a video input.
+@@ -228,7 +246,7 @@ static void mstar_gflip_show(struct mstar_gflip *g, u32 addr, u32 width,
+  */
+ static int mstar_gflip_attach_fb(struct mstar_gflip *g)
+ {
+-	struct device_node *np;
++	struct device_node *np, *mem;
+ 	struct reserved_mem *rmem;
+ 	const char *fmt;
+ 	u32 width = 0, height = 0, stride = 0;
+@@ -240,7 +258,14 @@ static int mstar_gflip_attach_fb(struct mstar_gflip *g)
+ 		return -ENODEV;
+ 	}
+ 
+-	rmem = of_reserved_mem_lookup(np);
++	mem = of_parse_phandle(np, "memory-region", 0);
++	if (!mem) {
++		dev_err(g->dev, "framebuffer node has no memory-region\n");
++		of_node_put(np);
++		return -ENODEV;
++	}
++	rmem = of_reserved_mem_lookup(mem);
++	of_node_put(mem);
+ 	if (!rmem) {
+ 		dev_err(g->dev, "framebuffer node has no reserved memory\n");
+ 		of_node_put(np);
+@@ -292,6 +317,8 @@ static int mstar_gflip_probe(struct platform_device *pdev)
+ 	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-window",
+ 				 &g->window))
+ 		g->window = 0;
++	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-mux", &g->mux))
++		g->mux = 0;
+ 	g->bank_global = 3 * g->instance;
+ 	g->bank_window = 3 * g->instance + 1;
+ 	g->bank_csc    = 3 * g->instance + 2;
+@@ -301,6 +328,7 @@ static int mstar_gflip_probe(struct platform_device *pdev)
+ 	platform_set_drvdata(pdev, g);
+ 
+ 	mstar_gflip_init(g);
++	mstar_gflip_set_pipe_delay(g);
+ 	mstar_gflip_set_dst_op0(g);
+ 	mstar_gflip_blending_off(g);
+ 	/* _HAL_GOP_Init() leaves the RGB output bit clear */
+@@ -341,7 +369,46 @@ static struct platform_driver mstar_gflip_driver = {
+ 		.of_match_table	= mstar_gflip_of_match,
+ 	},
+ };
+-module_platform_driver(mstar_gflip_driver);
++/*
++ * The board's device tree comes from the bootloader rather than from anything
++ * we build, so a DT node would not reach the kernel yet.  Register the device
++ * directly instead: the RIU window is at a fixed address on this SoC and the
++ * instance we drive is the one the bootloader leaves enabled.
++ */
++static struct platform_device *mstar_gflip_pdev;
++
++static bool enable;
++module_param(enable, bool, 0444);
++MODULE_PARM_DESC(enable, "Take over the GOP at boot (default off: a wrong "
++			 "register value here hangs the machine before the "
++			 "network comes up)");
++
++static int __init mstar_gflip_module_init(void)
++{
++	if (!enable) {
++		pr_info("mstar-gflip: not enabled, pass mstar-gflip.enable=1\n");
++		return 0;
++	}
++
++	struct resource res = {
++		.start	= 0x1f200000,
++		.end	= 0x1f27ffff,
++		.flags	= IORESOURCE_MEM,
++	};
++	int ret;
++
++	mstar_gflip_pdev = platform_device_register_simple(DRIVER_NAME, -1,
++							   &res, 1);
++	if (IS_ERR(mstar_gflip_pdev))
++		return PTR_ERR(mstar_gflip_pdev);
++
++	ret = platform_driver_register(&mstar_gflip_driver);
++	if (ret)
++		platform_device_unregister(mstar_gflip_pdev);
++
++	return ret;
++}
++device_initcall(mstar_gflip_module_init);
+ 
+ MODULE_DESCRIPTION("MStar GOP (gflip) framebuffer driver");
+ MODULE_LICENSE("GPL");

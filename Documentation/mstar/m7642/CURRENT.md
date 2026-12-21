@@ -9,9 +9,12 @@
 
 ### 一句话
 
-电视已恢复原厂 Android（`192.168.10.61`），HDMI2 串口（`/dev/ttyUSB1`，115200 8N1）已实测可用，
-厂方固件和我们的 ser1 内核都能在上面出日志；整机包清掉了 `/data/local/root` 的 Debian 根，
-现在只有按需重建的 `/data/local/root/boot/our.img`（ser1）。**显示仍然 blocked；串口不是显示的解法。**
+**2026-12-21 base006 已建立：base005 的 307 条内核补丁无冲突搬到 Linux 7.4 final，另加一条 UART0
+serial console DTS 补丁；307 条 kernel patch + 1 条 UART 补丁 = 308。Debian rootfs 已从
+`rootfs-trixie.tar` + `base006/rootfs-overlay` 重建，base006 镜像、串口 ttyS0、SSH、eth0 均实机验证；
+当前电视已切回 Android。** `baseline/base006/` 是本次基线，重建步骤见
+`baseline/base006/rootfs-overlay/REBUILD.md`。HDMI2 串口（`/dev/ttyUSB1`，115200 8N1）可用；
+**显示仍 blocked；串口不是显示的解法。**
 故障前的 FCIE WIP 已提交；上游 M7642 的 watchdog v3 和 arm64 DTS v3 已准备、**未发送**；
 eMMC PLL 的 DT 模型已定（PLL 独立 clock provider；CLKGEN0 的 mux+gate 归 CLKGEN0 clock
 controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock controller 也已准备（未发）。
@@ -19,27 +22,25 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 ### 板子 / 启动 / 串口（接手先看）
 
 - **电视**：原厂 Android 正常（adb `sys.boot_completed=1`，ping 通）；分区表与 mboot 已于 12-20
-  写回并校验。当前**没有 Debian 根文件系统**。
+  写回并校验。Debian 根已按 base006 重建并验证；当前已切回 Android。
 - **串口**：HDMI2 2/14/17 → FT2232 通道 B → `/dev/ttyUSB1`，115200 8N1；`sudo modprobe ftdi_sio`
   （当前已加载）。捕获工具 `tools/host/serial-capture.sh`。ATF → U-Boot → 内核日志已实测；
   ser1 内核也输出 `m7642w:` 日志。**用 ISP 工具前先 `sudo modprobe -r ftdi_sio`。**
-- **起我们的镜像（2026-12-21 复核更正）**：env `recoverycmd` 确实已是文件启动值（两副本
-  `05a8330440a59f4a4992b5098de08100`），但 12-20 实际成功启动 ser1 的脚本是
-  `m7642-build/exp/env_restore_and_boot.sh` / `bcb_and_boot.sh`：经 HDMI2 UART 进 stock recovery，
-  恢复 env、**写 `misc` 的 BCB `boot-recovery`**，再 powercycle/reboot；结果见
-  `logs/serial-bcb-write.out`、`logs/powercycle-after-ser1.log`、`logs/ser1-dmesg.txt`。
-  **只在 Android 上 `adb reboot recovery`（不写 BCB）在 12-21 未复现 SSH**；旧注记“不写 BCB”是过度推断。
-  当前 `/dev/ttyUSB1`（FT2232 串口）不存在，Android 的 `su -p` 也无块设备写权限，所以暂时不能重走
-  BCB 路径。当前 `/data/local/root/boot/our.img` 是 `ser1-fcie`（md5 `328cc2489d269fbe0c1fd92ee4c0e7a3`），
-  不是 ser1。
+- **起我们的镜像（2026-12-21 实测）**：env `recoverycmd` 已是文件启动值。Android 侧
+  `/factory/su -p` 无块设备写权限，BCB 要用 `tools/tv/tvroot.sh`（init 服务，有完整
+  capabilities）写 `misc` 的 `boot-recovery`；镜像放到 `/data/local/root/boot/our.img`，
+  然后 `tools/host/powercycle`。12-21 用这条路启动并验证了 base006。
+  **串口**：主机侧 `/dev/ttyUSB1` 115200 8N1；容器里通过 `ssh emfox@localhost` + `sudo`
+  访问，或直接用 `tools/host/serial-capture.sh`。
 - **env 被重置过**：12-20 深夜实测发现 `recoverycmd` 一度是原厂值（`mmc read.p ... recovery ...`），
   结果 `adb reboot recovery` 进了 stock recovery，屏幕“没有指令”；已用 HDMI2 串口进 stock recovery 的
   root shell 把它写回文件启动值（修法见 RESUME §七）。触发原因未实证（头号怀疑是整机包/恢复流程）。
 - **当前 Android 的权限坑**：`ro.build.type=user`；`su -c` 只给 uid 2000，`su -p -c` 给 euid 0
   但 SELinux 仍拒绝块设备。**`boot-file.sh` 的 Android `--env` / `arm_bcb` 路径不可用**；
   手动 `adb push` + `su -p -c cp` 后 `adb reboot recovery`。别在这台 Android 上试 `boot-file.sh --env`。
-- **Debian rootfs 没了**：整机包清掉了 `/data/local/root`；现在只有
-  `/data/local/root/boot/our.img`。要跑 Debian 用户态实验（显示、FCIE 旧测试脚本）要先恢复 rootfs。
+- **Debian rootfs 已重建**：此前整机包清空了 `/data/local/root`；2026-12-21 用
+  `rootfs-trixie.tar` + `baseline/base006/rootfs-overlay` 重建并验证 base006。
+  步骤见 `baseline/base006/rootfs-overlay/REBUILD.md`。
 - **p12 黑匣子**：整机包后未逐项核对，默认按已清空对待。
 - **串口 shell 提醒**：`console:/ $` 是 Android 的 shell，不是纯 dmesg；别输入不确定的命令。
   本机铁律仍然是：**写测试只写 by-name 白名单分区，绝不整盘裸写。**
@@ -48,6 +49,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 | 物件 | 状态 |
 |---|---|
+| **`baseline/base006`** | **当前基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像 `artifacts/m7642-b006.img` |
 | `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |

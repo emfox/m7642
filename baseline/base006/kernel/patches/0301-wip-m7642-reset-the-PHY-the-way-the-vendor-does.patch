@@ -1,0 +1,168 @@
+From 463069ccd01e7cbb8ef87c0d160b825916de887f Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 11:42:10 +0800
+Subject: [PATCH 301/308] wip(m7642): reset the PHY the way the vendor does
+
+Its bring-up starts with BMCR_RESET, then advertises only 10/100, then restarts
+autonegotiation.  Ours enabled autonegotiation on a PHY that had never been reset.
+Measured afterwards: negotiation completes (bmsr bit 5, lpa=0xc5e1 -- the partner
+offers 10/100 only, consistent with this board's 100 Mbps port), the MAC is
+configured for 100 Mbps, and frames still do not appear on the wire.
+
+Also tried, with the same outcome: transmitting from the receive buffer block, whose
+memory the MAC demonstrably writes; the vendor's NCFGR value 0x843; its NCR
+sequence; padding short frames (that one fixed IPv4 never being handed over at all).
+
+The remaining difference is below anything the vendor's source or its register
+snapshots describe.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 86 +++++++++++++++++++++---
+ 1 file changed, 78 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index d6009e488c2c..f71c0cc474a3 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -635,16 +635,64 @@ static void m7642_emac_cfg_init(void)
+  * vendor writes BMCR with auto-negotiation enabled twice, 100 us apart.
+  * Read back on the board: BMCR = 0x3100 (AN on, 100M, full duplex), BMSR = 0x78ed.
+  */
++/* 0x143 is what the MAC ends up with when nobody looks at the negotiation:
++ * 100 Mbps, and the vendor's working configuration is 0x843 (gigabit). */
++/* Transmit from the memory the receiver already proves the MAC can reach. */
++static bool m7642_tx_from_rx;
++module_param_named(m7642_tx_from_rx, m7642_tx_from_rx, bool, 0644);
++MODULE_PARM_DESC(m7642_tx_from_rx, "use the receive buffer block for transmit");
++static u32 m7642_phy_cfg;	/* CFG implied by the negotiation result */
++static int m7642_phy_an;
++module_param_named(m7642_phy_an, m7642_phy_an, int, 0644);
++MODULE_PARM_DESC(m7642_phy_an, "restart autonegotiation and follow its result");
++
+ static void m7642_emac_phy_up(void)
+ {
+ 	void __iomem *bmcr;
++	u32 bmsr = 0, lpa = 0;
++	int i;
+ 
+ 	if (!m7642_riu_win)
+ 		return;
+ 	bmcr = m7642_riu_win + 0x6400;	/* MII_BMCR of the internal PHY */
+-	writel(0x1000, bmcr);		/* BMCR_ANENABLE */
+-	usleep_range(100, 200);
+-	writel(0x1000, bmcr);
++
++	if (!m7642_phy_an) {
++		writel(0x1000, bmcr);		/* BMCR_ANENABLE */
++		usleep_range(100, 200);
++		writel(0x1000, bmcr);
++		return;
++	}
++
++	/*
++	 * The vendor resets the PHY before touching it.  Without that the receiver
++	 * works and nothing is ever transmitted, which is exactly the symptom here.
++	 */
++	writel(0x8000, bmcr);			/* BMCR_RESET */
++	usleep_range(20000, 30000);
++	writel(0x1100, m7642_riu_win + 0x6410);	/* advertise 100M full+half, 10M */
++	writel(0x0000, m7642_riu_win + 0x6408);	/* no gigabit advertisement */
++
++	/* Restart it and give it time to finish; the result decides speed/duplex. */
++	writel(0x1200, bmcr);			/* ANENABLE | ANRESTART */
++	writel(0x1200, bmcr);
++	for (i = 0; i < 40; i++) {
++		bmsr = readl(m7642_riu_win + 0x6404);
++		if (bmsr & 0x20)		/* autoneg complete */
++			break;
++		usleep_range(50000, 60000);
++	}
++	lpa = readl(m7642_riu_win + 0x6414);
++	/*
++	 * Gigabit needs the bit the vendor's working configuration has (0x843); the
++	 * 100 Mbps form (0x143) is what a MAC gets when nobody reads the result, and
++	 * transmit silently goes nowhere on a gigabit port.
++	 */
++	if ((bmsr & 0x20) && (lpa & 0x0800))
++		m7642_phy_cfg = 0x843;
++	else if (bmsr & 0x20)
++		m7642_phy_cfg = 0x143;
++	m7642_bb_log("phy: an bmsr=%#x lpa=%#x after %d*50ms -> cfg %#x",
++		     bmsr, lpa, i, m7642_phy_cfg);
+ }
+ 
+ /* MHal_EMAC_HW_init(): the two patch words the vendor applies last. */
+@@ -801,6 +849,12 @@ static void m7642_diag_work_fn(struct work_struct *w)
+ 		struct macb_queue *q = &bp->queues[0];
+ 
+ 		m7642_tr_flush();
++		if (i == 0 && m7642_riu_win)
++			m7642_bb_log("phy: bmcr=%#x bmsr=%#x lpa=%#x cfg=%#x",
++				     readl(m7642_riu_win + 0x6400),
++				     readl(m7642_riu_win + 0x6404),
++				     readl(m7642_riu_win + 0x6414),
++				     m7642_readl(bp, MACB_NCFGR));
+ 		/*
+ 		 * Once, dump the first bytes of whatever the MAC has received.  The
+ 		 * headers say which network this cable is really on -- an ARP request
+@@ -2380,6 +2434,11 @@ static void macb_mac_link_up(struct phylink_config *config,
+ 		m7642_writel(bp, MACB_NCR, 0x00);
+ 		m7642_writel(bp, MACB_NCR, 0x20);
+ 	}
++	if (m7642_is_bp && m7642_phy_cfg) {
++		/* What the negotiation said, not what macb computed. */
++		m7642_writel(bp, MACB_NCFGR, m7642_phy_cfg);
++		m7642_bb_log("link_up: ncfgr from negotiation %#x", m7642_phy_cfg);
++	}
+ 
+ 	ctrl |= MACB_BIT(RE) | MACB_BIT(TE);
+ 	if (m7642_no_rx)
+@@ -4165,6 +4224,8 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	struct macb *bp = netdev_priv(netdev);
+ 	unsigned int len = skb->len;
+ 	unsigned int send_len;
++	void *txbuf = bp->m7642_tx_buf;
++	dma_addr_t txdma = bp->m7642_tx_buf_dma;
+ 
+ 	if (!bp->m7642_tx_buf || len < ETH_HLEN || len > MACB_MAX_TX_LEN)
+ 		goto drop;
+@@ -4175,10 +4236,19 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	 * off the wire while IPv6, whose frames are long enough, went out fine.
+ 	 */
+ 	send_len = max(len, (unsigned int)ETH_ZLEN);
++	if (m7642_tx_from_rx) {
++		/* Last slot of the receive block, which the MAC demonstrably reads. */
++		u8 *alt = macb_rx_buffer(&bp->queues[0], bp->rx_ring_size - 1);
++
++		if (alt) {
++			txbuf = alt;
++			txdma = (dma_addr_t)virt_to_phys(alt) - MSTAR_MIU0_BUS_BASE;
++		}
++	}
+ 
+-	memset(bp->m7642_tx_buf, 0, send_len);
+-	skb_copy_bits(skb, 0, bp->m7642_tx_buf, len);
+-	m7642_clean_range(bp->m7642_tx_buf, send_len);
++	memset(txbuf, 0, send_len);
++	skb_copy_bits(skb, 0, txbuf, len);
++	m7642_clean_range(txbuf, send_len);
+ 
+ 	m7642_tr_put(6, bp->m7642_tx_buf_dma, len);
+ 	/*
+@@ -4207,7 +4277,7 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 			idx = 0;
+ 		desc = macb_tx_desc(q, idx);
+ 		daddr = (dma_addr_t)virt_to_phys(desc) - MSTAR_MIU0_BUS_BASE;
+-		desc->addr = bp->m7642_tx_buf_dma;
++		desc->addr = txdma;
+ 		desc->ctrl = (len & 0x3fff) |
+ 			     (idx == bp->tx_ring_size - 1 ? (1 << 14) : 0);
+ 		m7642_clean_range(desc, sizeof(*desc));
+@@ -4218,7 +4288,7 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 			writew(0x1, m7642_xiu16 + (0x180 << 1));
+ 		bp->m7642_tx_idx++;
+ 	} else {
+-		macb_writel(bp, TAR, bp->m7642_tx_buf_dma +
++		macb_writel(bp, TAR, txdma +
+ 			    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
+ 		macb_writel(bp, TCR, send_len);
+ 	}
