@@ -1,4 +1,4 @@
-# arm64 DTS v3 — prepared 2026-12-21, not sent
+# arm64 DTS v3 — sent 2026-12-22
 
 Base: `87b69755cfd3` (v7.4 final).
 Previous thread: <https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.org/>
@@ -29,4 +29,4 @@ The existing 32-bit `arch/arm/boot/dts/sigmastar/mstar-v7.dtsi` has the same
 or a specific UART compatible/quirk; it is not part of this series.
 
 Dependency: none.  The existing mstar,msc313e-wdt binding is used directly.
-Not sent.
+Sent 2026-12-22 as <20261221175942.4-1-emfox@debian.org>; see SENT.md.
