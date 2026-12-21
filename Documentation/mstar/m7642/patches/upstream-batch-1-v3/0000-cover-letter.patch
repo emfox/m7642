@@ -21,13 +21,11 @@ Changes in v3:
  - rename the fixed-clock node to clock-12m
  - use the existing mstar,msc313e-wdt compatible for the watchdog; no new
    watchdog binding is needed
- - the first two patches keep their Acked-by
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 Link: https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.org/
-
-
+---
 Emfox Zhou (4):
   dt-bindings: vendor-prefixes: add FFalcon Technology
   dt-bindings: arm: mstar: add the M7642 and the FFALCON
