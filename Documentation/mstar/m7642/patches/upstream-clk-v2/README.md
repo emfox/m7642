@@ -5,7 +5,7 @@ Previous thread: <https://lore.kernel.org/all/20261210082710.7-1-emfox@debian.or
 
 The two patches are in this directory (`0000` cover, `0001` binding, `0002`
 driver).  The branch in `kernel/linux-up-clk` is `upstream-clk-v2`
-(`0292c9f6326a`); the old v1 commit is kept as branch `upstream-clk-v1`.
+(`c2ac748f18b7`); the old v1 commit is kept as branch `upstream-clk-v1`.
 
 ## What changed from v1
 
@@ -22,10 +22,10 @@ the `ARCH_MSTAR` availability is an ordering dependency (see below):
 - **binding**: dropped the second `reg`, `reg-names`, `clock-names` and the
   driver-policy sentence; dropped the fixed-clock provider from the example;
   the example node is now `clock-controller@1f247e00`.
-- **driver rate table**: the vendor calls the 0x24/0x03d8 row 200 MHz, but its
-  programming table and eMMC IP-verify comments document that setting as
-  195 MHz; the table now reports `195000000`.  Consumers must request 195 MHz
-  (the nominal 200 MHz is not a supported exact rate).
+- **driver rate table**: the vendor calls the 0x24/0x03d8 row 200 MHz, but the
+  MStar DDFSET formula applied to that setting gives 191.92 MHz; the table
+  reports `192000000`.  Consumers must request 192 MHz (the nominal 200 MHz
+  is not a supported exact rate).
 - **driver**: `recalc_rate()` returns 0 for rows the table does not describe;
   reset/DDFSET/feedback-divider writes use read-modify-write; the reset pulse
   and the final write are read back before their delays; the redundant
@@ -54,16 +54,15 @@ The 4x tap and the power bit, followed up after v2:
 Evidence is in [notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md).
 
 The 200 MHz row is mislabeled by the vendor table; see
-[notes/clkgen-registers.md](../../notes/clkgen-registers.md) section 5.  A
-static check of the other rows fits `rate * (hi + lo/65536) = 6912 >> k`;
-the 200 MHz row gives 7203 (about 191.9 MHz).  MStar's mboot source labels
-the active `0x24/0x03d8` setting "195MHz" and explicitly notes
-`eMMC_PLL_CLK_200M` is `195/4=48.75` MHz (`eMMC_ip_verify.c:1581`); the
-commented-out `0x22/0x8f5c` alternative is the 200 MHz setting.  The driver now
-reports the row as 195000000; an eMMC host must request 195 MHz (or use a
-195 MHz max-frequency) rather than 200 MHz.  The exact hardware frequency
-still needs measurement to reconcile the vendor's 195 MHz label with the
-~191.9 MHz implied by the table arithmetic.
+[notes/clkgen-registers.md](../../notes/clkgen-registers.md) section 5.  The
+MStar DDFSET formula (MST6M16 datasheet, `mstar_ds.txt:2273`) plus the
+eMMC table's other fifteen rows fit exactly with MPLL_FREQ=432 and
+DDFSET_eff=raw/8192: the active 0x24/0x03d8 setting gives 191.919955 MHz,
+while the commented-out 0x22/0x8f5c alternative gives 200.000014 MHz.
+The vendor's "195MHz" comments are approximate/incorrect for the active
+setting.  The driver reports 192000000; an eMMC host must request 192 MHz
+(or use a 192 MHz max-frequency) rather than 200 MHz.  A hardware frequency
+measurement is still desirable.
 
 ## Validation
 
@@ -75,7 +74,7 @@ still needs measurement to reconcile the vendor's 195 MHz label with the
 - `checkpatch.pl --strict`: 0 errors / 0 warnings on the binding; the driver
   only gets the generic new-file MAINTAINERS warning (the file is under the
   existing `drivers/clk/mstar/` entry).
-- **Not tested on hardware.**  The 195 MHz row was read back (register
+- **Not tested on hardware.**  The 0x24/0x03d8 row was read back (register
   values) with the v1 driver; the v2 register handling changes are compile-tested only.  The cover
   letter says this.
 

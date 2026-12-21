@@ -50,7 +50,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | 内核 `ser1` 实测 | `uname` = `7.4.0-rc6+ #2`；dmesg 有 `earlycon: ns16550a0 MMIO32:0x1f201300`、`printk: console [ttyS0] enabled`；串口收到 `m7642w:` |
 | `kernel/linux-up-dts` `upstream-dts-v3` @ `c619556` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/` |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 1 封 patch 在 `patches/upstream-wdt-v3/` |
-| `kernel/linux-up-clk` `upstream-clk-v2` @ `0292c9f6326a` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
+| `kernel/linux-up-clk` `upstream-clk-v2` @ `c2ac748f18b7` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
 | `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `958150d4e360` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
 
@@ -65,7 +65,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 | 系列 | 状态 |
 |---|---|
-| eMMC PLL | v1 已发；**v2 已准备**：binding 去掉 CLKGEN0 gate range / clock-names，PLL 暴露 1x/2x 两个输出（0xA 的 vendor 名是 `g_nfie_clk_emmcpll`，当前代 eMMC source map 未使用；PLL 块无独立 power bit）；driver 修完 Sashiko 项；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clk-v2/`，未发。模型见 `notes/emmc-pll-dts-model.md`，DTS 节点草稿在 `patches/emmc-clock-dts/`。DTS v3 仍暂不移回 `emmc_pll` 节点。PLL 表检查：vendor 源码把 200M 行标注为 195MHz（静态公式约 191.9MHz），v2 driver 已改为 195M；精确值待频率实测，见 `notes/clkgen-registers.md` §5 |
+| eMMC PLL | v1 已发；**v2 已准备**：binding 去掉 CLKGEN0 gate range / clock-names，PLL 暴露 1x/2x 两个输出（0xA 的 vendor 名是 `g_nfie_clk_emmcpll`，当前代 eMMC source map 未使用；PLL 块无独立 power bit）；driver 修完 Sashiko 项；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clk-v2/`，未发。模型见 `notes/emmc-pll-dts-model.md`，DTS 节点草稿在 `patches/emmc-clock-dts/`。DTS v3 仍暂不移回 `emmc_pll` 节点。PLL 表检查：DDFSET 公式给出 200M 行实际约 191.92MHz（vendor 的 195MHz 注释不准确；备选值才是 200MHz），v2 driver 已改为 192M；精确值待频率实测，见 `notes/clkgen-registers.md` §5 |
 | CLKGEN0 | **v1 已准备**：CLKGEN0 clock controller（eMMC source mux + gate，1 个输出 `FCIE`；parents = xtal + eMMC PLL 1x/2x）；`dt_binding_check` 与 x86 compile-test 通过，未上机；patch 在 `patches/upstream-clkgen0-v1/`，未发。bit6 = glitch-free/final source select（0=12MHz xtal，1=nfie_p；MStar mboot 源码 + MST786 datasheet）；CLKGEN1/2 基址和 CLKGEN2 `fcie_syn` 字段已实测（见 `notes/clkgen-registers.md`）；clock_gen 其余输入、300 kHz 识别档尚未建模；`0xA` 当前代 eMMC source map 未使用（旧代 Napoli/Einstein 才用） |
 | watchdog | v1 → v2；**v3 已准备**：只保留 binding fallback（`mstar,m7642-wdt` + `mstar,msc313e-wdt`），驱动补丁去掉；`dt_binding_check` 通过；未发 |
 | arm64 DTS | v1 → v2；**v3 已准备**：修 Sashiko 项（timer clocks、fixed-clock 名、watchdog fallback、移除 emmc_pll 节点）；前两封保留 Conor Acked-by；依赖 watchdog binding v3；未发 |

@@ -111,9 +111,10 @@ PLL 输出（2026-12-21 核实）：
   仍是单独问题。
 
 另：PLL 16 行表里除 200M 行外，`rate * DDFSET` 都精确落在 6912/2^k（pdiv 1/2/4/7）；
-200M 行算出约 191.9MHz，但 MStar mboot source 明确把 `0x24/0x03d8` 这一行标注为
-195MHz（`eMMC_ip_verify.c:1581` 的 `195/4=48.75` 注释）。v2 driver 已按 vendor
-文档改为报 195MHz；精确值仍需硬件测量；详见 [clkgen-registers.md](clkgen-registers.md) §5。
+200M 行按 MStar DDFSET 公式（`mstar_ds.txt:2273`）代入为 **191.919955MHz**；
+`0x22/0x8f5c` 备选值才是 200MHz。vendor 注释里的 195MHz（`eMMC_ip_verify.c:1581`）
+不准确；v2 driver 已按 192MHz 报告，精确值仍建议硬件测量；详见
+[clkgen-registers.md](clkgen-registers.md) §5。
 
 ## 为什么不是 syscon
 

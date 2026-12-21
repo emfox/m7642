@@ -1,4 +1,4 @@
-From 0292c9f6326ae6147d913c0765f1cfc0b8fdf103 Mon Sep 17 00:00:00 2001
+From c2ac748f18b75a6d294a0dd986a5a4e6d2d4fa92 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:12 +0800
 Subject: [PATCH v2 2/2] clk: mstar: add the M7642 eMMC PLL driver
@@ -16,19 +16,20 @@ write so the writes are ordered before the settle delay.  The clock is
 registered with CLK_SET_RATE_GATE so the PLL cannot be reprogrammed
 while it has prepared users.
 
-The vendor calls the 0x24/0x03d8 row 200 MHz, but MStar's programming
-table and eMMC IP-verify comments document that setting as 195 MHz; the
-table reports 195000000.  The rate table was exercised on the FFALCON
-65S535D Pro (M7642, arm64): the row reads back from the hardware.  The
-reworked register handling in this revision has been compile-tested
-only.
+The vendor calls the 0x24/0x03d8 row 200 MHz, but the MStar DDFSET
+formula gives 191.92 MHz; the commented-out 0x22/0x8f5c alternative is
+the 200 MHz setting.  The table reports 192 MHz; a consumer should
+request 192 MHz (or use a 192 MHz max-frequency) rather than 200 MHz.
+The rate table was exercised on the FFALCON 65S535D Pro (M7642, arm64):
+the row reads back from the hardware.  The reworked register handling in
+this revision has been compile-tested only.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
  drivers/clk/mstar/Kconfig              |  10 +
  drivers/clk/mstar/Makefile             |   1 +
- drivers/clk/mstar/clk-m7642-emmc-pll.c | 309 +++++++++++++++++++++++++
- 3 files changed, 320 insertions(+)
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 310 +++++++++++++++++++++++++
+ 3 files changed, 321 insertions(+)
  create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
 
 diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
@@ -60,10 +61,10 @@ index 17d97eedcd36..1513aecad94b 100644
 +obj-$(CONFIG_MSTAR_M7642_EMMC_PLL) += clk-m7642-emmc-pll.o
 diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
 new file mode 100644
-index 000000000000..c7a343a44797
+index 000000000000..6ac3471dba06
 --- /dev/null
 +++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,310 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MStar M7642 eMMC PLL clock.
@@ -114,12 +115,13 @@ index 000000000000..c7a343a44797
 +};
 +
 +/*
-+ * The vendor names the 0x24/0x03d8 row "200 MHz", but its programming table
-+ * and eMMC IP-verify comments call that setting 195 MHz.  Report the rate the
-+ * vendor documents; a consumer must request 195 MHz rather than 200 MHz.
++ * The vendor names the 0x24/0x03d8 row "200 MHz", but the MStar DDFSET
++ * formula applied to this setting gives 191.92 MHz; the commented-out
++ * 0x22/0x8f5c alternative is the 200 MHz setting.  Use the nominal 192 MHz
++ * row and let the eMMC host request that rate.
 + */
 +static const struct m7642_pll_setting m7642_pll_table[] = {
-+	{ 195000000, 0x24, 0x03d8, 1 },
++	{ 192000000, 0x24, 0x03d8, 1 },
 +	{ 160000000, 0x2b, 0x3333, 1 },
 +	{ 140000000, 0x31, 0x5f15, 1 },
 +	{ 120000000, 0x39, 0x9999, 1 },

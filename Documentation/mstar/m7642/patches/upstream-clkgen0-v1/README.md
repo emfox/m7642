@@ -58,8 +58,9 @@ field keeps all 16 values; CLKGEN2 `reg_ckg_fcie_syn` has only two writable
 bits and is `01` in both Android and ser1.  MStar's mboot headers corroborate
 bit 6 as the glitch-free/final source select (0 = 12 MHz crystal, 1 = nfie_p
 source) and confirm that 0xa is unused in the current eMMC source map.  The
-PLL table's "200 MHz" row is labelled 195 MHz in MStar's mboot source; details
-are in [notes/clkgen-registers.md](../../notes/clkgen-registers.md).
+PLL table's "200 MHz" row is actually about 191.92 MHz by the MStar DDFSET
+formula (the vendor comment's 195 MHz is inaccurate); details are in
+[notes/clkgen-registers.md](../../notes/clkgen-registers.md).
 
 ## Validation
 

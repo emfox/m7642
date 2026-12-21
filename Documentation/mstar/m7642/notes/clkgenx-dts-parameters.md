@@ -55,8 +55,8 @@ bit7 reserved/R-W 但保持。source 表：`0x0` 12MHz、`0x1` 20M、`0x2` 32M�
    parent PLL/clock provider；
 3. CLKGEN2 `reg_ckg_fcie_syn` 的 4 个 parent 名称/速率（bits1:0 已确认是 source select）；
 4. CLKGEN1 per-clock 表（本机 eMMC 不使用）；
-5. PLL 200MHz 行的精确频率：vendor 源码标注 195MHz，静态公式约 191.9MHz，
-   仍需硬件测量才能钉死；v2 driver 已按 vendor 文档改为报 195MHz。
+5. PLL 200MHz 行的精确频率：DDFSET 公式给出 191.919955MHz（约 192MHz）；vendor
+   源码里的 195MHz 注释不准确；v2 driver 已报 192000000，仍需硬件测量确认。
 
 注：`0xA` 不再列在未定项中——当前代 eMMC driver 不选择它，DTS 不需要把它
 作为 parent；它只在旧代 MStar（Napoli/Einstein）上是 `BIT_FCIE_CLK_EMMC_PLL`。

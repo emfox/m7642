@@ -144,33 +144,34 @@ CLKGEN0 driver 登记 `xtal`、`emmc_pll_1x`、`emmc_pll_2x` 三个 parent；boo
 - 目前 `clkgen0` 驱动不碰 CLKGEN2；eMMC host 节点将来需要同时处理 `FCIE` 和
   `FCIE_SYN` 两个时钟源（SigmaStar 新 SoC 的 DTS 也是 `clk_fcie` + `clk_fcie_syn`）。
 
-## 5. PLL 的 “200 MHz” 行：vendor 自己标注为 195 MHz
+## 5. PLL “200 MHz” 行的实际频率：约 191.92 MHz
 
-用 vendor `eMMC_pll_setting()` 的 16 行表做算术检查：对除 200M 外的 15 行都有
+MStar MST6M16GS datasheet（`rastack/web/mstar_ds.txt:2273`）给出同一家族的
+DDFSET 合成器公式：
 
 ```
-rate_nominal * (hi + lo/65536) = 6912 / 2^k    (k = 0,1,2,3 for pdiv=1,2,4,7)
+DDR_FREQ = (MPLL_FREQ * 128 * LOOP_DIV1 * LOOP_DIV2)
+           / (DDFSET * IN_DIV1 * IN_DIV2)
 ```
 
-（pdiv=1→6912，pdiv=2→3456，pdiv=4→1728，pdiv=7→864；15 行都精确到浮点误差）。
-但 200M 行（`0x24/0x03d8`，pdiv=1）乘出来是 `7203`，按同一关系得到 **~191.9 MHz**。
+把 eMMC PLL 的 24-bit DDFSET 按 `DDFSET_eff = raw / 8192` 代入，取 MPLL_FREQ =
+432 MHz、pdiv=1/2/4/7 对应除数 1/2/4/8，代入 vendor 表：
 
-MStar mboot 源码直接说明 vendor 把这一行当作 195 MHz：
+- 15 个非 200M 行都精确得到标称值，例如 `0x2B3333`/pdiv1 → 160.000011 MHz、
+  `0x399999`/pdiv1 → 120.000019 MHz、`0x360000`/pdiv4 → 32.000000 MHz；
+- 200M 行的 `0x2403D8`/pdiv1 → **191.919955 MHz**；
+- vendor 注释掉的备选值 `0x228F5C`/pdiv1 → **200.000014 MHz**。
 
-- `rastack/web/mboot/MstarCore/src/drivers/mmc/src/config/eMMC_platform.c:6093-6103`：
-  `0x24/0x03D8` 旁边注释 `// 195MHz`；`#if 0` 里的 `0x22/0x8F5C` 注释 `// 20xMHz`；
-- `.../src/common/eMMC_ip_verify.c:1581`：
-  `eMMC_clock_setting(eMMC_PLL_CLK_200M); // Acutally it's 48MHz, EMML PLL 1X divides 4. So it's 195/4=48.75.`
+因此：
 
-所以：
-
-- vendor 的内部注释把 `0x24/0x03D8` 这一行称为 **195 MHz**，明确不是 200 MHz；
-- 备选的 `0x22/0x8F5C` 才是 200 MHz 设置；
-- 我们的静态公式得到 ~191.9 MHz，与 vendor 标注的 195 MHz 还有约 1.6% 的差异
-  （可能是 DDFSET 插值/取整，或 vendor 注释本身是近似值）；**仍需要用硬件测量钉死**
-  精确值，但可以确定 v2 driver 把该行报成 `200000000` 是不准确的；
-- v2 PLL driver 已把这一行改成 `195000000`；MMC host 必须请求 195 MHz（或把
-  `max-frequency` 设为 195 MHz），不能请求 nominal 200 MHz（`determine_rate()` 只接受精确表值）。
+- 当前被 vendor 称为 `eMMC_PLL_CLK_200M` 的活动设置，真实输出是 **约
+  191.92 MHz（可视为 192 MHz 档）**，不是 200 MHz，也不是 195 MHz；
+- vendor 源码里的 `// 195MHz`（`eMMC_platform.c:6100`）和
+  `eMMC_ip_verify.c:1581` 的 `195/4=48.75` 是**不准确的注释/近似标签**；
+- 备选的 `0x22/0x8F5C` 才是 200 MHz 设置，但 M7642 vendor 代码没有使用它；
+- 这是基于公式和 16 行表的高置信静态推导；仍未用频率计直接测量。
+- **v2 PLL driver 已按 192000000 报告该行**（之前一度按 vendor 注释报 195，已纠正）；
+  consumer 应请求 192 MHz（或使用 192 MHz `max-frequency`），不能请求 nominal 200 MHz。
 
 ## 6. 还没确定的
 
@@ -180,7 +181,7 @@ MStar mboot 源码直接说明 vendor 把这一行当作 195 MHz：
 2. bit7 的真实用途（MST786 写 Reserved；M7642 上 R/W，默认 1，外部日志可为 0）；
 3. CLKGEN2 `reg_ckg_fcie_syn` 的四个 parent 名称/速率（bits1:0 已判定为 source select，`01` 值已验证）；
 4. CLKGEN1 的 M7642 per-clock 寄存器表（本机不需要给 eMMC 用）；
-5. PLL 200M 行的**精确**实际频率：vendor 标注 195 MHz，静态公式约 191.9 MHz；
+5. PLL 200M 行的**精确**实际频率：DDFSET 公式给出 191.919955 MHz（约 192 MHz），仍需硬件测量确认；
 6. clock_gen 其余 source 的 parent PLL/clock provider（12M/20M/... 的来源）。
 7. vendor Android 的 `/sys/kernel/debug/clk/clk_summary` 只有表头（没有注册任何 CCF clock），
    `mik.ko`/`misck.ko`/`kdrv_platform.ko` 里也没有 `nfie_clk`/`clkgen` 字样；
@@ -249,6 +250,6 @@ clkgen0: clock-controller@1f201600 {
 - clock_gen sources 的 provider/父时钟；
 - CLKGEN2 `FCIE_SYN` 的四个 parent 名称/速率；
 - CLKGEN1 的 per-clock 表和消费者；
-- PLL “200M” 行的精确频率（vendor 标注 195 MHz，静态公式约 191.9 MHz）。
+- PLL “200M” 行的精确频率：DDFSET 公式给出 191.919955 MHz（约 192 MHz），仍需硬件测量确认。
 - `0xA` 不是剩余项：当前代 eMMC driver 不选它，只有旧代 Napoli/Einstein 用
   `0xA = BIT_FCIE_CLK_EMMC_PLL`；它的物理速率只影响 hypothetical 的其他 consumer。
