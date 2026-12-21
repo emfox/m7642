@@ -44,7 +44,7 @@ bit7 reserved/R-W 但保持。source 表：`0x0` 12MHz、`0x1` 20M、`0x2` 32M�
 |---|---|---|---|
 | CLKGEN0 | `0x1f201600` | `0x200` | 有节点（上面） |
 | CLKGEN1 | `0x1f206600` | `0x200` | 不在 eMMC 路径；无节点 |
-| CLKGEN2 | `0x1f201400` | `0x200` | `reg_ckg_fcie_syn`（index 0x0C/`0x1f201430`）是 2-bit source select，四 parent 缺资料；无节点 |
+| CLKGEN2 | `0x1f201400` | `0x200` | `reg_ckg_fcie_syn`（index 0x0C/`0x1f201430`）只有 bits1:0 可写且必须 `01`；vendor 只当静态 strap，四 parent 缺资料；无节点 |
 
 ## 为什么还有“未定”项
 

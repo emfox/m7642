@@ -137,10 +137,12 @@ CLKGEN0 driver 登记 `xtal`、`emmc_pll_1x`、`emmc_pll_2x` 三个 parent；boo
   - MST786 同族 datasheet 的 CLKGEN1 有一批 `CKG_*_SYN` 寄存器，例如
     `CKG_FUART0_SYN[3:0]`：**bits1:0 是四选一 clock source select**
     （`01` = MEMPLL_CLK，默认也是 `0x01`），没有 gate/invert。
-  - 因此 `reg_ckg_fcie_syn` 很可能是 **2-bit 四选一 source mux**，`01` 选某个
-    PLL/固定源；它不是 gate，也不是 divider。M7642 的四个 parent 名称/速率仍无资料。
-  - 等 CLKGEN2 的 datasheet 或 eMMC host 消费者实验再定 parent 表；在此之前
-    不能把它当 CLKGEN0 的 clock-gate 字段。
+  - 因此 `reg_ckg_fcie_syn` **可能**是 **2-bit 四选一 source mux**，`01` 选某个
+    PLL/固定源；它不是 gate，也不是 divider。但 M7642 vendor 代码没有为它调用
+    `get_handle`/`set_clk_source`，只把它当作 must-be-01 的静态 strap；MST786
+    只是同族类比，不能证明 M7642 的四个 parent 名称/速率。
+  - 目前没有 M7642 CLKGEN2 文档或消费者实验能给出 parent 表；不能在 DTS 中
+    编造 CLKGEN2 mux/parent。等 datasheet 或 eMMC host 消费者实验再定。
 - 目前 `clkgen0` 驱动不碰 CLKGEN2；eMMC host 节点将来需要同时处理 `FCIE` 和
   `FCIE_SYN` 两个时钟源（SigmaStar 新 SoC 的 DTS 也是 `clk_fcie` + `clk_fcie_syn`）。
 
@@ -181,7 +183,7 @@ DDR_FREQ = (MPLL_FREQ * 128 * LOOP_DIV1 * LOOP_DIV2)
    Napoli/Einstein 才把它当 `BIT_FCIE_CLK_EMMC_PLL`，M7642 不选它。物理速率不影响
    当前 eMMC DTS（若别处有 consumer 另算）；
 2. bit7 的真实用途（MST786 写 Reserved；M7642 上 R/W，默认 1，外部日志可为 0）；
-3. CLKGEN2 `reg_ckg_fcie_syn` 的四个 parent 名称/速率（bits1:0 已判定为 source select，`01` 值已验证）；
+3. CLKGEN2 `reg_ckg_fcie_syn` 的四个 parent 名称/速率（bits1:0 已验证必须 `01`；仅从 MST786 同族字段推测可能为 source select，M7642 vendor 只当静态 strap）；
 4. CLKGEN1 的 M7642 per-clock 寄存器表（本机不需要给 eMMC 用）；
 5. PLL 200M 行的**精确**实际频率：DDFSET 公式给出 191.919955 MHz（约 192 MHz），仍需硬件测量确认；
 6. clock_gen 其余 source 的 parent PLL/clock provider（12M/20M/... 的来源）。
@@ -238,11 +240,11 @@ clkgen0: clock-controller@1f201600 {
 ### CLKGEN2
 
 已确定：base `0x1f201400`、size `0x200`、index `0x0C`（`0x1f201430`）
-是一个只有 bits1:0 可写的 `reg_ckg_fcie_syn` 字段，当前必须 `01`。根据 MST786
-同族 `CKG_*_SYN` 字段的布局，它应是 **2-bit 四选一 source select**（不是 gate），
-但 M7642 的 4 个 parent 名称/速率还不知道；因此还不能为它写 `clocks` 列表，
-暂不加 CLKGEN2 DTS 节点；eMMC host 未来需要把它当独立 `FCIE_SYN` clock（或
-由 host 驱动配置 strap，直到 CLKGEN2 provider 出现）。
+是一个只有 bits1:0 可写的 `reg_ckg_fcie_syn` 字段，当前必须 `01`。M7642 vendor
+代码只把它当作静态 strap（没有 clock manager handle），MST786 的
+`CKG_*_SYN` 布局只是同族类比，不能证明四个 parent 名称/速率；因此暂不加
+CLKGEN2 DTS 节点；eMMC host 未来可以把它当独立 `FCIE_SYN` clock 或由 host
+驱动配置 strap，直到有 CLKGEN2 资料/provider。
 
 ### CLKGEN1
 
