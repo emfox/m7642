@@ -68,6 +68,16 @@
 
 ## 五、进度日志
 
+### 2026-12-21 14:5x —— 8 MiB request + 卡内 HS200/HS400 表检查
+- `28e8d4f46758`：`mstar_fcie_wait_data()` 改用 `data->timeout_ns` 计算等待时间；在 32 个
+  256 KiB ADMA descriptor 的范围内把 `max_req_size` 提到 **8 MiB**。实测
+  `max_hw_sectors_kb=8192`；32 MiB non-zero pattern 写/读 MD5 一致
+  （`9abdb84f...`），随后从 `/tmp/p17backup.bin` 恢复 p17 原备份 `d7fd9f25...`，无
+  data-timeout/swiotlb 错误。
+- 卡内 64 KiB 起的 vendor 表：DDR/HS200 表 block 132-135 全 0，HS400 表 block 136
+  有头部数据（`01 00 00 00 00 00 90 00 ...`）；因此 HS400 是唯一有厂商表的 200M 路径。
+- 当前板子 FCIE 仍是 8-bit HS（52 MHz）；p17 cache 已恢复原始 32 MiB（MD5 d7fd...）。
+
 ### 2026-12-21 14:4x —— SWIOTLB 段上限修复；discard / boot1 写 / RPMB 探测
 - 提交 `a33eaf8a4317`：`max_seg_size` 从 512 KiB 降到 **256 KiB**，`max_req_size` 保持
   512 KiB。大 I/O 时 512 KiB 单段映射触发 `swiotlb buffer is full`（SWIOTLB 单 mapping
@@ -88,9 +98,11 @@
   test harness 验证 resume。
 
 ### 2026-12-21 13:xx —— HS200 原型验证：卡支持，但 FCIE 200 MHz 命令相失败，需厂商 timing table
-- 从 Android vendor host 的 debugfs ext_csd 读出：`byte196=0x57`（HS400_1_8=False、
-  HS400_1_2=True、HS200_1_8=True、DDR52 1.8/3.3 都 True）；Android 当前 `HS_TIMING(185)=3`，
-  即 vendor Android 正跑 HS400（1.2V 路径）。
+- 从 Android vendor host 的 debugfs ext_csd 读出：`byte196=0x57`。按主线定义
+  （`EXT_CSD_CARD_TYPE_*`）：bit0 HS26、bit1 HS52、bit2 DDR_1_8V、bit4 HS200_1_8V、
+  bit6 HS400_1_8V；所以 **HS400_1_8V=True，HS400_1_2V=False，HS200_1_8V=True，
+  DDR52_1_8V=True**。Android 当前 `HS_TIMING(185)=3`，即 vendor Android 跑的是
+  **HS400 1.8V**（早先 1.2V 的解读是错的）。
 - FCIE 原型（未提交，保存在 `m7642-build/tmp/fcie-hs200-experiment.patch`）：
   - `host->caps2 |= MMC_CAP2_HS200_1_8V_SDR; host->f_max=200000000`；
   - clock provider 在 200M PLL 后按 vendor `eMMC_pads_switch(HS200)` 写 PLL 0x1a/0x1c/0x20/0x68/0x69
@@ -100,11 +112,14 @@
   error -110`，随后卡初始化失败；未出现 data wait 日志，失败点在 200M 下的 CMD13 命令相。
 - 判断：HS200 不是只差一个 cap——vendor 的 `eMMC_FCIE_EnableFastMode(HS200)` 还依赖
   **卡内 64 KiB 起的 HS200 table**（`eMMC_CIS_BLK_0=128`，HS200TABLE_BLK_0=134/135，
-  CMD18 读出+checksum）和 ATOP/tuning 寄存器；没有该表不能稳定做 200M PHY。另外
-  vendor Android 当前是 1.2V HS400，HS200 需要 1.8V 路径，本板 FCIE 无 regulator/switch_voltage。
+  CMD18 读出+checksum）和 ATOP/tuning 寄存器。实测 block 134/135 **全 0**；block 136
+  （HS400TABLE）有数据，且 vendor `eMMC_FCIE_BuildHS200TimingTable()` 是空实现。
+  因此这张卡的 HS200 table 不存在，Android/厂商用的是 HS400 1.8V 表；HS200 200M
+  命令相失败不是电压（实际是 1.8V），而是缺 HS200 timing/PHY。
 - 已回退 HS200 原型，恢复 polling HS 模块；卡恢复（29.1 GiB、26 分区、boot0/1、rpmb）。
-  下一次 HS 工作应先确定板级 IO voltage（1.2V HS400 还是 1.8V HS200）、提供/建模
-  timing table，否则无法以可推送上游方式实现；随后可先做 item 6 的 RPMB/discard/boot 写安全测试。
+  下一次高速工作应直接针对 **HS400 1.8V + 卡内 block 136 HS400 table**；但该表是私有的
+  64 KiB 区数据，读表+ATOP/HS400 tuning 不是通用 eMMC 流程，若硬编码/读私有区则不适合
+  直接推送上游，需要上游可接受的 firmware/DT 建模。
 
 ### 2026-12-21 14:2x —— suspend/resume 代码；PM 测试被系统/网络恢复阻塞
 - 提交 `29d489f66c53`：为 FCIE 增加标准 `DEFINE_SIMPLE_DEV_PM_OPS` /
