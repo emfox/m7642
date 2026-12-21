@@ -64,7 +64,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
 | 内核 `ser1` 实测 | `uname` = `7.4.0-rc6+ #2`；dmesg 有 `earlycon: ns16550a0 MMIO32:0x1f201300`、`printk: console [ttyS0] enabled`；串口收到 `m7642w:` |
-| `kernel/linux-up-dts` `upstream-dts-v3` @ `33d242e` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency |
+| `kernel/linux-up-dts` `upstream-dts-v3` @ `1a4cb3e` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 binding 暂缓，未发；base v3 直接用 msc313e |
 | `kernel/linux-up-clk` `upstream-clk-v2` @ `c2ac748f18b7` | v2 已准备（binding + driver）；v1 保留在 `upstream-clk-v1` @ `a52bcc7`；patch 在 `patches/upstream-clk-v2/` |
 | `kernel/linux-up-clk` `upstream-clkgen0-v1` @ `958150d4e360` | CLKGEN0 clock controller v1（binding + driver）；patch 在 `patches/upstream-clkgen0-v1/` |

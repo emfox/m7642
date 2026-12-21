@@ -1,6 +1,6 @@
-From 33d242e437ffcfb50776265c154ffc33aa5b9e7c Mon Sep 17 00:00:00 2001
+From 1a4cb3e824d2e24e70f764d840870c87e91c73d0 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Tue, 22 Dec 2026 00:15:29 +0800
+Date: Tue, 22 Dec 2026 00:55:40 +0800
 Subject: [PATCH v3 0/4] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
@@ -107,12 +107,15 @@ index 937059fcc7b3..d9ec936ec66b 100644
        - description: mercury5 boards
          items:
            - enum:
-From 436c222c02fdb7af786ff3306251c7eb5848197d Mon Sep 17 00:00:00 2001
+From ebe3c7ecffce06091d551d08d84debb554182427 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v3 3/4] arm64: dts: mstar: add the M7642 SoC
 
-The MStar M7642 is a TV SoC that MediaTek markets as the MT9652: four Cortex-A73 cores, a GIC-400, the ARMv8 architected timer and an 8250 UART with an eight-byte register stride, plus the 12 MHz crystal and the watchdog, which uses the existing mstar,msc313e-wdt compatible.
+The MStar M7642 is a TV SoC that MediaTek markets as the MT9652: four
+Cortex-A73 cores, a GIC-400, the ARMv8 architected timer and an 8250
+UART with an eight-byte register stride, plus the 12 MHz crystal and
+the watchdog, which uses the existing mstar,msc313e-wdt compatible.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
@@ -284,7 +287,7 @@ index 000000000000..7e9c623d3273
 +		status = "disabled";
 +	};
 +};
-From 33d242e437ffcfb50776265c154ffc33aa5b9e7c Mon Sep 17 00:00:00 2001
+From 1a4cb3e824d2e24e70f764d840870c87e91c73d0 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v3 4/4] arm64: dts: mstar: add the FFALCON 65S535D Pro
