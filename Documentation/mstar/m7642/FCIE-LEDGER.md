@@ -68,6 +68,20 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:0x —— R1B 后等待补上；RPMB read-counter 尝试卡在 busy
+- 提交 `bf14aca6dcd5`：`mstar_fcie_send_cmd()` 对 `MMC_RSP_BUSY` 命令在 CMD_END 后
+  再等 `SD_STS.CARD_BUSY` 清除（1 s），与 vendor `mstar_mci_send_command` 的 R1B
+  D0-high 等待一致；覆盖 CMD6 partition switch、CMD12 等。普通 HS 枚举仍正常。
+- 构建静态 aarch64 `rpmb_read_counter`（`m7642-build/tmp/rpmb_read_counter.c`），按
+  mmc-utils 的 `MMC_IOC_MULTI_CMD` 形状发送 RPMB READ_COUNTER（CMD25 core 写 512 B
+  request，CMD18 core 读 512 B response；flags R1|ADTC）。
+  - 板上执行后：`__mmc_switch index=179 value=8`，随后 `value=11`（切 RPMB
+    partition），helper 10 s 超时；内核打印 `mmc0: Card stuck being busy`；没有
+    `data wait failed` 或 FCIE 错误日志，也没得到 counter。
+  - powercycle 后恢复。说明要么 helper/kernel RPMB ioctl 序列不完整，要么 FCIE 在
+    RPMB partition 的 CMD25/CMD18 路径仍有问题；**RPMB 认证读写仍未验证**。
+- 当前板子 powercycle 回 Android；代码仍是 8-bit HS FCIE 配置。
+
 ### 2026-12-21 14:5x —— 8 MiB request + 卡内 HS200/HS400 表检查
 - `28e8d4f46758`：`mstar_fcie_wait_data()` 改用 `data->timeout_ns` 计算等待时间；在 32 个
   256 KiB ADMA descriptor 的范围内把 `max_req_size` 提到 **8 MiB**。实测
