@@ -68,6 +68,18 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:1x —— RPMB read-counter 成功
+- 修正 `rpmb_read_counter` 的 ioctl flags：此前误用 `MMC_RSP_R1=0x7`（实际应为
+  `PRESENT|CRC|OPCODE = 0x15`）且缺少 `MMC_RSP_SPI_R1 (1<<7)`；按 mmc-utils 改成
+  `MMC_RSP_SPI_R1 | MMC_RSP_R1 | MMC_CMD_ADTC`。配合 `bf14aca6dcd5` 的 R1B 等待。
+- 实测 `rpmb_read_counter /dev/mmcblk0rpmb`：
+  `req_resp=0x0200 result=0x0000 write_counter=18370`，helper rc=0；
+  dmesg 正常切 RPMB（`index=179 value=11`）后切回用户区（`value=8`），无
+  `Card stuck being busy`。
+- 这是无密钥的 RPMB READ_COUNTER，证明 RPMB partition switch + RPMB request/response
+  数据通路可用；RPMB 认证写/读仍需 RPMB key，未测试。
+- 当前板子仍在 ser1-fcie 镜像，卡 8-bit HS、29.1 GiB、26 分区；p17 已恢复原 32 MiB。
+
 ### 2026-12-21 15:0x —— R1B 后等待补上；RPMB read-counter 尝试卡在 busy
 - 提交 `bf14aca6dcd5`：`mstar_fcie_send_cmd()` 对 `MMC_RSP_BUSY` 命令在 CMD_END 后
   再等 `SD_STS.CARD_BUSY` 清除（1 s），与 vendor `mstar_mci_send_command` 的 R1B
