@@ -68,6 +68,16 @@
 
 ## 五、进度日志
 
+### 2026-12-21 11:4x —— G1：EXT_CSD 读出、卡 29.1 GiB、mboot 7 个分区；单分区读仍不稳
+- 找到两处真实数据相 bug 并已提交：
+  1. 数据相不能清 `FUNC_CTL.EMMC_ACTIVE`（厂方工作快照 `func=0x1002`）；保留 ACTIVE 后，冷启动首次出现正确 EXT_CSD。
+  2. `mstar_fcie_wait_data()` 原来在 `CARD_BUSY` 一清就返回成功；在 400 kHz 下这远早于数据完成。改为**必须等 `INT_DATA_END`**（同时看 `INT_ERR`/`SD_STS` 数据错），失败则让既有重试重发。修后冷启动可读出 `SEC_COUNT=61071360`、`rev=8`，`mmcblk0: BJTD4R 29.1 GiB`。
+- 1-bit 临时工作区：清主机 `MMC_CAP_4/8_BIT_DATA`，因为 CMD6 的 8/4-bit 切换仍失败；**这是临时 bring-up**。
+- 单/多块分开：单块 (CMD8/CMD17/24) 走厂方 direct/DMA-less 路径，多块 CMD18 走 ADMA 描述符环；CMD18 的 `SD_MODE` 置厂方 bit7。分区扫（4 KiB、CMD18）现在能成功，经过多次自动重试后出现完整 mboot 表：
+  `mmcblk0 29.1 GiB; p1 MBOOT 5120K p2 3072K p3 8192K p4 1024K p5 32768K p6 misc 8192K p7 recovery 32768K`（`mstar: 7 partitions from the mboot table`）。
+- **G2 未完成**：直接 `dd if=/dev/mmcblk0p6 bs=512/4096 count=1` 仍 hang >45 s（分区扫描需 ~30–40 s 的多轮重试才成功）。数据相仍是**概率性**（同一代码同冷启动有 29.1 GiB 成功、也有 0 B；`INT_DATA_END` 约 1/5 次出现，未出现时超时重试）。目前不是“稳定读通路”。
+- 代码：`fcie-dev-20261221` @ `6845d0cf2103`；相关提交 `1fd9348`（ACTIVE+1-bit）、`37c3a98`（DMA_END+CMD18 bit7）、`6845d0c`（单块 direct/多块 ADMA）。调试 `PREP`/`dw`/`desc after` 仍在，后续需收敛。当前板子在这版镜像（p6 读挂起后 SSH 仍在，下一步需 reboot）。
+
 ### 2026-12-21 11:0x —— ser1-fcie 用 BCB 启动成功；CMD9 通，EXT_CSD 数据仍全 0
 - 全功能 root 已确认：`tvroot` init 服务运行（`uid=0`，`CapPrm/CapEff/CapBnd=0000003fffffffff`）；`su` 只是 `/factory/su` setuid mksh，`su -p` euid 0 但 shell CapBnd 仅 0xc0，拿不到块设备/模块能力，这是 Android 当前边界，不等于 `tvroot` 失败。
 - 用 `tvroot` 写 `misc` BCB 后 **powercycle 冷启动**，成功进入 `ser1-fcie`；实测 `ip route` 有 `default via 192.168.10.1`（init.c 新增），从 WireGuard 源 192.168.250.3 可以 SSH。
