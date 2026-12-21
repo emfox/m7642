@@ -68,6 +68,25 @@
 
 ## 五、进度日志
 
+### 2026-12-21 13:xx —— HS200 原型验证：卡支持，但 FCIE 200 MHz 命令相失败，需厂商 timing table
+- 从 Android vendor host 的 debugfs ext_csd 读出：`byte196=0x57`（HS400_1_8=False、
+  HS400_1_2=True、HS200_1_8=True、DDR52 1.8/3.3 都 True）；Android 当前 `HS_TIMING(185)=3`，
+  即 vendor Android 正跑 HS400（1.2V 路径）。
+- FCIE 原型（未提交，保存在 `m7642-build/tmp/fcie-hs200-experiment.patch`）：
+  - `host->caps2 |= MMC_CAP2_HS200_1_8V_SDR; host->f_max=200000000`；
+  - clock provider 在 200M PLL 后按 vendor `eMMC_pads_switch(HS200)` 写 PLL 0x1a/0x1c/0x20/0x68/0x69
+    等模式位；FCIE 写 `FCIE_DDR_MODE` bit12（32bit macro）；
+  - 未加 `execute_tuning`（core 在无 op 时会跳过 CMD21）。
+- 结果：`MMCDBG __mmc_switch index=185 value=2 ... err=0` 后，`mmc_select_hs200 failed,
+  error -110`，随后卡初始化失败；未出现 data wait 日志，失败点在 200M 下的 CMD13 命令相。
+- 判断：HS200 不是只差一个 cap——vendor 的 `eMMC_FCIE_EnableFastMode(HS200)` 还依赖
+  **卡内 64 KiB 起的 HS200 table**（`eMMC_CIS_BLK_0=128`，HS200TABLE_BLK_0=134/135，
+  CMD18 读出+checksum）和 ATOP/tuning 寄存器；没有该表不能稳定做 200M PHY。另外
+  vendor Android 当前是 1.2V HS400，HS200 需要 1.8V 路径，本板 FCIE 无 regulator/switch_voltage。
+- 已回退 HS200 原型，恢复 polling HS 模块；卡恢复（29.1 GiB、26 分区、boot0/1、rpmb）。
+  下一次 HS 工作应先确定板级 IO voltage（1.2V HS400 还是 1.8V HS200）、提供/建模
+  timing table，否则无法以可推送上游方式实现；随后可先做 item 6 的 RPMB/discard/boot 写安全测试。
+
 ### 2026-12-21 14:2x —— suspend/resume 代码；PM 测试被系统/网络恢复阻塞
 - 提交 `29d489f66c53`：为 FCIE 增加标准 `DEFINE_SIMPLE_DEV_PM_OPS` /
   `pm_sleep_ptr`：
