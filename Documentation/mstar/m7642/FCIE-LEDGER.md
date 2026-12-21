@@ -68,6 +68,21 @@
 
 ## 五、进度日志
 
+### 2026-12-21 13:4x —— 4-bit 回退与 8-bit 高速 (HS) 实测
+- **4-bit**：临时在 probe 清 `MMC_CAP_8_BIT_DATA`（不提交），冷启动：
+  - 无 `switch to bus width 4 failed`，`mmcblk0 29.1 GiB`、26 分区；
+  - `boot0` 仍读出 `aa 5e 3f da ...`，`boot1` 全 0，`dd` rc=0；
+  - `p1` MD5 仍 `8b3acbaf60f15e496703bafcbe30801c`；
+  - 说明 CMD6 的 4-bit 回退路径本身也可用；测试后已恢复 8-bit。
+- **8-bit 高速 (HS)**：加 `MMC_CAP_MMC_HIGHSPEED`（提交 `2ce249372d16`），冷启动：
+  - dmesg `mmc0: new high speed MMC card at address 0001`；
+  - 无 bus-width 失败，29.1 GiB、26 分区；
+  - `boot0/boot1` 读取 rc=0，`p1` MD5 保持一致；
+  - 8-bit HS 下再次 p17 cache rw ext4 挂载、建/读/删 `fcie-hs-test.txt`、干净卸载，
+    无 data wait / write busy / journal 错误。
+- 结论：4-bit 回退、8-bit 与 8-bit HS 都可用；HS 通过驱动 cap 启用（DTS 尚未加
+  `cap-mmc-highspeed`）。板子当前运行 HS 模块，p17 已卸载。
+
 ### 2026-12-21 13:0x —— 去掉临时 1-bit 限制：8-bit CMD6 与 boot0/1 同时恢复
 - 此前 probe 里 `host->caps &= ~(MMC_CAP_4_BIT_DATA|MMC_CAP_8_BIT_DATA)` 是 bring-up 临时
   限制；在 DATA_END/CMD12/busy 修复都到位后去掉它并重新冷启动（提交 `666834ae3801`）：
