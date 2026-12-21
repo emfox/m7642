@@ -1,0 +1,124 @@
+From 5d5dc7a70851cb0c33bc3864c046420a921a63fe Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 8 Dec 2026 18:35:41 +0800
+Subject: [PATCH 304/321] mmc: mstar-fcie: add the FCIE register map
+
+Facts only: addresses and bit positions from MediaTek's mstar-mci BSP, which is
+dual licensed, spelled out as byte offsets.  Bits checked against the vendor's
+own BIT_ table.
+---
+ drivers/mmc/host/mstar-fcie-regs.h | 105 +++++++++++++++++++++++++++++
+ 1 file changed, 105 insertions(+)
+ create mode 100644 drivers/mmc/host/mstar-fcie-regs.h
+
+diff --git a/drivers/mmc/host/mstar-fcie-regs.h b/drivers/mmc/host/mstar-fcie-regs.h
+new file mode 100644
+index 000000000000..418cd49816c0
+--- /dev/null
++++ b/drivers/mmc/host/mstar-fcie-regs.h
+@@ -0,0 +1,105 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * MStar/SigmaStar FCIE (SD/eMMC) register map.
++ *
++ * The addresses and bit positions here are hardware facts, taken from the
++ * register header of MediaTek's mstar-mci BSP driver, which is dual licensed
++ * GPL-2.0-only OR BSD-3-Clause:
++ *
++ *	drivers/mmc/host/mstar-mci/eMMC_reg_v5.h, Copyright (C) 2019 MediaTek
++ *
++ * The vendor numbers registers as 16 bit words; this header spells out the
++ * byte offset, which is the word index times four.  The two representations
++ * differ by that factor of four and nothing else, so a register the vendor
++ * calls FCIE_SD_MODE (0x0b) lives at offset 0x2c.
++ */
++#ifndef __MSTAR_FCIE_REGS_H
++#define __MSTAR_FCIE_REGS_H
++
++#define FCIE_REG(r)		((r) << 2)
++
++/* Interrupt event and enable, one bit per source. */
++#define FCIE_MIE_EVENT		FCIE_REG(0x00)
++#define FCIE_MIE_INT_EN		FCIE_REG(0x01)
++
++/* DMA engine. */
++#define FCIE_MIU_DMA_ADDR_15_0	FCIE_REG(0x03)
++#define FCIE_MIU_DMA_ADDR_31_16	FCIE_REG(0x04)
++#define FCIE_MIU_DMA_LEN_15_0	FCIE_REG(0x05)
++#define FCIE_MIU_DMA_LEN_31_16	FCIE_REG(0x06)
++#define FCIE_MIU_DMA_ADDR_47_32	FCIE_REG(0x29)
++
++/* Function control: which of the cores this block serves. */
++#define FCIE_MIE_FUNC_CTL	FCIE_REG(0x07)
++
++/* Command and data geometry. */
++#define FCIE_JOB_BL_CNT		FCIE_REG(0x08)
++#define FCIE_BLK_SIZE		FCIE_REG(0x09)
++#define FCIE_CMD_RSP_SIZE	FCIE_REG(0x0a)
++
++/* The working registers. */
++#define FCIE_SD_MODE		FCIE_REG(0x0b)
++#define FCIE_SD_CTRL		FCIE_REG(0x0c)
++#define FCIE_SD_STATUS		FCIE_REG(0x0d)
++#define FCIE_BOOT_CONFIG	FCIE_REG(0x0e)
++#define FCIE_DDR_MODE		FCIE_REG(0x0f)
++#define FCIE_SDIO_MOD		FCIE_REG(0x11)
++
++/* Timers, test and power. */
++#define FCIE_WR_SBIT_TIMER	FCIE_REG(0x17)
++#define FCIE_RD_SBIT_TIMER	FCIE_REG(0x18)
++#define FCIE_PWR_RD_MASK	FCIE_REG(0x34)
++#define FCIE_PWR_SAVE_CTL	FCIE_REG(0x35)
++#define FCIE_BOOT		FCIE_REG(0x37)
++#define FCIE_RST		FCIE_REG(0x3f)
++
++/* 9 x 16 bit command FIFO, 256 x 16 bit data FIFO. */
++#define FCIE_CMDFIFO		0x100
++#define FCIE_CMDFIFO_BYTE_CNT	0x12
++#define FCIE_CIFD		0x400
++
++/* FCIE_MIE_EVENT bits. */
++#define FCIE_INT_DMA_END	BIT(0)
++#define FCIE_INT_CMD_END	BIT(1)
++#define FCIE_INT_ERR		BIT(2)
++#define FCIE_INT_SDIO		BIT(3)
++#define FCIE_INT_BUSY_END	BIT(4)
++#define FCIE_INT_R2N_RDY	BIT(5)
++#define FCIE_INT_CARD_CHANGE	BIT(6)
++#define FCIE_INT_CARD2_CHANGE	BIT(7)
++#define FCIE_INT_ALL		(FCIE_INT_DMA_END | FCIE_INT_CMD_END | \
++				 FCIE_INT_ERR | FCIE_INT_BUSY_END | \
++				 FCIE_INT_R2N_RDY)
++
++/* FCIE_MIE_FUNC_CTL bits. */
++#define FCIE_FUNC_EMMC_EN	BIT(0)
++#define FCIE_FUNC_SD_EN		BIT(1)
++#define FCIE_FUNC_SDIO_MOD	BIT(2)
++#define FCIE_FUNC_EMMC_ACTIVE	BIT(12)
++
++/* FCIE_SD_MODE bits. */
++#define FCIE_MODE_CLK_EN	BIT(0)
++#define FCIE_MODE_WIDTH_MASK	(BIT(2) | BIT(1))
++#define FCIE_MODE_WIDTH_1	0
++#define FCIE_MODE_WIDTH_4	BIT(1)
++#define FCIE_MODE_WIDTH_8	BIT(2)
++#define FCIE_MODE_DDR_EN	BIT(8)
++#define FCIE_MODE_CIFD		BIT(4)	/* 0: DMA, 1: the CIFD FIFO */
++
++/* FCIE_SD_CTRL bits. */
++#define FCIE_CTRL_CMD_SIZE_MASK		GENMASK(13, 8)
++#define FCIE_CTRL_CMD_SIZE_SHIFT	8
++#define FCIE_CTRL_RSP_SIZE_MASK		GENMASK(5, 0)
++#define FCIE_CTRL_ADMA_EN		BIT(5)
++#define FCIE_CTRL_JOB_START		BIT(6)
++
++/* FCIE_SD_STATUS bits: what the card side reported, write-one-to-clear. */
++#define FCIE_STS_RD_CRC_ERR	BIT(0)
++#define FCIE_STS_WR_CRC_ERR	BIT(1)
++#define FCIE_STS_WR_TIMEOUT	BIT(2)
++#define FCIE_STS_CMD_NO_RSP	BIT(3)
++#define FCIE_STS_CMD_RSP_ERR	BIT(4)
++#define FCIE_STS_RD_TIMEOUT	BIT(5)
++#define FCIE_STS_ALL		GENMASK(5, 0)
++
++#endif /* __MSTAR_FCIE_REGS_H */

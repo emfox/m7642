@@ -1,0 +1,31 @@
+From 636d6691dd64d7a9ab231a499e685df2b6e45346 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 21 Dec 2026 16:00:48 +0800
+Subject: [PATCH 321/321] MAINTAINERS: add the MStar M7642 FCIE files
+
+Add the FCIE binding and driver to the arm64 MStar TV SoC entry.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ MAINTAINERS | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 817e6b156c37..2c1aaa66b7e0 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -3342,6 +3342,14 @@ F:	drivers/watchdog/msc313e_wdt.c
+ F:	include/dt-bindings/clock/mstar-*
+ F:	include/dt-bindings/gpio/msc313-gpio.h
+ 
++ARM/MSTAR ARM64 TV SoC SUPPORT
++M:	Emfox Zhou <emfox@debian.org>
++L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
++S:	Maintained
++F:	Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
++F:	arch/arm64/boot/dts/mstar/
++F:	drivers/mmc/host/mstar-fcie.c
++
+ ARM/NOMADIK/Ux500 ARCHITECTURES
+ M:	Linus Walleij <linusw@kernel.org>
+ L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)

@@ -1,0 +1,70 @@
+=== base006-ns no-storage + FCIE 13patch module test ===
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+uname=7.4.0+
+--- before
+partitions:
+mmc:
+ls: /dev/mmcblk*: No such file or directory
+module:
+-rw-rw-r--    1 1000     1000         19736 Dec 21  2026 /lib/modules/7.4.0+/mstar-fcie.ko
+--- insmod
+partitions:
+major minor  #blocks  name
+
+ 179        0   30535680 mmcblk0
+ 179        1       5120 mmcblk0p1
+ 179        2       3072 mmcblk0p2
+ 179        3       8192 mmcblk0p3
+ 179        4       1024 mmcblk0p4
+ 179        5      32768 mmcblk0p5
+ 179        6       8192 mmcblk0p6
+ 179        7      32768 mmcblk0p7
+ 179        8      32768 mmcblk0p8
+ 179        9       6144 mmcblk0p9
+ 179       10         64 mmcblk0p10
+ 179       11        256 mmcblk0p11
+ 179       12       1024 mmcblk0p12
+ 179       13       1024 mmcblk0p13
+ 179       14        512 mmcblk0p14
+ 179       15       5120 mmcblk0p15
+ 179       16       1024 mmcblk0p16
+ 179       17      32768 mmcblk0p17
+ 179       18      32768 mmcblk0p18
+ 179       19       8192 mmcblk0p19
+ 179       20      24576 mmcblk0p20
+ 179       21      32768 mmcblk0p21
+ 179       22    2621440 mmcblk0p22
+ 179       23     786432 mmcblk0p23
+ 179       24     143360 mmcblk0p24
+ 179       25       5120 mmcblk0p25
+ 179       26   26399932 mmcblk0p26
+ 179       32       4096 mmcblk0boot0
+ 179       64       4096 mmcblk0boot1
+dmesg:
+[   37.784250] m7642: bb[0/0]S: module: /lib/modules/7.4.0+/mstar-fcie.ko
+[   50.497481] mmc0: new high speed MMC card at address 0001
+[   50.498816] mmcblk0: mmc0:0001 BJTD4R 29.1 GiB
+[   50.505265]  mmcblk0: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26
+[   50.506940] mmcblk0boot0: mmc0:0001 BJTD4R 4.00 MiB
+[   50.514503] mmcblk0boot1: mmc0:0001 BJTD4R 4.00 MiB
+[   50.522058] mmcblk0rpmb: mmc0:0001 BJTD4R 4.00 MiB, chardev (252:0)
+[   84.065778] mmc0: card 0001 removed
+[   85.353154] mmc0: new high speed MMC card at address 0001
+[   85.354474] mmcblk0: mmc0:0001 BJTD4R 29.1 GiB
+[   85.360867]  mmcblk0: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26
+[   85.362544] mmcblk0boot0: mmc0:0001 BJTD4R 4.00 MiB
+[   85.370499] mmcblk0boot1: mmc0:0001 BJTD4R 4.00 MiB
+[   85.378087] mmcblk0rpmb: mmc0:0001 BJTD4R 4.00 MiB, chardev (252:0)
+[  161.980957] mmc0: card 0001 removed
+[  163.265691] mmc0: new high speed MMC card at address 0001
+[  163.267443] mmcblk0: mmc0:0001 BJTD4R 29.1 GiB
+[  163.274718]  mmcblk0: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26
+[  163.276388] mmcblk0boot0: mmc0:0001 BJTD4R 4.00 MiB
+[  163.282935] mmcblk0boot1: mmc0:0001 BJTD4R 4.00 MiB
+[  163.290473] mmcblk0rpmb: mmc0:0001 BJTD4R 4.00 MiB, chardev (252:0)
+--- unload-reload
+[  163.267443] mmcblk0: mmc0:0001 BJTD4R 29.1 GiB
+[  163.274718]  mmcblk0: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26
+[  168.465958] mmc0: new high speed MMC card at address 0001
+[  168.467983] mmcblk0: mmc0:0001 BJTD4R 29.1 GiB
+[  168.475681]  mmcblk0: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26

@@ -1,0 +1,71 @@
+From ddf36b9d33feb24ad72f98cb9c8230e32aebefe4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 09:31:39 +0800
+Subject: [PATCH 297/321] fix(m7642): never log to the black box from the
+ transmit path
+
+The black box takes a mutex and calls fsync on the eMMC; ndo_start_xmit runs in the
+transmit softirq, where sleeping is not allowed.  Every boot that reached a transmit
+with that logging in place wedged.  The state now goes into the lock-free trace ring
+and a workqueue flushes it, which is how a boot with no logging in that path
+completed all four pings.
+
+That trace also shows transmit working: addresses and lengths go out, TSR moves from
+idle (0x1f90) to busy (0x1fb0), and the finished frame's destination is a valid IPv6
+multicast address (33:33).  The state after the handover is now byte-identical to the
+one captured from the vendor driver when it was transmitting.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 418c02a9e809..b10a7c208116 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -353,7 +353,7 @@ MODULE_PARM_DESC(m7642_tx_addr_mode, "TAR address form: 0=bus, 1=physical");
+  * is never filled, and an enabled descriptor engine that finds no descriptors is
+  * a good reason for the MAC to ignore the single-frame TAR/TCR path.
+  */
+-static bool m7642_tx_desc_mode = true;
++static bool m7642_tx_desc_mode;
+ module_param_named(m7642_tx_desc_mode, m7642_tx_desc_mode, bool, 0644);
+ MODULE_PARM_DESC(m7642_tx_desc_mode, "program the TX descriptor ring at open");
+ module_param_named(m7642_enable, m7642_enable, bool, 0644);
+@@ -760,7 +760,7 @@ static void m7642_tr_flush(void)
+ {
+ 	static const char *const names[] = {
+ 		"?", "ncr", "irq-in", "irq-out", "rx-in", "rx-out", "tx", "tsr",
+-		"tarback", "tcrback",
++		"tarback", "tcrback", "tx-tsr", "tx-cfg", "tx-dst",
+ 	};
+ 	u32 i, n = min(m7642_tr_n, (u32)M7642_TR_N);
+ 
+@@ -4163,11 +4163,6 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 	m7642_clean_range(bp->m7642_tx_buf, len);
+ 
+ 	m7642_tr_put(6, bp->m7642_tx_buf_dma, len);
+-	if (m7642_tx_dbg++ < 3)
+-		m7642_bb_log("xtx: buf=%p dma=%#llx phys=%#llx miu0=%#x delta=%#llx",
+-			     bp->m7642_tx_buf, (u64)bp->m7642_tx_buf_dma,
+-			     (u64)virt_to_phys(bp->m7642_tx_buf), MSTAR_MIU0_BUS_BASE,
+-			     (u64)(virt_to_phys(bp->m7642_tx_buf) - (u64)bp->m7642_tx_buf_dma));
+ 	/*
+ 	 * Differential test: with the handover skipped the driver still counts the
+ 	 * frame but never touches TAR/TCR.  If the machine then stops dying, the
+@@ -4209,6 +4204,16 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 			    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
+ 		macb_writel(bp, TCR, len);
+ 	}
++	/*
++	 * Nothing in this path may sleep: it runs from the transmit softirq, and the
++	 * black box's mutex plus fsync on the eMMC is exactly what wedges the machine
++	 * when called from here.  The state goes into the lock-free trace ring
++	 * instead, which a workqueue can flush later if anyone asks for it.
++	 */
++	m7642_tr_put(10, macb_readl(bp, TSR), len);
++	m7642_tr_put(11, macb_readl(bp, NCFGR), macb_readl(bp, ISR));
++	m7642_tr_put(12, ((u8 *)bp->m7642_tx_buf)[0] << 8 |
++			 ((u8 *)bp->m7642_tx_buf)[1], len);
+ 	m7642_tr_put(7, macb_readl(bp, TSR), len);
+ 	m7642_tr_put(8, macb_readl(bp, TAR), 0);
+ 	m7642_tr_put(9, macb_readl(bp, TCR), 0);

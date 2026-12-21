@@ -1,0 +1,61 @@
+From 16cc56856cdb24f2c9d85372b2f862c8df06af03 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 07:02:46 +0800
+Subject: [PATCH 281/321] net: macb: m7642: close the probe gate before
+ touching the hardware
+
+Booting an image with CONFIG_MACB=y and m7642_enable=0 hung the machine: the
+gate lived in macb_init(), which runs at the end of probe, long after
+macb_probe() had ioremapped the registers and read the MAC address.  On this SoC
+the MAC is powered up by the vendor driver's sequence, so those reads can hang the
+bus.  The check now runs as the first thing in macb_probe() and returns -ENODEV
+before any resource is claimed.
+
+Recovered by power cycle: recoverycmd erases the BCB first, so the next boot went
+back to the stock boot slot.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 29 ++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 21e38499a196..86f9ae063315 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -7385,8 +7385,37 @@ static const struct macb_config default_gem_config = {
+ 	.jumbo_max_len = 10240,
+ };
+ 
++
++/*
++ * m7642: the gate has to close before probe touches anything.
++ *
++ * On this SoC the MAC is powered by the vendor driver's bring-up sequence, so a
++ * read of any MAC register before that has run can hang the bus.  macb_init() is
++ * far too late for the gate: by then probe has already ioremapped the registers
++ * and read the MAC address.  Booting an image with CONFIG_MACB=y and the gate
++ * closed hung the machine exactly there (2026-12-07 07:00, recovered by power
++ * cycle once the BCB had been cleared), so the check runs first.
++ */
++static bool m7642_probe_gated(struct platform_device *pdev)
++{
++	struct device_node *np = pdev->dev.of_node;
++
++	if (!np)
++		return false;
++	if (!of_device_is_compatible(np, "mstar,m7642-emac") &&
++	    !of_device_is_compatible(np, "mstar-emac"))
++		return false;
++
++	return !m7642_enable;
++}
++
+ static int macb_probe(struct platform_device *pdev)
+ {
++	if (m7642_probe_gated(pdev)) {
++		dev_info(&pdev->dev, "mstar: probe gated (m7642_enable=0)\n");
++		return -ENODEV;
++	}
++
+ 	struct clk *pclk, *hclk = NULL, *tx_clk = NULL, *rx_clk = NULL;
+ 	struct device_node *np = pdev->dev.of_node;
+ 	const struct macb_config *macb_config;

@@ -1,0 +1,29 @@
+From f4a4e377bc704f0791d012cb02363f713bbf595c Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 21 Dec 2026 22:47:23 +0800
+Subject: [PATCH 320/321] net: mstar: provide the RIU base when MCI is disabled
+
+The no-storage base006-ns builds MMC_MSTAR_MCI=n, but the EMAC HAL still
+uses mstar_pm_base.  Keep the definition available in that configuration
+and retain the export used by the macb transition path.
+---
+ drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+index 3c7b03fb444b..7c34165eae58 100644
+--- a/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c
+@@ -113,6 +113,12 @@
+ #define SIOCDEVOFF      (SIOCDEVPRIVATE + 11)
+ #endif
+ #include "mhal_emac_v3.h"
++
++/* The vendor MCI driver normally defines this RIU virtual base.  The
++ * no-storage baseline builds MCI out, but the EMAC HAL still reads it. */
++#ifndef CONFIG_MMC_MSTAR_MCI
++ptrdiff_t mstar_pm_base;
++#endif
+ #include "mstar_emac_shim.h"
+ #include "mdrv_emac_v3.h"
+ #include <asm/cacheflush.h>

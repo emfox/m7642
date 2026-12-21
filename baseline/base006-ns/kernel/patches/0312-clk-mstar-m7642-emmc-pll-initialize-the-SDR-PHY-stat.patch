@@ -1,0 +1,97 @@
+From f75e22b3c14697ef43f3954d20ca929f6454a3b6 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 21 Dec 2026 16:20:42 +0800
+Subject: [PATCH 312/321] clk: mstar: m7642-emmc-pll: initialize the SDR PHY
+ state
+
+The PLL block also contains the ATOP/SDR PHY state used by the eMMC
+interface.  Leaving the bootloader value in place after the split clock
+drivers probe makes card identification fail before CMD1; programming the
+SDR state and the fixed ATOP/skew values makes the card identify at
+300 kHz and HS52.  This is the sequence the working vendor stack uses.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 48 ++++++++++++++++++++++++--
+ 1 file changed, 45 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+index aa04d2b33fa5..fcfbfb9fd252 100644
+--- a/drivers/clk/mstar/clk-m7642-emmc-pll.c
++++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+@@ -23,7 +23,6 @@
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+-#include <linux/regmap.h>
+ 
+ #define M7642_PLL_FBDIV		0x10
+ #define M7642_PLL_PDIV		0x14
+@@ -162,6 +161,23 @@ static int m7642_pll_determine_rate(struct clk_hw *hw,
+ 	return 0;
+ }
+ 
++/*
++ * The vendor eMMC_pads_switch(SDR) path clears these mode fields; the
++ * sequence is part of the vendor SDR card setup.
++ */
++static void m7642_pll_mode_sdr(struct m7642_pll *pll)
++{
++	writel(readl(pll->base + 0x24) & ~BIT(0), pll->base + 0x24);
++	writel(readl(pll->base + 0x68) & ~(BIT(10) | BIT(5) | BIT(4)),
++	       pll->base + 0x68);
++	writel(readl(pll->base + 0x70) & ~(BIT(9) | BIT(8)), pll->base + 0x70);
++	writel(readl(pll->base + 0x80) & ~(BIT(10) | BIT(9)), pll->base + 0x80);
++	writel(readl(pll->base + 0x18c) & ~BIT(0), pll->base + 0x18c);
++	writel(readl(pll->base + 0x1a0) & ~(BIT(1) | BIT(0)), pll->base + 0x1a0);
++	writel(readl(pll->base + 0x1a4) & ~(BIT(7) | BIT(6) | BIT(5) | BIT(4)),
++	       pll->base + 0x1a4);
++}
++
+ /**
+  * m7642_pll_set_rate - Program one table row into the PLL
+  * @hw: clock being changed
+@@ -270,6 +286,31 @@ static int m7642_pll_probe(struct platform_device *pdev)
+ 	if (IS_ERR(pll->regmap))
+ 		return PTR_ERR(pll->regmap);
+ 
++	/*
++	 * Initial SDR/ATOP state from the vendor eMMC_FCIE_Init() and
++	 * eMMC_pads_switch(SDR) sequences.  The upper registers are
++	 * mode-dependent; these values are required while the card identifies
++	 * and runs in SDR.
++	 */
++	m7642_pll_mode_sdr(pll);
++	writel(0x00000032, pll->base + 0x024);
++	writel(0x00000005, pll->base + 0x068);
++	writel(0x00000000, pll->base + 0x070);
++	writel(0x00000000, pll->base + 0x080);
++	writel(0x00000000, pll->base + 0x18c);
++	writel(0x00000000, pll->base + 0x1a0);
++	writel(0x00000000, pll->base + 0x1a4);
++	writel(0x00000000, pll->base + 0x1a8);
++	writel(0x00000000, pll->base + 0x1ac);
++	writel(0x00000000, pll->base + 0x1b4);
++	writel(0x000000ff, pll->base + 0x1c0);
++	writel(0x0000ffff, pll->base + 0x1c4);
++	writel(0x0000ffff, pll->base + 0x1cc);
++	writel(0x00000800, pll->base + 0x1fc);
++	writel(0x00000405, pll->base + 0x068);
++	writel(0x00000004, pll->base + 0x1bc);
++	writel(0x00000007, pll->base + 0x1bc);
++
+ 	init.name = dev_name(dev);
+ 	init.ops = &m7642_pll_ops;
+ 	/*
+@@ -311,8 +352,9 @@ static int m7642_pll_probe(struct platform_device *pdev)
+ 
+ 	/*
+ 	 * CLKGEN0 needs the PLL test register while selecting the 300 kHz
+-	 * clock-generator source.  Publish this provider's regmap so consumers
+-	 * can use the standard syscon lookup instead of mapping the PLL window.
++	 * clock-generator source.  Publish this provider's regmap so that
++	 * consumer can use the standard syscon lookup instead of mapping the
++	 * PLL window itself.
+ 	 */
+ 	return of_syscon_register_regmap(dev->of_node, pll->regmap);
+ }

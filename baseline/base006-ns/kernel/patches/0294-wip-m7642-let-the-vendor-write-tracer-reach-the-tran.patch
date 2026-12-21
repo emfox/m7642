@@ -1,0 +1,26 @@
+From 5245195fbb3548ab07c62c93d09af8b81476ffa2 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 06:51:11 +0800
+Subject: [PATCH 294/321] wip(m7642): let the vendor write tracer reach the
+ transmit
+
+Its 400-entry budget was spent during initialisation, so the trace never covered a
+transmit -- which is precisely the part worth seeing.  Raised to 3000 so that the
+writes of a successful transmit land in the black box.
+---
+ drivers/net/ethernet/mstar/emac/mhal_emac_v3.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+index 9ba1dba601bc..e193cadcba56 100644
+--- a/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
++++ b/drivers/net/ethernet/mstar/emac/mhal_emac_v3.c
+@@ -159,7 +159,7 @@ u32 MHal_EMAC_ReadReg32( u32 xoffset )
+  * ordered writes to dmesg (readable over ssh, no eMMC needed): low offsets plus
+  * everything from 0x100 up, capped so a packet burst cannot flood it.
+  */
+-static int m7642_wtrace_left = 400;
++static int m7642_wtrace_left = 3000;
+ 
+ void MHal_EMAC_WritReg32( u32 xoffset, u32 xval )
+ {

@@ -1,0 +1,438 @@
+From 6a911406789f1bf559b05e6337e89fddd511e539 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 20:57:34 +0800
+Subject: [PATCH 283/321] refactor(m7642): fix the ring allocator and the
+ transmit path, keep behaviour
+
+Three defects from the audit, all introduced by this line of work rather than by
+upstream macb:
+
+  - m7642_alloc_linear() aligned the pointer it got from __get_free_pages() up to
+    16 KiB and returned that.  m7642_free_linear() then called free_pages() on the
+    aligned address, which is not the base of the allocation, and derived the order
+    from a size measured at the *call site* rather than at the allocation.  A small
+    header immediately below the aligned pointer now records both the base and the
+    order, and the bus-address subtraction is checked for underflow instead of
+    wrapping.
+
+  - The GEM path allocated its rings and buffers with m7642_alloc_linear() but freed
+    them with dma_free_coherent(), and the at91 path did the opposite: allocated
+    with dma_alloc_coherent() and freed with m7642_free_linear().  Both directions
+    are wrong and both corrupt the page allocator on the first interface down or
+    failed probe.  Each path is now internally consistent -- the GEM path pairs
+    linear with linear, the at91 path pairs coherent with coherent -- and the tie-off
+    descriptor is freed with the allocator that produced it.
+
+  - m7642_xmit_single() allocated a coherent buffer per packet in softirq context
+    and freed it immediately after writing TCR, i.e. while the MAC was still reading
+    it.  It now copies into one buffer allocated at open, pushes the bytes out with
+    m7642_clean_range() before triggering, and accepts a second frame only once
+    TSR reports that the previous one left; otherwise the queue is stopped and the
+    stack is asked to retry.
+
+Also adds m7642_cfg3 as a parameter (CFG3 selects the RX descriptor format), and
+replaces the bring-up phase machine with a two-second progress monitor that records
+rx_tail, the ring size, the counters and ISR/RSR/NCR.
+
+Verified on the board by loading the module over the WiFi link without rebooting:
+eth0 comes up with carrier, ICMP passes both ways and ssh over the MAC works, so
+the refactor is behaviourally equivalent to what worked before it.
+---
+ drivers/net/ethernet/cadence/macb.h      |  10 +
+ drivers/net/ethernet/cadence/macb_main.c | 245 +++++++++++++----------
+ 2 files changed, 148 insertions(+), 107 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb.h b/drivers/net/ethernet/cadence/macb.h
+index 0664049eb2d0..4208944398eb 100644
+--- a/drivers/net/ethernet/cadence/macb.h
++++ b/drivers/net/ethernet/cadence/macb.h
+@@ -1375,6 +1375,16 @@ struct macb {
+ 
+ 	struct macb_dma_desc	*rx_ring_tieoff;
+ 	dma_addr_t		rx_ring_tieoff_dma;
++	size_t			rx_buffer_size;
++	/*
++	 * m7642: single-frame transmit copies each frame into this one buffer.  It is
++	 * allocated once, because the transmit path runs in softirq context where
++	 * dma_alloc_coherent() is not allowed (and hard-hangs this SoC besides), and
++	 * because the MAC reads the buffer asynchronously -- freeing it per frame let
++	 * the MAC read memory that had already been returned to the allocator.
++	 */
++	void			*m7642_tx_buf;
++	dma_addr_t		m7642_tx_buf_dma;
+ 
+ 	struct macb_queue	queues[MACB_MAX_QUEUES];
+ 
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index d07badc91ddd..46b28d86983b 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -352,50 +352,59 @@ MODULE_PARM_DESC(m7642_enable, "allow macb to claim the m7642 ethernet node");
+  * prescribes exactly this: linear-mapped pages plus virt_to_phys, with explicit cache
+  * maintenance (see m7642_cache_flush()).
+  */
++/*
++ * Descriptor memory has to satisfy three things at once: it must be below 4 GiB
++ * (the MAC cannot address more), its lowest 14 bits must be zero (a requirement
++ * the vendor states explicitly), and the address handed to the MAC must be a bus
++ * address, i.e. the physical address minus the SoC's MIU0 base.
++ *
++ * dma_alloc_coherent() is not usable here: it hard-hangs this machine.  A plain
++ * page allocation is, so the alignment is done by hand.  Because the aligned
++ * pointer is not the allocation base, a small header is kept immediately below it
++ * holding both the base and the order -- free_pages() needs the original base, and
++ * the order derived from a size measured at the call site.
++ */
++struct m7642_alloc_hdr {
++	unsigned long	base;
++	unsigned int	order;
++};
++
+ static void *m7642_alloc_linear(struct device *dev, size_t size, dma_addr_t *dma)
+ {
+ 	unsigned int order = get_order(size + 0x4000);
+-	unsigned long va;
++	struct m7642_alloc_hdr *hdr;
++	unsigned long va, aligned;
+ 	dma_addr_t pa;
+ 
+-	/*
+-	 * GFP_DMA32 is not optional here.  The vendor allocates its descriptor region
+-	 * with __get_free_pages(GFP_KERNEL | GFP_DMA32, ...) and requires the lowest
+-	 * 14 bits to be zero (mdrv_emac_v3.c:3767 and :3787).  Without GFP_DMA32 the
+-	 * allocation lands above 4 GiB -- measured at 0x180ae6000 -- which the MAC
+-	 * cannot address, and that is why eth0 up returned EIO from a cold boot while
+-	 * it worked once the vendor driver had been up first (its ring was below 4 GiB).
+-	 */
+ 	va = __get_free_pages(GFP_KERNEL | GFP_DMA32 | __GFP_ZERO, order);
+ 	if (!va)
+ 		return NULL;
+-	/* vendor: "IMPORTANT: Let lowest 14 bits as zero" */
+-	va = (va + 0x3FFFUL) & ~0x3FFFUL;
+-	pa = virt_to_phys((void *)va);
+-	/*
+-	 * The handle is a BUS address, not the CPU physical address: the MAC
+-	 * sees physical - MIU0_BUS_BASE (0x20000000), the same translation the
+-	 * vendor does by hand everywhere (MHal_EMAC_Write_RBQP(RX_DESC_BASE -
+-	 * MIU0_BUS_BASE)).  Handing out the physical address puts the ring
+-	 * pointers and every descriptor buffer 512 MB too high, where the MAC
+-	 * finds nothing -- measured 2026-12-05 09:0x: RBQP went out translated
+-	 * and TBQP untranslated, and no frame moved.
+-	 *
+-	 * dma-ranges on the emac bus node now gives the DMA API the same view
+-	 * (for dma_map_single on TX skbs), so both halves agree.
+-	 */
++
++	aligned = (va + sizeof(*hdr) + 0x3FFFUL) & ~0x3FFFUL;
++	hdr = (struct m7642_alloc_hdr *)(aligned - sizeof(*hdr));
++	hdr->base = va;
++	hdr->order = order;
++
++	pa = virt_to_phys((void *)aligned);
++	if (pa < MSTAR_MIU0_BUS_BASE) {
++		free_pages(va, order);
++		return NULL;
++	}
+ 	*dma = pa - MSTAR_MIU0_BUS_BASE;
+-	dev_info(dev, "mstar: linear alloc %zu B -> va %p pa %pa bus %pad\n",
+-		 size, (void *)va, &pa, dma);
+-	return (void *)va;
++	return (void *)aligned;
+ }
+ 
+-static void m7642_free_linear(size_t size, void *p)
++static void m7642_free_linear(void *p)
+ {
+-	if (p)
+-		free_pages((unsigned long)p, get_order(size + 0x4000));
++	struct m7642_alloc_hdr *hdr;
++
++	if (!p)
++		return;
++	hdr = (struct m7642_alloc_hdr *)((unsigned long)p - sizeof(*hdr));
++	free_pages(hdr->base, hdr->order);
+ }
+ 
++
+ /*
+  * The descriptor rings are ours, not the DMA API's: m7642_alloc_linear() hands
+  * out linear-map pages, so nothing in dma_map_single()/dma_sync_*() ever touches
+@@ -586,12 +595,22 @@ static void m7642_emac_power_on(void)
+ }
+ 
+ /* CFG2/CFG3 through the XIU16 aperture: 16-bit registers, four bytes apart. */
++/*
++ * CFG3 selects, among other things, the RX descriptor format the MAC walks
++ * (bit 0).  Exposed as a parameter so the two layouts can be compared on the
++ * board: with the wrong one the controller reads buffer addresses out of the
++ * wrong half of the descriptor and locks the interconnect.
++ */
++static u16 m7642_cfg3 = 0x000f;
++module_param_named(m7642_cfg3, m7642_cfg3, ushort, 0644);
++MODULE_PARM_DESC(m7642_cfg3, "CFG3 value programmed at bring-up (default 0x000f)");
++
+ static void m7642_emac_cfg_init(void)
+ {
+ 	if (!m7642_xiu16)
+ 		return;
+ 	writew(0xf011, m7642_xiu16 + (0x100 << 1));	/* CFG2 */
+-	writew(0x000f, m7642_xiu16 + (0x104 << 1));	/* CFG3: software descriptors + RX csum */
++	writew(m7642_cfg3, m7642_xiu16 + (0x104 << 1));	/* CFG3 */
+ }
+ 
+ /*
+@@ -670,6 +689,12 @@ static void m7642_diag_log(struct macb *bp, const char *what)
+ 		     macb_readl(bp, ISR), macb_readl(bp, IMR), macb_readl(bp, NCR));
+ }
+ 
++/*
++ * Progress monitor: every two seconds write where the receiver actually is.  If
++ * the machine locks up, the last record says how many frames had been consumed
++ * and what the MAC's status registers looked like at that moment -- which is the
++ * only way to tell "died on frame N" from "died for another reason".
++ */
+ static void m7642_diag_work_fn(struct work_struct *w)
+ {
+ 	struct net_device *nd = m7642_diag_nd;
+@@ -680,47 +705,17 @@ static void m7642_diag_work_fn(struct work_struct *w)
+ 		return;
+ 	bp = netdev_priv(nd);
+ 
+-	m7642_diag_log(bp, "p0 baseline (vendor IER, polling)");
+-	{
+-		int k;
+-
+-		msleep(500);
+-		m7642_invalidate_range(bp->queues[0].rx_ring,
+-				       (size_t)bp->rx_ring_size *
+-				       sizeof(struct macb_dma_desc));
+-		for (k = 0; k < 4; k++) {
+-			struct macb_dma_desc *d = macb_rx_desc(&bp->queues[0], k);
+-
+-			m7642_bb_log("DIAG desc[%d] addr=%#x ctrl=%#x buf=%#llx",
+-				     k, d->addr, d->ctrl,
+-				     (unsigned long long)macb_rx_buffer(&bp->queues[0], k));
+-		}
+-		{
+-			int got = gem_rx(&bp->queues[0], &bp->queues[0].napi_rx, 32);
+-
+-			m7642_bb_log("DIAG manual gem_rx returned %d", got);
+-		}
+-		m7642_diag_log(bp, "after desc dump");
+-	}
++	for (i = 0; i < 30; i++) {
++		struct macb_queue *q = &bp->queues[0];
+ 
+-	{
+-		int total = 0;
+-
+-		/* Pull RX by hand every 100 ms.  If this consumes frames then the DMA
+-		 * and the descriptors are fine and only the NAPI/interrupt plumbing is
+-		 * missing; if it does not, the descriptor handshake is wrong. */
+-		for (i = 0; i < 100; i++) {
+-			int got = gem_rx(&bp->queues[0], &bp->queues[0].napi_rx, 32);
+-
+-			total += got;
+-			if (got)
+-				m7642_bb_log("DIAG iter %d: gem_rx got %d (total %d)",
+-					     i, got, total);
+-			msleep(100);
+-		}
+-		m7642_bb_log("DIAG poll loop done, frames consumed: %d", total);
+-		m7642_diag_log(bp, "after poll loop");
++		m7642_bb_log("mon %d: tail=%u ring=%u rx=%u tx=%u isr=%#x rsr=%#x ncr=%#x",
++			     i, q->rx_tail, bp->rx_ring_size,
++			     nd->stats.rx_packets, nd->stats.tx_packets,
++			     m7642_readl(bp, MACB_ISR), m7642_readl(bp, MACB_RSR),
++			     m7642_readl(bp, MACB_NCR));
++		msleep(2000);
+ 	}
++	m7642_bb_log("mon done");
+ }
+ 
+ static void m7642_diag_start(struct net_device *nd)
+@@ -1325,7 +1320,7 @@ static const struct macb_config m7642_config = {
+ 	 * uses the GEM ring model, writes TBQP to 0x1C (REG_ETH_BUFF here), never
+ 	 * programs a TX ring base at all and reports "BUG: halt tx timed out".
+ 	 */
+-	.caps		= 0,   /* GEM path: this is what gave ping 3/3 at 46ff809 */
++	.caps		= 0,	/* GEM path: the one that works on this silicon */
+ 	.readl		= m7642_readl,
+ 	.writel		= m7642_writel,
+ 	.clk_init	= m7642_clk_init,
+@@ -2934,7 +2929,13 @@ static int gem_rx(struct macb_queue *queue, struct napi_struct *napi,
+ 
+ 		ctrl = desc->ctrl;
+ 
+-		rxq->tail++;
++		if (m7642_is_bp && !in_interrupt() && m7642_rx_dbg < 16) {
++			m7642_rx_dbg++;
++			m7642_bb_log("rx consume e=%u addr=%#x ctrl=%#x len=%u",
++				     entry, desc->addr, ctrl, ctrl & 0xfff);
++		}
++
++		queue->rx_tail++;
+ 		count++;
+ 
+ 		if (!(bp->quirks & MACB_QUIRK_RX_NO_SOF) &&
+@@ -3934,30 +3935,54 @@ static int macb_pad_and_fcs(struct sk_buff **skb, bool add_fcs)
+ #define M7642_TAR_REG	0x0c
+ #define M7642_TCR_REG	0x10
+ 
++/*
++ * Single-frame transmit: this MAC takes the frame address from TAR and the length
++ * from TCR, like AT91RM9200, but it has no TX descriptor ring (0x1c is
++ * REG_ETH_BUFF here, not TBQP).
++ *
++ * The frame is copied into one persistent buffer allocated once.  This runs in
++ * softirq context, so it may not allocate, and the MAC reads the buffer after TCR
++ * is written, so it may not be freed or reused per packet.  A second frame is
++ * accepted only once TSR reports that the previous one left
++ * (MACB_BIT(RM9200_BNQ)); until then the queue is stopped and the stack retries.
++ */
++
++static void m7642_free_tx_buf(struct macb *bp)
++{
++	if (!bp->m7642_tx_buf)
++		return;
++	m7642_free_linear(bp->m7642_tx_buf);
++	bp->m7642_tx_buf = NULL;
++}
++
+ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *netdev)
+ {
+ 	struct macb *bp = netdev_priv(netdev);
+-	dma_addr_t dma;
+-	void *buf;
++	unsigned int len = skb->len;
+ 
+-	if (skb->len < ETH_ZLEN || skb->len > 1518) {
+-		dev_kfree_skb_any(skb);
+-		netdev->stats.tx_dropped++;
+-		return NETDEV_TX_OK;
+-	}
+-	buf = dma_alloc_coherent(&bp->pdev->dev, 2048, &dma, GFP_ATOMIC);
+-	if (!buf) {
+-		dev_kfree_skb_any(skb);
+-		netdev->stats.tx_dropped++;
+-		return NETDEV_TX_OK;
++	if (!bp->m7642_tx_buf || len < ETH_ZLEN || len > MACB_MAX_TX_LEN)
++		goto drop;
++
++	if (!(macb_readl(bp, TSR) & MACB_BIT(RM9200_BNQ))) {
++		netif_stop_queue(netdev);
++		return NETDEV_TX_BUSY;
+ 	}
+-	skb_copy_bits(skb, 0, buf, skb->len);
+-	writel_relaxed((u32)dma, bp->regs + (M7642_TAR_REG << 1));
+-	writel_relaxed(skb->len, bp->regs + (M7642_TCR_REG << 1));
++
++	skb_copy_bits(skb, 0, bp->m7642_tx_buf, len);
++	/* Ordinary cached memory: push the bytes out before the MAC reads them. */
++	m7642_clean_range(bp->m7642_tx_buf, len);
++
++	macb_writel(bp, TAR, bp->m7642_tx_buf_dma);
++	macb_writel(bp, TCR, len);
++
+ 	netdev->stats.tx_packets++;
+-	netdev->stats.tx_bytes += skb->len;
++	netdev->stats.tx_bytes += len;
++	dev_kfree_skb_any(skb);
++	return NETDEV_TX_OK;
++
++drop:
+ 	dev_kfree_skb_any(skb);
+-	dma_free_coherent(&bp->pdev->dev, 2048, buf, dma);
++	netdev->stats.tx_dropped++;
+ 	return NETDEV_TX_OK;
+ }
+ 
+@@ -4147,11 +4172,9 @@ static void macb_free_rx_buffers(struct macb_context *ctx)
+ 	struct device *dev = &ctx->info->pdev->dev;
+ 	struct macb_rxq *rxq = &ctx->rxq[0];
+ 
+-	if (rxq->buffers) {
+-		dma_free_coherent(dev,
+-				  ctx->rx_ring_size * ctx->rx_buffer_size,
+-				  rxq->buffers, rxq->buffers_dma);
+-		rxq->buffers = NULL;
++	if (queue->rx_buffers) {
++		m7642_free_linear(queue->rx_buffers);
++		queue->rx_buffers = NULL;
+ 	}
+ }
+ 
+@@ -4177,13 +4200,11 @@ static void macb_free(struct macb_context *ctx)
+ 
+ 	ctx->info->macbgem_ops.mog_free_rx_buffers(ctx);
+ 
+-	txq = &ctx->txq[0];
+-	size = ctx->info->num_queues * macb_tx_ring_size_per_queue(ctx);
+-	dma_free_coherent(dev, size, txq->ring, txq->ring_dma);
++	size = bp->num_queues * macb_tx_ring_size_per_queue(bp);
++	m7642_free_linear(bp->queues[0].tx_ring);
+ 
+-	rxq = &ctx->rxq[0];
+-	size = ctx->info->num_queues * macb_rx_ring_size_per_queue(ctx);
+-	dma_free_coherent(dev, size, rxq->ring, rxq->ring_dma);
++	size = bp->num_queues * macb_rx_ring_size_per_queue(bp);
++	m7642_free_linear(bp->queues[0].rx_ring);
+ 
+ 	for (q = 0; q < ctx->info->num_queues; ++q) {
+ 		txq = &ctx->txq[q];
+@@ -4868,6 +4889,13 @@ static int macb_open(struct net_device *netdev)
+ 		bp->rx_buffer_size = 0x800;
+ 		if (bp->rx_ring_size > 32)
+ 			bp->rx_ring_size = 32;
++		if (!bp->m7642_tx_buf) {
++			bp->m7642_tx_buf = m7642_alloc_linear(&bp->pdev->dev,
++							     MACB_MAX_TX_LEN,
++							     &bp->m7642_tx_buf_dma);
++			if (!bp->m7642_tx_buf)
++				return -ENOMEM;
++		}
+ 		m7642_bb_log("open: rx geometry forced to buffer=%u descs=%u",
+ 			     bp->rx_buffer_size, bp->rx_ring_size);
+ 	}
+@@ -6774,14 +6802,18 @@ static void at91ether_free_coherent(struct macb *bp)
+ 	struct macb_rxq *rxq = &bp->ctx->rxq[0];
+ 
+ 	if (queue->rx_ring) {
+-		m7642_free_linear(AT91ETHER_MAX_RX_DESCR *
+-				  macb_dma_desc_get_size(bp), queue->rx_ring);
++		dma_free_coherent(&bp->pdev->dev,
++				  AT91ETHER_MAX_RX_DESCR *
++				  macb_dma_desc_get_size(bp),
++				  queue->rx_ring, queue->rx_ring_dma);
+ 		queue->rx_ring = NULL;
+ 	}
+ 
+ 	if (queue->rx_buffers) {
+-		m7642_free_linear(AT91ETHER_MAX_RX_DESCR *
+-				  AT91ETHER_MAX_RBUFF_SZ, queue->rx_buffers);
++		dma_free_coherent(&bp->pdev->dev,
++				  AT91ETHER_MAX_RX_DESCR *
++				  AT91ETHER_MAX_RBUFF_SZ,
++				  queue->rx_buffers, queue->rx_buffers_dma);
+ 		queue->rx_buffers = NULL;
+ 	}
+ }
+@@ -7381,9 +7413,7 @@ static void macb_free_tieoff(struct macb *bp)
+ 	if (!bp->rx_ring_tieoff)
+ 		return;
+ 
+-	dma_free_coherent(&bp->pdev->dev, macb_dma_desc_get_size(&bp->info),
+-			  bp->rx_ring_tieoff,
+-			  bp->rx_ring_tieoff_dma);
++	m7642_free_linear(bp->rx_ring_tieoff);
+ 	bp->rx_ring_tieoff = NULL;
+ }
+ 
+@@ -7920,6 +7950,7 @@ static void macb_remove(struct platform_device *pdev)
+ 	if (netdev) {
+ 		bp = netdev_priv(netdev);
+ 		unregister_netdev(netdev);
++		m7642_free_tx_buf(bp);
+ 		macb_free_tieoff(bp);
+ 		phy_exit(bp->phy);
+ 		if (bp->mii_bus) {

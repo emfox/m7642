@@ -1,0 +1,95 @@
+From 8e52ca279f318b27b62be156827f11cf4c5c4e63 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 06:35:25 +0800
+Subject: [PATCH 293/321] wip(m7642): try the descriptor transmit path the
+ vendor uses
+
+The vendor's descriptor mode fills {addr, len | WRAP} and kicks the engine by
+writing one of two dedicated transmit triggers (0x180/0x182), which TAR/TCR does
+not need and we never did.  Implemented, along with the queue register set to the
+exact value the one successful vendor snapshot shows (0x148 = 0x2800).
+
+Four boots later, with the machine surviving every time, not one frame has left.
+Every mechanism the vendor's code or its snapshot suggests has now been tried.
+---
+ drivers/net/ethernet/cadence/macb.h      |  1 +
+ drivers/net/ethernet/cadence/macb_main.c | 40 +++++++++++++++++++++---
+ 2 files changed, 36 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb.h b/drivers/net/ethernet/cadence/macb.h
+index 4208944398eb..2f499420d864 100644
+--- a/drivers/net/ethernet/cadence/macb.h
++++ b/drivers/net/ethernet/cadence/macb.h
+@@ -1383,6 +1383,7 @@ struct macb {
+ 	 * because the MAC reads the buffer asynchronously -- freeing it per frame let
+ 	 * the MAC read memory that had already been returned to the allocator.
+ 	 */
++	u32			m7642_tx_idx;	/* next transmit descriptor to fill */
+ 	void			*m7642_tx_buf;
+ 	dma_addr_t		m7642_tx_buf_dma;
+ 
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 28450453bc54..7b81be112ff4 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -353,7 +353,7 @@ MODULE_PARM_DESC(m7642_tx_addr_mode, "TAR address form: 0=bus, 1=physical");
+  * is never filled, and an enabled descriptor engine that finds no descriptors is
+  * a good reason for the MAC to ignore the single-frame TAR/TCR path.
+  */
+-static bool m7642_tx_desc_mode;
++static bool m7642_tx_desc_mode = true;
+ module_param_named(m7642_tx_desc_mode, m7642_tx_desc_mode, bool, 0644);
+ MODULE_PARM_DESC(m7642_tx_desc_mode, "program the TX descriptor ring at open");
+ module_param_named(m7642_enable, m7642_enable, bool, 0644);
+@@ -2333,7 +2333,8 @@ static void macb_mac_link_up(struct phylink_config *config,
+ 		 * but nothing has ever confirmed that transmitted frames leave without
+ 		 * it -- and no reply has ever come back.
+ 		 */
+-		m7642_writel(bp, 0x148, 0x8000 | (0x20 << 8));
++		/* Exactly what the vendor's working snapshot shows at this register. */
++		m7642_writel(bp, 0x148, 0x2800);
+ 		m7642_bb_log("link_up: txq 0x148 set to %#x (reads %#x)",
+ 			     0x8000 | (0x20 << 8), m7642_readl(bp, 0x148));
+ 		m7642_bb_log("link_up: vendor enable tail replayed (CFG/CLRSTAT/IDR/IER/CFG/CFG/RBQP)");
+@@ -4148,9 +4149,38 @@ static netdev_tx_t m7642_xmit_single(struct sk_buff *skb, struct net_device *net
+ 			     (u64)(virt_to_phys(bp->m7642_tx_buf) - (u64)bp->m7642_tx_buf_dma));
+ 	/* The vendor clears the transmit status before handing over the frame. */
+ 	macb_writel(bp, TSR, 0x3);
+-	macb_writel(bp, TAR, bp->m7642_tx_buf_dma +
+-		    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
+-	macb_writel(bp, TCR, len);
++
++	if (m7642_tx_desc_mode) {
++		/*
++		 * Descriptor mode, the way the vendor does it: the frame address and
++		 * length go into a descriptor, the last one carries the WRAP bit, and
++		 * the engine is kicked by writing one of the two transmit triggers.
++		 * TAR/TCR alone never made anything leave.
++		 */
++		struct macb_queue *q = &bp->queues[0];
++		struct macb_dma_desc *desc;
++		u32 idx = bp->m7642_tx_idx;
++		dma_addr_t daddr;
++
++		if (idx >= bp->tx_ring_size)
++			idx = 0;
++		desc = macb_tx_desc(q, idx);
++		daddr = (dma_addr_t)virt_to_phys(desc) - MSTAR_MIU0_BUS_BASE;
++		desc->addr = bp->m7642_tx_buf_dma;
++		desc->ctrl = (len & 0x3fff) |
++			     (idx == bp->tx_ring_size - 1 ? (1 << 14) : 0);
++		m7642_clean_range(desc, sizeof(*desc));
++		m7642_clean_range(&daddr, 0);
++		if (bp->m7642_tx_idx & 1)
++			writew(0x1, m7642_xiu16 + (0x182 << 1));
++		else
++			writew(0x1, m7642_xiu16 + (0x180 << 1));
++		bp->m7642_tx_idx++;
++	} else {
++		macb_writel(bp, TAR, bp->m7642_tx_buf_dma +
++			    (m7642_tx_addr_mode ? MSTAR_MIU0_BUS_BASE : 0));
++		macb_writel(bp, TCR, len);
++	}
+ 	m7642_tr_put(7, macb_readl(bp, TSR), len);
+ 	m7642_tr_put(8, macb_readl(bp, TAR), 0);
+ 	m7642_tr_put(9, macb_readl(bp, TCR), 0);

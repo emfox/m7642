@@ -1,0 +1,40 @@
+From 2d00ee00c01c72e8ade2adca112db97bb6df1aa9 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Sat, 5 Dec 2026 20:56:27 +0800
+Subject: [PATCH 248/321] mmc: WIP -- DDR52 on, the first of the four bring-up
+ speed switches
+
+Found the reason this port writes at ~150 kB/s while the same card does ~37 MB/s
+under the vendor kernel: eMMC_linux.h keeps ADMA off and every speed mode off
+under CONFIG_ARM64 -- 'default + legacy high speed is enough to enumerate the
+card and read the partition table', which is what P2 needed and what never got
+revisited.  Interrupt mode is off too, so the driver polls DAT0 for busy, which
+makes it very sensitive to CPU load (the box was sitting at load 16 from mt76
+firmware retries while we measured).
+
+One switch at a time: DDR52 only.  ADMA stays off; its 2026-12-01 failure was a
+32 MiB single request, not a DDR52 prerequisite.
+---
+ drivers/mmc/host/mstar-mci/eMMC_linux.h | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/mstar-mci/eMMC_linux.h b/drivers/mmc/host/mstar-mci/eMMC_linux.h
+index 380048ca84a8..e5d80018a035 100644
+--- a/drivers/mmc/host/mstar-mci/eMMC_linux.h
++++ b/drivers/mmc/host/mstar-mci/eMMC_linux.h
+@@ -443,7 +443,14 @@ extern U32  mstar_SD_CardChange(void);
+  * is enough to enumerate the card and read the partition table, which is
+  * the whole goal of P2.  Turn them back on one at a time afterwards.
+  */
+-#define ENABLE_eMMC_ATOP                0 // DDR52 (ATOP)
++/*
++ * WIP (2026-12-05): DDR52 is on as an experiment.  The bring-up config below
++ * left every speed mode off, which is why this port writes at ~150 kB/s while
++ * the same card does ~37 MB/s under the vendor kernel: default + legacy high
++ * speed, no ADMA.  One switch at a time -- ADMA stays off (it killed the box
++ * on 2026-12-01 and the descriptor path is still undebugged).
++ */
++#define ENABLE_eMMC_ATOP                1 /* DDR52: experiment 2026-12-05 */
+ #define ENABLE_eMMC_HS200               0 // HS200
+ #define ENABLE_eMMC_HS400               0 // HS400
+ #define ENABLE_eMMC_HS400_5_1           0

@@ -15,6 +15,11 @@ serial console DTS 补丁；307 条 kernel patch + 1 条 UART 补丁 = 308。Deb
 当前电视已切回 Android。** `baseline/base006/` 是本次基线，重建步骤见
 `baseline/base006/rootfs-overlay/REBUILD.md`。HDMI2 串口（`/dev/ttyUSB1`，115200 8N1）可用；
 **显示仍 blocked；串口不是显示的解法。**
+
+**base006-ns 也已建立**：base005-ns 的 no-storage initramfs + Linux 7.4 final；FCIE 换成最新
+13-patch（PLL/CLKGEN0 split clock + mstar-fcie），本地 DTS 保留 USB/EMAC/WiFi 并加串口；
+MCI=n、FCIE=m。加载前无 `/dev/mmcblk*`；手动 `busybox insmod mstar-fcie.ko` 后识别 BJTD4R
+29.1 GiB / 26 分区，rmmod/insmod 复测通过。见 `baseline/base006-ns/`。
 故障前的 FCIE WIP 已提交；上游 M7642 的 watchdog v3 和 arm64 DTS v3 已准备、**未发送**；
 eMMC PLL 的 DT 模型已定（PLL 独立 clock provider；CLKGEN0 的 mux+gate 归 CLKGEN0 clock
 controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock controller 也已准备（未发）。
@@ -49,7 +54,8 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 | 物件 | 状态 |
 |---|---|
-| **`baseline/base006`** | **当前基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像 `artifacts/m7642-b006.img` |
+| **`baseline/base006`** | **当前 Debian 基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像 `artifacts/m7642-b006.img` |
+| **`baseline/base006-ns`** | **当前 no-storage 基线**：base006 + FCIE 13-patch，MCI=n/FCIE=m，本地 USB/EMAC/WiFi DTS；321 patches；2026-12-21 initramfs SSH + FCIE module 实测 |
 | `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |

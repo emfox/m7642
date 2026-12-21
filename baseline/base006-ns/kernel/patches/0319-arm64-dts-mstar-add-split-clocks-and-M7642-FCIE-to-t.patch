@@ -1,0 +1,122 @@
+From 6aa256355488593a3fbdef4e9e0140cd552cd8c2 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 21 Dec 2026 22:47:23 +0800
+Subject: [PATCH 319/321] arm64: dts: mstar: add split clocks and M7642 FCIE to
+ the local DTS
+
+Keep the local USB, EMAC and WiFi nodes, add the 12 MHz crystal, the eMMC
+PLL, CLKGEN0, the MST interrupt gate and the FCIE node from the current
+13-patch model.  FCIE is enabled for module probing; MCI stays out of
+this no-storage baseline.
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 82 ++++++++++++++++++++++++----
+ 1 file changed, 71 insertions(+), 11 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index a3e1f613e45c..4721b00e6a99 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -11,6 +11,8 @@
+  * vendor prefix, which is registered as "mstar," in vendor-prefixes.yaml.
+  */
+ 
++#include <dt-bindings/clock/mstar-m7642-clkgen0.h>
++#include <dt-bindings/clock/mstar-m7642-emmc-pll.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ 
+ / {
+@@ -163,6 +165,53 @@ timer {
+ 			     <GIC_PPI 10 IRQ_TYPE_LEVEL_LOW>;
+ 	};
+ 
++	/* The 12 MHz crystal. */
++	xtal: clock-12m {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <12000000>;
++		clock-output-names = "xtal";
++	};
++
++	/*
++	 * The eMMC PLL is programmed from a table of enumerated rates.  The mux
++	 * that selects it and the gate that feeds the eMMC controller are in
++	 * CLKGEN0 and belong to the M7642 clock controller, not to this block.
++	 */
++	emmc_pll: clock-controller@1f247e00 {
++		compatible = "mstar,m7642-emmc-pll";
++		reg = <0x0 0x1f247e00 0x0 0x100>;
++		clocks = <&xtal>;
++		#clock-cells = <1>;
++	};
++
++	/*
++	 * CLKGEN0 owns the mux and gate for the eMMC controller clock.  The
++	 * driver models the clock generator's fixed-rate sources internally.
++	 */
++	clkgen0: clock-controller@1f201600 {
++		compatible = "mstar,m7642-clkgen0";
++		reg = <0x0 0x1f201600 0x0 0x200>;
++		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
++			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>;
++		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x";
++		#clock-cells = <1>;
++		mstar,emmc-pll = <&emmc_pll>;
++	};
++
++	/*
++	 * Legacy interrupt gate between the peripherals and the GIC.  The child
++	 * lines are SPI numbers; mask registers are at 0x34 + spi/16.
++	 */
++	mst_intc: interrupt-controller@1f2032d0 {
++		compatible = "mstar,mst-intc";
++		interrupt-controller;
++		#interrupt-cells = <3>;
++		interrupt-parent = <&gic>;
++		reg = <0x0 0x1f2032d0 0x0 0x30>;
++		mstar,irqs-map-range = <0 63>;
++	};
++
+ 	/*
+ 	 * 8250 with 8-byte register stride: register N lives at byte
+ 	 * offset N * 8.  The vendor patch redefines the register offsets to
+@@ -170,18 +219,29 @@ timer {
+ 	 * as reg-shift = <3> with 32-bit access.  123 MHz on real silicon.
+ 	 */
+ 	/*
+-	 * The FCIE block drives the eMMC (and a second instance the SD slot).
+-	 * Left disabled until the driver is enabled: the vendor mstar-mci
+-	 * driver currently owns this block and the root filesystem lives on
+-	 * it, so switching drivers needs the machine in front of you.
++	 * The FCIE controller uses the CLKGEN0 FCIE output and the MStar
++	 * interrupt gate.  Keep the node enabled so the FCIE module can bind
++	 * when it is loaded from the no-storage initramfs.
+ 	 */
+-	fcie: mmc@1f222600 {
+-		compatible = "mstar,m7642-fcie";
+-		reg = <0x0 0x1f222600 0x0 0x1000>;
+-		bus-width = <8>;
+-		non-removable;
+-		max-frequency = <52000000>;
+-		status = "disabled";
++	fcie_dma_window: fcie-dma-window {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++
++		fcie: mmc@1f222600 {
++			compatible = "mstar,m7642-fcie";
++			reg = <0x0 0x1f222600 0x0 0x1000>;
++			interrupt-parent = <&mst_intc>;
++			interrupts = <0 5 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
++			clock-names = "card";
++			bus-width = <8>;
++			non-removable;
++			max-frequency = <52000000>;
++			status = "okay";
++		};
+ 	};
+ 
+ 	uart0: serial@1f201300 {

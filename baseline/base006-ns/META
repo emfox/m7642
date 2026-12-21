@@ -1,0 +1,61 @@
+tag: base006-ns
+date: 2026-12-21
+purpose: |
+  base005-ns 升级到 Linux 7.4 final 的 no-storage 基线。保留早期 vendor
+  EMAC + 静态 dropbear + 无 rootfs 的 initramfs；FCIE 改用最新的 13-patch
+  上游风格版本（split eMMC PLL / CLKGEN0 + mstar-fcie），DTS 保留本地
+  USB/EHCI/EMAC/WiFi 私有节点，并加入串口 console。
+derived_from: |
+  base006（307 条 base005 内核补丁 + UART serial console）和 base005-ns
+  （MCI=n、MODULES=y、dropbear initramfs）。FCIE/clock 为当前 fcie-upstream-v7
+  的 13-patch 版本，适配到本地 DTS；它替换了旧本地 FCIE 驱动。
+boot: boots
+kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
+kernel_tip: 636d6691dd64d7a9ab231a499e685df2b6e45346
+kernel_patches: 321
+commits: 321
+image_policy: |
+  **镜像不进 git**（33 MB，太大）；本目录只存源码级材料。镜像用
+  ws.sh init base006-ns <ws> + ws.sh build <ws> + ws.sh image <ws> 重新产出。
+  本次实测镜像：
+      image md5  eef94fd62f1ed007ebf3a67289c2d9d2
+      image size 0xd50000 (kimage md5 8044dd0d058b4d00bafbd5b350e265fb)
+  config md5（归档 config 去掉了 INITRAMFS_SOURCE）:
+      bbad8c77f7c20b4e4da1aaa431fc64dc
+acceptance:
+  - ssh root@192.168.10.61 可登录（initramfs，不是 Debian）；uname -r = 7.4.0+
+  - 尚未加载 FCIE 时 /dev/mmcblk* 不存在、/proc/partitions 为空
+  - 串口 ttyS0 115200n8 有内核日志（console + earlycon）
+  - eth0 MAC 2c:e0:32:54:eb:a8，carrier=1
+  - /lib/modules/7.4.0+/mstar-fcie.ko 存在，可由 busybox insmod 加载
+  - 加载后 mmc0 识别 BJTD4R 29.1 GiB，26 个分区，boot0/boot1/rpmb 齐全
+  - 模块可以 rmmod 再 insmod，卡片重新枚举
+fcie_13patch: |
+  使用最新 fcie-upstream-v7 13-patch 内容：eMMC PLL、CLKGEN0、二者 binding、
+  mstar-fcie binding/driver、MST_IRQ Kconfig、FCIE MAINTAINERS 条目。
+  本地 DTS 增加 12 MHz crystal、emmc_pll、clkgen0、mst_intc、fcie-dma-window/
+  FCIE 节点；FCIE 节点 status="okay" 以便模块加载时探测。
+  FCIE 编译为 CONFIG_MMC_MSTAR_FCIE=m；PLL/CLKGEN0 为 built-in，
+  CONFIG_MMC_MSTAR_MCI=n。
+dts_private:
+  - USB: ehci1/2/3/4、usb_phy1/2/3/4、usb-dma-window
+  - EMAC: emac_dma_window/mstar-emac + local-mac-address + fixed-link
+  - WiFi: USB port 3 / ehci3 / usb_phy3（MT7663）
+  - serial console: console=ttyS0,115200n8 console=tty0 earlycon
+  - display/gflip 等其余本地私有节点保持
+verified_2026_12_21: |
+  base006-ns 镜像在 TV 上启动并得到 initramfs SSH；加载前无块设备。
+  用
+      /bin/busybox insmod /lib/modules/7.4.0+/mstar-fcie.ko
+  后出现 mmc0/mmcblk0，26 个分区，随后 rmmod/insmod 再次枚举成功。
+  串口 ttyS0 与 eth0 正常。测试后已切回 Android。
+  evidence.txt / serial-console.txt 是本次串口、模块和分区输出。
+notes: |
+  - base006-ns 的 no-storage 定义保留；只有手动 insmod FCIE 才会出现
+    /dev/mmcblk*，不要把它当成 base005-ns 的“无任何模块”状态。
+  - MCI=n 时 EMAC HAL 仍需要 mstar_pm_base；base006-ns 在 emac 驱动里
+    提供该 fallback 定义（MCI=y 时仍由 MCI 提供）并保留 export。
+  - 321 条 kernel patches 为完整可重放序列，基于 v7.4；FCIE 13patch 代码是
+    当前 fcie-upstream-v7 的文件，不是旧本地 FCIE 驱动。
+  - 镜像 md5 含时间戳，不可作为可复现身份；身份以 kernel_base、321 条
+    patch、config 和实测行为为准。

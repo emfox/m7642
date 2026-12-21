@@ -1,0 +1,203 @@
+From 64fd115764baf32f0a214c8608ccd77273c954b4 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 06:35:39 +0800
+Subject: [PATCH 277/321] net: macb: m7642 bring-up without the vendor HAL
+
+The m7642 probe used to call four symbols out of the vendor's emac module:
+MHal_EMAC_Power_On_Clk(), m7642_vendor_cfg_init(), m7642_vendor_phy_up() and
+MHal_EMAC_HW_init().  A mainline driver cannot do that, so the first, second and
+fourth are inlined here; every value is taken from the vendor source and
+cross-checked against a running board.
+
+- m7642_power_on[]: the 54 RIU byte writes of Power_On_Clk(), i.e. the internal
+  PHY analogue controls (banks 0x32-0x34), the ADC block (0x100b) and the pair
+  the vendor comments as switching the RX descriptor format to mode 1 (0x1021
+  regs 0x3a/0x3b).  On the board that pair reads back as 0x0100 at 0x1f204274,
+  with 0x278 and 0x27c the same.
+- m7642_emac_cfg_init(): CFG2 (0x100) = 0xf011 and CFG3 (0x104) = 0x000f, the
+  latter being SOFTWARE_DESCRIPTOR_ENABLE | RX_CHECKSUM_ENABLE -- the bit that
+  decides the descriptor format the MAC expects.  Both match the live read.
+- m7642_emac_hw_init(): the two patch words, 0x3244 at 0x136 and 0x0105 at 0x138
+  (0x1f204270 reads 0x0105 on the board).
+
+The RIU byte address arithmetic matches MHal_EMAC_WritReg8():
+RIU + bank*0x200 + (reg << 1) - (reg & 1).
+
+A new m7642_self_init parameter defaults to !IS_ENABLED(CONFIG_MSTAR_EMAC), so a
+board that still carries the vendor driver is unchanged and an upstream build
+takes the inlined path.  The PHY-up step is still a vendor call and is the next
+piece to inline.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 145 +++++++++++++++++++++++
+ 1 file changed, 145 insertions(+)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 811b5fd763ab..22af5823971d 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -301,6 +301,7 @@ static int macb_init_dflt(struct platform_device *pdev);
+  */
+ #define MSTAR_XIU16_PHYS	0x1f204000UL
+ #define MSTAR_XIU32_PHYS	0x1f3a4200UL
++
+ /* bus address = physical - this; the vendor's MIU0_BUS_BASE */
+ #define MSTAR_MIU0_BUS_BASE	0x20000000UL
+ 
+@@ -466,6 +467,131 @@ static void m7642_writel(struct macb *bp, int offset, u32 value);
+ 
+ static void __iomem *m7642_xiu16;
+ static void __iomem *m7642_xiu32;
++
++/* ------------------------------------------------------------------------
++ * Self-contained m7642 EMAC bring-up.
++ *
++ * The vendor's HAL (drivers/net/ethernet/mstar/emac) does four things before its
++ * own MAC registers mean anything: power the PHY's analog block, select the RX
++ * descriptor format, program CFG2/CFG3, and apply two "patch" words.  None of
++ * that can be called from a mainline driver, so the same writes are inlined
++ * here.  Every value below was read back from a running board:
++ *
++ *   CFG2 (0x100) = 0xf011, CFG3 (0x104) = 0x000f, 0x136 = 0x3244,
++ *   0x138 = 0x0105, and the three 0x0100 words at 0x274/0x278/0x27c that
++ *   select RX descriptor format "mode 1".
++ * ---------------------------------------------------------------------- */
++#define M7642_RIU_PHYS		0x1f000000UL
++#define M7642_RIU_LEN		0x300000UL
++
++struct m7642_riu_byte {
++	u16	bank;
++	u8	reg;
++	u8	val;
++};
++
++/*
++ * MHal_EMAC_Power_On_Clk(), in order.  Banks 0x32-0x34 are the internal PHY's
++ * analog controls, bank 0x100b the ADC block, and 0x1021 regs 0x3a/0x3b the
++ * "switch RX descriptor format to mode 1" pair the vendor comments on.
++ */
++static const struct m7642_riu_byte m7642_power_on[] = {
++	{ 0x1021, 0x3a, 0x00 },
++	{ 0x1021, 0x3b, 0x01 },
++	{ 0x000e, 0x60, 0x40 },
++	{ 0x0033, 0xb4, 0x02 },
++	{ 0x0033, 0x4f, 0x02 },
++	{ 0x0033, 0x51, 0x01 },
++	{ 0x0033, 0x77, 0x18 },
++	{ 0x0032, 0x72, 0xa0 },
++	{ 0x0033, 0xfc, 0x00 },
++	{ 0x0033, 0xfd, 0x00 },
++	{ 0x0034, 0xa1, 0x80 },
++	{ 0x0033, 0xcc, 0x40 },
++	{ 0x0033, 0xbb, 0x04 },
++	{ 0x0034, 0x3a, 0x00 },
++	{ 0x0034, 0xf1, 0x00 },
++	{ 0x0034, 0x8a, 0x01 },
++	{ 0x0033, 0x3b, 0x01 },
++	{ 0x0033, 0xc4, 0x44 },
++	{ 0x0034, 0x80, 0x30 },
++	{ 0x0034, 0xc5, 0x00 },
++	{ 0x0034, 0x30, 0x43 },
++	{ 0x0034, 0x39, 0x41 },
++	{ 0x0034, 0xf2, 0xf5 },
++	{ 0x0034, 0xf3, 0x0d },
++	{ 0x0032, 0x79, 0xd0 },
++	{ 0x0032, 0x77, 0x5a },
++	{ 0x0032, 0x2d, 0x7c },
++	{ 0x0034, 0xe8, 0x06 },
++	{ 0x0032, 0x2b, 0x00 },
++	{ 0x0032, 0xaa, 0x19 },
++	{ 0x0032, 0xac, 0x19 },
++	{ 0x0032, 0xad, 0x19 },
++	{ 0x0032, 0xae, 0x19 },
++	{ 0x0032, 0xaf, 0x19 },
++	{ 0x0032, 0xab, 0x28 },
++	{ 0x100b, 0xc0, 0x00 },
++	{ 0x100b, 0xc1, 0x00 },
++	{ 0x100b, 0xc2, 0x00 },
++	{ 0x100b, 0xc3, 0x00 },
++	{ 0x100b, 0xc4, 0x01 },
++	{ 0x100b, 0xc5, 0x00 },
++	{ 0x0033, 0xf5, 0x02 },
++	{ 0x0033, 0x0f, 0xc9 },
++	{ 0x0033, 0x89, 0x50 },
++	{ 0x0033, 0x8b, 0x80 },
++	{ 0x0033, 0x8e, 0x0e },
++	{ 0x0033, 0x90, 0x04 },
++	{ 0x0034, 0x93, 0x04 },
++	{ 0x0034, 0xec, 0x10 },
++	{ 0x0032, 0xb4, 0x5a },
++	{ 0x0032, 0xb6, 0x50 },
++	{ 0x0032, 0xff, 0x1a },
++	{ 0x0034, 0x94, 0x18 },
++	{ 0x0033, 0x33, 0x6d },
++};
++
++/* RIU byte write: same address arithmetic as MHal_EMAC_WritReg8(). */
++static void m7642_riu_wr8(void __iomem *riu, u16 bank, u8 reg, u8 val)
++{
++	writeb(val, riu + (u32)bank * 0x200 + ((reg << 1) - (reg & 1)));
++}
++
++static void __iomem *m7642_riu_win;
++
++static void m7642_emac_power_on(void)
++{
++	unsigned int i;
++
++	if (!m7642_riu_win)
++		return;
++	for (i = 0; i < ARRAY_SIZE(m7642_power_on); i++)
++		m7642_riu_wr8(m7642_riu_win, m7642_power_on[i].bank,
++			      m7642_power_on[i].reg, m7642_power_on[i].val);
++}
++
++/* CFG2/CFG3 through the XIU16 aperture: 16-bit registers, four bytes apart. */
++static void m7642_emac_cfg_init(void)
++{
++	if (!m7642_xiu16)
++		return;
++	writew(0xf011, m7642_xiu16 + (0x100 << 1));	/* CFG2 */
++	writew(0x000f, m7642_xiu16 + (0x104 << 1));	/* CFG3: software descriptors + RX csum */
++}
++
++/* MHal_EMAC_HW_init(): the two patch words the vendor applies last. */
++static void m7642_emac_hw_init(void)
++{
++	if (!m7642_xiu16)
++		return;
++	writew(0x3244, m7642_xiu16 + (0x136 << 1));
++	writew(0x0105, m7642_xiu16 + (0x138 << 1));
++}
++
++static bool m7642_self_init = !IS_ENABLED(CONFIG_MSTAR_EMAC);
++module_param_named(m7642_self_init, m7642_self_init, bool, 0644);
++MODULE_PARM_DESC(m7642_self_init, "bring the MAC up without the vendor HAL");
+ static u32 m7642_irq_dbg;
+ static bool m7642_is_bp;
+ static u32 m7642_wr32_dbg_left = 32;
+@@ -765,6 +891,25 @@ static int m7642_unmask_intc(struct platform_device *pdev)
+ 	m7642_note("probe: enter %s", pdev->name);
+ 	m7642_is_bp = true;
+ 
++	/* Map what the bring-up needs before either path runs. */
++	if (!m7642_xiu16)
++		m7642_xiu16 = ioremap(MSTAR_XIU16_PHYS, 0x1000);
++	if (!m7642_riu_win)
++		m7642_riu_win = ioremap(M7642_RIU_PHYS, M7642_RIU_LEN);
++
++	/*
++	 * Self-contained bring-up.  m7642_self_init defaults to "the vendor driver
++	 * is not built in", so a mainline build gets here and a board that still has
++	 * the vendor driver keeps using the HAL below.  When both are enabled the
++	 * vendor path runs last and wins; that is only useful for comparing the two.
++	 */
++	if (m7642_self_init) {
++		m7642_note("probe: self-contained bring-up");
++		m7642_emac_power_on();
++		m7642_emac_cfg_init();
++		m7642_emac_hw_init();
++	}
++
+ #if IS_ENABLED(CONFIG_MSTAR_EMAC)
+ 	/*
+ 	 * Replay what the vendor does to the MAC and its internal PHY before any

@@ -1,0 +1,70 @@
+From 5352c526b51fadad0ee7f0df1f63e031ce568377 Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Tue, 8 Dec 2026 05:44:04 +0800
+Subject: [PATCH 289/321] wip(m7642): force the vendor's network configuration
+ value
+
+Diffing the two drivers' register write sequences, now that both feed the black
+box, shows the network configuration register is not merely different, it is
+computed from a different model: the vendor writes 0x803 with the link down and
+0x843 once it is up, while macb writes 0x20100 and then 0x140 -- and macb writes
+after the bring-up, so the vendor value is overwritten.  Speed and duplex live in
+that register, so a wrong value alone would keep every frame off the wire.
+
+Every NCFGR write is now replaced with the vendor value (0x843, parameter
+m7642_cfg_value).  Verified in the trace: 004=00000843, and the driver's own
+read-back shows ncfgr=0x843/0x843.  Whether transmit works with it is still
+unproven: two of three boots died during the receiver enable before the test
+reached its first ping.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 30 ++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index b91050d5bb91..d3463be644d6 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -738,6 +738,18 @@ static void m7642_tr_put(u32 tag, u32 a, u32 b)
+ }
+ 
+ static u32 m7642_tr_done;
++static int m7642_wr_trace = 200;
++/*
++ * Network configuration: 0x843 is what the vendor leaves behind once the link is
++ * up (0x803 before that), and it is the only value that has ever been observed
++ * alongside working transmit.
++ */
++static uint m7642_cfg_value = 0x843;
++module_param_named(m7642_cfg_value, m7642_cfg_value, uint, 0644);
++MODULE_PARM_DESC(m7642_cfg_value, "value forced into NCFGR (default 0x843)");
++static bool m7642_cfg_override = true;
++module_param_named(m7642_cfg_override, m7642_cfg_override, bool, 0644);
++MODULE_PARM_DESC(m7642_cfg_override, "replace macb's NCFGR value with the vendor's");
+ static unsigned m7642_tx_dbg;	/* first transmit addresses, logged once */
+ static u32 m7642_frames_seen;	/* received frames logged so far */
+ 
+@@ -1065,6 +1077,24 @@ static void m7642_writel(struct macb *bp, int offset, u32 value)
+ 	 * re-reads ISR at the end of its loop -- an endless loop with bp->lock held
+ 	 * and interrupts off.  That is the "irq 1: entry, then nothing" trace.
+ 	 */
++	/*
++	 * Same trace format the vendor driver uses, so the two sequences can be
++	 * diffed line by line.  Ring and descriptor space is skipped: it is bulk
++	 * data and only hides the interesting part.
++	 */
++	if (m7642_wr_trace > 0 && (offset < 0x40 || offset >= 0x100)) {
++		m7642_wr_trace--;
++		m7642_bb_log("m7642w %03x=%08x", offset, value);
++	}
++	/*
++	 * macb computes NCFGR from the generic GEM rules, and its value is meaningless
++	 * here: the vendor writes 0x803 with the link down and 0x843 with it up, while
++	 * macb writes 0x20100 and then 0x140.  Speed and duplex live in this register,
++	 * so a wrong value means no frame ever leaves.  Substitute the vendor's value
++	 * for every write macb makes.
++	 */
++	if (offset == MACB_NCFGR && m7642_is_bp && m7642_cfg_override)
++		value = m7642_cfg_value;
+ 	if (offset == MACB_NCR)
+ 		m7642_tr_put(1, value, 0);
+ 	/*

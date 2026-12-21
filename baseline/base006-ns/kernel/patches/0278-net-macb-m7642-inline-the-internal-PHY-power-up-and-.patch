@@ -1,0 +1,80 @@
+From 507ad31a705ef10368a587152f2f80843888b44a Mon Sep 17 00:00:00 2001
+From: emfox <emfox@debian.org>
+Date: Mon, 7 Dec 2026 06:37:33 +0800
+Subject: [PATCH 278/321] net: macb: m7642: inline the internal PHY power-up,
+ and build without the vendor driver
+
+The last vendor symbol in the bring-up path was m7642_vendor_phy_up(): two writes
+of BMCR with auto-negotiation enabled, 100 us apart.  The internal PHY is not on
+MDIO -- it is memory mapped in the RIU's Albany bank (REG_ALBANY0_BANK 0x32), one
+32-bit register per PHY register address, so BMCR lives at 0x1f006400.  Read back
+on the board: BMCR 0x3100 (AN on, 100M, full duplex), BMSR 0x78ed.
+
+With that inlined, macb compiles and builds with CONFIG_MSTAR_EMAC disabled, which
+is the whole point of this series: an upstreamable driver cannot depend on symbols
+from a vendor module.  The two helpers that only the vendor path uses are marked
+__maybe_unused so that build is warning free.
+
+m7642_self_init still defaults to "the vendor driver is not built in", so a board
+that has it keeps using the HAL until the inlined path has been measured on
+hardware.
+---
+ drivers/net/ethernet/cadence/macb_main.c | 24 ++++++++++++++++++++++--
+ 1 file changed, 22 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/cadence/macb_main.c b/drivers/net/ethernet/cadence/macb_main.c
+index 22af5823971d..c95859e8b42d 100644
+--- a/drivers/net/ethernet/cadence/macb_main.c
++++ b/drivers/net/ethernet/cadence/macb_main.c
+@@ -580,6 +580,25 @@ static void m7642_emac_cfg_init(void)
+ 	writew(0x000f, m7642_xiu16 + (0x104 << 1));	/* CFG3: software descriptors + RX csum */
+ }
+ 
++/*
++ * m7642_vendor_phy_up(): the internal PHY is not on MDIO, it is memory mapped in
++ * the RIU's "Albany" bank (REG_ALBANY0_BANK 0x32), one 32-bit register per PHY
++ * register address: INTERNEL_PHY_REG_BASE + reg*4 = 0x1f006400 + reg*4.  The
++ * vendor writes BMCR with auto-negotiation enabled twice, 100 us apart.
++ * Read back on the board: BMCR = 0x3100 (AN on, 100M, full duplex), BMSR = 0x78ed.
++ */
++static void m7642_emac_phy_up(void)
++{
++	void __iomem *bmcr;
++
++	if (!m7642_riu_win)
++		return;
++	bmcr = m7642_riu_win + 0x6400;	/* MII_BMCR of the internal PHY */
++	writel(0x1000, bmcr);		/* BMCR_ANENABLE */
++	udelay(100);
++	writel(0x1000, bmcr);
++}
++
+ /* MHal_EMAC_HW_init(): the two patch words the vendor applies last. */
+ static void m7642_emac_hw_init(void)
+ {
+@@ -620,7 +639,7 @@ static void m7642_wr32_hi(int off, u32 val)
+  * all DMA-reachable memory instead of a fixed carve-out: bus addresses on this SoC
+  * are physical - 0x20000000, i.e. well inside this range.
+  */
+-static void m7642_set_dma_window(u32 start, u32 len)
++static void __maybe_unused m7642_set_dma_window(u32 start, u32 len)
+ {
+ 	u32 end = start + len;
+ 	u32 v;
+@@ -830,7 +849,7 @@ static void m7642_writel(struct macb *bp, int offset, u32 value)
+ 	writel_relaxed(value, bp->regs + (offset << 1));
+ }
+ 
+-static bool m7642_cmdline_has(const char *key)
++static bool __maybe_unused m7642_cmdline_has(const char *key)
+ {
+ 	/*
+ 	 * Use the kernel's own copy: at probe time of_chosen may not be populated yet,
+@@ -907,6 +926,7 @@ static int m7642_unmask_intc(struct platform_device *pdev)
+ 		m7642_note("probe: self-contained bring-up");
+ 		m7642_emac_power_on();
+ 		m7642_emac_cfg_init();
++		m7642_emac_phy_up();
+ 		m7642_emac_hw_init();
+ 	}
+ 
