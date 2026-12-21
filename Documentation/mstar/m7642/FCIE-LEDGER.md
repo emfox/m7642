@@ -68,6 +68,28 @@
 
 ## 五、进度日志
 
+### 2026-12-21 16:0x —— Android 实测 HS400 ES；mainline HS400ES 原型仍失败
+- Android vendor 的 `/sys/kernel/debug/mmc0/ios`：
+  - clock **200000000 Hz**
+  - bus width 8-bit
+  - timing spec 10 = **MMC HS400 enhanced strobe**
+  - signal voltage 1.80 V
+  - driver type B
+  因此 **FCIE + 这颗 BJTD4R 在 vendor 驱动下确实运行 HS400 ES 200MHz @1.8V**；不是卡只能 HS52。
+- 但 vendor 的 HS400ES 依赖：
+  - card ext_csd 196=0x57（HS400_1_8V）；
+  - card block 136 的 ATOP/DDR table + block 138 的 4 条 general table；
+  - FCIE 的 HS400_5_1 pad/PLL 位、2X clock、HS400 200MHz；vendor Android 用
+    `MMC_CAP2_HS400_1_8V | MMC_CAP2_HS400_ES`，**不走 HS200**。
+- mainline 原型尝试：只加 HS400_1_8/HS400_ES caps（不加 HS200）、
+  FCIE DDR_MODE=0x1100、vendor 5.1 PLL 位、block138 的 4 条表、2X 时钟，并在
+  set_ios 对 timing HS400 强制 200MHz；仍 `mmc_select_hs400es failed, error -110`。
+  已回退，工作树 clean at 4ba13e8a1ced。
+- 结论：用户判断的“FCIE 是通用 SD/读卡器式控制器 + 存储芯片”基本正确；但**卡本身
+  支持 HS200/HS400，vendor 也实际跑 HS400 ES**，缺的是 FCIE 的 HS400ES 私有 PHY/
+  strobe 配置，而不是卡能力。这个 PHY 配置是 vendor-specific 的；没有可上游的
+  PHY/timing 数据时，HS200/HS400/DDR 不能作为 generic FCIE 能力交付。
+
 ### 2026-12-21 15:8x —— HS200 最后排除项：CLKGEN2 syn 已为 1，0x17e timer 仍失败
 - 进一步对照 vendor：HS200 还需要
   - `FCIE_RD/WR_SBIT_TIMER = SBIT_TIMER_EN | 0x17e`（部分原测试还是 0x7fff）；
