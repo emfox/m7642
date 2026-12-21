@@ -68,6 +68,22 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:5x —— PM 测试方法修正：没有 nohup applet，改用 setsid 后仍无 resume marker
+- 发现之前所有 PM 后台 marker 脚本都用了 `/bin/busybox nohup`，但该 busybox 没有
+  nohup applet（日志 `nohup: applet not found`），所以那些“resume 后写 marker”其实
+  从未运行；此前由无 marker 得出的结论无效。
+- 测试了可用 applet：有 `setsid`。重新做 `pm_test=devices`：
+  - `setsid` 后台脚本 sleep 20 后挂 p17，并把 `/sys/power/suspend_stats` 与 dmesg
+    写到 p17；
+  - `echo devices > /sys/power/pm_test; echo mem > /sys/power/state` 后板子失联；
+  - 45 s 后 powercycle 到 Android，`/cache/pm-resume.txt` 仍不存在。
+  - 这次说明 `pm_test` 路径没有走到 userspace resume（或 system resume 卡在某个
+    设备），无法验证 FCIE PM callbacks；与 FCIE runtime PM（已回退）无关。
+- 还试了 full suspend + IR POWER 唤醒：板子失联、marker 不存在；IR 只能在 TV standby
+  唤醒，不能作为 Linux suspend 的 wake source。
+- 当前板子已回 Android，FCIE 代码树 clean at 4ba13e8a1ced。PM 仍需串口/可控 wake
+  源或平台设备 suspend 排查才能验证。
+
 ### 2026-12-21 15:4x —— runtime-PM 失败尝试；系统 suspend/resume 仍不可观测
 - 尝试给 FCIE 加 runtime PM（同一 clock gate/resume helper，`pm_runtime` + 1 s
   autosuspend），希望不用整机 suspend 就能验证 clock gate/resume：
