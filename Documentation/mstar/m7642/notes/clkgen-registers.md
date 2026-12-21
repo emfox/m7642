@@ -193,6 +193,8 @@ DDR_FREQ = (MPLL_FREQ * 128 * LOOP_DIV1 * LOOP_DIV2)
 
 - MST786 datasheet：`~/coding/mst786.pdf` / `~/coding/mst786.txt`，
   CLKGEN0 bank 100B index 0x64（PDF p.173-174 附近），CLKGEN1 bank 1033（p.1068 起）。
+- MST6M16GS datasheet：`rastack/web/mstar_ds.txt:2273`，DDFSET 合成器公式
+  `DDR_FREQ = (MPLL_FREQ*128*LOOP_DIV1*LOOP_DIV2)/(DDFSET*IN_DIV1*IN_DIV2)`。
 - M7642 vendor：
   `m7642-build/kernel/linux-git/drivers/mmc/host/mstar-mci/eMMC_linux.h`（bank/source 定义）、
   `eMMC_platform.c`（source 切换、`gu8clkeMMCtable`、PLL table）。
