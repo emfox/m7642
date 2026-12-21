@@ -73,7 +73,7 @@
 - FCIE 分支 `fcie-dev-20261221` @ `82a1fc079c2d`：`host->f_init = 48MHz`（此前注释要求设置但代码缺失）；`MSTAR_M7642_EMMC_PLL` Kconfig 改 tristate，便于作为模块加载。
 - 原 `ser1` 内核没有 `CONFIG_REGMAP` / `REGMAP_MMIO`，也没有 PLL clock provider，不能直接 insmod `mstar-fcie.ko`；`ser1-fcie` workspace 在 ser1 配置上只补了 `CONFIG_REGMAP=y`（以及 PLL/FCIE 为 `=m`），initramfs 与 ser1 相同；模块已编出：`clk-m7642-emmc-pll.ko`、`mstar-fcie.ko`、`regmap-mmio.ko`。
 - 启动尝试：Android 上 `boot-file.sh` 的 Android 路径写不了 BCB（`su -c` 只有 uid 2000）；改用环境已核实为文件启动值的 `adb reboot recovery`，等待 240 s 仍未出现 SSH/网络。随后用智能插座 powercycle 回 Android。
-- 通过 `/dev/MPOOL` 的 `env_handler` ioctl 只读核对（临时 helper `envread`）：`recoverycmd` 确为文件启动值，`/data` 是 p26，`our.img` md5 与 ser1 镜像一致；env 未被改动。源码与模块均已保存，但尚未在实际 ser1 内加载运行。下一步要先确认/打通冷启动 BCB 或 UART 启动入口。
+- 通过 `/dev/MPOOL` 的 `env_handler` ioctl 核对（临时 helper `envread`/`envwrite`）：`recoverycmd` 确为文件启动值，`/data` 是 p26，`our.img` md5 与 ser1 镜像一致。随后为验证 recoverycmd 路径临时写过 primary env：`recoverycmd=mmc erase.p misc; run bootcmd` 可回到 Android；改为 `if ext4load ...` 的文件启动实验无结果，已把 primary 恢复为原文件启动值并验证 CRC；未写 misc/BCB。源码与模块均已保存，但尚未在实际 ser1 内加载运行。下一步要先确认/打通冷启动 BCB 或 UART 启动入口；`adb reboot recovery` 与 BCB 两条路的关系见 `notes/misc-bcb-readout.md`。
 
 ### 2026-12-11 16:5x —— ⚠⚠ **损坏升级：mboot 本体被我写零，U 盘升级已无法执行**
 **更正上一条的损失评估（那条是错的）**：我当时只读了 64 字节就统计，得出"p1 前 2 MiB 只有 17 个
