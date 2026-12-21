@@ -68,6 +68,23 @@
 
 ## 五、进度日志
 
+### 2026-12-21 15:7x —— 再试 HS200（修正 DDR_MODE=0x1000）仍失败；HS400 表结构已确认
+- 对照 vendor `eMMC_pads_switch()` 重新确认 HS200 的 DDR_MODE 应为 **0x1000**：
+  vendor 先 clear `BIT_MACRO_MODE_MASK|BIT_CLK2_SEL`（0x6400 -> 0），再 set
+  `BIT_32BIT_MACRO_EN`，不是简单的 0x6400|0x1000=0x7400。HS200 PLL 位（0x1a/1e/20/68/69/
+  6a/6b/70/71/73）也与 vendor 一致。
+- 用 0x1000 重测：仍 `mmc_select_hs200 failed, error -110`，卡初始化失败；已完整回退，
+  没有提交 HS200 代码。卡内 HS200 table block 134/135 全 0，vendor 的
+  `BuildHS200TimingTable()` 是空实现；看起来 HS200 仍需 HS200-specific tuning/PHY，
+  不是单个 PLL/DDR_MODE 位能解决。
+- HS400 私用表已补读：
+  - block136 是 ATOP/DDR table（header/Set）；
+  - block138 是 general table：version 6，`u8_RegisterCnt=4`, `u8_SetCnt=1`,
+    u32_Clk=0x90，RegSet 4 条分别写 RIU 0x47fb0/0x47e0c/0x47e24 等；
+  - vendor `eMMC_FCIE_DetectHS400Timing()` 在该配置也是空实现。
+  - 但 MMC core 的 HS400 必须先走 HS200；HS200 失败 => HS400 也不能按标准路径选择。
+- 当前代码树 clean at 4ba13e8a1ced；板子已 powercycle 回 Android。
+
 ### 2026-12-21 15:6x —— PM resume 成功：先 unbind 网络设备，pm_test=devices 可恢复并挂载 p17
 - 用正确的 `setsid` 后台脚本（不是不存在的 nohup），在 suspend 前先把
   `1f204000.ethernet` 从 `Mstar-emac` unbind，再 `echo devices > pm_test;
