@@ -138,7 +138,9 @@ CLKGEN0 driver 登记 `xtal`、`emmc_pll_1x`、`emmc_pll_2x` 三个 parent；boo
     `CKG_FUART0_SYN[3:0]`：**bits1:0 是四选一 clock source select**
     （`01` = MEMPLL_CLK，默认也是 `0x01`），没有 gate/invert。
   - 因此 `reg_ckg_fcie_syn` **可能**是 **2-bit 四选一 source mux**，`01` 选某个
-    PLL/固定源；它不是 gate，也不是 divider。但 M7642 vendor 代码没有为它调用
+    PLL/固定源；它不是 gate，也不是 divider。若照 `CKG_FUART0_SYN` 的映射，
+    `01` 可能是 `MEMPLL_CLK`（但 M7642 的 MEMPLL 名字/速率也没有证据）。
+    但 M7642 vendor 代码没有为它调用
     `get_handle`/`set_clk_source`，只把它当作 must-be-01 的静态 strap；MST786
     只是同族类比，不能证明 M7642 的四个 parent 名称/速率。
   - 目前没有 M7642 CLKGEN2 文档或消费者实验能给出 parent 表；不能在 DTS 中
