@@ -68,6 +68,22 @@
 
 ## 五、进度日志
 
+### 2026-12-21 14:0x —— 按序补齐：max_req_size、CMD23；IRQ 实测无硬件中断
+- `5736bc11f6a7`：设置 `host->max_req_size = max_seg_size`（512 KiB）。之前
+  `max_hw_sectors_kb=4`（mmc_alloc_host 默认 PAGE_SIZE）；修复后 512，实测 p1 512 KiB 读、
+  p17 cache 512 KiB 文件写/读/删均正常。
+- `a16b981d9a56`：设 `MMC_CAP_CMD23`，在每次数据命令尝试前发送 `mrq->sbc`（SET_BLOCK_COUNT），
+  失败与数据命令一起重试；512 KiB 读和 cache 文件写/读/删正常。
+- **IRQ 实验（未提交）**：注册 GIC SPI 5（virq 17，hwirq 37）后 `/proc/interrupts` 计数恒 0；
+  等待命令时读到 `INT=0x0002`、`INTMASK=0x0017`、`CTL=0x0006`，即 FCIE 内部事件和使能都已置位，
+  但 GIC 不计数。又试了 active-low、edge-rising 触发（临时，
+  `m7642-build/tmp/fcie-irq-experiment.patch`），仍为 0；vendor 的 mstar-mci 移植里
+  `ENABLE_eMMC_INTERRUPT_MODE=0`（也不使用这条中断，走 polling）。当前保留 polling，
+  不把无法工作的 IRQ 路径提交；IRQ 的 GIC 路由/上层总使能仍需硬件资料确认。
+- 去掉 IRQ 实验后重新加载 polling 模块，卡恢复：29.1 GiB、26 分区、`boot0/1`、`mmcblk0rpmb`
+  均出现；RPMB 设备本轮才出现，未测试读写。
+- 下一步按顺序：IRQ 若无法确认路由则暂缓，继续 suspend/resume，再评估 HS200/HS400 与 tuning。
+
 ### 2026-12-21 13:4x —— 4-bit 回退与 8-bit 高速 (HS) 实测
 - **4-bit**：临时在 probe 清 `MMC_CAP_8_BIT_DATA`（不提交），冷启动：
   - 无 `switch to bus width 4 failed`，`mmcblk0 29.1 GiB`、26 分区；
