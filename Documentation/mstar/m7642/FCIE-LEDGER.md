@@ -68,6 +68,25 @@
 
 ## 五、进度日志
 
+### 2026-12-21 12:5x —— **G4/G5 达成**：cache 分区 rw ext4 挂载、建/读/删文件、umount
+- 只读挂载 `p26` 已通过；本轮选已知可丢弃的 **p17 cache**（32768 块，ext4）做 rw 挂载测试。
+- 两次失败的现象：`EXT4-fs ... error loading journal`、`JBD2: journal reset failed`、
+  `mmc0: Card stuck being busy!`。日志显示写数据已经完成但卡仍 busy；根因是
+  **CMD18/CMD25 数据相后没有发 CMD12 stop**，卡留在数据状态，下一条命令 CARD_BUSY。
+- 修复（`56f57709a216`）：
+  1. 数据相结束后发送 `mrq->stop`（CMD12）；
+  2. 写数据结束后等 `SD_STS.CARD_BUSY` 清除（1 s，厂方 D0 high 语义）；
+  3. 命令前 busy poll 也放到 1 s。
+- 实测：
+  - `mount -t ext4 -o rw /dev/mmcblk0p17 /tmp/p17` → `mount_rc=0`；
+  - 写入 `test`，读回一致，`rm` 后再 `sync`；
+  - `umount` → `umount_rc=0`，日志只有 `EXT4-fs (mmcblk0p17): unmounting filesystem`，
+    无 journal/EXT4 错误、无 Card stuck。
+- 当前结论：G1（枚举/26 分区）、G2（读）、G3（已知 misc 尾块写+恢复）、
+  G4（文件系统写）、G5（ro p26 / rw cache 挂载）均验证通过。
+- 未解决但不阻塞 G1-G5：强制 1-bit（4/8-bit CMD6 仍失败）、boot0/boot1 读 I/O error、
+  调试日志仍有少量 `MMCDBG`/`m7642w`。板子当前在 `ser1-fcie`，p17 已干净卸载。
+
 ### 2026-12-21 12:4x —— G3 写通路打通；只读挂载 p26 通过；未做 rw 挂载
 - 写测试在**已知 p6 misc 的最后 512 B**进行（不碰整盘/未知分区，也不碰 BCB 首块）：
   原块 md5 `bf619eac0cdf3f68d496ea9344137e8b`（全 0），先备份 512 B 到
