@@ -2176,3 +2176,48 @@ MHal_PNL_SetOutputType:
    SC window=0x0630；Linux normal 两者为 0），需要重新按当前测试镜像核对。
 
 本轮已恢复 stock p8 与 Android。
+
+
+## 60. SC1 mux/window 不是简单寄存器差异：还有 SC 命令队列（2026-12-23 06:2x）
+
+回看旧实验：S1/S2 已经试过直接写 Android 的值：
+
+```text
+0x1F201754 = 0x000C
+0x1F205C04 = 0x0030/0x0630
+```
+
+结果画面没有变化（见 gop-enable-protocol.md 的 S1/S2）。
+所以“SC mux/y 值不同”本身不是缺失点。
+
+进一步静态看 `Hal_SC_mux_set_mainwin_ip_mux`：
+
+```text
+base = resource private
+check MDrv_XC_OPTEE_IsAnyPipe_Active
+0x1F201754 bits[5:2] = mux
+0x1F205C04 bits[7:4] = window
+同时：
+  private +0x5000 + 0x442  -> 命令计数
+  private +0x5000 + 0x446  -> 写入 0x102e02 类型的命令
+  private +0x5000 + 0x448  -> 命令队列/窗口数据
+```
+
+`Hal_SC2_mux_set_mainwin_ip_mux` 也有一样的 SC private 命令队列写入，
+并检查 `MDrv_XC_OPTEE_IsAnyPipe_Active`。也就是说：
+
+- 直接写 `0x1F201754`/`0x1F205C04` 只复制了寄存器可见值；
+- vendor 的 SC mux 操作还会把命令压入 **SC 私有命令队列**，由 pipe/SC
+  处理路径消费；
+- 当前 Linux 没有 SC 队列/SC 驱动路径，所以单独写两个寄存器不足以复现
+  Android 的 SC 状态（这也解释了 S1/S2 无变化）。
+
+新的排查重点：
+
+1. `MDrv_XC_OPTEE_IsAnyPipe_Active` 与 SC 命令队列由谁驱动；
+2. Linux 需要移植的是 SC 命令队列/GOP_SC 连接，而不只是 mux/window 两个
+   寄存器；
+3. 旧注记提到 `GOP_SC_IP2SC` / `GOP_SC1_GOPEN`（GOP→SC 打开）不在当前头文件，
+   需要从 vendor 二进制/其他头文件补出。
+
+板子已恢复 stock Android/p8。
