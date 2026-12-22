@@ -2692,3 +2692,61 @@ MsDrvGOP_Init
 `MstarApp` 的 object/库或直接在 ARM mboot 中按调用点反汇编。
 
 板子保持 stock Android。
+
+
+## 72. mboot panel_init 命令的实际反汇编路径（2026-12-23 08:3x）
+
+通过 mboot 命令表找到：
+
+```text
+panel_pre_init 0x2743fc70
+panel_init     0x2743fd90
+```
+
+反汇编 `panel_init` 命令：
+
+- 检查面板参数；
+- 调用 `0x2743f698`（panel init 辅助函数）；
+- 该辅助函数检查面板分辨率是否为 **3840x2160**（`cmp #0xf00` / `#0x870`）；
+- 调用 `0x27473acc`（返回值 5）和 `0x27474b00`；
+- 最终调用 `0x27474b28`。
+
+`0x27474b28` 的实际代码包含：
+
+```text
+0x5555 / 0x555 参数
+调用 0x2753b64c(0x5555, 0x555, 0)
+调用 0x27538918
+调用 0x2753bf34
+检查 panel 结构 offset +8 的 field
+```
+
+`0x2753b64c(0x5555,0x555,0)` 与 Android/Linux 的：
+
+```text
+0x1F223C00 = 0x5555
+0x1F223C04 = 0x55
+```
+
+以及 xcker 的 `MApi_PNL_MOD_OutputConfig_User(0x5555,0x555,0)` 完全对应。
+这说明 mboot 的 `panel_init` 已经执行过 panel output config，和 Android/Linux
+寄存器相同的 `0x5555/0x555` 不是 Linux 独缺的配置。
+
+同时 `panel_pre_init` 的辅助函数是：
+
+```text
+0x2743f8ac:
+  清栈缓冲
+  调用 0x2740d020
+  ...
+```
+
+`panel_init` 的辅助函数 `0x2743f698` 与 `panel_pre_init` 的
+`0x2743f8ac` 属于两个不同阶段；后续继续反汇编它们可确定：
+
+1. TCON183 表解析/写入在哪一步；
+2. `MsDrvGOP_Init` 是否由哪条路径调用；
+3. mboot 是否初始化 GOP0/GOP1/GOP2 哪些实例；
+4. Linux 启动时 mboot 留下了哪些 GOP/PNL/TCON 状态。
+
+当前板子保持 stock Android。
