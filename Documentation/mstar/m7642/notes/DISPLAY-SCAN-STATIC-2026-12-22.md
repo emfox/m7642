@@ -1470,3 +1470,75 @@ GOP2 HS_PIPE=0x012C
 - 取数位置/第二路输出问题仍存在。
 
 测试结束已恢复 stock p8 和 Android。
+
+
+## 45. DIP capture API 首次打通到触发成功（2026-12-23 00:0x）
+
+本轮的突破不是显示内容，而是 DIP capture API 调用链走通：
+
+### 45.1 必须的初始化
+
+在 Android 的 `LD_PRELOAD` 探针中，只调用 `MDrv_MMIO_Init` 后直接调
+`MApi_XC_DIP_QueryResource` 会段错误；必须按顺序：
+
+```text
+MsOS_Init()      -> 1
+UtopiaInit()     -> 0
+MApi_XC_DIP_QueryResource(0) -> 1
+MApi_XC_DIP_GetResource(0)   -> 1
+MApi_XC_DIP_InitByDIP(0)     -> 1
+```
+
+之后：
+
+```text
+MApi_XC_DIP_SetDIPWinProperty(27-byte prop, 0) -> 1
+MApi_XC_DIP_SetOutputDataFmt(2, 0)             -> 1   (ARGB8888)
+MApi_XC_DIP_SetOutputCapture(1, 0, 0)          -> 1
+MApi_XC_DIP_Ena(1, 0)                          -> 1
+```
+
+### 45.2 关键结果：CapOneFrameFast 成功
+
+- `MApi_XC_DIP_CapOneFrame(0)` 一直返回 0；
+- `MApi_XC_DIP_CapOneFrameFast(0)` 返回 **1**；
+- 在 window 0/1/2 上 `CapOneFrameFast` 都返回 1。
+
+这说明：
+
+1. 至少已经进入 DIP 的 one-shot/fast trigger 路径；
+2. 之前把 `CapOneFrame` 返回 0 当作整体失败是不准确的，必须使用 `CapOneFrameFast`；
+3. DIP 资源/窗口/源配置这一步没有像之前认为的那样“HAL 是空桩”。
+
+### 45.3 仍未完成：捕获内存的读回
+
+目前设置的目标 buffer 尝试过：
+
+```text
+0x24E00000  和  0x2D100000
+```
+
+但还没有拿到可读取的捕获图像：
+
+- `/dev/miomap` 自己映射 0x24E00000 会挂/异常，不能用于读回；
+- ION 只有 `ion_system_heap` 和 RETURN/OTHERS_RETURN，没有可用 CMA heap；
+  对 system heap 调 `ION_IOC_GET_CMA_BUFFER_INFO` 会导致 Android 重启/异常；
+- `MsOS_AllocateMemory` 返回 0（未找到可用 pool）；`MsOS_MPool_Init` 成功但分配仍为 0；
+- DIPR buffer 地址尚未在 `0x1F067xxx`、`0x1F607xxx` 中观察到与配置一致的值；
+- 直接调用 `MDrv_XC_DIP_EnableCaptureStream` 或 `HAL_XC_DIP_EnableCaptureStream`
+  （传入 `UtopiaOpen(11)` 的 instance）会段错误，暂不能作为安全路径。
+
+因此 DIP capture 目前的状态是：
+
+```text
+配置/资源/one-shot fast trigger：成功
+从目标 DRAM 读回帧：未解决
+```
+
+下一步优先级：
+
+1. 确认 `CapOneFrameFast` 实际把帧写到哪个物理地址（dump DIPR/相关块，或找一处可读的 DMA buffer）；
+2. 找到稳定的物理内存读回方式（MMA/MPool/ION 或 Linux `/dev/mem`）；
+3. 一旦读回成功，就可以把 DIP capture 做成后续显示实验的闭环判据。
+
+测试过程无 p8 写入，板子仍为 stock Android，bank 状态正常。
