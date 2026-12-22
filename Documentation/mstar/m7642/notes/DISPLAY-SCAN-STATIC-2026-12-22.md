@@ -1747,3 +1747,110 @@ mdrv_ldm: 102 undefined, 52 missing
   简单 insmod。
 
 测试后已从 Linux 恢复 stock p8 并回到 Android。
+
+
+## 52. 静态分析显示线：Android xcker 的面板输出/TCON 初始化（2026-12-23 05:0x）
+
+对 4.9 vendor 模块做静态符号/调用图分析，显示线比之前多了几个明确对象：
+
+### 52.1 xcker 是 Android 侧 MI_DISP 面板初始化层
+
+`xcker.ko` 导出（并调用了大量）：
+
+```text
+MI_DISP_IMPL_XC_InitPanel
+MI_DISP_IMPL_XC_InitDisplayOut
+MI_DISP_IMPL_XC_SetPanelTiming
+MI_DISP_IMPL_XC_EnableMiscOutput
+MI_DISP_IMPL_VE_EnableCaptureMode
+MI_DISP_IMPL_VE_EnableMiscOutput
+
+MI_DISP_IMPL_XC_InitPanel 调用
+  -> MI_DISP_IMPL_XC_EnableOverDrive+0x560
+
+该函数内部调用：
+  MApi_PNL_MOD_OutputConfig_User
+  MApi_PNL_MOD_OutputChannelOrder
+  MApi_PNL_Mod_OutputConfig_User
+  MApi_PNL_TCONMAP_DumpTable
+  MApi_PNL_Init_Ex / MApi_PNL_Init_MISC
+  MApi_PNL_SetFilePath / SetLPLLTypeExt / SetPanelTiming ...
+```
+
+`MApi_PNL_MOD_OutputConfig_User` 在 xcker 中的实参出现：
+
+```text
+0x5555, 0x555, 0x55, 0x5, 0x1, 0x0
+```
+
+`OutputChannelOrder` 使用 panel 结构体 offset 154/156/158/160 的 4 个 u16，
+也就是 panel lane/channel order 配置。结合 xcker 里的：
+
+```text
+VB1 Link Type: LINK_VBY1_10/8BIT_16LANE
+VB1 Link Type: LINK_VBY1_10/8BIT_8LANE
+VB1 Link Type: LINK_VBY1_10/8BIT_8LANE, but turn on 16LANE
+```
+
+可以确定 Android 侧的 panel init 不只是 GOP/SC/TG；它还会设置
+**V-by-One 输出 lane config、channel order、TCON map**。
+
+### 52.2 utpa2k 内的 PNL/VBY1 核心实现
+
+`utpa2k.ko` 内找到：
+
+```text
+MDrv_PNL_VBY1_Handshake
+MDrv_PNL_VBY1_OC_Handshake
+MDrv_PNL_VBY1_Hardware_TrainingMode_En
+MHal_PNL_VBY1_Handshake
+MHal_PNL_VBY1_Hardware_TrainingMode_En
+MDrv_PNL_TCON_Init / MHal_PNL_TCON_Init
+MDrv_PNL_SetOutputType / SetOSDCOutputType
+MDrv_PNL_Is_SupportTCON
+MDrv_PNL_CheckOutputConfig
+MDrv_PNL_TCON_Set_PanelConig
+```
+
+其中：
+
+- `MHal_PNL_TCON_Init` 在 M7642 的 utpa2k 中直接返回，基本是空实现；
+- `MHal_PNL_VBY1_Handshake` 做实际 VBY1 握手/训练，操作
+  `0x1F206400..0x1F2065xx` 一带；
+- `MHal_PNL_VBY1_Hardware_TrainingMode_En` 会向
+  `0x1F206580` 写 `0xAAE`/`0xAA6`；
+- xcker 调用的 PNL 初始化最终应由这些 `MApi_PNL`/`MDrv_PNL` 实现。
+
+### 52.3 Android/Linux 运行态寄存器对比
+
+用 probeRW/Android 和 Linux `/dev/mem` 读取：
+
+| 寄存器 | Android normal | Linux normal |
+|---|---:|---:|
+| `0x1F206580` | `0x0AAE` | `0x0AAE` |
+| `0x1F206400` | `0x0FF0` | `0x0000` |
+| `0x1F206588` | `0x8000` | `0x8000` |
+| `0x1F223D1C` | `0x0100` | `0x0900` |
+
+`0x1F206400` 在 Linux 上手工写 `0x0FF0` 后读回仍为 0，说明它不是可直接
+写的 lane mask；从 `MHal_PNL_VBY1_Hardware_TrainingMode_En` 的代码看，它在
+访问其它 PNL 寄存器前会先写这个地址作为间接访问/使能控制，因此 Android 的
+`0x0FF0` 很可能是**最后一次间接访问留下的 side effect**，不能单独当成第二端口
+配置。`0x1F206580=0xAAE` 在 Android/Linux 相同，也说明 VBY1 训练模式状态本身
+不是差异点。
+
+### 52.4 当前静态结论
+
+正常 Linux 路径缺少的仍是：
+
+1. Android `xcker` 的 `MI_DISP_IMPL_XC_InitPanel`/`EnableOverDrive` 级 panel init；
+2. 该 sequence 里的 `MApi_PNL_MOD_OutputConfig_User`/`OutputChannelOrder`/
+   `TCONMAP` 等 panel lane/TCON 配置；
+3. 不能指望直接加载 4.9 xcker/utpa2k 模块；需要从 `utpa2k` 的
+   `MHal_PNL_VBY1_*`/`MHal_PNL_*` 函数中提取可移植的寄存器序列。
+
+这解释了为什么只启用 GOP2/STGEN 只能得到上半屏：Android 侧在启动后会走
+xcker 的 panel/TCON/V-by-One 初始化，而当前 Linux 的 `mstar-pnl` 只处理
+TG/clock，没有这段 panel output init。
+
+板子已恢复 stock Android；p8 已恢复 stock。
