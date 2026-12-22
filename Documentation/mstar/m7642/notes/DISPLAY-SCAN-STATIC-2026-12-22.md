@@ -767,3 +767,60 @@ p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
 ```
 
 板子已恢复 Android。
+
+
+### 25. 正常路径 YUV422 灰度测试仍显示原 logo（2026-12-22 21:0x）
+
+重新在正常路径加载：
+
+```text
+mstar-fcie.ko（用于恢复）
+mstar-gflip.ko enable=1 gop_instance=2 flips_per_sec=1
+mstar-pnl.ko apply_3d=0 start_tg=1
+```
+
+把 GOP2 window0 设为 bootloader 的原格式：
+
+```text
+CTRL0 = 0x0091 (fmt9 YUV422, 16bpp)
+CSC   = 0x1D   (bit4 set for YUV422)
+HEND/VEND = 1920x1080
+PITCH = 1920
+SIZE  = 0x003F4800
+RBLK  = 0x24E00000
+```
+
+把 `0x24E00000` 的 1920x1080 16bpp 全部填成：
+
+```text
+0x8080  (Y=128, U=128, V=128 的中性灰度)
+```
+
+并在设备上回读确认：
+
+```text
+0x24e00000 = 0x80808080
+0x24e00f00 = 0x80808080
+0x24e3f000 = 0x80808080
+```
+
+但用户报告屏幕是：
+
+> **原始 logo**
+
+也就是说，即使缓冲已经是均匀灰度，面板仍显示原始 logo。结合前面的现象：
+
+- 正常路径 GOP2 默认 32bpp 时出现黑白竖条/频闪；
+- 16bpp fmt1 时全屏紫红；
+- fmt9 + CSC1D + 均匀灰度时回到原始 logo。
+
+说明面板上仍可能存在独立的 logo/旧层，或者 GOP2 输出并未按预期覆盖最终显示；
+下一步需要分清“GOP2 输出层”和“logo 层”以及 GOP ring/地址布局。
+
+测试结束后已从正常路径镜像写回 stock p8，验证：
+
+```text
+p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
