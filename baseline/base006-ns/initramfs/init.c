@@ -12,7 +12,7 @@
  * The chain this image proves, in order:
  *
  *   devtmpfs -> /dev/kmsg -> proc/sys/tmp/devpts -> eth0 netdev -> carrier
- *   -> dropbear on :22 -> idle
+ *   -> default route -> dropbear on :22 -> idle
  *
  * Observation:
  *   - ssh + dmesg while it lives (the primary channel),
@@ -30,6 +30,7 @@
 #include <fcntl.h>
 #include <glob.h>
 #include <net/if.h>
+#include <net/route.h>
 #include <netinet/in.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -47,6 +48,7 @@
 
 #define DEFAULT_IP	"192.168.10.61"
 #define DEFAULT_PREFIX	24
+#define DEFAULT_GATEWAY	"192.168.10.1"
 
 #define BB_DEV		"/dev/mmcblk0p12"	/* MCI's dtb partition */
 
@@ -299,6 +301,45 @@ static int if_up(const char *ifname, const char *addr, int prefix)
 
 /* A listener on :22 is the difference between "dropbear never started" and
  * "dropbear is fine, the network above IP is not". */
+/* add_default_route: install the default route for outbound traffic.  The
+ * connected /24 route comes from SIOCSIFADDR; without this, only local-subnet
+ * peers are reachable and remote/NAT paths that need a reply to another
+ * network time out.  m7642_gw= overrides the default gateway. */
+static int add_default_route(const char *ifname, const char *gw)
+{
+	struct rtentry rt;
+	struct sockaddr_in *sin;
+	int fd, rc = 0;
+
+	fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if (fd < 0) {
+		BB_DONE("route: socket errno=%d", errno);
+		return -1;
+	}
+	memset(&rt, 0, sizeof(rt));
+	sin = (struct sockaddr_in *)&rt.rt_dst;
+	sin->sin_family = AF_INET;
+	sin->sin_addr.s_addr = htonl(INADDR_ANY);
+	sin = (struct sockaddr_in *)&rt.rt_genmask;
+	sin->sin_family = AF_INET;
+	sin->sin_addr.s_addr = htonl(INADDR_ANY);
+	sin = (struct sockaddr_in *)&rt.rt_gateway;
+	sin->sin_family = AF_INET;
+	if (inet_pton(AF_INET, gw, &sin->sin_addr) != 1) {
+		BB_DONE("route: bad gateway %s", gw);
+		close(fd);
+		return -1;
+	}
+	rt.rt_flags = RTF_UP | RTF_GATEWAY;
+	rt.rt_dev = (char *)ifname;
+	if (ioctl(fd, SIOCADDRT, &rt) != 0 && errno != EEXIST) {
+		BB_DONE("route: SIOCADDRT via %s errno=%d", gw, errno);
+		rc = -1;
+	}
+	close(fd);
+	return rc;
+}
+
 static uint32_t now_ms(void)
 {
 	struct timespec ts;
@@ -373,6 +414,7 @@ static int listening_22(void)
 int main(void)
 {
 	char *ip;
+	const char *gw;
 	int prefix = DEFAULT_PREFIX, ms, rc, pid, listen, waited, r;
 	uint32_t t0;
 	char mac[32] = "?", carrier_txt[16] = "?", spd[16] = "?";
@@ -465,6 +507,13 @@ int main(void)
 	BB_DONE("carrier=%d after %d ms (carrier file=%s speed=%s)",
 		if_carrier(ifname), (int)(now_ms() - t0),
 		carrier_txt, spd);
+
+	gw = cmdline_get("m7642_gw");
+	if (!gw)
+		gw = DEFAULT_GATEWAY;
+	BB_STEP("before default route via %s", gw);
+	rc = add_default_route(ifname, gw);
+	BB_DONE("default route via %s rc=%d", gw, rc);
 
 	/* 5. dropbear.  Its own diagnostics go to /dev/kmsg through sshd.sh, so a
 	 * bind failure is visible in the same two channels as these records. */
