@@ -2313,3 +2313,38 @@ Ioctl_GOP_SetDst -> MDrv_GOP_SetGOPEnable2SC
 
 下一步是移植/模拟 `HAL_GOP_SetGOPEnable2SC` 的 GOP→SC 位，并对比
 Android normal 与 Linux normal 的 `0x402F4x`。
+
+
+## 63. GOP_SC 的实测候选地址为零（2026-12-23 06:5x）
+
+用 `HAL_GOP_Write16Reg` 的地址规则推导 `HAL_GOP_SetGOPEnable2SC` 的
+`0x402F4x` 落到 RIU：
+
+```text
+0x402F4A -> RIU 0x1F268094
+0x402F42 -> RIU 0x1F268084
+...
+```
+
+在 Android normal、probeRW 读 `0x1F268080..0x1F26809C`：
+
+```text
+全部 0
+```
+
+这与原先“Android 会通过 0x402F4x 设置 GOP_SC”的假设不一致，说明：
+
+- `Ioctl_GOP_Init` / `Ioctl_GOP_SetDst` 这条路径在 M7642 Android 当前显示态
+  **可能没有调用**，或者 `0x402F4x` 的 RIU 映射/访问被其它逻辑屏蔽；
+- 因而不能把 `HAL_GOP_SetGOPEnable2SC` 当成已确认的缺失层；
+- 需要检查 Linux normal 同样的 `0x1F268080..` 值，并与 Android 的
+  `Ioctl_GOP_Init` 调用路径对照。
+
+目前 GOP→SC 仍然是一个候选，但“Android 已设置、Linux 未设置”没有证据。
+下一步应优先检查：
+
+1. Android 当前运行的 GOP 路径是否真的调用 `Ioctl_GOP_Init`/`SetDst`；
+2. `0x1F2680xx` 是否是 GOP_SC 的真实物理映射；
+3. 如果不是，应回到 `GOP_SC` 原始寄存器定义/其它 RIU bank 查找。
+
+板子为 stock Android。
