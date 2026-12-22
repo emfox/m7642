@@ -3095,3 +3095,38 @@ GOP 实例。
 4. 观察下半屏是否随 GOP 实例初始化而变化。
 
 板子保持 stock Android。
+
+
+## 79. m_u8LogoGopIdx 的存储位置排查（2026-12-23 09:5x）
+
+由 mboot 反汇编确认：
+
+```text
+0x2740f658 = Read_MiscSetting_ToFlash
+misc_data->m_u8LogoGopIdx 位于 sp+4
+```
+
+但读取 Android 的 `/dev/block/by-name/misc`（前 64 KB）：
+
+```text
+000000: 62 6f 6f 74 2d 61 64 62 00 ...  ("boot-adb")
+其余全 0
+```
+
+Android 的 `misc` 只有 boot-adb 标志，没有看到 MStar `misc_data` 字段；
+因此不能直接从 Android misc 的 offset4 得到 `m_u8LogoGopIdx`。
+
+可能情况：
+
+1. MStar `misc_data` 存在另一个存储位置（MBOOT/env/nvram/私有分区）；
+2. 该字段没有写入，bootloader 使用默认值；
+3. Android 的 misc 被 boot-adb 覆盖，MStar 设置已在其它分区保存。
+
+下一步应：
+
+1. 反汇编 `={(path)} 里面的 `0x2740f658` 读取路径，确认实际读取的 قال；
+2. 检查 MBOOT/env/nvram 中是否有 gstSysMiscSetting ihmLogoGopIdx;
+3. 若默认值是 0，bootloader 可能只初始化 GOP0，这就能解释 Linux 使用 GOP2
+   时只有部分路径工作。
+
+板子保持 stock Android。
