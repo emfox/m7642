@@ -3102,11 +3102,11 @@ GOP 实例。
 由 mboot 反汇编确认：
 
 ```text
-0x2740f658 = Read_MiscSetting_ToFlash
+0x2740f660/0x2740f658 附近 = Read_MiscSetting_ToFlash
 misc_data->m_u8LogoGopIdx 位于 sp+4
 ```
 
-但读取 Android 的 `/dev/block/by-name/misc`（前 64 KB）：
+读取 Android 的 `/dev/block/by-name/misc`（前 64 KB）：
 
 ```text
 000000: 62 6f 6f 74 2d 61 64 62 00 ...  ("boot-adb")
@@ -3122,10 +3122,10 @@ Android 的 `misc` 只有 boot-adb 标志，没有看到 MStar `misc_data` 字�
 2. 该字段没有写入，bootloader 使用默认值；
 3. Android 的 misc 被 boot-adb 覆盖，MStar 设置已在其它分区保存。
 
-下一步应：
+下一步：
 
-1. 反汇编 `={(path)} 里面的 `0x2740f658` 读取路径，确认实际读取的 قال；
-2. 检查 MBOOT/env/nvram 中是否有 gstSysMiscSetting ihmLogoGopIdx;
+1. 继续反汇编 `Read_MiscSetting_ToFlash` 的读取路径，确认实际存储位置；
+2. 检查 MBOOT/env/nvram 中是否存在 `gstSysMiscSetting.m_u8LogoGopIdx`；
 3. 若默认值是 0，bootloader 可能只初始化 GOP0，这就能解释 Linux 使用 GOP2
    时只有部分路径工作。
 
