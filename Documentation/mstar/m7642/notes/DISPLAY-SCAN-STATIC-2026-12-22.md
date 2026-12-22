@@ -2988,3 +2988,60 @@ MsDrvGOP_Init (0x2744f350)
 日志），不是直接写 GOP RIU。
 
 板子为 stock Android。
+
+
+## 78. MsDrvGOP_Init 调用点的参数追踪（2026-12-23 09:3x）
+
+`MsDrvGOP_Init` 候选函数 `0x2744f350` 的调用点在：
+
+```text
+0x2744123c   r0 = r6
+0x2744237c   r0 = r5
+```
+
+对应的 caller：
+
+```text
+0x2744123c 位于函数 0x27441184
+  入口: r6 = r0
+
+0x2744237c 位于函数 0x2744235c
+  入口: r5 = r0
+```
+
+再往上一层，`0x2744235c` 被 `0x27426284` 调用；其后：
+
+```text
+0x27426278  mov r0, r4
+0x27426284  bl 0x2744235c
+```
+
+而 `r4` 来自 `0x2742623c` 附近：
+
+```text
+0x2740f658(sp+...)
+0x2742623c  ldrb r4,[sp,#4]
+```
+
+因此还需要继续追 `sp+4`（面板/GOP 配置字段）和 0x274262... 的上层调用，
+才能确定 MsDrvGOP_Init 实际初始化的 GOP 是 0、1 还是 2。
+
+已经确认：
+
+```text
+MsDrvGOP_Init (0x2744f350)
+  -> wrapper 0x274fb974
+     -> MApi_GOP_InitByGOP
+```
+
+同函数还调用：
+
+```text
+0x274f9c48 -> MApi_GOP_GWIN_SetForceWrite
+0x274fa4d8 -> MApi_GOP_GWIN_SwitchGOP
+```
+
+所以 bootloader 的 GOP 初始化路径确实存在，且会进入 MApi_GOP API；
+目前剩下的静态问题是将 GOP 实例号从面板配置追出来。
+
+板子保持 stock Android。
