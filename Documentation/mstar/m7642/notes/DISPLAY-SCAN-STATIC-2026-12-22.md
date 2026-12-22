@@ -2221,3 +2221,57 @@ check MDrv_XC_OPTEE_IsAnyPipe_Active
    需要从 vendor 二进制/其他头文件补出。
 
 板子已恢复 stock Android/p8。
+
+
+## 61. GOP→SC 使能入口找到：HAL_GOP_SetGOPEnable2SC（2026-12-23 06:3x）
+
+继续查 `GOP_SC_IP2SC`/`GOP_SC1_GOPEN`，在 `utpa2k` 里找到对应的
+硬件/驱动实现：
+
+```text
+HAL_GOP_SetGOPEnable2SC
+MDrv_GOP_SetGOPEnable2SC
+HAL_GOP_SetGOPEnable2Mode1
+HAL_GOP_MIXER_SetGOPEnable2Mixer
+```
+
+代码关系：
+
+```text
+Ioctl_GOP_Init        -> MDrv_GOP_SetGOPEnable2SC
+Ioctl_GOP_SetDst      -> MDrv_GOP_SetGOPEnable2SC
+Ioctl_GOP_SetProperty -> MDrv_GOP_SetGOPEnable2Mode1
+MDrv_GOP_SetGOPEnable2SC -> HAL_GOP_SetGOPEnable2SC
+```
+
+`HAL_GOP_SetGOPEnable2SC` 的行为：
+
+- 读取 GOP 寄存器 `0x1FFC` 和 `0x2F0C`；
+- 按 GOP 实例检查 destination/使能状态；
+- 写入一组 **GOP 地址 0x402F42..4A**（4A/48/46/44/42 这些偏移）
+  的位，完成 GOP→SC 的连接/使能。
+
+这很可能更清楚解释了为什么此前：
+
+```text
+ 「直接改 GOP0/GOP1 窗口：下半屏不变」
+ 「GOP2 -> 0x2D100000：上半屏白，下半屏条纹」
+```
+
+因为 Linux 的 `mstar-gflip` 只实现了填入 GOP window/CTRL，没有调用
+vendor 的 `HAL_GOP_SetGOPEnable2SC`/对应 GOP_SC 位；GOP0/GOP1 即使
+窗口和地址改了 사이，也没有真正建立到 SC/输出的连接。GOP2 的上半屏yw
+ wy可能是另一条 существующая直接路径。
+
+当前 Linux 驱动中搜不到 `GOP_SC`、`Enable2SC`、`2F4x` 等实现，
+说明这条 GOP→SC 使能路径需要 移植/模拟。这也是比 현재
+mux/window 值更的缺失层.
+
+下一步：
+
+1. 在 `mstar-gflip` 中补出 GOP_SC en дво使能（或直接调用/模拟
+   `HAL_GOP_SetGOPEnable2SC` 的 0x402F4x 位）；
+2. 对比 Android normal 与 Linux normal 的 GOP_SC 寄存器；
+3. 观察 GOP0/GOP1 窗口在补齐 GOP→SC 使能后是否开始影响下半屏。
+
+板子恢复 stock Android/p8。
