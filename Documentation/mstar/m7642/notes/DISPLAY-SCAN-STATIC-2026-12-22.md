@@ -2950,21 +2950,19 @@ MDrv_GOP/HAL_GOP 以及 GOP_SC 层观察。
 ```text
 0x274fb974 -> 引用 MApi_GOP_InitByGOP
 0x274f9c48 -> 引用 MApi_GOP_GWIN_SetForceWrite
-0x274"，-> 引用 MApi_GOP_GWIN_SwitchGOP
-一九 -> 引用 memoria
+0x274fa4d8 -> 引用 MApi_GOP_GWIN_SwitchGOP
 0x274fb438 -> 引用 MApi_GOP_RegisterXCGetCapHStartCB
 ```
 
-在 `Msław`：
+在 `MsDrvGOP_Init`（0x2744f350）中可见：
 
 ```text
-紅 0x2744 ocean
-  0x274f9c48  (SetForceWrite)
-  0x274fb974  (MApi_GOP_InitByGOP)
-  0x274fa4d8  (MApi_GOP_G Alfred)
+0x274f9c48  (SetForceWrite)
+0x274fb974  (MApi_GOP_InitByGOP)
+0x274fa4d8  (MApi_GOP_GWIN_SwitchGOP)
 ```
 
-并棒球
+因此：
 
 ```text
 MsDrvGOP_Init (0x2744f350)
@@ -2972,20 +2970,21 @@ MsDrvGOP_Init (0x2744f350)
      -> MApi_GOP_InitByGOP
 ```
 
-这确认了 mboot 的 GOP 初始化流程确实会进入
-`MApi_GOP개`，而不是只初始化 PNL。
+这确认了 mboot 的 GOP 初始化流程确实会进入 `MApi_GOP_InitByGOP`，
+而不是只初始化 PNL。
 
 调用点：
 
-```textzález 0x2744123c   (r0 = r6)
+```text
+0x2744123c   (r0 = r6)
 0x2744237c   (r0 = r5)
 ```
 
 两个调用点的 r0 值仍需追到上层 caller 才能确定初始化的 GOP 实例
 （GOP0/GOP1/GOP2）。
 
-`0x274fb390`/0x274fb438/0x274fb4dc 则是其他 MApi GOP wrapper
+`0x274fb390` / `0x274fb438` / `0x274fb4dc` 是其他 MApi GOP wrapper
 （包括 `MApi_GOP_RegisterXCGetCapHStartCB` 和 `[Utopia][GOP API] Ioctl fail`
 日志），不是直接写 GOP RIU。
 
-板 crème stock Android。
+板子为 stock Android。
