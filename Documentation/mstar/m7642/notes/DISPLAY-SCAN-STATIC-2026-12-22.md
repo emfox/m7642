@@ -1,0 +1,175 @@
+# Display/TCON 静态分析（phase 0，2026-12-22）
+
+目标：先在不写寄存器、不上板的前提下，找出“GOP/SC 没有开始扫描/没有输出”
+最可能缺少的初始化步骤，并给出下一次有边界的实验。
+
+依据：
+
+- 实际 M7642 vendor HAL 源码：
+  `reference/m7642-hal/mhal_graphic.c`,
+  `reference/m7642-hal/mhal_graphic_reg.h`,
+  `reference/m7642-hal/mhal_gflip.c`,
+  `reference/m7642-hal/mhal_gflip_reg.h`
+- 实际 M7642 Android 模块：
+  `tools/tv/kernel-lab/vendor-modules/modules/utpa2k.ko`
+- 当前 Linux 显示代码：
+  `m7642-build/kernel/linux-full/drivers/video/fbdev/mstar-gflip.c`,
+  `mstar-pnl.c`, `mstar-pnl-tables.h`
+- 既有实测结论：
+  `notes/DISPLAY-CONCLUSION-2026-12-07.md`,
+  `notes/display-android-flow.md`,
+  `notes/RUNBOOK-display.md`
+
+## 1. 当前已知状态
+
+- mboot 能点亮面板并留下 logo 帧；面板/TCON 本身不是坏的。
+- `mstar-pnl` 可以回放 `Hal_SC_ip_Init_for_internal_timing` 和
+  `Hal_SC_sw_db`，能令 GOP_INT 出现 60 Hz 节拍；但屏幕内容仍未变成
+  Linux 的 framebuffer。
+- `mstar-gflip` 已经实现了 `_HAL_GOP_Init`、窗口显示、scaler、commit、
+  mux trigger、OSD mux enable 的一部分，但还没有让 GOP 进入“取数并输出”
+  的完整 vendor 初始化。
+- DWIN/DIP capture 在厂方 HAL 中是空桩，因此没有软件闭环；显示验证目前
+  仍依赖屏幕/串口观测。
+
+## 2. 最强候选：当前驱动缺少 `MHal_GRAPHIC_InitGopPart` 的写序列
+
+vendor M7642 源码 `mhal_graphic.c:603` 的
+`MHal_GRAPHIC_InitGopPart(u8GOPNum)` 在 `_HAL_GOP_Init` 之后执行：
+
+1. 对目标 GOP 实例的 `GOP_4G_CTRL0` 置 bit15；
+2. 对目标 GOP 实例的 `GOP_4G_MULTI_ALPHA` 置 `GOP_OP_VDE_SEL`（bit10）；
+3. 对目标 GOP 实例的 `GOP_4G_BANK_FWR` 置 `GOP_PIXEL_BASE_EN`（bit7）；
+4. 解除目标 GOP 的时钟 disable：
+   - GOP0：`GOP_GOP0CLK` bit0 清零；
+   - GOP1：`GOP_GOP0CLK` bit8 清零；
+   - GOP2：`GOP_GOP2CLK` bit0 清零；
+5. 调用 `MHal_GOP_SetPipeDelay()`，最后按 GOP_MUX 映射调用
+   `MHal_GOP_SetOSDBEnable()`。
+
+当前 `mstar-gflip.c` 的 `mstar_gflip_init()` 只复刻了 `_HAL_GOP_Init`；
+`mstar_gflip_osd_mux_enable()` 对应第 5 步的 OSD enable，但没有复刻
+第 1–4 步，也没有写 GOP clock 和 `GOP_4G_MULTI_ALPHA`。`mstar_gflip_show()`
+只设置窗口寄存器，不能替代这两条全局/实例级使能。
+
+特别注意：
+
+- 源码里的 GOP 时钟是 **GOP 实例自己的 clock gate**（`GOP_GOP0CLK` /
+  `GOP_GOP2CLK`），不是 panel 的时序时钟；
+- `GOP_4G_BANK_FWR` 的 `GOP_PIXEL_BASE_EN` 在源码注释中直接写着
+  “enable pixel mode”；
+- `GOP_4G_CTRL0` bit15 与 `MULTI_ALPHA` 的 VDE select 也都在
+  `InitGopPart` 中，不在 `_HAL_GOP_Init` 中。
+
+这组缺失项与“window 寄存器已经写了、时钟/像素基址模式却没打开”的症状
+最吻合，应作为第一个最小实验。
+
+## 3. 实际 `utpa2k.ko` 里还有更新的 GOP→SC 使能路径
+
+实际 M7642 模块比参考源码新，除了上面的 `InitGopPart` 序列，还包含：
+
+- `HAL_GOP_SetGOPEnable2SC` @ `0x387918`；
+- `HAL_GOP_SetGOPEnable2Mode1` @ `0x386c70`；
+- `MDrv_GOP_SetGOPEnable2SC` @ `0x376560`。
+
+调用关系（由 `utpa2k.ko` 反汇编得到）：
+
+```text
+Ioctl_GOP_Init @ 0x35a238 -- call MDrv_GOP_SetGOPEnable2SC (gop, 1) @ 0x35ab0c
+Ioctl_GOP_SetDst                    -- call MDrv_GOP_SetGOPEnable2SC
+Ioctl_GOP_SetProperty               -- call MDrv_GOP_SetGOPEnable2Mode1
+```
+
+`MDrv_GOP_SetGOPEnable2SC` 的参数是 GOP index（0–4）和 enable 值，
+底层 `HAL_GOP_SetGOPEnable2SC` 按每个 GOP 分支读写 GOP 的 16 位寄存器。
+当前 Linux `mstar-gflip.c` 没有对应的调用。
+
+因此第二候选不是“窗口地址不对”，而是：
+
+> GOP 的 window/初始化虽然已写，但没有把 GOP 输出接到 SC，或者没有打开
+> GOP 的 pixel/output enable。
+
+这一条需要继续静态解码 `HAL_GOP_SetGOPEnable2SC` 的实际寄存器 bit，不能
+凭函数名直接写寄存器。
+
+## 4. `HAL_SC_SetDisplay_Start_Mode` 不是第一优先
+
+实际 `utpa2k.ko` 中：
+
+```text
+HAL_SC_SetDisplay_Start_Mode @ 0x233248
+  写 0x1F26407C bit5（0x20）
+```
+
+但调用者只有：
+
+```text
+MDrv_XC_Set420ModeUserEnable
+_MDrv_XC_SVP_MirrorModeDetection
+```
+
+它看起来属于 420/mirror 模式路径，而不是正常启动扫描路径。因此先不改
+`0x1F26407C`，避免把“模式切换”误当“扫描启动”。
+
+## 5. 下一次上板实验的最小顺序
+
+所有实验前确认板子能回 Android，串口可用；每次只开一个变量。
+
+### 实验 0：基线
+
+- 不加载 `mstar-pnl`、不加载 `mstar-gflip`，记录 `GOP_INT`、屏幕状态；
+- 只加载 `mstar-pnl`（其 timing + sw_db 已能产生 60 Hz 节拍），记录 GOP_INT；
+- 仍应只是已有 logo/静态画面，不能据此说 GOP 内容已输出。
+
+### 实验 1：补 `InitGopPart` 的四个缺失项
+
+在 `mstar-gflip` 的初始化 sequence 后增加：
+
+```text
+CTRL0 bit15
+MULTI_ALPHA bit10
+BANK_FWR bit7
+GOP clock disable bit clear
+```
+
+不先改 `HS_PIPE`，不先改 `0x1F26407C`、不先改 mux 数量。
+判据：
+
+1. GOP_INT 是否仍有 60 Hz；
+2. 屏幕是否从 logo 变为我们 framebuffer 的内容；
+3. 若挂机，记录“写到哪一项”前停止，回 Android。
+
+如果 GOP clock/像素模式就是这个缺口，这一组应该产生第一个可见变化。
+
+### 实验 2：再补 GOP→SC enable
+
+若实验 1 仍无内容，再静态解码并加入：
+
+```text
+MDrv_GOP_SetGOPEnable2SC(index, 1)
+  -> HAL_GOP_SetGOPEnable2SC
+```
+
+必须先把它展开成具体寄存器 bit，再上板；可以先在用户态探针/安全只读
+工具中读取前后值，不直接做盲写。
+
+### 实验 3：最后才考虑 SC start bit / HS_PIPE
+
+- `0x1F26407C bit5` 只在确认 420/mirror 路径之外仍需要时测试；
+- `HS_PIPE` 当前 `mstar-gflip` 有意不写，因为 vendor 公式在本板与
+  bootloader 的 `0x1FF2` / `0x011C` 不一致；先保持 bootloader 值；
+- 任何新寄存器写前先读旧值并保存，避免重现 60 Hz 盲脉冲导致的挂机。
+
+## 6. 结论
+
+phase 0 的静态证据把最可能的缺口排成：
+
+```text
+第一：mstar-gflip 缺少 MHal_GRAPHIC_InitGopPart 的
+      CTRL0 bit15 / MULTI_ALPHA bit10 / BANK_FWR bit7 / GOP clock enable
+第二：实际 utpa2k 中的 GOP->SC enable 路径
+第三：SC 的 Display_Start_Mode bit5（当前证据显示不是正常启动路径）
+```
+
+下一步是准备一个 **只增加实验 1 四项** 的测试 patch，在不改其它显示
+mux/格式/时序的前提下上板验证。暂不在本次静态阶段修改运行中内核。

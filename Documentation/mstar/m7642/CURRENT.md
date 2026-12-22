@@ -2,6 +2,7 @@
 
 > **2026-12-21 更新。本文是唯一交接入口。**
 > **第一要务：`RULES.md` 文首「绝不整盘裸写 eMMC」。**
+> **2026-12-22：display/TCON 已升为第一优先级；phase-0 静态分析见 [DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)。**
 > 事故记录：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)；
 > 恢复过程/事故前进度：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
 
