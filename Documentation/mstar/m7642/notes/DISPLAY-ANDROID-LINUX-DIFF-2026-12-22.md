@@ -174,3 +174,37 @@ GOP 与 SC 可见状态已尝试匹配
 
 结论：FICLK 调用本身不是当前 STGEN 不启动的唯一/充分原因；`MDrv_SC_sw_db` 的
 `MDrv_XC_MLoad_GetStatus`、`Hal_SC_sw_db_burst` 分支和 SC 私有命令队列仍需继续确认。
+
+
+## 19. ★ 找到让 STGEN 启动的单一位（2026-12-22 19:5x）
+
+用 Android dump 值对 Linux 的 `0x1F262000` 页做分组回写并逐次 poll
+`0x1F262148`，结果收敛到 **单个寄存器 `0x1F262094` 的 bit7**：
+
+```text
+Android 0x1F262094 = 0x08DB
+Linux   0x1F262094 = 0x085B
+差异               0x0080 (bit7)
+```
+
+实测：
+
+```text
+恢复 Linux 旧值 0x085B -> STGEN 0 Hz
+写入 Android 值 0x08DB -> STGEN 约 55 Hz（800k 采样）
+```
+
+其他候选全部为否定：
+
+- `0x1F262098=0x06E9`：单独写不启动；
+- `0x1F262020/024/028/02c`（TG H/V timing）：不启动；
+- `0x1F262140..0x1F262FFF` 等页内其余差异：不启动。
+
+因此目前可以明确：
+
+> **当前 Linux 显示链缺少的关键启动位是 `0x1F262094` bit7；
+> 置位后 STGEN 帧事件开始出现（~55-60 Hz）。**
+
+它对应 Android 正常显示态的值；该位在 `mstar-pnl` 现有表中没有写入。
+下一步应把这一位做成安全的 test 模块参数，并观察在置位后 GOP 窗口/SC mux
+是否真正送到面板，以及补齐 mux/命令队列是否有必要。
