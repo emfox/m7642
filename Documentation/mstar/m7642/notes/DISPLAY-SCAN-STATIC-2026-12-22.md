@@ -1955,3 +1955,64 @@ m_bPanelDualPort = 1  -> VOP_21[8] + MOD_4A[1]
 
 下一步仍然优先定位 `VOP_21`/`MOD_4A` 的 TCON 访问路径和 Android/Linux 值；MIU dual
 和 DualAID 可以先排除。
+
+
+## 55. TCON 子 bank/补丁入口确认（2026-12-23 05:3x）
+
+继续看 PNL/TCON 访问实现：
+
+```text
+MHal_PNL_Read_TCON_SubBank
+MHal_PNL_Switch_TCON_SubBank
+MHal_PNL_TCON_Patch
+MHal_PNL_TCON_GPIOPatch
+MDrv_PNL_TCON_Init
+MDrv_PNL_TCON_Set_PanelConig
+```
+
+关键地址/行为：
+
+```text
+MHal_PNL_Read_TCON_SubBank:
+  读取 0x1F206000 的低字节
+
+MHal_PNL_Switch_TCON_SubBank:
+  写 0x1F206000 的低字节（高字节保持）
+
+MHal_PNL_TCON_Patch:
+  写 0x1F206000 低 4 位 = 8
+  写 0x1F20600C bit1
+
+MHal_PNL_TCON_GPIOPatch:
+  写 0x1F206000 低字节 = 0x0A
+  写 0x1F206140 bit1
+
+MDrv_PNL_TCON_Init:
+  直接调用 MHal_PNL_TCON_Init；后者在 M7642 中直接 return
+
+MDrv_PNL_TCON_Set_PanelConig:
+  取 PNL resource，调用 MHal_PNL_Init_XC_Clk
+```
+
+这说明 `0x1F206000` 是 **PNL/TCON 的子 bank/控制寄存器**，不是
+`VOP_21`/`MOD_4A` 本身；`MHal_PNL_TCON_Patch`/GPIOPatch 只改 sub-bank
+选择和 GPIO patch 位，也没有看到 `VOP_21[8]`/`MOD_4A[1]`。
+
+结合前几节：
+
+- `MDrv_XC_EnableMiuDualMode`、`SetDualFrameBufferAddress` 是空实现；
+- `MHal_XC_EnableDualAIDSource` 只属于 420/GE 路径；
+- `mvideo_pnl_is_dualport` 只读取 PNL 私有状态；
+- `0x1F206400` 是 PNL 间接访问/控制寄存器，不是可直接写的 lane mask；
+- `MHal_PNL_TCON_Init` 为空，TCON 表更可能由 mboot 初始化，或需要单独的
+  TCON 表编程路径。
+
+因此当前还没有从 4.9 模块中找到 `VOP_21`/`MOD_4A` 的直接写入点；仍需：
+
+1. 在 `MHal_PNL_Init_MOD` / `MHal_PNL_SetOutputType` 中寻找以 PNL 间接
+   寄存器写入 `MOD_4A`/`VOP_21` 的序列；
+2. 反查 `TCON183.bin` 表项与 PNL 间接访问的对应关系；
+3. 比较 Android/Linux 的 `0x1F206000`、`0x1F206400`、`0x1F223D1C`
+   和相关 VOP/PNL 页，确认双口 bit 是否在 Linux 被清掉。
+
+板子保持 stock Android。
