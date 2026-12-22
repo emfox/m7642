@@ -1634,3 +1634,21 @@ OP_CAPTURE 写入目标 buffer**；最可能的是该 SoC/固件不支持显示 
 或者 buffer 地址必须通过另一条未确认的 DIPR/SC1_SCMI 路径设置。probeRW 已解决
 Android 侧读回问题，下一步可继续测试 SC1_SCMI/DMS capture，而不是再依赖
 warm reboot 读回。
+
+
+## 49. DIP trigger 后直接置 F8 仍未写入目标（2026-12-23 00:2x）
+
+在 DIP 配置、`Ena` 之后，通过 `MDrv_MMIO_Init` 的 RIU 映射直接写
+`0x1F2670F8 = 1`（旧文档认为这是 `HAL_XC_DIP_EnableCaptureStream` 的写点），
+再调用 `MApi_XC_DIP_CapOneFrameFast`。
+
+结果：目标 `0x42300000` 仍全 0；前一轮设置 target `0x54400000`/`0x54C00000`
+也全 0。结合此前 source 0..7、op 0..3、window 0..2 的扫描，当前更倾向的结论是：
+
+> M7642 该固件的 DIP OP_CAPTURE 路径没有实际写回目标内存，可能不支持
+> 显示输出 capture，或者还需要未确认的 SC1_SCMI/DMS 级配置。
+
+probeRW 已解决 Android 端物理内存读回；后续若继续 DIP，应优先做
+`SC1_SCMI`/DMS 路径，而不是继续在 OP_CAPTURE 寄存器上盲试。
+
+当前板子：stock Android，p8 未改。
