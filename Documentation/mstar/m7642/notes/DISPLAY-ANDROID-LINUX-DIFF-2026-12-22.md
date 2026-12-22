@@ -146,3 +146,31 @@ GOP 与 SC 可见状态已尝试匹配
 ```
 
 待解决的关键仍是找到让 `0x1F262148` 出现周期变化的启动动作。
+
+
+## 18. FICLK 16-bit 访问结果（2026-12-22 19:5x）
+
+修正地址访问宽度后重新测试：
+
+- 基址推导：`Hal_SC_init_riu_base` 保存的是 **PM base `0x1F000000`**（由资源 ID 300
+  对应的 PM bank 提供，`Hal_SC_sw_db` 的 `0x262564` 才能落到 Android dump 的
+  `0x1F262564`）。
+- 因此 `Hal_SC_set_ficlk` 的 16-bit 寄存器地址是：
+
+  ```text
+  0x1F000000 + 0x277000 + 0xE82 = 0x1F277E82
+  ```
+
+- 在 Linux 测试镜像中按 **16-bit** 读写：
+
+  ```text
+  read 0x1F277E82 -> 0x0000
+  write 0x0000 -> read 0x0000
+  write 0x0004 -> read 0x0000
+  ```
+
+  写入没有改变读回值（不是之前 32-bit 访问造成的 Bus error）；该寄存器当前表现为
+  不可写/无响应，且 STGEN 仍为 0 Hz。
+
+结论：FICLK 调用本身不是当前 STGEN 不启动的唯一/充分原因；`MDrv_SC_sw_db` 的
+`MDrv_XC_MLoad_GetStatus`、`Hal_SC_sw_db_burst` 分支和 SC 私有命令队列仍需继续确认。
