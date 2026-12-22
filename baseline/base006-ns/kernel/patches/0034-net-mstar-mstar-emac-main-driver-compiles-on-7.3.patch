@@ -1,7 +1,7 @@
 From c7e8adaa7c544bb20721f52805fa171408d8897d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:09 +0800
-Subject: [PATCH 034/325] net: mstar: mstar-emac main driver compiles on 7.3
+Subject: [PATCH 034/326] net: mstar: mstar-emac main driver compiles on 7.3
 
 Port drifts fixed (4.9 -> 7.3):
 - mii_ethtool_gset() returns void now

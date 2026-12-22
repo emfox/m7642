@@ -1,4 +1,4 @@
-From f8426578512ecff6b7dcaf5a9447e9e102e76b21 Mon Sep 17 00:00:00 2001
+From ba59bbc056953c26813cf8469e8f2878b303aa7f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
 Subject: [PATCH 06/13] irqchip: mstar: allow MST_IRQ on ARCH_MSTAR

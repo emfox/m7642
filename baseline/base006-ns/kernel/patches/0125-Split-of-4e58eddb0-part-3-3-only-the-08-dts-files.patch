@@ -1,7 +1,7 @@
 From b623ef552c661e287e61da69a4f71a23cc14557c Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:22 +0800
-Subject: [PATCH 125/325] Split of 4e58eddb0 (part 3/3): only the 08-dts files.
+Subject: [PATCH 125/326] Split of 4e58eddb0 (part 3/3): only the 08-dts files.
 
 Original subject: m7642: drop the A/B switches whose answer was 'no difference' -- match the vendor
 ---

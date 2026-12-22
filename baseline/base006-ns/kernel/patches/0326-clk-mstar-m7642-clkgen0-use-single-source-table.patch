@@ -1,0 +1,132 @@
+From 551596328e737dbd18de4c01367d55626986dbb5 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 11:09:00 +0800
+Subject: [PATCH 326/326] clk: mstar: m7642-clkgen0: use single source table
+
+Fold the source-value and fixed-rate arrays into one table carrying source, rate and optional firmware parent name.  Document the vendor BIT_FCIE_CLK_* and eMMC_clock_setting() source of the table.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/clk/mstar/clk-m7642-clkgen0.c | 65 ++++++++++++++++-----------
+ 1 file changed, 39 insertions(+), 26 deletions(-)
+
+diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
+index 3884d7caebd9..fb0835108352 100644
+--- a/drivers/clk/mstar/clk-m7642-clkgen0.c
++++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
+@@ -39,21 +39,33 @@ to_m7642_clkgen0_mux(struct clk_hw *hw)
+ }
+ 
+ /*
+- * Source field values in CLKGEN0 eMMC register.  Values 0x0, 0xb and 0xc
+- * have real clock-provider parents in the device tree.  The remaining values
+- * are fixed clock-generator sources; their rates are taken from the M7642
+- * vendor eMMC clock source table (12 MHz, 20 MHz, 32 MHz, 36 MHz, 40 MHz,
+- * 43.2 MHz, 54 MHz, 62 MHz, 72 MHz, 86 MHz, 24 MHz, 48 MHz and 300 kHz).
+- * Source 0xa is unused in the current-generation source map.
++ * Source values and rates come from the vendor eMMC_linux.h
++ * BIT_FCIE_CLK_* definitions and eMMC_platform.c:eMMC_clock_setting().
++ * Sources 0x0, 0xb and 0xc are clock-provider parents; the others are
++ * fixed clock-generator sources.  Source 0xa is unused on this generation.
+  */
+-static const u32 m7642_clkgen0_parent_vals[] = {
+-	0x0, 0xb, 0xc,
+-	0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9, 0xd, 0xe, 0xf,
++struct m7642_clkgen0_parent {
++	u8	source;
++	u32	rate;
++	const char *fw_name;
+ };
+ 
+-static const u32 m7642_clkgen0_fixed_rates[] = {
+-	20000000, 32000000, 36000000, 40000000, 43200000, 54000000,
+-	62000000, 72000000, 86000000, 300000, 24000000, 48000000,
++static const struct m7642_clkgen0_parent m7642_clkgen0_parent_table[] = {
++	{ 0x0,          0, "xtal" },
++	{ 0xb,          0, "emmc_pll_1x" },
++	{ 0xc,          0, "emmc_pll_2x" },
++	{ 0x1,   20000000, NULL },
++	{ 0x2,   32000000, NULL },
++	{ 0x3,   36000000, NULL },
++	{ 0x4,   40000000, NULL },
++	{ 0x5,   43200000, NULL },
++	{ 0x6,   54000000, NULL },
++	{ 0x7,   62000000, NULL },
++	{ 0x8,   72000000, NULL },
++	{ 0x9,   86000000, NULL },
++	{ 0xd,     300000, NULL },
++	{ 0xe,   24000000, NULL },
++	{ 0xf,   48000000, NULL },
+ };
+ 
+ static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
+@@ -68,8 +80,8 @@ static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
+ 		return 0;
+ 
+ 	val = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, reg);
+-	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_parent_vals); i++)
+-		if (m7642_clkgen0_parent_vals[i] == val)
++	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_parent_table); i++)
++		if (m7642_clkgen0_parent_table[i].source == val)
+ 			return i;
+ 
+ 	dev_warn_once(mux->dev, "unmodelled clock source %u\n", val);
+@@ -92,9 +104,9 @@ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
+ 
+ 	u32 src;
+ 
+-	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_vals))
++	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_table))
+ 		return -EINVAL;
+-	src = m7642_clkgen0_parent_vals[index];
++	src = m7642_clkgen0_parent_table[index].source;
+ 
+ 	/*
+ 	 * Match the vendor source-change sequence.  Bit 6 is named
+@@ -171,27 +183,28 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 		FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg)) ==
+ 		M7642_CKG_FCIE_SRC_300K);
+ 
+-	parent_data = devm_kcalloc(dev, ARRAY_SIZE(m7642_clkgen0_parent_vals),
++	parent_data = devm_kcalloc(dev, ARRAY_SIZE(m7642_clkgen0_parent_table),
+ 				   sizeof(*parent_data), GFP_KERNEL);
+ 	if (!parent_data)
+ 		return -ENOMEM;
+-	parent_data[0].fw_name = "xtal";
+-	parent_data[1].fw_name = "emmc_pll_1x";
+-	parent_data[2].fw_name = "emmc_pll_2x";
+-	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_fixed_rates); i++) {
++	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_parent_table); i++) {
++		const struct m7642_clkgen0_parent *parent = &m7642_clkgen0_parent_table[i];
+ 		struct clk_hw *fixed;
+ 		char *fixed_name;
+ 
++		if (parent->fw_name) {
++			parent_data[i].fw_name = parent->fw_name;
++			continue;
++		}
+ 		fixed_name = devm_kasprintf(dev, GFP_KERNEL, "%s-cg-%u",
+-					    dev_name(dev), i);
++					    dev_name(dev), parent->rate);
+ 		if (!fixed_name)
+ 			return -ENOMEM;
+ 		fixed = devm_clk_hw_register_fixed_rate(dev, fixed_name, NULL,
+-							0,
+-							m7642_clkgen0_fixed_rates[i]);
++							0, parent->rate);
+ 		if (IS_ERR(fixed))
+ 			return PTR_ERR(fixed);
+-		parent_data[3 + i].hw = fixed;
++		parent_data[i].hw = fixed;
+ 	}
+ 
+ 	mux_name = devm_kasprintf(dev, GFP_KERNEL, "%s-mux", dev_name(dev));
+@@ -203,7 +216,7 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	init.ops = &m7642_clkgen0_mux_ops;
+ 	init.flags = CLK_SET_RATE_PARENT;
+ 	init.parent_data = parent_data;
+-	init.num_parents = ARRAY_SIZE(m7642_clkgen0_parent_vals);
++	init.num_parents = ARRAY_SIZE(m7642_clkgen0_parent_table);
+ 	mux->hw.init = &init;
+ 
+ 	ret = devm_clk_hw_register(dev, &mux->hw);

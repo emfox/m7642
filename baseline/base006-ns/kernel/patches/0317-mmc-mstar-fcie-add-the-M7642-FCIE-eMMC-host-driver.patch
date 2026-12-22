@@ -1,7 +1,7 @@
 From e881073eaaf5b7ba31a3675cee189fd3791a9265 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
-Subject: [PATCH 317/325] mmc: mstar-fcie: add the M7642 FCIE eMMC host driver
+Subject: [PATCH 317/326] mmc: mstar-fcie: add the M7642 FCIE eMMC host driver
 
 Add support for the FCIE SD/eMMC controller found on the MStar M7642.
 The driver supports command and data transfers, uses the ADMA engine

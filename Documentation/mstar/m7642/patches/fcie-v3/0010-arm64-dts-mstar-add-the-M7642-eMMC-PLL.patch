@@ -1,4 +1,4 @@
-From 6ee59d43442fb094962d233ebf14a6d7d16c8d34 Mon Sep 17 00:00:00 2001
+From bed12254c031447e4a4ec389ff001bdc2507cc92 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 00:40:16 +0800
 Subject: [PATCH 10/13] arm64: dts: mstar: add the M7642 eMMC PLL

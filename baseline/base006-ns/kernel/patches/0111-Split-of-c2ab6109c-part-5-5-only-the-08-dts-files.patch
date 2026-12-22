@@ -1,7 +1,7 @@
 From 5ae1d55b96c98d74093a0af6afb9026ceb92ff6b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:20 +0800
-Subject: [PATCH 111/325] Split of c2ab6109c (part 5/5): only the 08-dts files.
+Subject: [PATCH 111/326] Split of c2ab6109c (part 5/5): only the 08-dts files.
 
 Original subject: arm64: m7642: freeze the bring-up tree state the 11-28 rounds were built from
 ---

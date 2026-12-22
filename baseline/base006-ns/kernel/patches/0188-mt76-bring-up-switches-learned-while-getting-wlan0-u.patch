@@ -1,7 +1,7 @@
 From d8f3c39c6309bc56a0c220b3ab8d7d3f45bc0a37 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:30 +0800
-Subject: [PATCH 188/325] mt76: bring-up switches learned while getting wlan0
+Subject: [PATCH 188/326] mt76: bring-up switches learned while getting wlan0
  up
 
 * start_scan (default off): the 1188-byte legacy scan that our own start()

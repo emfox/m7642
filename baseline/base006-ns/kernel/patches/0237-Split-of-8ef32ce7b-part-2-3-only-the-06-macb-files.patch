@@ -1,7 +1,7 @@
 From 509b44f9c85de1a81bffeb1b6b4025d030128a1b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:39 +0800
-Subject: [PATCH 237/325] Split of 8ef32ce7b (part 2/3): only the 06-macb
+Subject: [PATCH 237/326] Split of 8ef32ce7b (part 2/3): only the 06-macb
  files.
 
 Original subject: macb: WIP checkpoint for the m7642 port (NOT the final patch)

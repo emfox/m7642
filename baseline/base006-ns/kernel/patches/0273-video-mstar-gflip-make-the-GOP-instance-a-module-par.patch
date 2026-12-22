@@ -1,7 +1,7 @@
 From 77680fb743b1208c287702374be5397038d031e0 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 00:07:47 +0800
-Subject: [PATCH 273/325] video: mstar-gflip: make the GOP instance a module
+Subject: [PATCH 273/326] video: mstar-gflip: make the GOP instance a module
  parameter
 
 The device is registered by hand (of_node is NULL), so "mstar,gop-instance" could

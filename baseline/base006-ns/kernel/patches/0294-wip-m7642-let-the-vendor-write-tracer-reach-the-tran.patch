@@ -1,7 +1,7 @@
 From 5245195fbb3548ab07c62c93d09af8b81476ffa2 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 06:51:11 +0800
-Subject: [PATCH 294/325] wip(m7642): let the vendor write tracer reach the
+Subject: [PATCH 294/326] wip(m7642): let the vendor write tracer reach the
  transmit
 
 Its 400-entry budget was spent during initialisation, so the trace never covered a

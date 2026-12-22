@@ -1,7 +1,7 @@
 From eff19ff02dfba63be03f628222ff42277f013d92 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:28 +0800
-Subject: [PATCH 176/325] mt76: usb_unlink_urb instead of usb_kill_urb in the
+Subject: [PATCH 176/326] mt76: usb_unlink_urb instead of usb_kill_urb in the
  ordered sender
 
 usb_kill_urb() waits for the host controller to hand the URB back, which never

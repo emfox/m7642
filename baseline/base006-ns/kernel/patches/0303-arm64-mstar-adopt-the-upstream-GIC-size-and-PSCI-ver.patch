@@ -1,7 +1,7 @@
 From 8c8e518ad0334304f3979059d61acd3804520a48 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 8 Dec 2026 13:52:44 +0800
-Subject: [PATCH 303/325] arm64: mstar: adopt the upstream GIC size and PSCI
+Subject: [PATCH 303/326] arm64: mstar: adopt the upstream GIC size and PSCI
  version in the bring-up tree
 
 The two values the upstream series settled on, applied to the tree the board

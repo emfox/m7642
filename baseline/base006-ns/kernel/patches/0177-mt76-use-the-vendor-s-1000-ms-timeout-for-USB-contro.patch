@@ -1,7 +1,7 @@
 From 02be1f9dd28855679ae0324be5cedbb65bb44c42 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:28 +0800
-Subject: [PATCH 177/325] mt76: use the vendor's 1000 ms timeout for USB
+Subject: [PATCH 177/326] mt76: use the vendor's 1000 ms timeout for USB
  control requests
 
 mtk_usb_vendor_request() passes 1000 ms to usb_control_msg; we used 300 ms, and

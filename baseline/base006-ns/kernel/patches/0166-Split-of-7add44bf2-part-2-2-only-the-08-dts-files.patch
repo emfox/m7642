@@ -1,7 +1,7 @@
 From 30f3f5cc6e102fb3cb1848f5ada49064dfbacf8e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:27 +0800
-Subject: [PATCH 166/325] Split of 7add44bf2 (part 2/2): only the 08-dts files.
+Subject: [PATCH 166/326] Split of 7add44bf2 (part 2/2): only the 08-dts files.
 
 Original subject: wip(mt76): listen for MCU replies on the packet-RX endpoint
 ---

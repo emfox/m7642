@@ -15,6 +15,10 @@ Order:
 10-12 DTS: PLL node (reg 0x200), CLKGEN0 node, FCIE/board enable
 13   MAINTAINERS: FCIE files
 
+The CLKGEN0 source table uses one source/rate/fw_name table and cites the
+vendor eMMC_linux.h BIT_FCIE_CLK_* definitions and
+eMMC_platform.c:eMMC_clock_setting().
+
 The PLL clock driver no longer writes ATOP/SDR registers.  The FCIE host
 programs the common vendor clear sequence and the BYPASS state; the vendor
 8-bit SDR macro path was tested on this board and caused the HS switch to

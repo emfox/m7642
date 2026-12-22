@@ -1,7 +1,7 @@
 From 668aa29634042dc30752628865a4c74b6db6c607 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:14 +0800
-Subject: [PATCH 071/325] phy: mstar m7642 usb2: three controllers up, PHY
+Subject: [PATCH 071/326] phy: mstar m7642 usb2: three controllers up, PHY
  sequence done, port still silent
 
 Static analysis answers where the addresses come from: init/main.c maps

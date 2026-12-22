@@ -1,7 +1,7 @@
 From 6fc304709d3a3688a540d84900e043bb1081b388 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:11 +0800
-Subject: [PATCH 046/325] arm64: mstar: point our ramoops at 0x41900000 with
+Subject: [PATCH 046/326] arm64: mstar: point our ramoops at 0x41900000 with
  Androids 4x256KB layout so its pstore might export our console log; first run
  produced no entry, next check whether Android mounts pstore at all
 

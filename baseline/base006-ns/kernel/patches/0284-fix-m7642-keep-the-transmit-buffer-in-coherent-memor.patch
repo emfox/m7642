@@ -1,7 +1,7 @@
 From ab699b40e8e7b277f8f7b85a2119e9ce093938de Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 21:59:32 +0800
-Subject: [PATCH 284/325] fix(m7642): keep the transmit buffer in coherent
+Subject: [PATCH 284/326] fix(m7642): keep the transmit buffer in coherent
  memory, as it was
 
 The refactor that gave the transmit path a single persistent buffer also

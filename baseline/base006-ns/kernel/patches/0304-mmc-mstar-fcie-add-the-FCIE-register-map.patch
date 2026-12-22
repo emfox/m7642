@@ -1,7 +1,7 @@
 From 5d5dc7a70851cb0c33bc3864c046420a921a63fe Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 8 Dec 2026 18:35:41 +0800
-Subject: [PATCH 304/325] mmc: mstar-fcie: add the FCIE register map
+Subject: [PATCH 304/326] mmc: mstar-fcie: add the FCIE register map
 
 Facts only: addresses and bit positions from MediaTek's mstar-mci BSP, which is
 dual licensed, spelled out as byte offsets.  Bits checked against the vendor's

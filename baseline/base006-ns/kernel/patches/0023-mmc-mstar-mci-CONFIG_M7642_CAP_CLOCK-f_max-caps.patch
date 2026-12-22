@@ -1,7 +1,7 @@
 From e1826cc50d4d27b4d2776ea6bebd7022545a3725 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:07 +0800
-Subject: [PATCH 023/325] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FCA?=
+Subject: [PATCH 023/326] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FCA?=
  =?UTF-8?q?P=5FCLOCK=EF=BC=88=E5=8F=AA=E9=92=89=20f=5Fmax=20=E4=B8=8D?=
  =?UTF-8?q?=E5=8A=A8=20caps=EF=BC=8C=E7=94=A8=E4=BA=8E=E9=9A=94=E7=A6=BB?=
  =?UTF-8?q?=E6=97=B6=E9=92=9F=E9=97=AE=E9=A2=98=EF=BC=89?=

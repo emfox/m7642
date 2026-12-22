@@ -1,4 +1,4 @@
-From 2bc2b2f770a41ef9d950ad43620b62cef6fe9bc9 Mon Sep 17 00:00:00 2001
+From 01b0ff30ce90bbb45bdc185ecbac385729270a17 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 10:18:27 +0800
 Subject: [PATCH 09/13] mmc: mstar-fcie: program eMMC PHY mode from the host

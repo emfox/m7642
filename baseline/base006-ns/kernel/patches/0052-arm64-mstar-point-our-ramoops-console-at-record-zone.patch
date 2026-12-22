@@ -1,7 +1,7 @@
 From debc547d6d21acf979941d09e80799a6d4b224c6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:12 +0800
-Subject: [PATCH 052/325] arm64: mstar: point our ramoops console at record
+Subject: [PATCH 052/326] arm64: mstar: point our ramoops console at record
  zone 1 (0x41940000) and add panic=10
 
 Android only writes its record zones when it actually dumps an oops, so a

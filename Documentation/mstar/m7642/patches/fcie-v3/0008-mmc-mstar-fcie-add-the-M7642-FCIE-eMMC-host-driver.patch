@@ -1,4 +1,4 @@
-From e63a4a0cc13f30875445c2e620fef9ac3b4d3b5a Mon Sep 17 00:00:00 2001
+From 4c8bed43b492ce9c5f34bba60013018606662e13 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
 Subject: [PATCH 08/13] mmc: mstar-fcie: add the M7642 FCIE eMMC host driver
