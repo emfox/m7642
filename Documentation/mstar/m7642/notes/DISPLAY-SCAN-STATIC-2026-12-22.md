@@ -2548,3 +2548,57 @@ mboot 二进制中的名称字符串也没对应“名称→地址”表；现�
   `MsDrvGOP_Init`、`MsDrv_PNL_Init` 的函数边界，再做调用图。
 
 板子保持 stock Android。
+
+
+## 69. 纠正：celtics/clippers 的 BSP 库是 ARM，可以从 malformed archive  抽取 中抽 ELF（2026-12-23 08:0x 08:0x）
+
+上一条只测试了 k2/emerald：
+MIPS32，不能用于 M7642 ARM mboot。
+
+现在检查 celtics/clippers：
+
+```text
+libapiGOP.a / libapiPNL.a 虽然 ar 报 malformed
+但文件内部有 ELF magic，抽出来是：
+  ELF 32-bit LSB relocatable, ARM, EABI5
+```
+
+已从 archive 中按 ELF magic + section table 抽出 ARM object，例如：
+
+```text
+celtics/libapiGOP.a:
+  obj00.o: MApi_GOP_InitByGOP
+  obj03.o: MDrv_GOP_SetGOPEnable2SC
+  obj05.o: HAL_GOP_SetGOPEnable2SC
+celtics/libapiPNL.a:
+  obj03.o: MDrv_PNL_TCON_Init
+```
+
+`clippers` 也有相同的 ARM object。
+
+`MApi_GOP_InitByGOP` 的 ARM 反汇编确认：
+
+```text
+UtopiaOpen(5, ...)
+UtopiaIoctl(... GOP init ...)
+```
+
+这与 libutopia 中 `MApi_GOP_InitByGOP` 的接口一致；真正的寄存器使能由
+`Ioctl_GOP_Init` / `MDrv_GOP_SetGOPEnable2SC` / `HAL_GOP_SetGOPEnable2SC`
+完成。
+
+因此之前的“参考库不能用于 M7642”说法需要修正为：
+
+```text
+k2/emerald：MIPS，不匹配
+celtics/clippers：ARM，虽然 ar malformed，但可以手动抽 ELF object
+```
+
+这给出一条实际的静态路线：
+
+1. 从正确的 ARM BSP（celtics 或 clippers）抽取 GOP/PNL/TCON object；
+2. 反汇编 `MApi_GOP_InitByGOP`、`MDrv_GOP_SetGOPEnable2SC`、`MDrv_PNL_TCON_Init`；
+3. 与 utpa2k 和实际 M7642 mboot 二进制比对函数/寄存器；
+4. 继续补出 MsDrvGOP_Init 的调用参数和 boot 初始化顺序。
+
+板子保持 stock Android。
