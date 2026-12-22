@@ -56,3 +56,70 @@ test image (with gflip+pnl loaded).  Key visible differences included:
   `MHal_PNL_Init_XC_Clk` startup sequence.
 - STGEN `0x1F262148` remains the best no-eye success indicator because Android
   normal display state has periodic changes there.
+
+
+## 16. 第 7 轮补充：智能卡误命名、FICLK 与可见寄存器差异
+
+### 16.1 `MDrv_SC_Open/Activate` 是智能卡路径，不是显示
+
+反汇编 `_MDrv_SC_Open` 可见它调用：
+
+```text
+HAL_SC_Open
+HAL_SC_SetUartInt
+HAL_SC_SetUartFIFO
+HAL_SC_SetSmcModeCtrl
+HAL_SC_ReadRxData
+```
+
+`_MDrv_SC_Activate` 也只操作智能卡/UART 状态机。因此此前把
+`MDrv_SC_Open/Activate` 当作显示启动候选是错误的；后续不要再把它们列为
+显示启动动作。
+
+显示侧相关的是 `MDrv_SC_sw_db` / `Hal_SC_sw_db` / `0x1F264xxx` 的显示配置路径。
+
+### 16.2 `MDrv_SC_sw_db` 还调用 `Hal_SC_set_ficlk`
+
+反汇编 `MDrv_SC_sw_db @ 0x1e8010`：
+
+```text
+MDrv_XC_MLoad_GetStatus
+  -> Hal_SC_sw_db(...) 或 Hal_SC_sw_db_burst(...)
+  -> Hal_SC_set_ficlk(...)   ← 当前 mstar-pnl 只回放了 Hal_SC_sw_db 表
+```
+
+`Hal_SC_set_ficlk @ 0x2277a0` 会 RMW 一个 16-bit 寄存器（按函数内基址
+推导看似位于 `0x1F277xxx` 区），但直接通过 `/dev/mem` 读
+`0x1F277E82` 得到 `Bus error`；该推导不可信，不能拿这个地址盲写。
+
+因此 `mstar-pnl` 目前只复刻了 `Hal_SC_sw_db` 的 237 条表，并没有完整复刻
+`MDrv_SC_sw_db` 的 FICLK/状态检查调用。这是下一步需要补齐的显示启动链。
+
+### 16.3 可见 SC 差异全部写入后仍无 STGEN
+
+结合 Android 只读 dump，把可见的 Android 值写入 Linux 后：
+
+```text
+0x1F260018=0xF800
+0x1F264004=0x0201
+0x1F264040=0x2C01
+0x1F26407C=0x40F2
+0x1F26000C=0x1400
+mstar-pnl apply_3d=0 -> 0x1F262014=0x0FA7, 0x1F26201C=0x0896
+```
+
+结果：
+
+```text
+GOP0/GOP2 INT 正常 ~60 Hz
+0x1F262148 STGEN 仍 0 Hz
+```
+
+说明当前缺的不是这些可见状态位，而更可能是：
+
+- `MDrv_SC_sw_db` 中 FICLK/MLoad 状态相关调用；
+- 或者私有 SC 命令队列/提交状态；
+- 或 `MHal_PNL_Init_XC_Clk` 的安全子序列。
+
+下一步应静态定位 `Hal_SC_set_ficlk` 的真实基址/寄存器，并在确认安全后
+用串口/reg-poll 验证是否使 STGEN 变化。
