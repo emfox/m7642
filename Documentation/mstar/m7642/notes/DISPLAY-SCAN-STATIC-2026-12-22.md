@@ -189,3 +189,31 @@ mux/格式/时序的前提下上板验证。暂不在本次静态阶段修改运
     GOP2：0x1F201704 bit0）。
 - 通过 `mstar-gflip.init_gop_part=0/1` 可单独关闭/打开这组写，方便做 A/B。
 - 编译对象通过；尚未上板，未改 `HS_PIPE`、`0x1F26407C`、mux 或几何。
+
+
+## 8. Phase 1 首次上机记录（2026-12-22 18:4x）
+
+- 用 `base006-ns` + `display-phase1` worktree 构建了模块化测试镜像
+  `m7642-disp-phase1.img`（md5 `09e533b5e6e6f091cbb42f58fd0b9910`；kernel
+  `5ceeca6e2330`），配置为 `CONFIG_FB_MSTAR_GFLIP=m`、
+  `CONFIG_FB_MSTAR_PNL=m`。
+- 首次加载发现 `mstar-gflip` 的 `devm_ioremap_resource()` 返回 `-EBUSY`：
+  `platform_device_register_simple()` 已把 `0x1f200000-0x1f27ffff`
+  插入 iomem resource tree，driver 再请求同一区就是双重申请。
+  测试分支用 `devm_ioremap()` 改为不重复 claim（commit `5ceeca6e2330`）。
+- 重新构建后启动 base006-ns，SSH 正常；先加载 `mstar-gflip enable=1`：
+
+  ```text
+  mstar-gflip ... InitGopPart: gop2 CTRL0 bit15, VDE, pixel-base, clock enabled
+  mstar-gflip ... framebuffer 1920x1080 stride 7680 at 0x24e00000
+  mstar-gflip ... osd: gop2 serves mux0, raised bit15 (0x1f260018 |= 0x8000)
+  mstar-gflip ... scaler 1920x1080 -> 3840x2160 (ratios 0x800/0x800)
+  ```
+
+  再加载 `mstar-pnl.ko`，系统仍可 SSH；`GOP_INT` 在
+  `0x000040bb` 与 `0x000000bb` 之间变化，`STGEN` 读到 `0x00002002`，
+  未出现 panic/Unable。
+
+- 当前状态：driver 已进入 `InitGopPart` 并保持系统运行；**屏幕最终内容
+  尚未由人眼确认**。下一步需要观察屏上是 mboot logo 还是 framebuffer
+  内容；若仍为 logo，再进入 GOP→SC enable / HS_PIPE 候选。
