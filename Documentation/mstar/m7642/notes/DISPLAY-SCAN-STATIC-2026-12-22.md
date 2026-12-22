@@ -440,3 +440,50 @@ Linux 侧把对应 Android 差异值也写入后：
   让 STGEN 启动的充分条件；
 - 现在可以把“STGEN 是否出现周期变化”作为候选修改是否真正推进显示引擎的
   第一道无眼判据，而不需要人眼看屏幕。
+
+
+## 16. `start_tg` 集成与 UART/no-eye 验证（2026-12-22 19:5x）
+
+已在测试分支 `mstar-pnl` 增加参数：
+
+```text
+mstar-pnl.start_tg=1
+```
+
+加载时在 timing/sw_db 回放后执行：
+
+```text
+0x1F262094 |= 0x0080
+```
+
+实测（测试镜像 kimage md5 `427b6b...`, 镜像 md5 `4b592e...`）：
+
+```text
+insmod mstar-gflip enable=1
+insmod mstar-pnl apply_3d=0 start_tg=1 status_probe=1
+
+0x1F262094 = 0x08DB
+STGEN 0x1F262148: 约 53-71 Hz（短采样）
+UART heartbeat:
+  GOP0=60 Hz GOP2=60 Hz STGEN=60 Hz
+```
+
+这是第一次让 Linux 侧 STGEN 连续运行，且不依赖人工看屏幕。
+
+同时把 Android 可见的 OSD/SC 值写入后：
+
+```text
+0x1F260018=0xF800
+0x1F264004=0x0201
+0x1F264040=0x2C01
+0x1F26407C=0x40F2
+0x1F201754=0x000C
+0x1F205C04=0x0630
+0x1F26000C=0x1400
+```
+
+STGEN 保持运行；`0x1F260438` 仍为 `0x0001`（Android 为 `0x8010`），
+说明这仍不是已验证的“面板内容正确”判据。
+
+下一步需要在 STGEN 运行的基础上确认 GOP/SC 内容是否真正到达面板；
+无眼判据目前只能确认时序运行，内容仍需视觉或未来可用的 capture。
