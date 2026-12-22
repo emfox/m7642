@@ -621,3 +621,34 @@ GOP0/GOP2、STGEN、SC/TG 测试都运行在 **recovery 路径**。
 
 在 recovery 路径无模块基线直接写 `0x24E00000` 并 kick RBLK_L 也不改变画面，
 说明该路径还需要 gflip/提交动作；反复手动写窗口不能替代正确启动链。
+
+
+## 21. p8 正常路径测试准备与阻塞（2026-12-22 20:3x）
+
+经用户允许，准备把测试镜像临时刷到 p8 后验证正常启动路径。
+
+已核实：
+
+```text
+当前 Android/stock p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
+本地 backup boot-stock-backup.bin 同 md5
+```
+
+但发现两个阻塞：
+
+1. `flash-bootslot.sh` 依赖 `scp`，当前镜像没有 sftp-server，传输失败；
+2. 即使改用 SSH stdin 把镜像送到 `/tmp`，测试镜像内也**没有 `/dev/mmcblk0p8`**
+   （`/proc/partitions` 为空、`/sys/class/block` 为空），无法从该镜像执行 p8 写入；
+   加载 `mstar-fcie.ko` 后也只是卡在 FCIE 轮询（`int=0 sts=ff00`），没有生成块设备。
+
+因此如果从 Android 侧刷 p8，正常路径启动后没有已验证的恢复通道可把 stock p8 写回；
+在确保恢复路径之前不执行 p8 刷写。当前 p8 仍是 stock 镜像（再次读回 md5
+`6272b10d...`）。
+
+可行的下一步是：
+
+1. 给测试镜像补一个能工作的 eMMC/FCIE 路径（单独加载 mstar-fcie 目前失败）；
+2. 或使用 recovery 路径模拟正常路径的 GOP2 初始状态做对照；
+3. 或准备 bootloader/串口可恢复方案后再做 p8 正常路径验证。
+
+在此之前 p8 保持 stock，板子恢复 Android。
