@@ -2260,16 +2260,16 @@ MDrv_GOP_SetGOPEnable2SC -> HAL_GOP_SetGOPEnable2SC
 
 因为 Linux 的 `mstar-gflip` 只实现了填入 GOP window/CTRL，没有调用
 vendor 的 `HAL_GOP_SetGOPEnable2SC`/对应 GOP_SC 位；GOP0/GOP1 即使
-窗口和地址改了 사이，也没有真正建立到 SC/输出的连接。GOP2 的上半屏yw
- wy可能是另一条 существующая直接路径。
+窗口和地址改了，也没有真正建立到 SC/输出的连接。GOP2 的上半屏
+可能是另一条已存在的直接路径。
 
 当前 Linux 驱动中搜不到 `GOP_SC`、`Enable2SC`、`2F4x` 等实现，
-说明这条 GOP→SC 使能路径需要 移植/模拟。这也是比 현재
-mux/window 值更的缺失层.
+说明这条 GOP→SC 使能路径需要移植/模拟。这也是比 mux/window 值更
+上游的缺失层。
 
 下一步：
 
-1. 在 `mstar-gflip` 中补出 GOP_SC en дво使能（或直接调用/模拟
+1. 在 `mstar-gflip` 中补出 GOP_SC 使能（或直接调用/模拟
    `HAL_GOP_SetGOPEnable2SC` 的 0x402F4x 位）；
 2. 对比 Android normal 与 Linux normal 的 GOP_SC 寄存器；
 3. 观察 GOP0/GOP1 窗口在补齐 GOP→SC 使能后是否开始影响下半屏。
