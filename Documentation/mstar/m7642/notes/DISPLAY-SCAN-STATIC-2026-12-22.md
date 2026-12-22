@@ -2645,3 +2645,50 @@ M7642 utpa2k 与 celtics 的 GOP HAL 更接近
 ```
 
 下一步优先反汇编 celtics 的 GOP/PNL/TCON object，并与 mboot 调用点对齐。
+
+
+## 71. celtics ARM 对象反汇编结果（2026-12-23 08:2x）
+
+继续从 celtics/clippers 的 ARM object 反汇编：
+
+```text
+MHal_PNL_TCON_Init:
+  celtics: bx lr
+  clippers: bx lr
+```
+
+即这两个 ARM BSP 的 PNL TCON_Init 都是空实现；`MDrv_PNL_TCON_Init` 只是跳到
+`MHal_PNL_TCON_Init`。因此 TCON 表初始化不在 `libapiPNL.a` 的这一层。
+
+`libapiGOP.a` 中：
+
+```text
+MApi_GOP_InitByGOP:
+  UtopiaOpen(5, ...)
+  UtopiaIoctl(..., 0x18)
+```
+
+`HAL_GOP_SetGOPEnable2SC`：
+
+```text
+celtics  写 0x402F4x 为主
+clippers 另写 0x2F6E / 0x2F70
+```
+
+M7642 的 utpa2k HAL 没有 `2F6E/2F70`，因此当前更接近 **celtics**；
+后续使用 celtics ARM 对象作为参考实现。
+
+当前找不到的：
+
+```text
+Init_TCON_Panel
+_parseAndDump_TCON_bin
+MDrv_PNL_Update_Ini_Para
+MsDrvGOP_Init
+```
+
+它们不在已抽出的 `libapiGOP.a`/`libapiPNL.a` 对象中，可能在
+`MstarApp`/mboot 主二进制或其它预编译库里；需要继续定位
+`MstarApp` 的 object/库或直接在 ARM mboot 中按调用点反汇编。
+
+板子保持 stock Android。
