@@ -2807,3 +2807,50 @@ panel_init     (0x2743fd90) -> 0x2743f698
 4. 对比 Linux 的 mstar-pnl/gflip 初始化顺序。
 
 板子 stock Android。
+
+
+## 74. mboot 函数名锚点：MsDrv_PNL_Init 与 Init_TCON_Panel（2026-12-23 08:5x）
+
+用 mboot 字符串引用定位函数：
+
+```text
+MsDrv_PNL_Init  string VA 0x276841bd
+  refs: 0x27474c68, 0x27474fa0, 0x27474fd4, 0x2747501c,
+        0x2747505c, 0x27475080, 0x27475404
+```
+
+这些引用落在 **0x27474b28** 开始的函数内，因此：
+
+```text
+0x27474b28 = MsDrv_PNL_Init
+```
+
+该函数内部确实包含：
+
+```text
+0x5555 / 0x555
+0x2753b64c(0x5555,0x555,0)
+MsDrv_PNL_Init ...
+```
+
+这与 Android/Linux 的 `0x1F223C00=0x5555`、`0x1F223C04=0x55`
+一致，确认 bootloader 的 `MsDrv_PNL_Init` 会设置这两个值。
+
+`Init_TCON_Panel` 字符串没有代码引用；但 `panel_init` 命令的 helper
+`0x2743f698`：
+
+```text
+检查 3840x2160
+调用 MsDrv_PNL_Init (0x27474b28)
+```
+
+因此 **0x2743f698 很可能是 `Init_TCON_Panel`**（待其它字符串/符号交叉验证）。
+`panel_pre_init` 的 helper 为 0x2743f8ac，调用 0x2740d020。
+
+`MsDrvGOP_Init` 的字符串引用在 0x2744f45c/0x2744f498/0x2744f4f4，
+对应函数与 panel_init 路径不同，需继续恢复。
+
+结论：mboot 的 PNL 初始化路径已经和 Android/Linux 的 0x5555/0x555 对应；
+尚未确定的是 TCON183 表和 GOP0/GOP1/GOP2 实例初始化。
+
+板子保持 stock Android。
