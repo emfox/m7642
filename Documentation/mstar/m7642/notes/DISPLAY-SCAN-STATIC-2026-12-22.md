@@ -1373,3 +1373,37 @@ ALPHA=0x80FF、OSD=0xF800、GOP_MUX=0x81、AFBC 清 0）并 fire。
 3. 不要把它当作 GOP0 内容已显示的证明。
 
 测试结束已恢复 stock p8 和 Android。
+
+
+## 42. SC2 第二 Scaler 寄存器对照（2026-12-22 22:4x）
+
+从 `Hal_SC2_mux_set_mainwin_ip_mux` 反汇编确认 SC2 的 mux/window 寄存器：
+
+```text
+SC2 mux    : 0x1F201594，bits[5:2] = mux
+SC2 window : 0x1F205D84，bits[7:4] = window
+```
+
+Android 运行态与 Linux 正常路径基线对照：
+
+| 寄存器 | Android | Linux 正常基线 |
+|---|---:|---:|
+| `0x1F201754` (SC mux) | `0x000C` | `0x0000` |
+| `0x1F205C04` (SC window) | `0x0630` | `0x0000` |
+| `0x1F201594` (SC2 mux) | `0x0021` | `0x0021` |
+| `0x1F205D84` (SC2 window) | `0x0000` | `0x0000` |
+| `0x1F264040` | `0x2C01` | `0x2001` |
+| `0x1F260018` (OSD) | `0xF800` | `0xA000` |
+| `0x1F2405F8` (GOP_MUX) | `0x0081` | `0x0042` |
+
+可见：
+
+- **SC2 mux/window 在 Android 与 Linux 正常基线中相同**（0x21/0），不是当前最直接的差异；
+- 主要差异仍是主 SC 的 mux/window（0x0C/0x0630 vs 0/0）、SC window 使能、
+  OSD 和 GOP_MUX；
+- 之前把 Android 主 SC/TG 全部差异回放后只出现右侧粉红竖条，且竖条颜色不随 GOP0
+  buffer 改变（白→绿仍是粉红），说明该竖条不是 GOP0 内容，而是 SC/OSD/时序伪影。
+
+因此目前仍无法让 GOP0/GOP2 的内容完整进入面板；剩余问题仍集中在
+SC2/第二输出端口的真实供数状态、或 TCON/面板第二通道，而不是 GOP window 寄存器。
+板子已恢复 Android，p8 为 stock。
