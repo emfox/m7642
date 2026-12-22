@@ -1604,3 +1604,33 @@ CapOneFrameFast(0) -> 1
   3. 是否需要走 `SC1_SCMI`/其他输出 capture 路径，而不是 OP_CAPTURE。
 
 板子仍为 stock Android，p8 未改。
+
+
+## 48. DIP 目标 buffer 始终未写：源/窗口/缓存排查（2026-12-23 00:2x）
+
+在 probeRW 可读物理内存后，用真正未被 Android 使用的候选 buffer 复核：
+
+- `0x54400000`（Android reserved，16MB）基线全 0；
+- `0x42300000`（memblock 两段 RAM 之间的空洞，probeRW 用 ioremap，读路径不经过
+  CPU cache）基线全 0；
+- `0x54C00000`（reserved 区后半，未预先读过）基线全 0。
+
+分别配置 DIP（含 `SetDIPRProperty` 的 packed 字段 6/10/14/18 全设目标地址、
+`SetWinProperty_Ex`、`SetOutputCapture`、`Ena`、`CapOneFrameFast`，返回均成功），
+用 probeRW 读目标：
+
+- `0x54400000`：仍全 0；
+- `0x42300000`：仍全 0；
+- `0x54C00000`：仍全 0。
+
+又逐一试了 source=0..7、op=0..3、window=0..2，并换用 uncached DRAM-hole 地址
+0x42300000；仍没有任何目标写入。
+
+另外在 DIP/DIPR 可能的寄存器窗口（0x1F067000、0x1F242000、0x1F267000、0x1F607000）
+中搜索配置的目标地址，也未发现对应值。
+
+当前结论是：DIP 的 resource/init/trigger API 能返回成功，但 **没有可观察到
+OP_CAPTURE 写入目标 buffer**；最可能的是该 SoC/固件不支持显示 OP 输出 capture，
+或者 buffer 地址必须通过另一条未确认的 DIPR/SC1_SCMI 路径设置。probeRW 已解决
+Android 侧读回问题，下一步可继续测试 SC1_SCMI/DMS capture，而不是再依赖
+warm reboot 读回。
