@@ -84,3 +84,33 @@ before upstream.
    as an opaque clk driver probe side effect.
 4. The values are useful evidence for a vendor trace, but current comments
    and commit messages overstate them as "SDR" constants.
+
+## BYPASS vs SDR in vendor mstar-mci
+
+Vendor `mstar_mci_set_ios()` selects the pad/macro mode by MMC timing:
+
+```text
+MMC_TIMING_LEGACY -> eMMC_pads_switch(FCIE_eMMC_BYPASS)
+MMC_TIMING_MMC_HS -> eMMC_pads_switch(FCIE_eMMC_SDR)
+MMC_TIMING_MMC_DDR52 / UHS_DDR50 -> FCIE_eMMC_DDR
+MMC_TIMING_MMC_HS200 -> FCIE_eMMC_HS200
+MMC_TIMING_MMC_HS400 -> FCIE_eMMC_HS400
+```
+
+The trace in `fcie-mci-initscript.txt` stops before command traffic and
+therefore records the initial `eMMC_PlatformInit()`/`BYPASS` state, not the
+later HS mode switch.
+
+| item | BYPASS | SDR |
+|---|---|---|
+| FCIE DDR_MODE bits | `PAD_IN_SEL_SD | FALL_LATCH | CLK2_SEL` = `0x6400` | `8BIT_MACRO_EN` (BIT7) after common clear |
+| PLL reg_emmc_test (byte 0x68) | BIT10 set (`0x405` with 1.8V/ATOP bits) | BIT10 clear |
+| PLL reg_emmcpll_0x1c (byte 0x70) | BIT9 clear | BIT9 set (clk4x/skew meta) |
+| PLL reg_emmcpll_0x68 (byte 0x1a0) | emmc_en/ddr_en clear | `reg_emmc_en` BIT0 set |
+| use | initial/legacy and low-speed identification | 8-bit single-data-rate HS52 |
+
+The current local `mstar-fcie` driver writes the BYPASS `DDR_MODE=0x6400`
+once in `hw_init()` and its `set_ios()` only updates clock, bus width and
+block timeouts; it never performs the vendor SDR branch.  The current PLL
+probe likewise writes BYPASS values.  This explains why the local card can
+enumerate while the code is not actually using the vendor HS SDR path.
