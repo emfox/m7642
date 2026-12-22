@@ -2140,3 +2140,39 @@ m_bPanelDualPort -> VOP_21[8], MOD_4A[1]
    使能缺失的直接证据。
 
 板子保持 stock Android。
+
+
+## 59. 实测排除 panel dual-port 配置差异（2026-12-23 06:1x）
+
+根据 `MHal_PNL_SetOutputType` 的静态结果，输出配置写在：
+
+```text
+MHal_PNL_SetOutputType:
+  mov w1,#0x5555
+  add x0,x0,#0x223<<12
+  strh w1,[x0,#3072]    -> base + 0x223C00
+```
+
+于是用 Android probeRW 与 Linux normal `/dev/mem` 对比：
+
+| 寄存器 | Android | Linux normal |
+|---|---:|---:|
+| `0x1F223C00` | `0x00005555` | `0x00005555` |
+| `0x1F223C04` | `0x00000055` | `0x00000055` |
+| `0x1F223D1C` | `0x00000900`（本次） | `0x00000900` |
+
+`0x1F223C00`/`C04` 正好是 `0x5555`/`0x55`，与 xcker 的
+`MApi_PNL_MOD_OutputConfig_User(0x5555,0x55,0)` 一致；Android 和 Linux 相同。
+
+这推翻了“Linux 完全没有设 VOP_21/MOD_4A 双口配置”的假设：
+`OutputConfig_User` 的 0x5555/0x55 以及 `0x1F223D1C=0x900` 在 Linux 已经存在。
+之前 Android 读到 `0x1F223D1C=0x100` 是运行时变化值，不能作为静态差异。
+
+因此需要把焦点从“panel output config 缺失”转移到：
+
+1. **SC1/SC2 的 mux/window/输出路由**；
+2. 第二路输出是否由 **SC1/SC2/TCON** 供数，而不是 GOP0/1/2 窗口；
+3. 已知 Android/Linux 的 SC1 差异（旧注记：Android SC mux=0x0C,
+   SC window=0x0630；Linux normal 两者为 0），需要重新按当前测试镜像核对。
+
+本轮已恢复 stock p8 与 Android。
