@@ -173,3 +173,19 @@ phase 0 的静态证据把最可能的缺口排成：
 
 下一步是准备一个 **只增加实验 1 四项** 的测试 patch，在不改其它显示
 mux/格式/时序的前提下上板验证。暂不在本次静态阶段修改运行中内核。
+
+
+## 7. Phase 1 测试 patch（2026-12-22 晚）
+
+已在临时 worktree `kernel/display-phase1`（分支 `display-phase1`，基于
+`serial-console-20261220`）准备第一个最小实验 patch：
+
+- 在 `mstar_gflip_probe()` 的 `mstar_gflip_init()` / `SetDstPlane` / blending
+  之后，按 vendor `MHal_GRAPHIC_InitGopPart()` 增加：
+  - `G_CTRL0` bit15；
+  - `G_MULTI_ALPHA` `G_OP_VDE_SEL`（bit10）；
+  - `G_BANK_FWR` `G_PIXEL_BASE_EN`（bit7）；
+  - 清除目标 GOP 的 clock disable bit（GOP0/GOP1：0x1F201700 bit0/bit8；
+    GOP2：0x1F201704 bit0）。
+- 通过 `mstar-gflip.init_gop_part=0/1` 可单独关闭/打开这组写，方便做 A/B。
+- 编译对象通过；尚未上板，未改 `HS_PIPE`、`0x1F26407C`、mux 或几何。
