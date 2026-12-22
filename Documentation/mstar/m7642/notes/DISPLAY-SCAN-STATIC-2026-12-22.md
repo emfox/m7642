@@ -2515,3 +2515,36 @@ mboot 的参考源码不完整 + 部分预编译 archive malformed + 无符号�
 1. 在 mboot 命令表/调用点恢复 `MsDrvGOP_Init`/`MsDrv_PNL_Init` 的函数地址；
 2. 用 `k2`/`emerald` 的 libapiGOP.a 对照 `MApi_GOP_InitByGOP`/GOP_SC；
 3. 追踪 `libimgdisp` 的间接/函数指针调用，确认是否真的使用 GOP init。
+
+
+## 68. 静态材料限制：参考 BSP 是 MIPS，不是 M7642 的 ARM mboot（2026-12-23 07:5x）
+
+继续检查 `libapiGOP.a` 后确认：
+
+```text
+k2 / emerald 的 libapiGOP.a 能 ar 解析
+但里面的 apiGOP.o 是：
+  ELF 32-bit LSB relocatable, MIPS, MIPS32
+而 M7642 的 mboot.bin 反汇编是 ARM32
+```
+
+因此 k2/emerald 的 GOP 库不能拿来直接对应 M7642 mboot；
+`celtics`/`clippers` 的 libapiGOP.a/libapiPNL.a 又报 malformed。
+这解释了为什么当前参考库不能直接给出 `MsDrvGOP_Init`、`MApi_GOP_InitByGOP`
+的真实实现。
+
+另外 `MsDrvGOP_Init` 的源码调用只在 `MsAppRegister.c` 里出现，
+mboot 二进制中的名称字符串也没对应“名称→地址”表；现在需要在
+实际 ARM mboot 里按调用点/命令表/签名恢复函数地址。
+
+所以回答“能否通过 mboot 参考代码和静态分析得出”：
+
+- **能得出 mboot 的调用关系、寄存器访问实现、GOP/PNL/TCON 算法**，
+  但必须基于 **M7642 自己的 ARM mboot 和 ARM/ARM64 库**；
+- 当前参考的 k2/emerald 库架构不匹配，celtics/clippers archive malformed，
+  不能直接用作反汇编源；
+- Android libimgdisp 的 `MApi_GOP_InitByGOP` 仍是未证实调用；
+- 下一步应先确定正确的 M7642 ARM BSP 库，或直接从 ARM mboot 恢复
+  `MsDrvGOP_Init`、`MsDrv_PNL_Init` 的函数边界，再做调用图。
+
+板子保持 stock Android。
