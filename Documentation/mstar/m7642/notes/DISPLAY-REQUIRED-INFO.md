@@ -14,7 +14,7 @@
 | PNL XC clock | `MHal_PNL_Init_XC_Clk` 93 条表在 `apply_clock=1` 时挂机 | SSH 失联；powercycle 恢复 |
 | gflip InitGopPart | CTRL0 bit15 / MULTI_ALPHA bit10 / BANK_FWR bit7 / GOP clock enable 已写入；仍无可见变化 | dmesg + 实机屏幕状态 |
 | SC mux 函数 | vendor `Hal_SC_mux_set_mainwin_ip_mux` 除了写 `0x1F201754[5:2]`、`0x1F205C04[7:4]` 外还推进 SC 私有命令队列 | `utpa2k.ko` 反汇编 |
-| 无眼测试工具 | `tools/host/reg-poll.c` 可测寄存器变化率和 Hz；`mstar-pnl.status_probe=1` 经 UART 每秒输出 GOP0/GOP2/STGEN 状态 | 串口实测 GOP0/GOP2 约 60 Hz，STGEN 0 Hz |
+| 无眼测试工具 | `tools/host/reg-poll.c` 可测寄存器变化率和 Hz；`mstar-pnl.status_probe=1` 经 UART 每秒输出 GOP0/GOP2/STGEN 状态 | 串口实测 GOP0/GOP2 约 60 Hz，STGEN 0 Hz；Android 探针验证 STGEN 在正常显示态有变化 |
 
 ## 已确认的判据边界
 

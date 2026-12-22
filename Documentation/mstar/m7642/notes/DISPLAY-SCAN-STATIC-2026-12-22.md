@@ -400,3 +400,43 @@ STGEN 0 Hz
 这确认了 UART 可以作为**无需人眼**的观测通道；后续每次候选改动都可以只抓
 串口日志看 GOP0/GOP2/STGEN 的变化率，同时记录是否出现 panic。
 仍不能从 UART 直接读出“像素内容”，只能判断事件/状态是否变化。
+
+
+## 15. Android 侧只读探针：验证 STGEN 判据（2026-12-22 19:3x）
+
+使用 32-bit freestanding Android probe（`tools/host/andprobe/probe_stgen.c`）
+经 `LD_PRELOAD` 注入 Android 的用户态进程，拿到与 Linux 侧同样的寄存器：
+
+```text
+Android:
+0x1F240420 GOP0_INT  changes > 0
+0x1F241020 GOP2_INT  changes > 0
+0x1F262148 STGEN      changes > 0   （约 0x51 次/采样窗口）
+0x1F262004            constant 0xF81D
+0x1F262014            constant 0x0FA7
+0x1F264004            constant 0x0201
+0x1F264040            constant 0x2C01
+0x1F260018            constant 0xF800
+```
+
+Linux 侧把对应 Android 差异值也写入后：
+
+```text
+0x1F260018=0xF800 | 0x1F264004=0x0201 | 0x1F264040=0x2C01
+0x1F201754=0x000C | 0x1F205C04=0x0630
+```
+
+系统仍存活，但：
+
+```text
+0x1F262148 STGEN 0 Hz（0x2002 恒定）
+```
+
+结论：
+
+- **`0x1F262148` 是已由 Android 正常显示态验证过的 no-eye 判据**：
+  Android 有变化，我们的 Linux 无变化；
+- `0x1F260018` bit13、`0x1F264004` bit9、SC mux 等表中差异**不是**
+  让 STGEN 启动的充分条件；
+- 现在可以把“STGEN 是否出现周期变化”作为候选修改是否真正推进显示引擎的
+  第一道无眼判据，而不需要人眼看屏幕。
