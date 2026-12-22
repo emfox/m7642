@@ -2854,3 +2854,51 @@ MsDrv_PNL_Init ...
 尚未确定的是 TCON183 表和 GOP0/GOP1/GOP2 实例初始化。
 
 板子保持 stock Android。
+
+
+## 75. msdrv GOP 初始化函数入口（2026-12-23 09:0x）
+
+`MsDrvGOP_Init` 的字符串引用在：
+
+```text
+0x2744f45c
+0x2744f498
+0x2744f4f4
+```
+
+反汇编回溯发现它们位于 **0x2744f350** 开始的函数内。该函数：
+
+```text
+push {r4,r5,r6,r7,lr}
+...
+调用 0x274fb390
+调用 0x274fb438
+调用 0x274fb4dc
+...
+调用 0x274f9c48
+调用 0x274fb974
+调用 0x274fa4d8
+...
+```
+
+因此：
+
+```text
+0x2744f350 = MsDrvGOP_Init（强候选）
+```
+
+`MsDrvGOP_Show` 的引用在 0x2744f8cc/0x2744f900/0x2744f94c，
+属于后续另一函数。
+
+下一步反汇编 `0x274fb390/0x274fb438/0x274fb4dc` 等功能，检查它们是否
+最终调用 HAL/MDrv 的 GOP_SC 使能或直接写 GOP 寄存器。
+
+另外已经确认：
+
+```text
+0x27474b28 = MsDrv_PNL_Init
+0x2743f698 = panel_init 的 Init_TCON_Panel 强候选
+```
+
+目前 mboot 的 main panel/GOP init 入口已经可以按地址定位。
+板子保持 stock Android。
