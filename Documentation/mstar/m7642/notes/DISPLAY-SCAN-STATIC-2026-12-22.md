@@ -275,3 +275,40 @@ apply_clock=1 -> 板子不可达
 - PNL XC clock 表：会挂机，暂不单独用；
 - 下一步优先做 **SC 输入源/mux 槽位与显示引擎启动状态** 的静态/受控分析，
   先确认哪个 GOP 实例/SC mux 槽真正接到面板，再决定是否写入其它时钟配置。
+
+
+## 11. SC main-window mux 静态解码（2026-12-22 19:2x）
+
+`utpa2k.ko`：
+
+```text
+Hal_SC_mux_set_mainwin_ip_mux @ 0x222b40
+   参数 w1 = window，w2 = mux
+   -> 0x1F205C04 byte: 低位保留，bits[7:4] = window
+   -> 0x1F201754 byte: 保留其它位，bits[5:2] = mux
+   同时写 SC instance private queue state:
+     private+0x5442 命令下标递增
+     private+0x5446/0x544A/0x544C 等命令/状态字段
+     command word 0x102e02
+```
+
+`Hal_SC_mux_dispatch @ 0x22323c` 按 source 类型分派到：
+
+```text
+mainwin  -> Hal_SC_mux_set_mainwin_ip_mux
+SC2      -> Hal_SC2_mux_set_mainwin_ip_mux
+subwin   -> Hal_SC_set_subwin_ip_mux
+DIP      -> Hal_SC_mux_set_dipwin_ip_mux
+ADC      -> Hal_ADC_set_mux
+```
+
+结论：
+
+- `0x1F201754[5:2]` 是 mux 槽位，`0x1F205C04[7:4]` 是窗口号；
+- 但 vendor 函数不是只写这两个字节，它还把 **SC 私有命令队列** 推进一格并写入
+  `0x102e02` 命令/状态；
+- 当前 Linux 直接写这两个寄存器，虽然读回值正确，但没有对应的 SC 私有命令队列
+  状态和后续消费动作。Android 运行态 `0x0C/0x0630` 的直写实验无变化，与“仅写
+  寄存器不等于完成 vendor 的 SC mux 请求”一致；
+- 因此下一步若继续 SC 路径，应查明该命令队列是纯软件状态还是硬件 mailbox；
+  如果只是软件状态，就改用 `MDrv_SC` 的激活/提交路径，而不是继续盲写寄存器。
