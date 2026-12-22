@@ -21,7 +21,7 @@ FCIE 换成最新 13-patch（PLL/CLKGEN0 split clock + mstar-fcie）。DTS 以 *
 （含 FFALCON/M7642 binding）为底，叠加 FCIE 和本基线必要的私有节点：仅保留 UART0，另加
 EMAC（DMA window/local MAC/fixed-link）、USB3/PHY3 + usb_dma_pool（MT7663 WiFi）、
 m7642-channel（本地 logdump）和串口 bootargs；不再保留 UART2/显示/ramoops/EHCI1,2,4 等。
-MCI=n、FCIE=m。加载前无 `/dev/mmcblk*`；手动 `busybox insmod mstar-fcie.ko` 后识别 BJTD4R
+MCI=n、FCIE=m；init.c 在 carrier 后安装默认路由（默认网关 192.168.10.1，可用 `m7642_gw=` 覆盖）。加载前无 `/dev/mmcblk*`；手动 `busybox insmod mstar-fcie.ko` 后识别 BJTD4R
 29.1 GiB / 26 分区，rmmod/insmod 复测通过。见 `baseline/base006-ns/`。
 故障前的 FCIE WIP 已提交；arm64 DTS v3 已 rebase 到 v7.4 final，watchdog 改用现有
 `mstar,msc313e-wdt` compatible（watchdog v3 binding 暂缓；**base v3 已于 2026-12-22 发送**）；

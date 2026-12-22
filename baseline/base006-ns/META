@@ -28,6 +28,7 @@ acceptance:
   - 尚未加载 FCIE 时 /dev/mmcblk* 不存在、/proc/partitions 为空
   - 串口 ttyS0 115200n8 有内核日志（console + earlycon）
   - eth0 MAC 2c:e0:32:54:eb:a8，carrier=1
+  - 默认路由 default via 192.168.10.1 dev eth0（/proc/net/route 可查）
   - /lib/modules/7.4.0+/mstar-fcie.ko 存在，可由 busybox insmod 加载
   - 加载后 mmc0 识别 BJTD4R 29.1 GiB，26 个分区，boot0/boot1/rpmb 齐全
   - 模块可以 rmmod 再 insmod，卡片重新枚举
@@ -58,7 +59,9 @@ verified_2026_12_22: |
   按 upstream v3 + FCIE + 必要私有节点重建 DTS 后实机启动：
   - 串口/内核：7.4.0+，machine model "FFALCON 65S535D Pro"；
     arch_timer: cp15 timer running at 12.00MHz（未写 clock-frequency）
-  - EMAC：eth0 carrier=1，SSH dropbear 可达；
+  - EMAC：eth0 carrier=1，SSH dropbear 可达；/proc/net/route 中
+    Destination 00000000 / Gateway 010AA8C0（192.168.10.1）默认路由存在，
+    且 ping 192.168.10.1 成功；
   - USB：ehci3/phy3 枚举 MT7663（WiFi 固件文件不在 no-storage initramfs；
     驱动 USB 枚举正常）；
   - FCIE：加载前无 mmcblk；insmod mstar-fcie.ko 后 mmc0/mmcblk0 /
@@ -73,5 +76,7 @@ notes: |
     当前 fcie-upstream-v7 的文件，不是旧本地 FCIE 驱动。
   - DTS 以 upstream base v3 为底，叠加 FCIE 与该基线必要私有节点；不是
     base005 本地 DTS 的延续。
+  - initramfs 的 /init 在 eth0 carrier 后安装默认路由；默认网关
+    192.168.10.1，可用 cmdline `m7642_gw=` 覆盖。
   - 镜像 md5 含时间戳，不可作为可复现身份；身份以 kernel_base、324 条
     patch、config 和实测行为为准。
