@@ -1,7 +1,7 @@
 From 4c2a6a04e1ebc7f7dcf41184a5580dc961d227cc Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:13 +0800
-Subject: [PATCH 063/328] Split of cc3ecacb2 (part 2/3): only the 03-usb files.
+Subject: [PATCH 063/331] Split of cc3ecacb2 (part 2/3): only the 03-usb files.
 
 Original subject: phy: add MStar m7642 USB2 PHY, and enable EHCI port 3 in the board DTS
 ---

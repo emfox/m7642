@@ -1,7 +1,7 @@
 From e9c550223591872bb62dbcc1d63c96abb755ef39 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 14:16:40 +0800
-Subject: [PATCH 328/328] mmc: mstar-fcie: use the eMMC PHY provider
+Subject: [PATCH 328/331] mmc: mstar-fcie: use the eMMC PHY provider
 
 Move PLL/ATOP pad setup into a generic PHY provider registered by the eMMC PLL driver.  FCIE now consumes the PHY through the standard PHY API and no longer accesses the PLL regmap; CLKGEN0 keeps its small 300 kHz test-bit access.
 

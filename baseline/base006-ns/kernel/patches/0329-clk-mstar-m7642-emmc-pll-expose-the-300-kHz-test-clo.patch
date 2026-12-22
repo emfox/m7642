@@ -1,0 +1,369 @@
+From 51969e88a4ec44da9f27bac49fc788bbe5c24d61 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 14:37:49 +0800
+Subject: [PATCH 329/331] clk: mstar: m7642-emmc-pll: expose the 300 kHz test
+ clock
+
+Expose the PLL test-register slow clock as a third clock output, with enable/disable toggling bit 0.  CLKGEN0 selects it as a normal parent and no longer needs a syscon regmap; the PLL driver no longer publishes the register block via syscon.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   | 22 +++----
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml  |  4 +-
+ arch/arm64/boot/dts/mstar/m7642.dtsi          |  7 ++-
+ drivers/clk/mstar/Kconfig                     |  2 -
+ drivers/clk/mstar/clk-m7642-clkgen0.c         | 35 ++---------
+ drivers/clk/mstar/clk-m7642-emmc-pll.c        | 63 +++++++++++++++----
+ 6 files changed, 70 insertions(+), 63 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+index 7e637d61e8d8..2049b34bbc80 100644
+--- a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
++++ b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+@@ -15,9 +15,9 @@ description: |
+ 
+   This controller provides the eMMC controller clock.  Its source is selected
+   by a mux in the CLKGEN0 eMMC register and gated by the same register.  The
+-  mux inputs described here are the 12 MHz crystal and the 1x and 2x outputs
+-  of the eMMC PLL.  The block's clock generator also provides fixed-rate
+-  sources; those are modeled internally by the driver.
++  mux inputs described here are the 12 MHz crystal, the 1x/2x outputs of the
++  eMMC PLL and its 300 kHz test clock.  The block's clock generator also
++  provides fixed-rate sources; those are modeled internally by the driver.
+ 
+ properties:
+   compatible:
+@@ -31,31 +31,25 @@ properties:
+       - description: 12 MHz crystal
+       - description: eMMC PLL 1x output
+       - description: eMMC PLL 2x output
++      - description: eMMC PLL 300 kHz test clock
+ 
+   clock-names:
+     items:
+       - const: xtal
+       - const: emmc_pll_1x
+       - const: emmc_pll_2x
++      - const: emmc_pll_300k
+ 
+   "#clock-cells":
+     const: 1
+     description: See dt-bindings/clock/mstar-m7642-clkgen0.h for output IDs.
+ 
+-  mstar,emmc-pll:
+-    $ref: /schemas/types.yaml#/definitions/phandle
+-    description:
+-      Phandle to the M7642 eMMC PLL/ATOP block.  Bit 0 of its test register
+-      must be set when this controller selects the 300 kHz clock-generator
+-      source.
+-
+ required:
+   - compatible
+   - reg
+   - clocks
+   - clock-names
+   - "#clock-cells"
+-  - mstar,emmc-pll
+ 
+ additionalProperties: false
+ 
+@@ -64,9 +58,9 @@ examples:
+     clock-controller@1f201600 {
+         compatible = "mstar,m7642-clkgen0";
+         reg = <0x1f201600 0x200>;
+-        clocks = <&xtal>, <&emmc_pll 0>, <&emmc_pll 1>;
+-        clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x";
++        clocks = <&xtal>, <&emmc_pll 0>, <&emmc_pll 1>, <&emmc_pll 2>;
++        clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x",
++                      "emmc_pll_300k";
+         #clock-cells = <1>;
+-        mstar,emmc-pll = <&emmc_pll>;
+     };
+ ...
+diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+index c572a5e685ba..74aa97e127db 100644
+--- a/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
++++ b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+@@ -34,7 +34,9 @@ properties:
+ 
+   "#clock-cells":
+     const: 1
+-    description: 0 is the 1x output, 1 is the 2x output.
++    description:
++      0 is the 1x output, 1 is the 2x output, and 2 is the 300 kHz test
++      clock used by CLKGEN0 for identification.
+ 
+   "#phy-cells":
+     const: 0
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 07e383547a5b..f88b80e8bd53 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -99,10 +99,11 @@ clkgen0: clock-controller@1f201600 {
+ 		compatible = "mstar,m7642-clkgen0";
+ 		reg = <0x0 0x1f201600 0x0 0x200>;
+ 		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
+-			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>;
+-		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x";
++			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>,
++			 <&emmc_pll 2>;
++		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x",
++			      "emmc_pll_300k";
+ 		#clock-cells = <1>;
+-		mstar,emmc-pll = <&emmc_pll>;
+ 	};
+ 
+ 	/*
+diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
+index af7bd9e2b0b3..fc245aa66ecc 100644
+--- a/drivers/clk/mstar/Kconfig
++++ b/drivers/clk/mstar/Kconfig
+@@ -19,7 +19,6 @@ config MSTAR_M7642_EMMC_PLL
+ 	tristate "MStar M7642 eMMC PLL and PHY driver"
+ 	depends on ARCH_MSTAR || COMPILE_TEST
+ 	select GENERIC_PHY
+-	select MFD_SYSCON
+ 	help
+ 	  Support for the eMMC PLL on the MStar M7642 SoC.  The block has no
+ 	  continuous frequency control: it is programmed from a table of
+@@ -30,7 +29,6 @@ config MSTAR_M7642_EMMC_PLL
+ config MSTAR_M7642_CLKGEN0
+ 	tristate "MStar M7642 CLKGEN0 clock controller"
+ 	depends on ARCH_MSTAR || COMPILE_TEST
+-	select MFD_SYSCON
+ 	help
+ 	  Support for the CLKGEN0 clock controller on the MStar M7642 SoC.
+ 	  It provides the source mux and gate for the eMMC controller clock.
+diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
+index 41dc5e9d8f59..9350c84f45e9 100644
+--- a/drivers/clk/mstar/clk-m7642-clkgen0.c
++++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
+@@ -12,23 +12,18 @@
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/io.h>
+-#include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+-#include <linux/regmap.h>
+ 
+ /* CLKGEN0 index 0x64, byte offset in the CLKGEN0 register bank. */
+ #define M7642_CKG_FCIE_REG	0x190
+ #define M7642_CKG_FCIE_SRC_MASK	GENMASK(5, 2)
+ #define M7642_CKG_FCIE_GFSW	BIT(6) /* 0: xtal, 1: nfie_p source */
+-#define M7642_CKG_FCIE_SRC_300K	0xd
+-#define M7642_CKG_PLL_TEST_SLOW	0x74
+ 
+ struct m7642_clkgen0_mux {
+ 	struct device		*dev;
+ 	void __iomem		*reg;
+-	struct regmap		*pll_regmap;
+ 	struct clk_hw		hw;
+ };
+ 
+@@ -41,8 +36,9 @@ to_m7642_clkgen0_mux(struct clk_hw *hw)
+ /*
+  * Source values and rates come from the vendor eMMC_linux.h
+  * BIT_FCIE_CLK_* definitions and eMMC_platform.c:eMMC_clock_setting().
+- * Sources 0x0, 0xb and 0xc are clock-provider parents; the others are
+- * fixed clock-generator sources.  Source 0xa is unused on this generation.
++ * Sources 0x0, 0xb, 0xc and 0xd are clock-provider parents; the others
++ * are fixed clock-generator sources.  Source 0xa is unused on this
++ * generation.
+  */
+ struct m7642_clkgen0_parent {
+ 	u8	source;
+@@ -63,7 +59,7 @@ static const struct m7642_clkgen0_parent m7642_clkgen0_parent_table[] = {
+ 	{ 0x7,   62000000, NULL },
+ 	{ 0x8,   72000000, NULL },
+ 	{ 0x9,   86000000, NULL },
+-	{ 0xd,     300000, NULL },
++	{ 0xd,          0, "emmc_pll_300k" },
+ 	{ 0xe,   24000000, NULL },
+ 	{ 0xf,   48000000, NULL },
+ };
+@@ -88,15 +84,6 @@ static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
+ 	return 0;
+ }
+ 
+-static void m7642_clkgen0_set_slow(struct m7642_clkgen0_mux *mux, bool slow)
+-{
+-	if (!mux->pll_regmap)
+-		return;
+-
+-	regmap_update_bits(mux->pll_regmap, M7642_CKG_PLL_TEST_SLOW,
+-			   BIT(0), slow ? BIT(0) : 0);
+-}
+-
+ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
+ {
+ 	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
+@@ -128,7 +115,6 @@ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
+ 	val = readl(mux->reg);
+ 	writel(val | M7642_CKG_FCIE_GFSW, mux->reg);
+ 	readl(mux->reg);
+-	m7642_clkgen0_set_slow(mux, src == M7642_CKG_FCIE_SRC_300K);
+ 
+ 	return 0;
+ }
+@@ -156,7 +142,6 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	char *mux_name, *gate_name;
+ 	void __iomem *base;
+ 	unsigned int i;
+-	u32 src;
+ 	int ret;
+ 
+ 	base = devm_platform_ioremap_resource(pdev, 0);
+@@ -169,18 +154,6 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 
+ 	mux->dev = dev;
+ 	mux->reg = base + M7642_CKG_FCIE_REG;
+-	mux->pll_regmap = syscon_regmap_lookup_by_phandle(dev->of_node,
+-							  "mstar,emmc-pll");
+-	if (IS_ERR(mux->pll_regmap))
+-		return dev_err_probe(dev, PTR_ERR(mux->pll_regmap),
+-				     "cannot get eMMC PLL regmap\n");
+-
+-	/*
+-	 * Keep the PLL test bit consistent with the source the bootloader
+-	 * left selected; changing the mux later updates it as well.
+-	 */
+-	src = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg));
+-	m7642_clkgen0_set_slow(mux, src == M7642_CKG_FCIE_SRC_300K);
+ 
+ 	parent_data = devm_kcalloc(dev, ARRAY_SIZE(m7642_clkgen0_parent_table),
+ 				   sizeof(*parent_data), GFP_KERNEL);
+diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+index 16e34024424c..8c7a0e9ef151 100644
+--- a/drivers/clk/mstar/clk-m7642-emmc-pll.c
++++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+@@ -10,8 +10,8 @@
+  * Byte offsets in the PLL bank: 0x10 feedback divider, 0x14 post divider,
+  * 0x18 reset, 0x1c test, 0x60 fractional part, 0x64 integer part.  The
+  * upper ATOP/SDR pad-control registers are part of this block and are
+- * exposed through the PHY provider registered by this driver.  The regmap
+- * is also published for CLKGEN0's 300 kHz test-clock selection.
++ * exposed through the PHY provider registered by this driver.  The PLL
++ * test register also provides the 300 kHz test clock selected by CLKGEN0.
+  *
+  * The mux that selects this PLL and the gate that supplies the eMMC controller
+  * are in CLKGEN0.  They are separate clocks and are not part of this driver.
+@@ -21,7 +21,6 @@
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/io.h>
+-#include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/phy/phy.h>
+@@ -45,6 +44,8 @@
+ #define M7642_PLL_TEST_BIT	BIT(10)
+ #define M7642_PLL_RESET_US	1
+ #define M7642_PLL_SETTLE_US	100
++#define M7642_PLL_TEST_SLOW	0x74
++#define M7642_PLL_TEST_CLK_RATE	300000
+ 
+ /* ATOP/pad-control registers in the same eMMC PLL window. */
+ #define M7642_PLL_DLY_LATCH	0x024
+@@ -103,6 +104,7 @@ struct m7642_pll {
+ 	void __iomem			*base;
+ 	struct regmap			*regmap;
+ 	struct clk_hw			hw;
++	struct clk_hw			test_hw;
+ };
+ 
+ static const struct regmap_config m7642_pll_regmap_config = {
+@@ -119,6 +121,33 @@ static inline struct m7642_pll *to_m7642_pll(struct clk_hw *hw)
+ 	return container_of(hw, struct m7642_pll, hw);
+ }
+ 
++static unsigned long m7642_pll_test_recalc_rate(struct clk_hw *hw,
++						unsigned long parent_rate)
++{
++	return M7642_PLL_TEST_CLK_RATE;
++}
++
++static int m7642_pll_test_enable(struct clk_hw *hw)
++{
++	struct m7642_pll *pll = container_of(hw, struct m7642_pll, test_hw);
++
++	return regmap_update_bits(pll->regmap, M7642_PLL_TEST_SLOW,
++				  BIT(0), BIT(0));
++}
++
++static void m7642_pll_test_disable(struct clk_hw *hw)
++{
++	struct m7642_pll *pll = container_of(hw, struct m7642_pll, test_hw);
++
++	regmap_update_bits(pll->regmap, M7642_PLL_TEST_SLOW, BIT(0), 0);
++}
++
++static const struct clk_ops m7642_pll_test_ops = {
++	.recalc_rate	= m7642_pll_test_recalc_rate,
++	.enable		= m7642_pll_test_enable,
++	.disable	= m7642_pll_test_disable,
++};
++
+ static int mstar_pll_phy_setup(struct m7642_pll *pll)
+ {
+ 	u32 emmc_test;
+@@ -425,7 +454,8 @@ static int m7642_pll_probe(struct platform_device *pdev)
+ 	struct clk_hw *clk_2x;
+ 	struct m7642_pll *pll;
+ 	struct phy *phy;
+-	char *name_2x;
++	struct clk_init_data test_init = { };
++	char *name_2x, *name_300k;
+ 	int ret;
+ 
+ 	pll = devm_kzalloc(dev, sizeof(*pll), GFP_KERNEL);
+@@ -457,11 +487,11 @@ static int m7642_pll_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
+-	clk_data = devm_kzalloc_flex(dev, *clk_data, hws, 2);
++	clk_data = devm_kzalloc_flex(dev, *clk_data, hws, 3);
+ 	if (!clk_data)
+ 		return -ENOMEM;
+ 
+-	clk_data->num = 2;
++	clk_data->num = 3;
+ 	clk_data->hws[0] = &pll->hw;
+ 
+ 	name_2x = devm_kasprintf(dev, GFP_KERNEL, "%s-2x", init.name);
+@@ -476,6 +506,20 @@ static int m7642_pll_probe(struct platform_device *pdev)
+ 
+ 	clk_data->hws[1] = clk_2x;
+ 
++	name_300k = devm_kasprintf(dev, GFP_KERNEL, "%s-300k", init.name);
++	if (!name_300k)
++		return -ENOMEM;
++
++	test_init.name = name_300k;
++	test_init.ops = &m7642_pll_test_ops;
++	pll->test_hw.init = &test_init;
++
++	ret = devm_clk_hw_register(dev, &pll->test_hw);
++	if (ret)
++		return ret;
++
++	clk_data->hws[2] = &pll->test_hw;
++
+ 	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, clk_data);
+ 	if (ret)
+ 		return ret;
+@@ -490,12 +534,7 @@ static int m7642_pll_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
+-	/*
+-	 * CLKGEN0 needs the PLL test register while selecting the 300 kHz
+-	 * clock-generator source.  Publish this provider's regmap so consumers
+-	 * can use the standard syscon lookup instead of mapping the PLL window.
+-	 */
+-	return of_syscon_register_regmap(dev->of_node, pll->regmap);
++	return 0;
+ }
+ 
+ static const struct of_device_id m7642_pll_of_match[] = {

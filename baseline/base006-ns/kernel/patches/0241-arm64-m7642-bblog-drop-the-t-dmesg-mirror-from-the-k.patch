@@ -1,7 +1,7 @@
 From 08a7b2de8911d7c04ff39fa263541cd0744353be Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:39 +0800
-Subject: [PATCH 241/328] arm64: m7642 -- bblog: drop the 't: ' dmesg mirror
+Subject: [PATCH 241/331] arm64: m7642 -- bblog: drop the 't: ' dmesg mirror
  from the kmsg path too
 
 The dmesg mirror is logged as BB_TAG_RESULT with a 't: ' prefix, so filtering on

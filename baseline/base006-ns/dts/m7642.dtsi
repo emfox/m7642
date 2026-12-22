@@ -99,10 +99,11 @@
 		compatible = "mstar,m7642-clkgen0";
 		reg = <0x0 0x1f201600 0x0 0x200>;
 		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
-			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>;
-		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x";
+			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>,
+			 <&emmc_pll 2>;
+		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x",
+			      "emmc_pll_300k";
 		#clock-cells = <1>;
-		mstar,emmc-pll = <&emmc_pll>;
 	};
 
 	/*

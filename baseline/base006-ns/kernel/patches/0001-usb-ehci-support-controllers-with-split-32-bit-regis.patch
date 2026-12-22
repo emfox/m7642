@@ -1,7 +1,7 @@
 From 3e00f3e7e58dfd955c3830a80074c4a61d88f76b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:03 +0800
-Subject: [PATCH 001/328] usb: ehci: support controllers with split 32-bit
+Subject: [PATCH 001/331] usb: ehci: support controllers with split 32-bit
  registers
 
 Some SoCs do not decode 32-bit EHCI registers.  Every register is instead

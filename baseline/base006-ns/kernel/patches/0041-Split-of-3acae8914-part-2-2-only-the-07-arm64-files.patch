@@ -1,7 +1,7 @@
 From 5162fb5aebf06ee0ec509e2dfa01a1589405651b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:11 +0800
-Subject: [PATCH 041/328] Split of 3acae8914 (part 2/2): only the 07-arm64
+Subject: [PATCH 041/331] Split of 3acae8914 (part 2/2): only the 07-arm64
  files.
 
 Original subject: arm64: mstar: raise the m7642 restart handler priority to 210 - PSCI registers at 200 and earlier, and equal priorities run in registration order, so PSCI always won; its SYSTEM_RESET is unimplemented here so the call failed and PM51 went to standby

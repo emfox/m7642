@@ -1,7 +1,7 @@
 From 507ad31a705ef10368a587152f2f80843888b44a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 06:37:33 +0800
-Subject: [PATCH 278/328] net: macb: m7642: inline the internal PHY power-up,
+Subject: [PATCH 278/331] net: macb: m7642: inline the internal PHY power-up,
  and build without the vendor driver
 
 The last vendor symbol in the bring-up path was m7642_vendor_phy_up(): two writes

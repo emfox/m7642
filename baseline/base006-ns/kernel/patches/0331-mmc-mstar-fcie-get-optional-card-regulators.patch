@@ -1,0 +1,41 @@
+From ba29ae95abbd8de0055002ace6cdc05f342c8ebd Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 14:59:48 +0800
+Subject: [PATCH 331/331] mmc: mstar-fcie: get optional card regulators
+
+Let the MMC core resolve vmmc/vqmmc supplies when the board provides them; the validated board uses fixed always-on supplies and needs no DTS changes.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/mmc/host/mstar-fcie.c | 4 ++++
+ include/linux/phy/phy.h       | 2 +-
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/mstar-fcie.c b/drivers/mmc/host/mstar-fcie.c
+index 09c2b35a5cdd..1f42a89bd05c 100644
+--- a/drivers/mmc/host/mstar-fcie.c
++++ b/drivers/mmc/host/mstar-fcie.c
+@@ -888,6 +888,10 @@ static int mstar_fcie_probe(struct platform_device *pdev)
+ 		return ret;
+ 	host->caps |= soc_data->caps;
+ 
++	ret = mmc_regulator_get_supply(host);
++	if (ret)
++		return ret;
++
+ 	base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(base))
+ 		return PTR_ERR(base);
+diff --git a/include/linux/phy/phy.h b/include/linux/phy/phy.h
+index 65e6e9bd17b3..4bb4ca147957 100644
+--- a/include/linux/phy/phy.h
++++ b/include/linux/phy/phy.h
+@@ -47,7 +47,7 @@ enum phy_mode {
+ 	PHY_MODE_DP,
+ 	PHY_MODE_HDMI,
+ 	PHY_MODE_TBT,
+-	PHY_MODE_MMC,
++	PHY_MODE_MMC,	/* submode is an MMC TIMING_* value */
+ };
+ 
+ enum phy_media {

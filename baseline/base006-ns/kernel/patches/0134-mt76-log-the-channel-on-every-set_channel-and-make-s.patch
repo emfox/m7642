@@ -1,7 +1,7 @@
 From 9747f70f5c628ebc854fbbd2ddf0c705f09e78ec Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:23 +0800
-Subject: [PATCH 134/328] mt76: log the channel on every set_channel, and make
+Subject: [PATCH 134/331] mt76: log the channel on every set_channel, and make
  sku_en skippable
 
 The channel sequence is what matters now: wifi32 shows the first 2412 -> 5180 ->

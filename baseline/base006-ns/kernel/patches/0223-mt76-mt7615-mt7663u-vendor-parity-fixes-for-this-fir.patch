@@ -1,7 +1,7 @@
 From 6ea9d5dc5f395cd2e4c2060dbc5b7fb8cd6e78f7 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:37 +0800
-Subject: [PATCH 223/328] mt76: mt7615/mt7663u -- vendor-parity fixes for this
+Subject: [PATCH 223/331] mt76: mt7615/mt7663u -- vendor-parity fixes for this
  firmware
 
 * CMD_ID_STA_REC (0x13) is sent without waiting for a reply: the firmware never

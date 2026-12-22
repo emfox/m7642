@@ -1,7 +1,7 @@
 From acb74eb3ddbab6126ceabfbdfbbda14496a9b8d1 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:12 +0800
-Subject: [PATCH 053/328] arm64: mstar: give ramoops a DT node at 0x41940000
+Subject: [PATCH 053/331] arm64: mstar: give ramoops a DT node at 0x41940000
 
 This is why the ramoops channel never wrote anything: 7.3 ramoops is DT-only.
 fs/pstore/ram.c has no module_param left, ramoops_probe() only calls

@@ -1,7 +1,7 @@
 From a5c5fe583e1d40129e15a7909770d9d0bb96edfb Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:18 +0800
-Subject: [PATCH 097/328] arm64: m7642: add an MStar (mboot) partition table
+Subject: [PATCH 097/331] arm64: m7642: add an MStar (mboot) partition table
  parser
 
 This box has neither an MBR nor a GPT.  Measured 2026-11-27 under the vendor

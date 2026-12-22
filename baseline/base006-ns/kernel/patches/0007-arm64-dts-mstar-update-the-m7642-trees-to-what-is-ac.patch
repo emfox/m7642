@@ -1,7 +1,7 @@
 From b552439db07b72a87dc8cc52287050d400ab470e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:05 +0800
-Subject: [PATCH 007/328] arm64: dts: mstar: update the m7642 trees to what is
+Subject: [PATCH 007/331] arm64: dts: mstar: update the m7642 trees to what is
  actually running
 
 patches/0003 was generated before these edits, so replaying the series produced

@@ -1,7 +1,7 @@
 From c792c332abcc334bc013b269888d269c36e8dce9 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:14 +0800
-Subject: [PATCH 069/328] phy: mstar m7642 usb2: map every candidate UHC window
+Subject: [PATCH 069/331] phy: mstar m7642 usb2: map every candidate UHC window
  and force port power
 
 Two EHCI controllers now start in mainline and the vendor PHY sequence completes on

@@ -1,7 +1,7 @@
 From e492ee6ed1a6295dff7ca49a490204e9f1390172 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:23 +0800
-Subject: [PATCH 313/328] dt-bindings: clock: add the MStar M7642 CLKGEN0 clock
+Subject: [PATCH 313/331] dt-bindings: clock: add the MStar M7642 CLKGEN0 clock
  controller
 
 The CLKGEN0 block on the MStar M7642 (MediaTek MT9652) contains the source

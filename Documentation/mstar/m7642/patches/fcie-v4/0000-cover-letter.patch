@@ -1,0 +1,56 @@
+From 0b8d1c56b7320db6ca089aa5ed97f8bef45d3669 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 15:07:05 +0800
+Subject: [PATCH 00/16] arm64: mstar: add M7642 eMMC clocks and FCIE support
+
+Staging series for the M7642 eMMC PHY/clock/FCIE work.
+
+This tree includes the phase-1 generic PHY provider, the 300 kHz clock-output conversion, and the SDR/regulator follow-ups.  It is a staging branch; the follow-up commits still need to be folded into the final submission series.
+
+Emfox Zhou (16):
+  dt-bindings: clock: add the MStar M7642 eMMC PLL and PHY
+  clk: mstar: add the M7642 eMMC PLL and PHY driver
+  dt-bindings: clock: add the MStar M7642 CLKGEN0 clock controller
+  clk: mstar: add the M7642 CLKGEN0 clock controller
+  clk: mstar: m7642-clkgen0: model the clock-generator sources
+  irqchip: mstar: allow MST_IRQ on ARCH_MSTAR
+  dt-bindings: mmc: add the MStar M7642 FCIE controller
+  mmc: mstar-fcie: add the M7642 FCIE eMMC host driver
+  mmc: mstar-fcie: use the eMMC PHY provider
+  arm64: dts: mstar: add the M7642 eMMC PLL
+  arm64: dts: mstar: add the M7642 CLKGEN0 clock controller
+  arm64: dts: mstar: add and enable the M7642 FCIE
+  MAINTAINERS: add the MStar M7642 FCIE files
+  clk: mstar: m7642-emmc-pll: expose the 300 kHz test clock
+  phy: add PHY_MODE_MMC for MMC timing selection
+  mmc: mstar-fcie: support SDR PHY mode for HS52
+
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   |   66 +
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml  |   63 +
+ .../devicetree/bindings/mmc/mstar,fcie.yaml   |   89 ++
+ MAINTAINERS                                   |    4 +
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |    7 +
+ arch/arm64/boot/dts/mstar/m7642.dtsi          |   63 +
+ drivers/clk/mstar/Kconfig                     |   22 +
+ drivers/clk/mstar/Makefile                    |    2 +
+ drivers/clk/mstar/clk-m7642-clkgen0.c         |  232 ++++
+ drivers/clk/mstar/clk-m7642-emmc-pll.c        |  604 ++++++++++
+ drivers/irqchip/Kconfig                       |    2 +-
+ drivers/mmc/host/Kconfig                      |   14 +
+ drivers/mmc/host/Makefile                     |    1 +
+ drivers/mmc/host/mstar-fcie.c                 | 1059 +++++++++++++++++
+ .../dt-bindings/clock/mstar-m7642-clkgen0.h   |    7 +
+ .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |    8 +
+ include/linux/phy/phy.h                       |    1 +
+ 17 files changed, 2243 insertions(+), 1 deletion(-)
+ create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+ create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+ create mode 100644 Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+ create mode 100644 drivers/clk/mstar/clk-m7642-clkgen0.c
+ create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
+ create mode 100644 drivers/mmc/host/mstar-fcie.c
+ create mode 100644 include/dt-bindings/clock/mstar-m7642-clkgen0.h
+ create mode 100644 include/dt-bindings/clock/mstar-m7642-emmc-pll.h
+
+
+base-commit: 1a4cb3e824d2e24e70f764d840870c87e91c73d0

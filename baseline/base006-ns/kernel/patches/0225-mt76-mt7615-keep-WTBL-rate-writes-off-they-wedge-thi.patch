@@ -1,7 +1,7 @@
 From 61ab271c203886ada80cc742af1b7a050be7e9c8 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:37 +0800
-Subject: [PATCH 225/328] mt76: mt7615 -- keep WTBL rate writes off (they wedge
+Subject: [PATCH 225/331] mt76: mt7615 -- keep WTBL rate writes off (they wedge
  this firmware even with the poll skipped)
 
 ---

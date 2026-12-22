@@ -1,7 +1,7 @@
 From b8c1bbd2b4346451b222c15cd66e96d361519934 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:39 +0800
-Subject: [PATCH 239/328] arm64: m7642 -- bblog: dump the dmesg tail into the
+Subject: [PATCH 239/331] arm64: m7642 -- bblog: dump the dmesg tail into the
  ring at the 60 s snapshot
 
 The userspace logger mirrors every record to /dev/kmsg, so /init's narrative is

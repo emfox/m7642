@@ -1,7 +1,7 @@
 From 8e087f7dc1ca22ca1cb10d022d09a25f7b1bc40d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 23:16:03 +0800
-Subject: [PATCH 257/328] mmc: mstar-mci: take block size and block count from
+Subject: [PATCH 257/331] mmc: mstar-mci: take block size and block count from
  the request
 
 The read path derived the block count as length >> 9 and left the block size at

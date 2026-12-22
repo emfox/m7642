@@ -1,0 +1,173 @@
+From dc064a162641093bfa9f47dc6334634dc3ffae0f Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 14:47:09 +0800
+Subject: [PATCH 330/331] mmc: mstar-fcie: add MMC timing mode to the PHY
+ provider
+
+Add a generic PHY MMC timing mode, use it from the FCIE host, and switch the ATOP/SDR path only after the bus width reaches eight bits.  This validates whether the earlier SDR failure was caused by switching the 8-bit macro while the card was still on a narrow bus.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 55 ++++++++++++++++++++++++--
+ drivers/mmc/host/mstar-fcie.c          | 36 +++++++++++++++++
+ include/linux/phy/phy.h                |  1 +
+ 3 files changed, 88 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+index 8c7a0e9ef151..0987c602680e 100644
+--- a/drivers/clk/mstar/clk-m7642-emmc-pll.c
++++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+@@ -21,6 +21,7 @@
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/io.h>
++#include <linux/mmc/host.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/phy/phy.h>
+@@ -255,6 +256,54 @@ static int mstar_pll_phy_bypass(struct m7642_pll *pll)
+ 				  BIT(0) | BIT(1), BIT(0) | BIT(1));
+ }
+ 
++static int mstar_pll_phy_set_bypass(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = mstar_pll_phy_common_clear(pll);
++	if (ret)
++		return ret;
++	return mstar_pll_phy_bypass(pll);
++}
++
++static int mstar_pll_phy_set_sdr(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = mstar_pll_phy_common_clear(pll);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST, BIT(10), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_1C,
++				 BIT(9), BIT(9));
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMMC_EN,
++				 BIT(0), BIT(0));
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				 BIT(0) | BIT(1), 0);
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				  BIT(0) | BIT(1), BIT(0) | BIT(1));
++}
++
++static int mstar_pll_phy_set_mode(struct phy *phy, enum phy_mode mode,
++				  int submode)
++{
++	struct m7642_pll *pll = phy_get_drvdata(phy);
++
++	if (mode != PHY_MODE_MMC)
++		return -EINVAL;
++	if (submode == MMC_TIMING_MMC_HS)
++		return mstar_pll_phy_set_sdr(pll);
++	return mstar_pll_phy_set_bypass(pll);
++}
++
+ static int mstar_pll_phy_init(struct phy *phy)
+ {
+ 	struct m7642_pll *pll = phy_get_drvdata(phy);
+@@ -270,10 +319,7 @@ static int mstar_pll_phy_power_on(struct phy *phy)
+ 	ret = mstar_pll_phy_setup(pll);
+ 	if (ret)
+ 		return ret;
+-	ret = mstar_pll_phy_common_clear(pll);
+-	if (ret)
+-		return ret;
+-	return mstar_pll_phy_bypass(pll);
++	return mstar_pll_phy_set_bypass(pll);
+ }
+ 
+ static int mstar_pll_phy_power_off(struct phy *phy)
+@@ -291,6 +337,7 @@ static const struct phy_ops mstar_pll_phy_ops = {
+ 	.exit		= mstar_pll_phy_exit,
+ 	.power_on	= mstar_pll_phy_power_on,
+ 	.power_off	= mstar_pll_phy_power_off,
++	.set_mode	= mstar_pll_phy_set_mode,
+ 	.owner		= THIS_MODULE,
+ };
+ 
+diff --git a/drivers/mmc/host/mstar-fcie.c b/drivers/mmc/host/mstar-fcie.c
+index 0ec2d50be4c5..09c2b35a5cdd 100644
+--- a/drivers/mmc/host/mstar-fcie.c
++++ b/drivers/mmc/host/mstar-fcie.c
+@@ -55,6 +55,14 @@
+ #define RST_NRST		BIT(0)		/* active low */
+ #define RST_STS_MASK		GENMASK(4, 1)
+ 
++/* FCIE DDR_MODE bits */
++#define DDR_MODE_8BIT_MACRO	BIT(7)
++#define DDR_MODE_CLK2_SEL	BIT(10)
++#define DDR_MODE_PAD_IN_SEL_SD	BIT(13)
++#define DDR_MODE_FALL_LATCH	BIT(14)
++#define DDR_MODE_MACRO_MASK	(BIT(7) | BIT(8) | BIT(12) | BIT(13) | \
++				 BIT(14) | BIT(15))
++
+ /* one command/response word lives at 0x80 + index * 4 */
+ 
+ /*
+@@ -711,11 +719,39 @@ static unsigned int mstar_fcie_timeout_count(unsigned int timing)
+ 	return 0x5c;
+ }
+ 
++static void mstar_fcie_set_ddr_mode(struct mstar_fcie *fcie, bool sdr)
++{
++	u32 val = readl(fcie->base + REG_DDR_MODE);
++
++	val &= ~(DDR_MODE_MACRO_MASK | DDR_MODE_CLK2_SEL);
++	if (sdr)
++		val |= DDR_MODE_8BIT_MACRO;
++	else
++		val |= DDR_MODE_PAD_IN_SEL_SD | DDR_MODE_FALL_LATCH |
++		       DDR_MODE_CLK2_SEL;
++	writel(val, fcie->base + REG_DDR_MODE);
++}
++
++static void mstar_fcie_set_phy_mode(struct mstar_fcie *fcie, struct mmc_ios *ios)
++{
++	bool sdr = ios->timing == MMC_TIMING_MMC_HS &&
++		   ios->bus_width == MMC_BUS_WIDTH_8;
++	int submode = sdr ? MMC_TIMING_MMC_HS : MMC_TIMING_LEGACY;
++	int ret;
++
++	ret = phy_set_mode_ext(fcie->phy, PHY_MODE_MMC, submode);
++	if (ret)
++		dev_warn(fcie->dev, "cannot set PHY mode: %d\n", ret);
++	mstar_fcie_set_ddr_mode(fcie, sdr);
++}
++
+ static void mstar_fcie_set_ios(struct mmc_host *host, struct mmc_ios *ios)
+ {
+ 	struct mstar_fcie *fcie = mmc_priv(host);
+ 	unsigned int mode = 0;
+ 
++	mstar_fcie_set_phy_mode(fcie, ios);
++
+ 	if (ios->clock) {
+ 		/*
+ 		 * The clock is CLK_SET_RATE_GATE: it must be released before the
+diff --git a/include/linux/phy/phy.h b/include/linux/phy/phy.h
+index c480d6cb42c5..65e6e9bd17b3 100644
+--- a/include/linux/phy/phy.h
++++ b/include/linux/phy/phy.h
+@@ -47,6 +47,7 @@ enum phy_mode {
+ 	PHY_MODE_DP,
+ 	PHY_MODE_HDMI,
+ 	PHY_MODE_TBT,
++	PHY_MODE_MMC,
+ };
+ 
+ enum phy_media {

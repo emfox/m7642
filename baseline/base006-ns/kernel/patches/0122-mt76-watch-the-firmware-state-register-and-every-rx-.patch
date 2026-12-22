@@ -1,7 +1,7 @@
 From dccdde7f66c05eea2278f8db36531143aa94eb99 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:21 +0800
-Subject: [PATCH 122/328] mt76: watch the firmware state register and every rx
+Subject: [PATCH 122/331] mt76: watch the firmware state register and every rx
  completion
 
 The register read (USB control transfer, so it does not depend on the MCU queue)

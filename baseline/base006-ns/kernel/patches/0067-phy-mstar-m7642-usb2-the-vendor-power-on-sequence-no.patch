@@ -1,7 +1,7 @@
 From ea38064a93e1f45132c9c2c6b61e9d760edd78a5 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:14 +0800
-Subject: [PATCH 067/328] phy: mstar m7642 usb2: the vendor power-on sequence
+Subject: [PATCH 067/331] phy: mstar m7642 usb2: the vendor power-on sequence
  now completes on hardware
 
 Measured on 2026-11-26 12:54 (image usbj 071aecac):

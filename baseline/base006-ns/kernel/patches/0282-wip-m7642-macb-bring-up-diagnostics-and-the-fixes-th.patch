@@ -1,7 +1,7 @@
 From 849834dbc47a39a974533b18c55e2e17a30f466a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 17:48:54 +0800
-Subject: [PATCH 282/328] wip(m7642): macb bring-up diagnostics, and the fixes
+Subject: [PATCH 282/331] wip(m7642): macb bring-up diagnostics, and the fixes
  they turned up
 
 The work-in-progress state of the macb line, committed as one piece because the

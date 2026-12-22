@@ -1,7 +1,7 @@
 From cfb3c32da962286d74a5ee14ad8309b77c3a2bbe Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:23 +0800
-Subject: [PATCH 137/328] mt76: trace the station-add path
+Subject: [PATCH 137/331] mt76: trace the station-add path
 
 Prints at mt7615_mac_sta_add entry, around add_bss_info and mcu_sta_add, plus the
 shared sta_cmd entry.  Measured: the auth path never reaches any of them, so the

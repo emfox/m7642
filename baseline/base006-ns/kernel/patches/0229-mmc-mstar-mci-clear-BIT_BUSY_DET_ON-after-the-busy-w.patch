@@ -1,7 +1,7 @@
 From a5c464892433e960eec56fac0bd4da9ddda2c1c4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:38 +0800
-Subject: [PATCH 229/328] mmc: mstar-mci: clear BIT_BUSY_DET_ON after the busy
+Subject: [PATCH 229/331] mmc: mstar-mci: clear BIT_BUSY_DET_ON after the busy
  wait (vendor parity)
 
 The vendor's eMMC_WaitCompleteIntr() clears it after every wait; in this port the only two
