@@ -652,3 +652,19 @@ GOP0/GOP2、STGEN、SC/TG 测试都运行在 **recovery 路径**。
 3. 或准备 bootloader/串口可恢复方案后再做 p8 正常路径验证。
 
 在此之前 p8 保持 stock，板子恢复 Android。
+
+
+## 22. FCIE 在测试镜像中即使冷启动也无法工作（2026-12-22 20:4x）
+
+为 p8 正常路径测试准备恢复能力，重新冷启动测试镜像（不加载任何显示模块），
+再加载 `mstar-fcie.ko`。结果仍然没有块设备：
+
+```text
+/proc/partitions 空
+/sys/class/block 空
+mstar-fcie 1f222600.mmc: dw 11400 ... int=0000 sts=ff00 ctl=020e ...
+```
+
+驱动卡在数据等待循环，无法发现 eMMC，自然也没有 `/dev/mmcblk0p8`。因此测试镜像
+**不能作为 p8 恢复环境**；要从 Android 侧刷 p8 仍需先解决 eMMC 驱动或准备
+bootloader/串口/U 盘恢复方案。p8 继续维持 stock，刷写测试暂缓。
