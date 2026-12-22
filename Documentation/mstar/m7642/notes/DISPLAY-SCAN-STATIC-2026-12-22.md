@@ -217,3 +217,24 @@ mux/格式/时序的前提下上板验证。暂不在本次静态阶段修改运
 - 当前状态：driver 已进入 `InitGopPart` 并保持系统运行；**屏幕最终内容
   尚未由人眼确认**。下一步需要观察屏上是 mboot logo 还是 framebuffer
   内容；若仍为 logo，再进入 GOP→SC enable / HS_PIPE 候选。
+
+
+## 9. Phase 1 结果：无可见变化（2026-12-22 18:5x）
+
+- 使用修复资源冲突后的镜像，在 base006-ns 上启动成功并保持 SSH；
+- 先加载 `mstar-gflip enable=1`，再加载 `mstar-pnl`；
+- gflip 成功打印 `InitGopPart` 四项使能、framebuffer、OSD mux、scaler；
+- GOP_INT 在 `0x40bb` 与 `0x00bb` 间变化；
+- **屏幕仍是用户描述的一半 mboot logo、一半雪花残留，内容未改变**。
+
+因此：单独补 `MHal_GRAPHIC_InitGopPart` 的 CTRL0/TINT/VDE/pixel-base/clock
+四项不足以让面板显示 Linux framebuffer。下一步按报告进入 GOP→SC enable / SC
+端口使能候选，而不是继续改格式/窗口。
+
+附加发现：
+
+- `mstar-gflip` 用 `devm_ioremap_resource()` 会因 `platform_device_register_simple`
+  已插入 resource 而返回 `-EBUSY`；实验分支已改用 `devm_ioremap()`。
+- 读当前寄存器：`GOP_MUX=0x42`、`GOP_MUX2?@0x1f2405f4=0`、
+  `0x1f260018=0xd800`、`0x1f264040=0x2001`、`0x1f26407c=0xe2`；
+  `0x1f260088..94` 全 0。`0x1f26407c bit5` 已为 1，故不是第一候选。
