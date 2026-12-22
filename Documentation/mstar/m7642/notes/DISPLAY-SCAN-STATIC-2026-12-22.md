@@ -686,3 +686,84 @@ fcie-upstream-v14 分支：
 因此测试镜像中的 eMMC 失败很可能是**使用了旧版 FCIE 驱动**，不是显示实验导致的。
 下一步应把显示模块移植到最新 `fcie-upstream-v14` 所代表的 FCIE 内核上，
 再验证 `/dev/mmcblk0p8` 是否恢复，随后才具备安全的 p8 正常路径测试与恢复能力。
+
+
+## 24. ★ 重基到无 eMMC 问题的 FCIE 树并完成正常路径测试（2026-12-22 20:4x）
+
+以 `base006-ns`（含最终 FCIE + serial console）为基础创建测试分支 `display-ns`，
+合入最新显示驱动文件，并为 `m7642-ffalcon-65s535d-pro.dts` 添加 simple-framebuffer
+和 bootlogo reserved memory：
+
+```text
+kernel branch: display-ns
+kernel tip:    1a5620a5b6da
+image:         m7642-disp-phase1.img
+image md5:     3a66204852095a1969e1e6b37e38b9c0
+```
+
+冷启动修复后的测试镜像后：
+
+```text
+insmod /lib/modules/7.4.0+/mstar-fcie.ko
+/proc/partitions 出现完整的 mmcblk0p1..p26
+/dev/mmcblk0p8 出现
+p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289（stock 备份一致）
+```
+
+随后把测试镜像写入 p8 并验证读回 md5：
+
+```text
+p8 = 3a66204852095a1969e1e6b37e38b9c0
+```
+
+断电重启后成功进入 **正常启动路径**：
+
+```text
+cmdline 不再含 recovery_fbaddr
+GOP0 window0 全 0
+GOP2 window0 = 0x0091, RBLK = 0x24E00000
+GOP_MUX = 0x42
+OSD = 0xA000
+```
+
+这验证了：
+
+1. 测试镜像现在可访问 eMMC，可作为 p8 的正常恢复环境；
+2. 正常启动路径使用的确实是 **GOP2 window0**（与 recovery 路径的 GOP0 不同）；
+3. 板子可在 p8 测试镜像与 stock Android 之间安全往返。
+
+## 正常路径显示实测
+
+加载：
+
+```text
+gflip.enable=1 gop_instance=2 flips_per_sec=30
+pnl.apply_3d=0 start_tg=1
+```
+
+后：
+
+```text
+0x1F262094 = 0x08DB
+0x1F262148 STGEN 约 53-59 Hz
+GOP2_INT 约 59 Hz
+```
+
+用户视觉结果：
+
+- 默认 32bpp + 1920x1080 窗口：**黑白竖条并伴频闪**；
+- 改成 16bpp fmt1（RGB565）+ 16bpp 图案：**全屏紫红，logo 似乎被盖住**；
+- 再改回 32bpp 并重新写入 32bpp 四象限：**仍是黑白竖条/雪花/频闪**；
+- 改成 fmt9（YUV422）+ CSC bit4=1、16bpp 图案：**原始黑底 logo，带频闪**。
+
+已经确认正常路径上 GOP2 会影响整屏（不再是 recovery 的半屏现象），
+但当前仍存在像素格式/取数地址/窗口格式不匹配；“黑白竖条”与“全屏紫红”是不同格式
+解释同一片 buffer 的结果，需要继续用正常路径做小步测试。
+
+测试结束后已把 stock p8 写回并读回验证：
+
+```text
+p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
