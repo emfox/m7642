@@ -997,3 +997,43 @@ GOP2 window0 = 0x51, RBLK=0x24E00000
 ```
 
 板子已恢复 Android。
+
+
+## 31. 上半屏确认来自 0x2D100000；下半屏继续排除（2026-12-22 21:2x）
+
+正常路径 GOP2 指向 `0x2D100000` 并填充后，用户确认：
+
+```text
+上半屏全白
+下半屏灰黑斜条纹
+```
+
+继续验证下半屏候选：
+
+| 候选 | 结果 |
+|---|---|
+| 填满 0x2D100000..0x2E0FFFFF（16 MB GOP ring，已加 reserved-memory） | 仍上半白、下半斜条纹 |
+| 填 0x30000000（fb4k 8 MB）全白 | 下半不变 |
+| 配置 GOP0 window0 指向 0x2D100000 全白并 fire | 下半不变 |
+| 配置 GOP1 window0 指向 0x2D100000 全白并 fire，OSD bit13 打开 | 下半不变 |
+| 写 GOP2 window1（0x1F241280..） | 读回仍全 0，窗口1未生效 |
+
+因此目前可以确定：
+
+```text
+上半屏：GOP2 window0 <- 0x2D100000（已证实）
+下半屏：不是 GOP0 window0、不是 GOP1 window0、不是 GOP2 window1，
+        也不是 0x2D100000 的第二半 8 MB / 0x30000000；
+        其供数路径仍未知。
+```
+
+另外，测试前已把 `0x2D100000..0x2E100000` 加为 reserved-memory，
+避免该 ring buffer 与内核普通内存重叠。
+
+测试结束已从 Linux 恢复 stock p8：
+
+```text
+6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
