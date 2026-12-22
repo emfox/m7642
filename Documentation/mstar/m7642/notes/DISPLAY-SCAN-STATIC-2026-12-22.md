@@ -2902,3 +2902,42 @@ push {r4,r5,r6,r7,lr}
 
 目前 mboot 的 main panel/GOP init 入口已经可以按地址定位。
 板子保持 stock Android。
+
+
+## 76. MsDrvGOP_Init 的 callee 不是直接的 GOP RIU 写入（2026-12-23 09:1x）
+
+`0x2744f350`（MsDrvGOP_Init 强候选）调用：
+
+```text
+0x274fb390
+0x274fb438
+0x274fb4dc
+0x274f9c48
+0x274fb974
+0x274fa4d8
+```
+
+检查这些 callee：
+
+```text
+0x274fb390 / 0x274fb438 / 0x274fb4dc：
+  通过 0x274bc370 发送 0xC01 命令
+  参数中有 GOP 数据/索引
+0x274f9c48 / 0x274fb974 / 0x274fa4d8：
+  也主要是 MsOS/命令封装（0xC03 等）
+```
+
+所以 `MsDrvGOP_Init` 本身更像是 MStarApp/MsOS 的 GOP 初始化接口，
+而不是直接写 GOP RIU；实际 `MDrv_GOP`/`HAL_GOP` 寄存器操作仍在更下层。
+
+这与前面：
+```text
+MApi_GOP_InitByGOP -> UtopiaOpen/UtopiaIoctl
+HAL_GOP_SetGOPEnable2SC -> 0x402F4x
+```
+一致：mboot/Android 的上层通过命令/Utopia 进入下层，真正寄存器值要在
+MDrv_GOP/HAL_GOP 以及 GOP_SC 层观察。
+
+下一步需要继续跟进 0x274fb390 等 callee 的 0xC01 命令到哪个 MsOS/GOP
+处理函数，并与 celtics/clippers ARM 对象中的 `MDrv_GOP_SetGOPEnable2SC`
+做调用图对照。板子 stock Android。
