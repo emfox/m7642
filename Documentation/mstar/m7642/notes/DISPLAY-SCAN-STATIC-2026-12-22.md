@@ -3045,3 +3045,53 @@ MsDrvGOP_Init (0x2744f350)
 目前剩下的静态问题是将 GOP 实例号从面板配置追出来。
 
 板子保持 stock Android。
+
+
+## 78. 定位到 GOP 实例参数：m_u8LogoGopIdx（2026-12-23 09:4x）
+
+沿 `0x2744f350`（MsDrvGOP_Init 强候选）的调用链回溯：
+
+```text
+0x27426234: mov r0, sp
+0x27426238: bl 0x2740f658
+0x2742623c: ldrb r4, [sp, #4]
+...
+0x27426278: mov r0, r4
+0x27426284: bl 0x2744235c
+```
+
+`0x2740f658` 里的调试字符串明确显示：
+
+```text
+misc_data->m_u8LogoGopIdx
+```
+
+也就是说：
+
+```text
+sp+4 = m_u8LogoGopIdx основной (misc_data field +4)
+r4   = m_u8LogoGopIdx
+```
+
+随后 `0x2744235c`：
+
+```text
+r5 = r0
+bl  MsDrvGOP_Init (0x2744f350)
+```
+
+因此 bootloader 的 GOP init 使用的是 **m_u8LogoGopIdx**，而不是固定某个
+GOP 实例。
+
+这给出一条重要线索：bootloader 很可能只点名初始化 `m_u8LogoGopIdx`
+对应的 GOP 实例；如果该值不是 0，那么 GOP0/GOP1 可能没有经过 mboot 的
+`MsDrvGOP_Init` 初始化。这对解释“Linux 只有 GOP2 上半屏”非常关键。
+
+下一步：
+
+1. 从 misc 设置中读取 `m_u8LogoGopIdx` 的实际值；
+2. 若为 2/1 等，确认 mboot 没有初始化其它 GOP；
+3. 在 Linux 中分别用 `gop_instance=0/1/2` 或补 GOP 初始化测试；
+4. 观察下半屏是否随 GOP 实例初始化而变化。
+
+板子保持 stock Android。
