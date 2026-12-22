@@ -2750,3 +2750,60 @@ panel_init     0x2743fd90
 4. Linux 启动时 mboot 留下了哪些 GOP/PNL/TCON 状态。
 
 当前板子保持 stock Android。
+
+
+## 73. panel_init 的两段 helper 与 0x5555 输出配置（2026-12-23 08:4x）
+
+继续反汇编 mboot 的 `panel_init`：
+
+```text
+panel_pre_init (0x2743fc70) -> 0x2743f8ac
+panel_init     (0x2743fd90) -> 0x2743f698
+```
+
+`0x2743f698` 的实际行为：
+
+```text
+调用 0x27538918
+检查 panel 分辨率 3840x2160
+  cmp #3840 / #2160
+调用 0x27473acc（返回 5）
+调用 0x27474b00
+调用 0x27474b28
+```
+
+`0x27474b28` 内出现：
+
+```text
+0x5555 / 0x555
+0x2753b64c(0x5555, 0x555, 0)
+0x27538918
+0x2753bf34
+0x2740f658
+```
+
+`0x2753b64c` 的三参数与 xcker/kernel 的
+`OutputConfig_User(0x5555,0x555,0)` 形态一致；因此
+`0x27474b28` 是 bootloader 面板输出配置/初始化段的强候选。
+它与 Android/Linux 已测得的 0x1F223C00/C04 相同，说明这段 boot 配置
+不是 Linux 独缺项。
+
+`0x2743f8ac`（panel_pre_init 路径）是另一段：
+
+```text
+0x2743f8ac:
+  清栈缓冲
+  0x2740d020
+  ...
+```
+
+下一步需要做的是：
+
+1. 确定 0x2743f698 / 0x27474b28 的函数名（是否为
+   `Init_TCON_Panel` / `MsDrvGOP_Init` / `MsDrv_PNL_Init`）；
+2. 从 0x27474b28 的 callee（0x27538918、0x2753bf34、0x2740f658）
+   找到 GOP/PNL/TCON 的实际写寄存器序列；
+3. 在 `panel_pre_init`/`panel_init` 路径中定位 TCON183 解析和写入；
+4. 对比 Linux 的 mstar-pnl/gflip 初始化顺序。
+
+板子 stock Android。
