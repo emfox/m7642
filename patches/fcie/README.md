@@ -1,13 +1,8 @@
 # M7642 eMMC final 7-patch series (2026-12-22)
 
-Branch: `fcie-upstream-v14`
-Worktree: `/home/emfox/coding/m7642-build/kernel/fcie-upstream-v14`
 Base: `1a4cb3e` (upstream-dts-v3)
 
-This is the folded submission series.  The 17-patch staging tree is in
-`../fcie-v4/`; the original 13-patch reordered tree is in `../fcie-v3/`.
-
-Order:
+Final folded series:
 
 1. phy: add PHY_MODE_MMC for MMC timing selection
 2. dt-bindings: clock: add the MStar M7642 eMMC PLL and CLKGEN0

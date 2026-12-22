@@ -67,7 +67,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `kernel/linux-up-dts` `upstream-dts-v3` @ `1a4cb3e` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency；**2026-12-22 已发** <20261221175942.4-1-emfox@debian.org> |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 binding 暂缓，未发；base v3 直接用 msc313e |
 | `kernel/linux-up-clk` `upstream-clk-v1` @ `a52bcc7` | 已发送的 v1 历史；旧 split v2/clkgen0 分支、tag 和 patch 目录已删除；最新 clock 实现以 13patch 的 5 个 clock commit（v7.4 适配在 base006-ns）为准 |
-| `kernel/linux-up-dts` 分支 `fcie-upstream-v14` @ `ecbfd1e` | **折叠后的最终 7 patches**：`PHY_MODE_MMC` → clock bindings/drivers（含 300 kHz、PHY provider）→ irqchip → FCIE binding/driver（SDR/regulator/SG）→ DTS；patch 档案 `patches/fcie-v5/`；未发 |
+| `kernel/linux-up-dts` 分支 `fcie-upstream-v14` @ `ecbfd1e` | **折叠后的最终 7 patches**：`PHY_MODE_MMC` → clock bindings/drivers（含 300 kHz、PHY provider）→ irqchip → FCIE binding/driver（SDR/regulator/SG）→ DTS；patch 档案 `patches/fcie/`（最终 7patch，旧 v* 中间档案已删除）；未发 |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
 
 - 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。
