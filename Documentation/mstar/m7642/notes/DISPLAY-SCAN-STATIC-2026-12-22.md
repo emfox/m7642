@@ -1218,3 +1218,41 @@ scaler HSZ=1920 VSZ=2160 ratios=0x1000/0x1000
 ```
 
 板子已恢复 Android。
+
+
+## 37. Android GOP0 配置复刻仍显示黑底 logo（2026-12-22 22:0x）
+
+通过 Android 只读探针拿到 Android 正常显示态的 GOP 配置：
+
+```text
+GOP_MUX = 0x81
+GOP0 window0:
+  CTRL0 = 0x4051 (32bpp ARGB + blending)
+  RBLK  = 0x30244000
+  HEND/VEND = 1920/1080
+  PITCH = 1920
+  ALPHA = 0x80FF
+  SIZE  = 0x7E9000
+GOP0 window1 / GOP1 / GOP2 = 未使能 (CTRL0=0x0060)
+```
+
+随后在正常路径上完整复刻 GOP0 全局块/CSC/window0（buffer 暂用保留的 `0x2D100000` 全白，
+GOP_MUX=0x81、OSD=0xF800、GOP0 window0=0x4051、ALPHA=0x80FF）并 fire GOP0：
+
+- 用户报告：**正常黑底 logo**（不是白屏，也不是条纹）；
+- 再把 `0x1F24047C` 的 AFBC bit12 从 Android 的 `0x1000` 清成 `0` 后重新 fire：
+  仍是黑底 logo。
+
+说明即使复刻 Android GOP0 配置：
+
+1. 不使用 Android 的 `RBLK=0x30244000` 而是 `0x2D100000` 仍不能显示；
+2. AFBC 位清 0 也不是唯一缺口；
+3. Android GOP0 可能依赖 TLB/实际地址 `0x30244000`，或还有未复刻的 MIU/SC 状态。
+
+测试结束已从 Linux 恢复 stock p8：
+
+```text
+6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
