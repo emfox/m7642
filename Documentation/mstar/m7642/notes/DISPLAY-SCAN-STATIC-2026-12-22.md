@@ -1854,3 +1854,61 @@ xcker 的 panel/TCON/V-by-One 初始化，而当前 Linux 的 `mstar-pnl` 只处
 TG/clock，没有这段 panel output init。
 
 板子已恢复 stock Android；p8 已恢复 stock。
+
+
+## 53. 静态追到面板双口使能位：VOP_21[8] / MOD_4A[1]（2026-12-23 05:1x）
+
+面板 ini `ID183_UD_VB1_8LANE_CSOT_URSA.ini` 明确写：
+
+```text
+m_ePanelLinkType    = 10        # LINK_EXT
+m_ePanelLinkExtType = 51        # 比旧 apiPNL.h 枚举更新
+m_bPanelDualPort    = 1
+m_bPanelDoubleClk   = 1
+m_bPanelSwapPort    = 0
+m_ucOutputFormatBitMode = 0     # 10-bit
+```
+
+而 `ref/mstar-mboot` 的 `apiPNL.h` 对 `m_bPanelDualPort` 的寄存器注释只有
+一行，但非常关键：
+
+```text
+m_bPanelDualPort :1;  ///< VOP_21[8], MOD_4A[1], PANEL_DUAL_PORT
+m_bPanelSwapPort :1;  ///< MOD_4A[0], PANEL_SWAP_PORT
+```
+
+即双口并不是 GOP/SC 的普通窗口参数，而是：
+
+```text
+VOP_21 bit8  +  MOD_4A bit1
+```
+
+`m_bPanelDoubleClk=1` 也与这个 bit 配套。`m_bPanelSwapPort=0` 不需要
+MOD_4A[0]。当前 Linux 的 `mstar-pnl.c`/`mstar-gflip.c` 中没有任何
+`VOP_21`、`MOD_4A`、`DualPort`、`PanelDualPort`、`OutputConfig_User`、
+`OutputChannelOrder` 的代码；也就是说当前 Linux 显示驱动没有观察到设置这组
+双口使能位的路径。
+
+结合上一节：
+
+- Android xcker 的 `MI_DISP_IMPL_XC_EnableOverDrive` 调用
+  `MApi_PNL_MOD_OutputConfig_User` / `OutputChannelOrder`；
+- `m_bPanelDualPort=1` 对应 VOP_21[8] + MOD_4A[1]；
+- `m_bPanelDoubleClk=1` 对应双口时钟配置；
+- 当前 Linux 没有对应实现。
+
+这给出了比“第二路输出未知”更具体的静态目标：
+
+> 先确认 bootloader 是否已经设置 VOP_21[8] 和 MOD_4A[1]；若没有，当前
+> Linux 缺的正是这两位的双口使能，而不是 GOP/SC 图层。
+
+限制：这两个名字是 TCON/PNL 寄存器位名，手上还没有 M7642 的
+`VOP_21`/`MOD_4A` 物理地址/TCON 访问接口；`MHal_PNL_TCON_Init` 在 utpa2k
+里为空，`TCON183.bin` 的记录格式此前也未完全解析。下一步静态工作是：
+
+1. 从 mboot/utpa2k 的 `MHal_PNL_Read_TCON_SubBank`/`Switch_TCON_SubBank`/`MOD_*`
+   路径里找出 `VOP_21`/`MOD_4A` 的访问基点；
+2. 在 Android normal 与 Linux normal 下读取/对比这两位；
+3. 若 Linux 缺少，优先在 mstar-pnl 启动路径补 `VOP_21[8]` 和 `MOD_4A[1]`。
+
+板子保持 stock Android。
