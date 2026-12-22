@@ -864,3 +864,33 @@ stock p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
 
 因此后续正常路径迭代流程改为：当前 Linux 测试镜像 → load mstar-fcie →
 SSH 传新镜像 → 直接写 p8/读回校验 → powercycle；只有最终或异常恢复才回 Android。
+
+
+## 27. 正常路径缓冲填充仍不改变画面（2026-12-22 21:1x）
+
+正常启动路径、只加载 `mstar-gflip`（不加载 pnl）：
+
+```text
+gflip enable=1 gop_instance=2 flips_per_sec=30
+GOP2 window0: CTRL0=0x51 (ARGB8888), RBLK=0x24E00000
+```
+
+- 用 `/dev/mem` 把 `0x24e00000` 的整个 32bpp 缓冲填成 0xFFFFFFFF；
+- 再用 `/dev/fb0` mmap（simplefb 的写合并映射）把 1920x1080x32 全填成 0xFFFFFFFF；
+- 用户报告仍是 **黑白竖条/雪花/频闪**，没有变成全白；
+- `/dev/fb0` ioctl 显示 simplefb 为 1920x1080 32bpp stride 7680，正常。
+
+因此问题不是单纯的 CPU 缓存一致性；GOP2 的窗口寄存器虽然指向 `0x24E00000`，
+面板实际显示仍不是该 buffer 的最终内容。可能原因进一步收敛为：
+
+1. 正常路径的显示输出来自另一条 layer 或 GOP2 的另一个 offset/ring；
+2. GOP2 的窗口格式/缩放/OSD 组合虽然改变颜色形态，但没有选中我们写入的 buffer；
+3. 需要继续确认 GOP2 ring/地址语义和 OSD 层选择。
+
+测试结束已从 Linux 直接恢复 stock p8：
+
+```text
+p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
