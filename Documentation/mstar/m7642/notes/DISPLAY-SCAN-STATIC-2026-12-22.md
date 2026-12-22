@@ -2348,3 +2348,44 @@ Android normal 与 Linux normal 的 `0x402F4x`。
 3. 如果不是，应回到 `GOP_SC` 原始寄存器定义/其它 RIU bank 查找。
 
 板子为 stock Android。
+
+
+## 64. SC_REG/GOP_SC 当前 Android 值也为 0（2026-12-23 07:0x）
+
+继续核对 `SC_REG` 基址：
+
+```text
+SC_REG(0) = 0x1F205E00  (GOP_SC_GOPEN / BANKSEL)
+```
+
+旧注记记录过 Android 的 `SC_REG(0)=0xFF00`（后更正为 `0xFF`）；
+本轮 Android 现态用 probeRW 读：
+
+```text
+0x1F205E00 = 0
+0x1F205E04 = 0
+0x1F205E08 = 0x1400
+```
+
+因此当前 Android 正常态的 `GOP_SC_GOPEN` 也并非 `0xFF00`；它与
+`0x1F2680xx` 的 GOP_SC 候选同为 0。这说明：
+
+- `HAL_GOP_SetGOPEnable2SC` 的 0x402F4x 路径在 Android 当前态没有明显启用；
+- `SC_REG` 的 GOP_SC_GOPEN 也不像一直在开启；
+- 不能把 0x402F4x 或 SC_REG0 当作已确认的缺失层。
+
+另外，xcker 只 import `MApi_GOP_SetConfigEx`，没有 import
+`MApi_GOP_Init`/`MApi_GOP_SetGOPEnable2SC`；`Ioctl_GOP_Init`/`Ioctl_GOP_SetDst`
+可能由其他 Android 服务调用，需要继续追踪，而不能直接从 xcker 推断。
+
+当前要接受的限制：
+
+```text
+GOP->SC 使能路径：代码存在，但 Android 当前寄存器不显示启用
+SC mux/window：直接写无效，且 SC 私有命令队列未实现
+TCON/PNL 双口：Android/Linux 的 OutputConfig 0x5555/0x55 已相同
+MIU dual/DualAID：空/无关路径
+```
+
+所以目前仍没有一条被证实能解释下半屏的显示线；下一步需要
+Android 实际调用栈或 vendor 源码/更准确的寄存器映射。板子 stock Android。
