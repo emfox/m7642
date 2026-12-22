@@ -668,3 +668,21 @@ mstar-fcie 1f222600.mmc: dw 11400 ... int=0000 sts=ff00 ctl=020e ...
 驱动卡在数据等待循环，无法发现 eMMC，自然也没有 `/dev/mmcblk0p8`。因此测试镜像
 **不能作为 p8 恢复环境**；要从 Android 侧刷 p8 仍需先解决 eMMC 驱动或准备
 bootloader/串口/U 盘恢复方案。p8 继续维持 stock，刷写测试暂缓。
+
+
+### 23. 失败原因定位方向：测试镜像的 FCIE 驱动早于最终 FCIE 分支
+
+对比 FCIE 驱动文件：
+
+```text
+display-phase1 分支：drivers/mmc/host/mstar-fcie.c
+  hash a2467e6e…，最后相关提交 25594325c229
+  内容早于最终的 FCIE 系列
+
+fcie-upstream-v14 分支：
+  hash 6fb3680c…，最新驱动提交 6af4ad9ad8dd
+```
+
+因此测试镜像中的 eMMC 失败很可能是**使用了旧版 FCIE 驱动**，不是显示实验导致的。
+下一步应把显示模块移植到最新 `fcie-upstream-v14` 所代表的 FCIE 内核上，
+再验证 `/dev/mmcblk0p8` 是否恢复，随后才具备安全的 p8 正常路径测试与恢复能力。
