@@ -1,0 +1,8 @@
+0000-cover-letter.patch
+0001-phy-add-PHY_MODE_MMC-for-MMC-timing-selection.patch
+0002-dt-bindings-clock-add-the-MStar-M7642-eMMC-PLL-and-C.patch
+0003-clk-mstar-add-the-MStar-M7642-eMMC-PLL-and-CLKGEN0.patch
+0004-irqchip-mstar-allow-MST_IRQ-on-ARCH_MSTAR.patch
+0005-dt-bindings-mmc-add-the-MStar-M7642-FCIE-controller.patch
+0006-mmc-mstar-fcie-add-the-MStar-M7642-FCIE-eMMC-host-dr.patch
+0007-arm64-dts-mstar-add-M7642-eMMC-clocks-and-FCIE.patch
