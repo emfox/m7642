@@ -894,3 +894,29 @@ p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
 ```
 
 板子已恢复 Android。
+
+
+## 28. GOP RBLK_EX 与“全白仍竖条”的后续结论（2026-12-22 21:2x）
+
+静态核对参考 HAL：
+
+```c
+#define GOP_4G_DRAM_RBLK_L(id)   GOP_REG(GOP_4G_OFST+1, 0x01 + ...)
+#define GOP_4G_DRAM_RBLK_H(id)   GOP_REG(GOP_4G_OFST+1, 0x02 + ...)
+#define GOP_4G_DRAM_RBLK_EX(id)  /* 由 REG_GOP_DRAM_RBLK_STR_EX 写入 */
+```
+
+正常路径 dump 中 `0x1F24120C`（window0 的 RBLK_EX/相邻字段）为 0，
+所以 0x24E00000 地址本身没有被高位扩展位改写；gflip 虽未写 RBLK_EX，
+但当前基址下不是根因。
+
+正常路径“先写整个 32bpp 缓冲为 0xFFFFFFFF，再经 `/dev/fb0` 写合并映射
+写满 16 MB”仍显示黑白竖条，说明：
+
+- 不能只用“CPU 写 0x24E00000 的缓存/DMA 一致性问题”解释；
+- 面板最终看到的并不是我们假设的 `0x24E00000` 这片 CPU 物理缓冲内容，
+  或者 GOP2 输出当前处于无效/错误状态。
+
+下一步候选是直接验证 **0x2D100000（vendor recovery_fbaddr）** 与
+**0x30000000（fb4k）** 作为实际 scanout/TLB 目标；如果任一地址全白后画面变白，
+就能确定正常路径的真实取数基址。继续在 0x24E00000 上试图改变颜色不再有收益。
