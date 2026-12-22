@@ -1542,3 +1542,20 @@ MApi_XC_DIP_Ena(1, 0)                          -> 1
 3. 一旦读回成功，就可以把 DIP capture 做成后续显示实验的闭环判据。
 
 测试过程无 p8 写入，板子仍为 stock Android，bank 状态正常。
+
+
+## 46. DIP capture warm-reboot/readback 尝试（2026-12-23 00:0x）
+
+按 DIP API 配置目标 `0x2D100000` 并调用 `MApi_XC_DIP_CapOneFrameFast(0)`（返回 1），
+随后把 display 测试镜像写入 p8，并用 Android `adb reboot` 做 warm reboot，
+试图让 Linux 测试镜像从 `/dev/mem` 读取 0x2D100000。
+
+结果：
+
+- warm reboot 后网络/SSH 未恢复，无法确认是否进入测试镜像；
+- 最终只能 powercycle；powercycle 后进入 7.4.0+，但 `devmem 0x2D100000` 读回
+  `0xFFFFFFFF`，且 `dd if=/dev/mem skip=721` 无有效数据；
+- 由于 warm reboot 失败、powercycle 清掉内存，本轮不能判断 DIP 是否真正写入 0x2D100000。
+
+已从 Linux 恢复 stock p8（`6272b10dcaf5e9efa40491d87f2c1289`）并回到 Android。
+DIP 目前仍停留在“配置/fast trigger 成功，但读回未成功”的状态。
