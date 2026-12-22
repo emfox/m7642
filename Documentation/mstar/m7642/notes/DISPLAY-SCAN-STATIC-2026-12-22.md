@@ -375,3 +375,28 @@ ADC      -> Hal_ADC_set_mux
 0x1F262004/014/018/01c   timing 状态
 SC mux 与 OSD enable 值
 ```
+
+
+## 14. UART 无眼状态心跳（2026-12-22 19:2x）
+
+在 `mstar-pnl` 中加入可选 `status_probe=1`：1 ms hrtimer 采样 GOP0/GOP2/STGEN，
+每 1000 个样本按真实经过时间输出一次到内核日志/串口。`sw_db` 的逐帧日志降为
+`pr_debug`，避免刷屏。
+
+串口捕获（不依赖 SSH、不看屏幕）：
+
+```text
+mstar-pnl: status GOP0=0x40bb GOP2=0x00bb STGEN=0x2202 changes=240/240/0 ms=3997 hz=60/60/0
+mstar-pnl: status GOP0=0x40bb GOP2=0x00bb STGEN=0x2202 changes=240/240/0 ms=4008 hz=59/59/0
+```
+
+即：
+
+```text
+GOP0/GOP2 约 60 Hz
+STGEN 0 Hz
+```
+
+这确认了 UART 可以作为**无需人眼**的观测通道；后续每次候选改动都可以只抓
+串口日志看 GOP0/GOP2/STGEN 的变化率，同时记录是否出现 panic。
+仍不能从 UART 直接读出“像素内容”，只能判断事件/状态是否变化。
