@@ -586,3 +586,38 @@ GOP0 指向 `0x24E00000`，格式字段是 0x91（16bpp）。
 - GOP0 实际取数/像素解释仍与预期不符；
 - 可能只驱动了面板的部分区域（此前观察到的面板半区现象）；
 - 仍需确认 GOP 输出与 SC/TCON 的完整对应关系。
+
+
+## 20. ⚠ 启动路径差异：最近测试的是 recovery 路径（2026-12-22 20:2x）
+
+重新对照两种启动路径的基线窗口：
+
+| 路径 | bootloader 可见窗口 | 地址 |
+|---|---|---|
+| 正常启动路径（p8，旧文档 §27/§35） | `0x1F241200` = GOP2 window0 = `0x0091` | `0x24E00000` |
+| 最近测试镜像（BCB=`boot-recovery`） | `0x1F240600` = GOP0 window0 = `0x0091` | `0x24E00000` |
+
+当前板子 cmdline 含：
+
+```text
+recovery_fbaddr=0x2D100000
+m7642_load_mods
+...
+```
+
+且启动方式是通过 `printf boot-recovery | dd ... misc`，可以确认最近所有
+GOP0/GOP2、STGEN、SC/TG 测试都运行在 **recovery 路径**。
+
+这带来两个重要修正：
+
+1. `mstar-gflip` 默认 `gop_instance=2` 对应的是**正常启动路径**的 bootlogo 实例；
+   在 recovery 路径上 bootloader 的窗口在 **GOP0**，所以两者行为不可直接混用。
+2. 旧文档中“gflip 在 boot 路径能显示我们的内容”指的是 p8 正常路径；
+   最近在 recovery 路径上看到的“只影响下半屏/半 logo 半雪花”不能直接代表正常路径。
+
+下一步若要验证“正常启动路径是否能显示”，必须用 `flash-bootslot.sh` 把测试镜像
+写入 p8（先备份 boot 分区并确认可恢复），或改 bootcmd/env 做同路径加载；
+在此之前不要再把 recovery 路径的半屏现象当作正常路径的结论。
+
+在 recovery 路径无模块基线直接写 `0x24E00000` 并 kick RBLK_L 也不改变画面，
+说明该路径还需要 gflip/提交动作；反复手动写窗口不能替代正确启动链。
