@@ -2053,3 +2053,39 @@ Load_TConToFlash                  多个代码引用
 
 当前 Linux 的 `mstar-pnl.c` 仍没有任何 `VOP_21`/`MOD_4A` 设置；
 `MDrv_XC_EnableMiuDualMode` 等 MIU 路线继续排除。板子保持 stock Android。
+
+
+## 57. mboot TCON 表代码的进一步静态定位（2026-12-23 05:5x）
+
+用 mboot 反汇编（基址 0x27400000，文件到 VA 映射已按 mboot-an.py）看
+`MDrv_PNL_TCON_DumpMODRegTab`/TCON 表字符串附近：
+
+- `0x2754235c` 是 `MDrv_PNL_TCON_DumpMODRegTab` 的调试字符串引用；
+- 其前后代码不是纯打印，存在以 `0x300000` 为基址偏移的 TCON 寄存器
+  load/strh 序列，例如：
+
+```text
+sub r5, r5, #0x300000
+ldr r1, [base]
+add r5, r1, r5, lsl #1
+ldrh ...
+bic/orr ...
+strh ... [r5]
+```
+
+说明 mboot 里确实有 TCON 寄存器块访问/补丁逻辑，而不是只有名字。
+
+- `_parseAndDump_TCON_bin` 的代码字符串引用在 `0x2747473c`；附近有按
+  6 字节记录循环、读取 16 位字段并比较 `0x54` 的代码。该处更像
+  TCON 表/结构解析或转储逻辑，需要在下一轮定位其函数边界。
+- `_parseAndDump_TCON_bin`、`Load_TConToFlash` 的字符串和引用证明 TCON
+  初始化路径在 mboot 侧，而不是当前 Linux `mstar-pnl`。
+
+当前限制：
+
+1. 仍未能从该段直接读出 `VOP_21[8]`/`MOD_4A[1]`；
+2. 需把 mboot 的 TCON 表解析结果与 `TCON183.bin` 及 PNL 间接寄存器访问
+   （0x1F206000/0x1F206400）对应；
+3. 还需比较 Android normal 与 Linux normal 的 TCON/PNL 实际值。
+
+板子保持 stock Android。
