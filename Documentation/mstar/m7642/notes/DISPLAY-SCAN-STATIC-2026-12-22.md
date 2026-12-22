@@ -1912,3 +1912,46 @@ MOD_4A[0]。当前 Linux 的 `mstar-pnl.c`/`mstar-gflip.c` 中没有任何
 3. 若 Linux 缺少，优先在 mstar-pnl 启动路径补 `VOP_21[8]` 和 `MOD_4A[1]`。
 
 板子保持 stock Android。
+
+
+## 54. dual-port 静态排查：MIU/DualAID 不是主路，仍指向 PNL/TCON（2026-12-23 05:2x）
+
+继续从 utpa2k 里找“第二路/双口”相关实现：
+
+```text
+MDrv_XC_EnableMiuDualMode                 -> 固定返回 0（空实现）
+MDrv_XC_SetDualFrameBufferAddress         -> 固定返回 0（空实现）
+MDrv_XC_SetDualFrameBufferAddressSilently -> 同为空实现
+mvideo_pnl_is_dualport                    -> 读取 PNL 私有结构 offset 0x3944 的字节
+MHal_XC_EnableDualAIDSource               -> 设置 0x1F205CFC bit0
+MHal_XC_SetDualAID                        -> 设置 0x1F205CFC 相关的 bitmask
+```
+
+调用图：
+
+```text
+MHal_XC_EnableDualAIDSource <- MDrv_XC_Set420ModeUserEnable
+MHal_XC_SetDualAID          <- GE (TrapezoidBlit)
+```
+
+也就是说：
+
+1. **MIU dual mode / dual framebuffer 在 M7642 的 utpa2k 里是空的**，不是下半屏的供数来源；
+2. DualAID 是 4:2:0 / GE 的路径，不是正常 4K 面板的双口使能；
+3. Android 运行态 0x1F205CFC = 0xF001，bit0 为 1；Linux 仍需对比，但这属于 420/GE 路径，优先级低于 panel dual-port。
+
+前面找到的 panel 配置仍然是唯一明确的显示双口开关：
+
+```text
+m_bPanelDualPort = 1  -> VOP_21[8] + MOD_4A[1]
+```
+
+`mvideo_pnl_is_dualport` 读取 PNL 私有状态 0x3944，没有找到直接调用者；它更像是供上层查询
+的 status，不是寄存器设置点。
+
+另外，MDrv_XC_EnableMiuDualMode 和 SetDualFrameBufferAddress 的空实现也解释了为什么
+只改 GOP/SC 或试图 SetDualFrameBufferAddress 没有结果：SoC 这一层的 dual FB/MIU 路径
+在当前代码里没有实现。
+
+下一步仍然优先定位 `VOP_21`/`MOD_4A` 的 TCON 访问路径和 Android/Linux 值；MIU dual
+和 DualAID 可以先排除。
