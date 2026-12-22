@@ -1,7 +1,7 @@
 From 5df034fa4be5c66d046b5c22f1298d96dbbb31ba Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 00:38:35 +0800
-Subject: [PATCH 322/327] dt-bindings: vendor-prefixes: add FFalcon Technology
+Subject: [PATCH 322/328] dt-bindings: vendor-prefixes: add FFalcon Technology
 
 FFalcon Technology is the company behind the FFALCON televisions, which
 are sold as TCL FFALCON. TCL is its largest shareholder but it is a

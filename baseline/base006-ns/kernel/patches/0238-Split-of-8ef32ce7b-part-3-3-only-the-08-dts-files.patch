@@ -1,7 +1,7 @@
 From e3fcce84adfcefb71b32e812cd9e781d1a330646 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:39 +0800
-Subject: [PATCH 238/327] Split of 8ef32ce7b (part 3/3): only the 08-dts files.
+Subject: [PATCH 238/328] Split of 8ef32ce7b (part 3/3): only the 08-dts files.
 
 Original subject: macb: WIP checkpoint for the m7642 port (NOT the final patch)
 ---

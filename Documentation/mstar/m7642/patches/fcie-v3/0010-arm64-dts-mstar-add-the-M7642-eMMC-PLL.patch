@@ -1,4 +1,4 @@
-From ed2b4996d0339e614502ec7560c6b5138aa1e7cd Mon Sep 17 00:00:00 2001
+From c62661aa1144abb99674e0165de4b5c9b13bf75b Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 00:40:16 +0800
 Subject: [PATCH 10/13] arm64: dts: mstar: add the M7642 eMMC PLL
@@ -12,14 +12,14 @@ controller, so this node only describes the PLL programming registers.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- arch/arm64/boot/dts/mstar/m7642.dtsi | 12 ++++++++++++
- 1 file changed, 12 insertions(+)
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
-index 7e9c623d3273..5570a3f35e07 100644
+index 7e9c623d3273..5dc48db3dae8 100644
 --- a/arch/arm64/boot/dts/mstar/m7642.dtsi
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
-@@ -76,6 +76,18 @@ xtal: clock-12m {
+@@ -76,6 +76,19 @@ xtal: clock-12m {
  		clock-output-names = "xtal";
  	};
  
@@ -33,6 +33,7 @@ index 7e9c623d3273..5570a3f35e07 100644
 +		reg = <0x0 0x1f247e00 0x0 0x200>;
 +		clocks = <&xtal>;
 +		#clock-cells = <1>;
++		#phy-cells = <0>;
 +	};
 +
  	watchdog: watchdog@1f006000 {

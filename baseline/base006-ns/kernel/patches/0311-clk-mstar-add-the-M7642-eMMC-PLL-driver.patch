@@ -1,7 +1,7 @@
 From 08eaba62bffbf6e43795859230a36c8c08feed5f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:12 +0800
-Subject: [PATCH 311/327] clk: mstar: add the M7642 eMMC PLL driver
+Subject: [PATCH 311/328] clk: mstar: add the M7642 eMMC PLL driver
 
 The PLL offers discrete frequencies, not a continuous divider: it is
 programmed from a table of sixteen settings.  It provides a 1x output,

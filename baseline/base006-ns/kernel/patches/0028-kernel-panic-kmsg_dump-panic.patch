@@ -1,7 +1,7 @@
 From 17ce60aa04e8c58407a9666295579fe8298170d3 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:08 +0800
-Subject: [PATCH 028/327] =?UTF-8?q?kernel:=20panic=20=E5=8F=96=E8=AF=81?=
+Subject: [PATCH 028/328] =?UTF-8?q?kernel:=20panic=20=E5=8F=96=E8=AF=81?=
  =?UTF-8?q?=E8=B0=83=E6=9F=A5=EF=BC=88kmsg=5Fdump=20=E5=A4=84=E7=90=86?=
  =?UTF-8?q?=E5=99=A8=20+=20panic=20=E4=BD=93=E6=A0=87=E8=AE=B0=EF=BC=89?=
 MIME-Version: 1.0

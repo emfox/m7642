@@ -12,15 +12,15 @@ derived_from: |
   的 13-patch 版本，适配到本地 DTS；它替换了旧本地 FCIE 驱动。
 boot: boots
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: 07a9e0abc4f58765973b8eccf502f422e0bf615a
-kernel_patches: 327
-commits: 327
+kernel_tip: e9c550223591872bb62dbcc1d63c96abb755ef39
+kernel_patches: 328
+commits: 328
 image_policy: |
   **镜像不进 git**（33 MB，太大）；本目录只存源码级材料。镜像用
   ws.sh init base006-ns <ws> + ws.sh build <ws> + ws.sh image <ws> 重新产出。
   本次实测镜像：
-      image md5  635a454130e3a851b9a2ad277a80fadb
-      image size 0xd50000 (kimage md5 ffeb2ed6e8814c5ac3049ce0fafc590e)
+      image md5  ef6e8becc3ba2feaa21ba8897d437dcd
+      image size 0xd50000 (kimage md5 a5953dba2b8ee5e3a1c6f4071c781aa0)
   config md5（归档 config 去掉了 INITRAMFS_SOURCE）:
       bbad8c77f7c20b4e4da1aaa431fc64dc
 acceptance:
@@ -33,7 +33,7 @@ acceptance:
   - 加载后 mmc0 识别 BJTD4R 29.1 GiB，26 个分区，boot0/boot1/rpmb 齐全
   - 模块可以 rmmod 再 insmod，卡片重新枚举
 fcie_13patch: |
-  使用最新 fcie-upstream-v10 13-patch 内容：eMMC PLL、CLKGEN0、二者 binding、
+  使用最新 fcie-upstream-v11 13-patch 内容：eMMC PLL、CLKGEN0、二者 binding、
   mstar-fcie binding/driver、MST_IRQ Kconfig、FCIE MAINTAINERS 条目。
   本地 DTS 增加 12 MHz crystal、emmc_pll、clkgen0、mst_intc、fcie-dma-bus/
   FCIE 节点；FCIE 节点 status="okay" 以便模块加载时探测。
@@ -44,8 +44,9 @@ dts_private:
   - EMAC: emac_dma_window/mstar-emac + local-mac-address + fixed-link
   - WiFi: USB port 3 / ehci3 / usb_phy3（MT7663）+ usb_dma_pool + usb_dma_window
   - logdump: m7642-channel reserved memory（本地 kernel 固定地址写入需要）
-  - FCIE: emmc_pll (reg 0x200) / clkgen0 / mst_intc / fcie-dma-bus / fcie
-    （FCIE 节点通过 mstar,emmc-pll 取得 PLL/ATOP regmap，按 BYPASS 路径配置）
+  - FCIE: emmc_pll (reg 0x200, #phy-cells) / clkgen0 / mst_intc /
+    fcie-dma-bus / fcie（FCIE 节点通过 phys 使用 PLL driver 的 generic PHY，
+    CLKGEN0 保留 mstar,emmc-pll 仅取 300 kHz test bit）
   - bootargs: console=ttyS0,115200n8 earlycon m7642_emac_late
   - 不保留：EHCI1/2/4、usb_phy1/2/4、UART2、display/gflip、simplefb、
     ramoops、bootlogo/fb4k、beacon/bblog 调试参数等
@@ -84,6 +85,20 @@ verified_2026_12_22_fcie_phy: |
   BIT_FCIE_CLK_* / eMMC_clock_setting() 来源注释；行为不变，干净镜像
   5a0f93af29ecc0abad197e0223b71571 实机再次枚举到 high speed MMC。
 
+
+verified_2026_12_22_phase1_phy: |
+  将 PLL/ATOP pad 控制改为 PLL driver 注册的 generic PHY provider：
+  - PLL driver 提供 #phy-cells=0，PHY 负责 1.8V/ATOP、BYPASS、macro reset；
+  - FCIE 通过 phys=<&emmc_pll>/phy-names="emmc" 和 phy_init/phy_power_on 使用；
+  - CLKGEN0 暂时保留 mstar,emmc-pll 只控制 300 kHz test bit；
+  - 实测：
+    mmc0: new high speed MMC card at address 0001
+    mmcblk0: BJTD4R 29.1 GiB
+    raw 512-byte read md5 ce6a9730267a632b99ef9f16ee532031
+    rmmod/insmod 后重新枚举成功
+  - 干净镜像 md5 ef6e8becc3ba2feaa21ba8897d437dcd（0xd50000），
+    kimage a5953dba2b8ee5e3a1c6f4071c781aa0。
+
 verified_2026_12_22_fcie_fixes: |
   上游 13patch 按审查结果修复后，在 base006-ns 同步并实测：
   - FCIE Kconfig 增加 COMMON_CLK 依赖与 MFD_SYSCON；DTS simple-bus 节点
@@ -104,7 +119,7 @@ notes: |
     /dev/mmcblk*，不要把它当成 base005-ns 的“无任何模块”状态。
   - MCI=n 时 EMAC HAL 仍需要 mstar_pm_base；base006-ns 在 emac 驱动里
     提供该 fallback 定义（MCI=y 时仍由 MCI 提供）并保留 export。
-  - 327 条 kernel patches 为完整可重放序列，基于 v7.4；FCIE 13patch 代码是
+  - 328 条 kernel patches 为完整可重放序列，基于 v7.4；FCIE 13patch 代码是
     当前 fcie-upstream-v9 的文件，不是旧本地 FCIE 驱动。
   - PLL clk driver 不再写 ATOP/SDR PHY 寄存器；FCIE host 经 syscon regmap
     负责当前已验证的 BYPASS 模式。vendor SDR macro 路径会破坏 HS 切换，
@@ -113,5 +128,5 @@ notes: |
     base005 本地 DTS 的延续。
   - initramfs 的 /init 在 eth0 carrier 后安装默认路由；默认网关
     192.168.10.1，可用 cmdline `m7642_gw=` 覆盖。
-  - 镜像 md5 含时间戳，不可作为可复现身份；身份以 kernel_base、327 条
+  - 镜像 md5 含时间戳，不可作为可复现身份；身份以 kernel_base、328 条
     patch、config 和实测行为为准。

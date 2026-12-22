@@ -1,7 +1,7 @@
 From 5ddf8685361ca346d0fd793a2928e67fed84de43 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:26 +0800
-Subject: [PATCH 160/327] Split of 773479188 (part 2/2): only the 08-dts files.
+Subject: [PATCH 160/328] Split of 773479188 (part 2/2): only the 08-dts files.
 
 Original subject: net: mstar: give the MAC a dma-ranges bus and use coherent memory
 ---

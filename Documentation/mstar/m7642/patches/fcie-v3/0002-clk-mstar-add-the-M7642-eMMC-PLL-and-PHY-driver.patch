@@ -1,7 +1,7 @@
-From f004f8df889b1922705aff59c655cc943c252281 Mon Sep 17 00:00:00 2001
+From 1b910d9942945578f48b09935bb8b9ac75378358 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:12 +0800
-Subject: [PATCH 02/13] clk: mstar: add the M7642 eMMC PLL driver
+Subject: [PATCH 02/13] clk: mstar: add the M7642 eMMC PLL and PHY driver
 
 The PLL offers discrete frequencies, not a continuous divider: it is
 programmed from a table of sixteen settings.  It provides a 1x output,
@@ -9,6 +9,11 @@ the rate from that table, and a 2x output that is a fixed factor of it.
 It is the clock provider for the PLL block only; the mux and gate that
 feed the eMMC controller are in CLKGEN0 and belong to that block's clock
 controller.
+
+The same block contains ATOP/SDR pad-mode controls.  Register a generic
+PHY provider for those controls so the FCIE host can use the PHY
+framework instead of accessing the PLL registers directly.  The regmap
+is still published for CLKGEN0's 300 kHz test-clock selection.
 
 Programming uses read-modify-write on the 16-bit RIU registers, reads
 back the reset pulse before releasing it, and reads back after the last
@@ -20,30 +25,28 @@ The vendor calls the 0x24/0x03d8 row 200 MHz, but the MStar DDFSET
 formula gives 191.92 MHz; the commented-out 0x22/0x8f5c alternative is
 the 200 MHz setting.  The table reports 192 MHz; a consumer should
 request 192 MHz (or use a 192 MHz max-frequency) rather than 200 MHz.
-The rate table was exercised on the FFALCON 65S535D Pro (M7642, arm64):
-the row reads back from the hardware.  The reworked register handling in
-this revision has been compile-tested only.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- drivers/clk/mstar/Kconfig              |  11 +
+ drivers/clk/mstar/Kconfig              |  24 ++
  drivers/clk/mstar/Makefile             |   1 +
- drivers/clk/mstar/clk-m7642-emmc-pll.c | 338 +++++++++++++++++++++++++
- 3 files changed, 350 insertions(+)
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 518 +++++++++++++++++++++++++
+ 3 files changed, 543 insertions(+)
  create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
 
 diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
-index b9bcb5e02814..1fe81ab1c764 100644
+index b9bcb5e02814..af7bd9e2b0b3 100644
 --- a/drivers/clk/mstar/Kconfig
 +++ b/drivers/clk/mstar/Kconfig
-@@ -14,3 +14,14 @@ config MSTAR_MSC313_MPLL
+@@ -14,3 +14,27 @@ config MSTAR_MSC313_MPLL
  	help
  	  Support for the MPLL PLL and dividers block present on
  	  MStar/Sigmastar SoCs.
 +
 +config MSTAR_M7642_EMMC_PLL
-+	tristate "MStar M7642 eMMC PLL driver"
++	tristate "MStar M7642 eMMC PLL and PHY driver"
 +	depends on ARCH_MSTAR || COMPILE_TEST
++	select GENERIC_PHY
 +	select MFD_SYSCON
 +	help
 +	  Support for the eMMC PLL on the MStar M7642 SoC.  The block has no
@@ -51,6 +54,18 @@ index b9bcb5e02814..1fe81ab1c764 100644
 +	  enumerated settings.
 +
 +	  Say M here if you have an M7642 based board.
++
++config MSTAR_M7642_CLKGEN0
++	tristate "MStar M7642 CLKGEN0 clock controller"
++	depends on ARCH_MSTAR || COMPILE_TEST
++	select MFD_SYSCON
++	help
++	  Support for the CLKGEN0 clock controller on the MStar M7642 SoC.
++	  It provides the source mux and gate for the eMMC controller clock.
++
++	  Without it the eMMC controller has no clock on this SoC.
++
++	  Say M or Y here if you have an M7642 based board.
 diff --git a/drivers/clk/mstar/Makefile b/drivers/clk/mstar/Makefile
 index 17d97eedcd36..1513aecad94b 100644
 --- a/drivers/clk/mstar/Makefile
@@ -62,10 +77,10 @@ index 17d97eedcd36..1513aecad94b 100644
 +obj-$(CONFIG_MSTAR_M7642_EMMC_PLL) += clk-m7642-emmc-pll.o
 diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
 new file mode 100644
-index 000000000000..32e595ec9553
+index 000000000000..16e34024424c
 --- /dev/null
 +++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
-@@ -0,0 +1,338 @@
+@@ -0,0 +1,518 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MStar M7642 eMMC PLL clock.
@@ -77,8 +92,9 @@ index 000000000000..32e595ec9553
 + *
 + * Byte offsets in the PLL bank: 0x10 feedback divider, 0x14 post divider,
 + * 0x18 reset, 0x1c test, 0x60 fractional part, 0x64 integer part.  The
-+ * upper ATOP/SDR PHY registers are owned by the eMMC host driver and are
-+ * accessed through the regmap this driver publishes.
++ * upper ATOP/SDR pad-control registers are part of this block and are
++ * exposed through the PHY provider registered by this driver.  The regmap
++ * is also published for CLKGEN0's 300 kHz test-clock selection.
 + *
 + * The mux that selects this PLL and the gate that supplies the eMMC controller
 + * are in CLKGEN0.  They are separate clocks and are not part of this driver.
@@ -91,6 +107,7 @@ index 000000000000..32e595ec9553
 +#include <linux/mfd/syscon.h>
 +#include <linux/module.h>
 +#include <linux/of.h>
++#include <linux/phy/phy.h>
 +#include <linux/platform_device.h>
 +#include <linux/regmap.h>
 +
@@ -111,6 +128,27 @@ index 000000000000..32e595ec9553
 +#define M7642_PLL_TEST_BIT	BIT(10)
 +#define M7642_PLL_RESET_US	1
 +#define M7642_PLL_SETTLE_US	100
++
++/* ATOP/pad-control registers in the same eMMC PLL window. */
++#define M7642_PLL_DLY_LATCH	0x024
++#define M7642_PLL_EMTEST	0x068
++#define M7642_PLL_MODE_1C	0x070
++#define M7642_PLL_MODE_20	0x080
++#define M7642_PLL_USE_RXDLL	0x18c
++#define M7642_PLL_EMMC_EN	0x1a0
++#define M7642_PLL_TUNE		0x1a4
++#define M7642_PLL_IO_BUS	0x1a8
++#define M7642_PLL_DQS_PAGE	0x1ac
++#define M7642_PLL_DDR_IO	0x1b4
++#define M7642_PLL_MACRO_RST	0x1bc
++#define M7642_PLL_SEL_FLASH	0x1c0
++#define M7642_PLL_TX_BPS	0x1c4
++#define M7642_PLL_RX_BPS	0x1cc
++#define M7642_PLL_AFIFO		0x1fc
++#define M7642_PLL_PAD_1V8	0x114
++
++#define M7642_PLL_PAD_1V8_MASK	GENMASK(11, 0)
++#define M7642_PLL_PAD_1V8_VAL	0x000f
 +
 +struct m7642_pll_setting {
 +	unsigned long	rate;
@@ -163,6 +201,152 @@ index 000000000000..32e595ec9553
 +{
 +	return container_of(hw, struct m7642_pll, hw);
 +}
++
++static int mstar_pll_phy_setup(struct m7642_pll *pll)
++{
++	u32 emmc_test;
++	int ret;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_DLY_LATCH,
++				 GENMASK(7, 4) | BIT(1),
++				 (3 << 4) | BIT(1));
++	if (ret)
++		return ret;
++
++	ret = regmap_read(pll->regmap, M7642_PLL_EMTEST, &emmc_test);
++	if (ret)
++		return ret;
++
++	/*
++	 * The vendor eMMC_PlatformInit() only changes the 1.8V/ATOP bits
++	 * when bit 0 is not already set.
++	 */
++	if (emmc_test & BIT(0))
++		return 0;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST,
++				 BIT(0) | BIT(2), BIT(0) | BIT(2));
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_PAD_1V8,
++				  M7642_PLL_PAD_1V8_MASK,
++				  M7642_PLL_PAD_1V8_VAL);
++}
++
++static int mstar_pll_phy_common_clear(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_DLY_LATCH, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST,
++				 BIT(10) | BIT(5) | BIT(4), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_1C,
++				 BIT(8) | BIT(9), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_20,
++				 BIT(9) | BIT(10), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_USE_RXDLL, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMMC_EN,
++				 BIT(0) | BIT(1), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_TUNE, GENMASK(7, 4), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_IO_BUS,
++				 GENMASK(1, 0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_write(pll->regmap, M7642_PLL_DQS_PAGE, 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_DDR_IO, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_SEL_FLASH,
++				 BIT(8) | BIT(10) | BIT(11), 0);
++	if (ret)
++		return ret;
++	ret = regmap_write(pll->regmap, M7642_PLL_TX_BPS, 0xffff);
++	if (ret)
++		return ret;
++	ret = regmap_write(pll->regmap, M7642_PLL_RX_BPS, 0xffff);
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_AFIFO,
++				  BIT(1) | BIT(2) | BIT(3) | BIT(8) |
++				  BIT(9) | BIT(10), 0);
++}
++
++static int mstar_pll_phy_bypass(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST,
++				 BIT(10), BIT(10));
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_1C, BIT(9), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMMC_EN, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				 BIT(0) | BIT(1), 0);
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				  BIT(0) | BIT(1), BIT(0) | BIT(1));
++}
++
++static int mstar_pll_phy_init(struct phy *phy)
++{
++	struct m7642_pll *pll = phy_get_drvdata(phy);
++
++	return mstar_pll_phy_setup(pll);
++}
++
++static int mstar_pll_phy_power_on(struct phy *phy)
++{
++	struct m7642_pll *pll = phy_get_drvdata(phy);
++	int ret;
++
++	ret = mstar_pll_phy_setup(pll);
++	if (ret)
++		return ret;
++	ret = mstar_pll_phy_common_clear(pll);
++	if (ret)
++		return ret;
++	return mstar_pll_phy_bypass(pll);
++}
++
++static int mstar_pll_phy_power_off(struct phy *phy)
++{
++	return 0;
++}
++
++static int mstar_pll_phy_exit(struct phy *phy)
++{
++	return 0;
++}
++
++static const struct phy_ops mstar_pll_phy_ops = {
++	.init		= mstar_pll_phy_init,
++	.exit		= mstar_pll_phy_exit,
++	.power_on	= mstar_pll_phy_power_on,
++	.power_off	= mstar_pll_phy_power_off,
++	.owner		= THIS_MODULE,
++};
 +
 +/* NULL when the PLL cannot produce that rate. */
 +static const struct m7642_pll_setting *m7642_pll_find(unsigned long rate)
@@ -323,6 +507,7 @@ index 000000000000..32e595ec9553
 +	struct clk_hw_onecell_data *clk_data;
 +	struct clk_hw *clk_2x;
 +	struct m7642_pll *pll;
++	struct phy *phy;
 +	char *name_2x;
 +	int ret;
 +
@@ -378,6 +563,16 @@ index 000000000000..32e595ec9553
 +	if (ret)
 +		return ret;
 +
++	phy = devm_phy_create(dev, NULL, &mstar_pll_phy_ops);
++	if (IS_ERR(phy))
++		return dev_err_probe(dev, PTR_ERR(phy), "cannot create eMMC PHY\n");
++	phy_set_drvdata(phy, pll);
++
++	ret = PTR_ERR_OR_ZERO(devm_of_phy_provider_register(dev,
++							    of_phy_simple_xlate));
++	if (ret)
++		return ret;
++
 +	/*
 +	 * CLKGEN0 needs the PLL test register while selecting the 300 kHz
 +	 * clock-generator source.  Publish this provider's regmap so consumers
@@ -402,5 +597,5 @@ index 000000000000..32e595ec9553
 +module_platform_driver(m7642_pll_driver);
 +
 +MODULE_AUTHOR("Emfox Zhou <emfox@debian.org>");
-+MODULE_DESCRIPTION("MStar M7642 eMMC PLL clock");
++MODULE_DESCRIPTION("MStar M7642 eMMC PLL and PHY");
 +MODULE_LICENSE("GPL");

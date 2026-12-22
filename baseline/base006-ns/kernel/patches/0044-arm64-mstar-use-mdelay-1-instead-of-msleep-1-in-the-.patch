@@ -1,7 +1,7 @@
 From 3f08bc9001911e70263b201fd851ade21a74a69c Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:11 +0800
-Subject: [PATCH 044/327] arm64: mstar: use mdelay(1) instead of msleep(1) in
+Subject: [PATCH 044/328] arm64: mstar: use mdelay(1) instead of msleep(1) in
  the restart handler
 
 machine_restart() has already done local_irq_disable() + smp_send_stop(), so on

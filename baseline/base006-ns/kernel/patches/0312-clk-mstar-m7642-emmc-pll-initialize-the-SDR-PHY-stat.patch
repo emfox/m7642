@@ -1,7 +1,7 @@
 From f75e22b3c14697ef43f3954d20ca929f6454a3b6 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 16:20:42 +0800
-Subject: [PATCH 312/327] clk: mstar: m7642-emmc-pll: initialize the SDR PHY
+Subject: [PATCH 312/328] clk: mstar: m7642-emmc-pll: initialize the SDR PHY
  state
 
 The PLL block also contains the ATOP/SDR PHY state used by the eMMC

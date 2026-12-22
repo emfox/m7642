@@ -1,4 +1,4 @@
-From 9307380f5f14b601f98a21175ee58889038a465a Mon Sep 17 00:00:00 2001
+From 4eb77c0823a43a9ae72b03f64db76ef0567b3560 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 16:00:48 +0800
 Subject: [PATCH 13/13] MAINTAINERS: add the MStar M7642 FCIE files

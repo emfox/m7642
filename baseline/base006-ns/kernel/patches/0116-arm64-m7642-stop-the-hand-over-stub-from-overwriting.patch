@@ -1,7 +1,7 @@
 From 68bfaa835093870ae3fa1b51507a1b459636b0e8 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:20 +0800
-Subject: [PATCH 116/327] arm64: m7642: stop the hand-over stub from
+Subject: [PATCH 116/328] arm64: m7642: stop the hand-over stub from
  overwriting the initramfs
 
 The stub in probes/handoff saves CPU state at the first checkpoint and reads it

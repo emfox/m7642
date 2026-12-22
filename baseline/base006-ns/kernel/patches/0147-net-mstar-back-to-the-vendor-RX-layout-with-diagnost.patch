@@ -1,7 +1,7 @@
 From c07e032456a8e048b1066ef444b7ba87c4e08fee Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 147/327] net: mstar: back to the vendor RX layout, with
+Subject: [PATCH 147/328] net: mstar: back to the vendor RX layout, with
  diagnostics parked in the canary page
 
 net46's scan shows frames land exactly at RAM_PA_BASE + 0x100 + i*0x800 with valid

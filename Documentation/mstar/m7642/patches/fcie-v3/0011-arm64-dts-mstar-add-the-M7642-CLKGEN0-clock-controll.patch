@@ -1,4 +1,4 @@
-From 51932eea8e64ca912b2ebe32fdf5301dcd47dead Mon Sep 17 00:00:00 2001
+From e409cdefc6da6a1e7e27d0d33bcd94a729e42d18 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:56 +0800
 Subject: [PATCH 11/13] arm64: dts: mstar: add the M7642 CLKGEN0 clock
@@ -14,7 +14,7 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
  1 file changed, 15 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
-index 5570a3f35e07..9587a4ac320e 100644
+index 5dc48db3dae8..9d8e389552d3 100644
 --- a/arch/arm64/boot/dts/mstar/m7642.dtsi
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
 @@ -6,6 +6,7 @@
@@ -25,8 +25,8 @@ index 5570a3f35e07..9587a4ac320e 100644
  #include <dt-bindings/interrupt-controller/arm-gic.h>
  
  / {
-@@ -88,6 +89,20 @@ emmc_pll: clock-controller@1f247e00 {
- 		#clock-cells = <1>;
+@@ -89,6 +90,20 @@ emmc_pll: clock-controller@1f247e00 {
+ 		#phy-cells = <0>;
  	};
  
 +	/*

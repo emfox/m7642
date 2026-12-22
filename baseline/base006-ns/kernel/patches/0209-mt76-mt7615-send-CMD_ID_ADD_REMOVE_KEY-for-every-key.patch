@@ -1,7 +1,7 @@
 From 76c7147d735a7bba815a8c56892196cc758737ba Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:34 +0800
-Subject: [PATCH 209/327] mt76: mt7615 -- send CMD_ID_ADD_REMOVE_KEY for every
+Subject: [PATCH 209/328] mt76: mt7615 -- send CMD_ID_ADD_REMOVE_KEY for every
  key
 
 The vendor's command trace (captured on Android with dbgLevel TRACE) shows

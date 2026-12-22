@@ -1,7 +1,7 @@
 From f9cc72456b67c951f84b3cc7e6d137a9f4803c5d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:32 +0800
-Subject: [PATCH 199/327] mt76: mt7615 -- WMM parms (0x1d), runtime wlan-index
+Subject: [PATCH 199/328] mt76: mt7615 -- WMM parms (0x1d), runtime wlan-index
  swap, negative results recorded
 
 o m7642_mcu_wmm_parms(): CMD_UPDATE_WMM_PARMS with a standard EDCA set, sent at

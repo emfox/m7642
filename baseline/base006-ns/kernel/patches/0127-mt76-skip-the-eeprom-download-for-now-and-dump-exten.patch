@@ -1,7 +1,7 @@
 From 4e5de8016860dc6e5cbcd38d19d13f2f5f2e34c8 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:22 +0800
-Subject: [PATCH 127/327] mt76: skip the eeprom download for now, and dump
+Subject: [PATCH 127/328] mt76: skip the eeprom download for now, and dump
  extended-event payloads
 
 wifi25 measured that skipping mt7615_mcu_set_eeprom removes every 'send ret

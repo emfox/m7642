@@ -1,4 +1,4 @@
-From 4f391a0d88a3425b55557748eb647ce7d942109b Mon Sep 17 00:00:00 2001
+From a8d4f9eaa44edcba70683a6ef38d7023580f349c Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:23 +0800
 Subject: [PATCH 04/13] clk: mstar: add the M7642 CLKGEN0 clock controller
@@ -18,32 +18,11 @@ upstream yet.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- drivers/clk/mstar/Kconfig             |  12 ++
  drivers/clk/mstar/Makefile            |   1 +
  drivers/clk/mstar/clk-m7642-clkgen0.c | 186 ++++++++++++++++++++++++++
- 3 files changed, 199 insertions(+)
+ 2 files changed, 187 insertions(+)
  create mode 100644 drivers/clk/mstar/clk-m7642-clkgen0.c
 
-diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
-index 1fe81ab1c764..c78d342db9bd 100644
---- a/drivers/clk/mstar/Kconfig
-+++ b/drivers/clk/mstar/Kconfig
-@@ -25,3 +25,15 @@ config MSTAR_M7642_EMMC_PLL
- 	  enumerated settings.
- 
- 	  Say M here if you have an M7642 based board.
-+
-+config MSTAR_M7642_CLKGEN0
-+	tristate "MStar M7642 CLKGEN0 clock controller"
-+	depends on ARCH_MSTAR || COMPILE_TEST
-+	select MFD_SYSCON
-+	help
-+	  Support for the CLKGEN0 clock controller on the MStar M7642 SoC.
-+	  It provides the source mux and gate for the eMMC controller clock.
-+
-+	  Without it the eMMC controller has no clock on this SoC.
-+
-+	  Say M or Y here if you have an M7642 based board.
 diff --git a/drivers/clk/mstar/Makefile b/drivers/clk/mstar/Makefile
 index 1513aecad94b..b17c5e87f28e 100644
 --- a/drivers/clk/mstar/Makefile

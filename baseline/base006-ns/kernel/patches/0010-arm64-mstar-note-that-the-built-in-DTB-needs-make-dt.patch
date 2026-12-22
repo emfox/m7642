@@ -1,7 +1,7 @@
 From b491f39573f13bc0af27063ab17eb2c0ea463782 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:05 +0800
-Subject: [PATCH 010/327] arm64: mstar: note that the built-in DTB needs "make
+Subject: [PATCH 010/328] arm64: mstar: note that the built-in DTB needs "make
  dtbs" first
 
 m7642-dtb.S .incbin's the compiled board DTB, so it has to exist before the

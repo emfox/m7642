@@ -1,4 +1,4 @@
-From b0afe918e3a8810b8acf9d28410ed7f6463d488d Mon Sep 17 00:00:00 2001
+From 528d0218d4e58cdd7bc951e1cf8293ba63aba0d0 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
 Subject: [PATCH 07/13] dt-bindings: mmc: add the MStar M7642 FCIE controller
@@ -9,16 +9,16 @@ the driver can poll the event register.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- .../devicetree/bindings/mmc/mstar,fcie.yaml   | 84 +++++++++++++++++++
- 1 file changed, 84 insertions(+)
+ .../devicetree/bindings/mmc/mstar,fcie.yaml   | 89 +++++++++++++++++++
+ 1 file changed, 89 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
 
 diff --git a/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
 new file mode 100644
-index 000000000000..185f2fd7dd3d
+index 000000000000..1c99fc5c2aa8
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,89 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -55,11 +55,13 @@ index 000000000000..185f2fd7dd3d
 +  clock-names:
 +    const: card
 +
-+  mstar,emmc-pll:
-+    $ref: /schemas/types.yaml#/definitions/phandle
++  phys:
++    maxItems: 1
 +    description:
-+      Phandle to the M7642 eMMC PLL/ATOP block.  Its register range contains
-+      the BYPASS/SDR pad-path mode registers used by this controller.
++      The eMMC ATOP/pad-mode PHY integrated with the M7642 eMMC PLL block.
++
++  phy-names:
++    const: emmc
 +
 +  interrupts:
 +    maxItems: 1
@@ -72,7 +74,8 @@ index 000000000000..185f2fd7dd3d
 +  - reg
 +  - clocks
 +  - clock-names
-+  - mstar,emmc-pll
++  - phys
++  - phy-names
 +
 +unevaluatedProperties: false
 +
@@ -89,6 +92,7 @@ index 000000000000..185f2fd7dd3d
 +        reg = <0x1f247e00 0x200>;
 +        clocks = <&clock>;
 +        #clock-cells = <1>;
++        #phy-cells = <0>;
 +    };
 +
 +    mmc@1f222600 {
@@ -96,7 +100,8 @@ index 000000000000..185f2fd7dd3d
 +        reg = <0x1f222600 0x1000>;
 +        clocks = <&clock>;
 +        clock-names = "card";
-+        mstar,emmc-pll = <&emmc_pll>;
++        phys = <&emmc_pll>;
++        phy-names = "emmc";
 +        bus-width = <8>;
 +        non-removable;
 +        max-frequency = <52000000>;

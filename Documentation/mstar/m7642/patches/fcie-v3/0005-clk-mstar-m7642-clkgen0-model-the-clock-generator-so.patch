@@ -1,4 +1,4 @@
-From 04746bfd3938bbed51ff0c60fffb7090200b6fab Mon Sep 17 00:00:00 2001
+From b55b0b3fec48bb18fd6d464b049d757072afedc0 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 16:00:25 +0800
 Subject: [PATCH 05/13] clk: mstar: m7642-clkgen0: model the clock-generator

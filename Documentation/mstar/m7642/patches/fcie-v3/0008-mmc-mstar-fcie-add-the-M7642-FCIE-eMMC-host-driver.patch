@@ -1,4 +1,4 @@
-From 917c158815201907c8246c07c58003b1d28c47fe Mon Sep 17 00:00:00 2001
+From fcf9d3a44e60a08b727954562f0eb0a9dc9588ea Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
 Subject: [PATCH 08/13] mmc: mstar-fcie: add the M7642 FCIE eMMC host driver
@@ -19,7 +19,7 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
  create mode 100644 drivers/mmc/host/mstar-fcie.c
 
 diff --git a/drivers/mmc/host/Kconfig b/drivers/mmc/host/Kconfig
-index 79bfc425e7c7..ded20759a30a 100644
+index 79bfc425e7c7..a311929e2f05 100644
 --- a/drivers/mmc/host/Kconfig
 +++ b/drivers/mmc/host/Kconfig
 @@ -1125,3 +1125,17 @@ config MMC_LITEX
@@ -30,7 +30,7 @@ index 79bfc425e7c7..ded20759a30a 100644
 +config MMC_MSTAR_FCIE
 +	tristate "MStar M7642 FCIE eMMC controller"
 +	depends on OF && COMMON_CLK && (ARCH_MSTAR || COMPILE_TEST)
-+	select MFD_SYSCON
++	select GENERIC_PHY
 +	select REGMAP
 +	select REGMAP_MMIO
 +	help

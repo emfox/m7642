@@ -1,7 +1,7 @@
 From 46347b0cba828fb4c9a61c9a2500f27e0328006d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:38 +0800
-Subject: [PATCH 230/327] mmc: restore drivers/mmc/ to the state of 150906025
+Subject: [PATCH 230/328] mmc: restore drivers/mmc/ to the state of 150906025
  (the last eMMC fix, 2026-12-01 03:38)
 
 I had replaced drivers/mmc/ wholesale with the m7642 branch's version in abf37d5ed, which

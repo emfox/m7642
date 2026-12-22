@@ -1,7 +1,7 @@
 From 64fd115764baf32f0a214c8608ccd77273c954b4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 06:35:39 +0800
-Subject: [PATCH 277/327] net: macb: m7642 bring-up without the vendor HAL
+Subject: [PATCH 277/328] net: macb: m7642 bring-up without the vendor HAL
 
 The m7642 probe used to call four symbols out of the vendor's emac module:
 MHal_EMAC_Power_On_Clk(), m7642_vendor_cfg_init(), m7642_vendor_phy_up() and

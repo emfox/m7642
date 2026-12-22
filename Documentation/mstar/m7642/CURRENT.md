@@ -59,7 +59,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | 物件 | 状态 |
 |---|---|
 | **`baseline/base006`** | **当前 Debian 基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像不入库，md5 `3a9e729e...` |
-| **`baseline/base006-ns`** | **当前 no-storage 基线**：v3 DTS 底 + FCIE 13-patch（PLL reg 0x200 / FCIE host BYPASS PHY；v10 审查修复）+ 必要 EMAC/USB3/WiFi 私有节点，MCI=n/FCIE=m；327 patches；2026-12-22 串口/SSH/FCIE 高速枚举与模块重载实测（CLKGEN0 单表；v10 修复） |
+| **`baseline/base006-ns`** | **当前 no-storage 基线**：v3 DTS 底 + FCIE 13-patch（PLL reg 0x200 / FCIE host BYPASS PHY；v11 phase-1 generic PHY）+ 必要 EMAC/USB3/WiFi 私有节点，MCI=n/FCIE=m；328 patches；2026-12-22 串口/SSH/FCIE 高速枚举与模块重载实测（CLKGEN0 单表；v11 phase-1 PHY） |
 | `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
@@ -67,7 +67,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `kernel/linux-up-dts` `upstream-dts-v3` @ `1a4cb3e` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency；**2026-12-22 已发** <20261221175942.4-1-emfox@debian.org> |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 binding 暂缓，未发；base v3 直接用 msc313e |
 | `kernel/linux-up-clk` `upstream-clk-v1` @ `a52bcc7` | 已发送的 v1 历史；旧 split v2/clkgen0 分支、tag 和 patch 目录已删除；最新 clock 实现以 13patch 的 6 个 clock commit（v7.4 适配在 base006-ns）为准 |
-| `kernel/linux-up-dts` 分支 `fcie-upstream-v10` @ `9307380` | **13patch 按逻辑重排 + PHY 修正 + v10 审查修复**（基于 `upstream-dts-v3` @ `1a4cb3e`）：PLL 2 → CLKGEN0 3 → irqchip 1 → FCIE binding/driver 2 → FCIE PHY mode 1 → DTS 3 → MAINTAINERS 1；Kconfig 依赖、DTS `fcie-dma-bus`、devm clock、atomic IRQ event、PHY 条件、checkpatch 清理；patch 档案 `patches/fcie-v3/`；未发 |
+| `kernel/linux-up-dts` 分支 `fcie-upstream-v11` @ `4eb77c0` | **13patch 按逻辑重排 + v11 phase-1 generic PHY**（基于 `upstream-dts-v3` @ `1a4cb3e`）：PLL driver 注册 PHY provider；FCIE 使用 `phys`/`phy-names`；CLKGEN0 暂留 300 kHz syscon test bit；DTS/Kconfig/绑定同步；patch 档案 `patches/fcie-v3/`；未发 |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
 
 - 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。

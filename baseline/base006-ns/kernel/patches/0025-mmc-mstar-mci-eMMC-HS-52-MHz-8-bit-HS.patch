@@ -1,7 +1,7 @@
 From 7cf15f2a3e873ce3220e46557ad275271bd2ed24 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:07 +0800
-Subject: [PATCH 025/327] =?UTF-8?q?mmc:=20mstar-mci:=20eMMC=20=E8=B7=91?=
+Subject: [PATCH 025/328] =?UTF-8?q?mmc:=20mstar-mci:=20eMMC=20=E8=B7=91?=
  =?UTF-8?q?=E9=80=9A=E7=9C=9F=E6=AD=A3=20HS=20=E2=80=94=E2=80=94=2052=20MH?=
  =?UTF-8?q?z=20/=208-bit=20/=20HS=20=E6=97=B6=E5=BA=8F?=
 MIME-Version: 1.0

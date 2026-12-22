@@ -1,4 +1,4 @@
-From 1a587b03b09267d397f374b9c7e0245ae5072f87 Mon Sep 17 00:00:00 2001
+From 91697f118888855e6f11bbae2aa15eae1209301a Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:23 +0800
 Subject: [PATCH 03/13] dt-bindings: clock: add the MStar M7642 CLKGEN0 clock

@@ -1,7 +1,7 @@
 From ad937add6a00aef891347a04960e1ba9f88547cb Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:28 +0800
-Subject: [PATCH 172/327] wip(mt76): ordered asynchronous MCU sends -- halts
+Subject: [PATCH 172/328] wip(mt76): ordered asynchronous MCU sends -- halts
  gone, init fine, only CHANNEL_SWITCH times out
 
 ---

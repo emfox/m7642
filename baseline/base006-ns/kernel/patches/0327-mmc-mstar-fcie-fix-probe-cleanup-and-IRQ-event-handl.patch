@@ -1,7 +1,7 @@
 From 07a9e0abc4f58765973b8eccf502f422e0bf615a Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 13:22:43 +0800
-Subject: [PATCH 327/327] mmc: mstar-fcie: fix probe cleanup and IRQ event
+Subject: [PATCH 327/328] mmc: mstar-fcie: fix probe cleanup and IRQ event
  handling
 
 Use devm_clk_get_enabled so probe error paths release the card clock, make the IRQ event state atomic and reset it before each command, use the vendor eMMC_PlatformInit condition for the 1.8V/ATOP pad setup, and clean up the FCIE Kconfig dependencies, binding wording and DTS node name.

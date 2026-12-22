@@ -1,7 +1,7 @@
 From 5704893a34a400fe3e487d5d21868c1d94b2b4ea Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:31 +0800
-Subject: [PATCH 191/327] (Also includes the pre-existing, uncommitted
+Subject: [PATCH 191/328] (Also includes the pre-existing, uncommitted
  instrumentation in drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c -- the
  wired-ethernet bring-up prints that every image since net75 has been built
  with. No behaviour change from this session; it is committed here only so

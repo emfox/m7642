@@ -1,7 +1,7 @@
 From 9b70116534a17a2f83c854e29de786e2dce636cf Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:29 +0800
-Subject: [PATCH 178/327] mt76: stop flooding the log with the per-queue rx
+Subject: [PATCH 178/328] mt76: stop flooding the log with the per-queue rx
  counter
 
 ---

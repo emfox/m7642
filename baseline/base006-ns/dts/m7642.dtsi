@@ -88,6 +88,7 @@
 		reg = <0x0 0x1f247e00 0x0 0x200>;
 		clocks = <&xtal>;
 		#clock-cells = <1>;
+		#phy-cells = <0>;
 	};
 
 	/*
@@ -135,7 +136,8 @@
 			interrupts = <0 5 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
 			clock-names = "card";
-			mstar,emmc-pll = <&emmc_pll>;
+			phys = <&emmc_pll>;
+			phy-names = "emmc";
 			status = "disabled";
 		};
 	};

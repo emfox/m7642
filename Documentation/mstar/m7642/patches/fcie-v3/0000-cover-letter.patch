@@ -1,53 +1,53 @@
-From 9307380f5f14b601f98a21175ee58889038a465a Mon Sep 17 00:00:00 2001
+From 4eb77c0823a43a9ae72b03f64db76ef0567b3560 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Tue, 22 Dec 2026 13:28:21 +0800
+Date: Tue, 22 Dec 2026 14:21:54 +0800
 Subject: [PATCH 00/13] arm64: mstar: add M7642 eMMC clocks and FCIE support
 
 MStar M7642 eMMC clock and FCIE support.
 
 This is the logically reordered 13-patch series on top of the arm64 M7642
-base DTS v3 (base-commit 1a4cb3e).  The clock bindings and drivers come
-first, followed by the irqchip MST_IRQ dependency and the FCIE binding and
-host driver.  The FCIE host owns the ATOP/SDR pad-mode registers through the
-PLL syscon regmap; the PLL clock driver no longer programs PHY registers.
-The validated board path uses BYPASS for legacy and HS52.
+base DTS v3 (base-commit 1a4cb3e).  The eMMC PLL driver provides both the
+clock outputs and a generic PHY provider for the ATOP/pad controls in the
+same register block.  The FCIE host consumes that PHY through phys/phy-names
+instead of touching PLL registers.  CLKGEN0 keeps a small shared-register
+access for the 300 kHz test-clock selection bit.
 
 The DTS additions come after all bindings and drivers, and MAINTAINERS is
 last.  Not sent yet.
 ---
 
 Emfox Zhou (13):
-  dt-bindings: clock: add the MStar M7642 eMMC PLL
-  clk: mstar: add the M7642 eMMC PLL driver
+  dt-bindings: clock: add the MStar M7642 eMMC PLL and PHY
+  clk: mstar: add the M7642 eMMC PLL and PHY driver
   dt-bindings: clock: add the MStar M7642 CLKGEN0 clock controller
   clk: mstar: add the M7642 CLKGEN0 clock controller
   clk: mstar: m7642-clkgen0: model the clock-generator sources
   irqchip: mstar: allow MST_IRQ on ARCH_MSTAR
   dt-bindings: mmc: add the MStar M7642 FCIE controller
   mmc: mstar-fcie: add the M7642 FCIE eMMC host driver
-  mmc: mstar-fcie: program eMMC PHY mode from the host
+  mmc: mstar-fcie: use the eMMC PHY provider
   arm64: dts: mstar: add the M7642 eMMC PLL
   arm64: dts: mstar: add the M7642 CLKGEN0 clock controller
   arm64: dts: mstar: add and enable the M7642 FCIE
   MAINTAINERS: add the MStar M7642 FCIE files
 
- .../bindings/clock/mstar,m7642-clkgen0.yaml   |   72 +
- .../bindings/clock/mstar,m7642-emmc-pll.yaml  |   54 +
- .../devicetree/bindings/mmc/mstar,fcie.yaml   |   84 ++
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   |   72 ++
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml  |   61 +
+ .../devicetree/bindings/mmc/mstar,fcie.yaml   |   89 ++
  MAINTAINERS                                   |    4 +
  .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |    7 +
- arch/arm64/boot/dts/mstar/m7642.dtsi          |   60 +
- drivers/clk/mstar/Kconfig                     |   23 +
+ arch/arm64/boot/dts/mstar/m7642.dtsi          |   62 +
+ drivers/clk/mstar/Kconfig                     |   24 +
  drivers/clk/mstar/Makefile                    |    2 +
- drivers/clk/mstar/clk-m7642-clkgen0.c         |  259 ++++
- drivers/clk/mstar/clk-m7642-emmc-pll.c        |  338 +++++
+ drivers/clk/mstar/clk-m7642-clkgen0.c         |  259 +++++
+ drivers/clk/mstar/clk-m7642-emmc-pll.c        |  518 +++++++++
  drivers/irqchip/Kconfig                       |    2 +-
  drivers/mmc/host/Kconfig                      |   14 +
  drivers/mmc/host/Makefile                     |    1 +
- drivers/mmc/host/mstar-fcie.c                 | 1192 +++++++++++++++++
+ drivers/mmc/host/mstar-fcie.c                 | 1019 +++++++++++++++++
  .../dt-bindings/clock/mstar-m7642-clkgen0.h   |    7 +
  .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |    8 +
- 16 files changed, 2126 insertions(+), 1 deletion(-)
+ 16 files changed, 2148 insertions(+), 1 deletion(-)
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
  create mode 100644 Documentation/devicetree/bindings/mmc/mstar,fcie.yaml

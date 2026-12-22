@@ -112,3 +112,11 @@ mmcblk0: BJTD4R 29.1 GiB
 raw 512-byte read: ce6a9730267a632b99ef9f16ee532031
 rmmod/insmod re-enumeration: ok
 clean image md5: 635a454130e3a851b9a2ad277a80fadb
+
+=== 2026-12-22 phase-1 generic PHY test ===
+FCIE uses phys=<&emmc_pll>, phy-names="emmc"; PLL registers generic PHY provider.
+mmc0: new high speed MMC card at address 0001
+mmcblk0: BJTD4R 29.1 GiB
+raw 512-byte read: ce6a9730267a632b99ef9f16ee532031
+rmmod/insmod re-enumeration: ok
+clean image md5: ef6e8becc3ba2feaa21ba8897d437dcd

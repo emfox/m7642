@@ -1,7 +1,7 @@
 From 6d804c480d8f56443f5ce1e82d597cc7230fc3bb Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 11:44:31 +0800
-Subject: [PATCH 302/327] fix(m7642): reset the PHY and follow its
+Subject: [PATCH 302/328] fix(m7642): reset the PHY and follow its
  autonegotiation by default
 
 The vendor resets the PHY first and reads the result of the negotiation; ours left
