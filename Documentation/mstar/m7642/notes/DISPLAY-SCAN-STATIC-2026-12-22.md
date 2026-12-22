@@ -1559,3 +1559,48 @@ MApi_XC_DIP_Ena(1, 0)                          -> 1
 
 已从 Linux 恢复 stock p8（`6272b10dcaf5e9efa40491d87f2c1289`）并回到 Android。
 DIP 目前仍停留在“配置/fast trigger 成功，但读回未成功”的状态。
+
+
+## 47. 使用 probeRW 直接读回 DIP 目标内存（2026-12-23 00:1x）
+
+用户提醒后重新使用仓库已有的 `probes/probeRW/probeRW.ko`：
+它在 Android 上通过 `insmod ... addr=... len=... op=r` → `rmmod` 触发，
+输出 `/data/local/tmp/probeRW.out`，可直接读取物理地址。
+
+### 47.1 先验证 probeRW
+
+- 0x2D100000：读到非零内核数据；
+- 0x24E00000：读到非零 Android 数据（并非空闲 bootlogo 区）；
+- 0x54400000（Android memblock reserved `0x54400000..0x553fffff`）：读到全 0，
+  是较安全的捕获目标候选；
+- 0x2D100000 在 Android 的 memblock 中并非 reserved，不能当安全捕获缓冲。
+
+### 47.2 DIP 配置后读目标
+
+使用 `MsOS_Init` + `UtopiaInit` + DIP API，配置：
+
+```text
+目标 0x54400000
+width/height/pitch = 1920/1080/1920
+source = 6 (OP_CAPTURE)
+SetDIPRProperty(...) + SetWinProperty_Ex(...)
+SetOutputCapture(1, 0, 0)
+Ena(1, 0)
+CapOneFrameFast(0) -> 1
+```
+
+随后用 probeRW 读 0x54400000：**仍全 0，没有任何写入**。
+另外试过 source=0..7、op=0..3、window=0..2 以及目标 0x24E00000；读回都没有
+可确认为图像的数据（0x24E 后续读到的内容是 Android 运行期数据，不能当捕获帧）。
+
+### 47.3 结论
+
+- probeRW 已经解决“Android 侧读物理内存”的问题；
+- 在 DIP 侧，“资源/init/trigger”路径是通的（`CapOneFrameFast=1`），
+  但当前配置下**没有观察到对目标 buffer 的捕获写入**；
+- 仍需确认：
+  1. `SetWinProperty_Ex`/`SetDIPRProperty` 的 buffer 字段是否正确；
+  2. OP capture 在 M7642 上是否真的支持（字符串里有 `OP capture source not support`）；
+  3. 是否需要走 `SC1_SCMI`/其他输出 capture 路径，而不是 OP_CAPTURE。
+
+板子仍为 stock Android，p8 未改。
