@@ -114,3 +114,31 @@ once in `hw_init()` and its `set_ios()` only updates clock, bus width and
 block timeouts; it never performs the vendor SDR branch.  The current PLL
 probe likewise writes BYPASS values.  This explains why the local card can
 enumerate while the code is not actually using the vendor HS SDR path.
+
+
+## 2026-12-22 implementation result
+
+The vendor SDR branch was implemented in the FCIE host through the PLL
+syscon regmap and tested on the FFALCON board.  Two variants were tried:
+
+- SDR PLL bits with BYPASS `DDR_MODE`: HS switch failed with `-ETIMEDOUT`
+  (`-110`);
+- BYPASS PLL bits with `DDR_MODE` 8-bit macro (`0x80`): HS switch failed
+  with `-16`.
+
+Keeping BYPASS for both legacy and HS52 (the state seen in the vendor
+working dump `fcie-fullblock-mci.txt`) succeeds:
+
+```text
+mmc0: new high speed MMC card at address 0001
+mmcblk0: BJTD4R 29.1 GiB
+```
+
+The final implementation therefore:
+
+- removes ATOP/SDR initialization from the PLL clock driver;
+- gives the FCIE host the PLL regmap and performs the vendor common clear /
+  BYPASS setup;
+- widens the PLL reg range to `0x200`;
+- leaves the SDR macro path disabled until the missing PHY behavior is
+  understood.

@@ -1,7 +1,7 @@
 From 298632cd5ebc325d0c758fafb1b1f0790e82a0b6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:28 +0800
-Subject: [PATCH 174/324] mt76: do not send an unsupported CHANNEL_SWITCH, and
+Subject: [PATCH 174/325] mt76: do not send an unsupported CHANNEL_SWITCH, and
  do not fake it with SET_RX_PATH
 
 SET_RX_PATH programs the receive path, not the channel, so it is not a

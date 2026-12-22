@@ -1,7 +1,7 @@
 From d0c92ec20cc4b47ff91b3f8e258c200f78808d1a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:23 +0800
-Subject: [PATCH 136/324] mt76: log the first data-frame submits and
+Subject: [PATCH 136/325] mt76: log the first data-frame submits and
  completions
 
 The box hangs somewhere between NL80211_CMD_AUTHENTICATE and the USB queue: these

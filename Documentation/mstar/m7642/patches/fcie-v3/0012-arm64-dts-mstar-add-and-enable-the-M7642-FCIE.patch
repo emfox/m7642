@@ -1,4 +1,4 @@
-From bd006c6bfe7965a1e0ce79acf4897cdad3eaf22e Mon Sep 17 00:00:00 2001
+From 5d175c4235b0fb22388e9d23abb5c7f656556e73 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 16:00:38 +0800
 Subject: [PATCH 12/13] arm64: dts: mstar: add and enable the M7642 FCIE
@@ -9,8 +9,8 @@ board wiring on the FFALCON 65S535D Pro.
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
  .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  7 ++++
- arch/arm64/boot/dts/mstar/m7642.dtsi          | 32 +++++++++++++++++++
- 2 files changed, 39 insertions(+)
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 33 +++++++++++++++++++
+ 2 files changed, 40 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
 index 89299d504250..558512aa4669 100644
@@ -28,7 +28,7 @@ index 89299d504250..558512aa4669 100644
 +	status = "okay";
 +};
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
-index 30c044baa241..2219f067ccfe 100644
+index 9587a4ac320e..ce1db5ec4c89 100644
 --- a/arch/arm64/boot/dts/mstar/m7642.dtsi
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
 @@ -6,6 +6,7 @@
@@ -39,7 +39,7 @@ index 30c044baa241..2219f067ccfe 100644
  #include <dt-bindings/clock/mstar-m7642-emmc-pll.h>
  #include <dt-bindings/interrupt-controller/arm-gic.h>
  
-@@ -103,6 +104,37 @@ clkgen0: clock-controller@1f201600 {
+@@ -103,6 +104,38 @@ clkgen0: clock-controller@1f201600 {
  		mstar,emmc-pll = <&emmc_pll>;
  	};
  
@@ -70,6 +70,7 @@ index 30c044baa241..2219f067ccfe 100644
 +			interrupts = <0 5 IRQ_TYPE_LEVEL_HIGH>;
 +			clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
 +			clock-names = "card";
++			mstar,emmc-pll = <&emmc_pll>;
 +			status = "disabled";
 +		};
 +	};

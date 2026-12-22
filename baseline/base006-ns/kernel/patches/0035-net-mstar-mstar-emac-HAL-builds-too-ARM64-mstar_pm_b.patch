@@ -1,7 +1,7 @@
 From 14768bea5c73c46b5f1ef7a7d09ba41089d3b552 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:10 +0800
-Subject: [PATCH 035/324] net: mstar: mstar-emac HAL builds too; ARM64
+Subject: [PATCH 035/325] net: mstar: mstar-emac HAL builds too; ARM64
  mstar_pm_base + RIU ioremap
 
 - mhal_emac_v3.h: the vendor only defines mstar_pm_base for ARM/MIPS; add an

@@ -1,7 +1,7 @@
 From a9e9712c579848f5a0cfad0372000b08670e60a4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 06:39:15 +0800
-Subject: [PATCH 280/324] net: macb: m7642: style fixes ahead of submission
+Subject: [PATCH 280/325] net: macb: m7642: style fixes ahead of submission
 
 Mechanical cleanups that checkpatch --strict asks for, none of which change
 behaviour:

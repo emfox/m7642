@@ -1,7 +1,7 @@
 From 6e8e61691fbd2184a03f02b8884f3a9f72055759 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Sun, 6 Dec 2026 09:47:48 +0800
-Subject: [PATCH 262/324] video: fbdev: add a GOP (gflip) display output driver
+Subject: [PATCH 262/325] video: fbdev: add a GOP (gflip) display output driver
  for M7642
 
 First cut at the driver this port has been missing: it takes the RIU window from

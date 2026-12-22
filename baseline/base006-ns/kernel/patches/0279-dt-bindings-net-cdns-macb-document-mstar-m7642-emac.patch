@@ -1,7 +1,7 @@
 From ba4f55cb6ecd83f7bb966a8c0a8588be2abb7960 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 06:38:19 +0800
-Subject: [PATCH 279/324] dt-bindings: net: cdns,macb: document
+Subject: [PATCH 279/325] dt-bindings: net: cdns,macb: document
  mstar,m7642-emac
 
 The MStar/MediaTek M7642 (MT9652) TV SoC contains a Cadence MACB-compatible

@@ -1,7 +1,7 @@
 From 4dfc2d127d9c45c5ec113cbe915ca3372b37d46b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:54:45 +0800
-Subject: [PATCH 244/324] arm64: dts: m7642: WIP -- try mboot's boot-logo
+Subject: [PATCH 244/325] arm64: dts: m7642: WIP -- try mboot's boot-logo
  buffer as the scanout buffer
 
 Filling 0x2d100000 (recovery_fbaddr, the address simplefb has been using)

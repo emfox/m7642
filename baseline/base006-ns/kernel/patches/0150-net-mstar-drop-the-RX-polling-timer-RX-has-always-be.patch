@@ -1,7 +1,7 @@
 From 048d040c45208d093ea4f91adf06aed9122f7ff6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 150/324] net: mstar: drop the RX polling timer, RX has always
+Subject: [PATCH 150/325] net: mstar: drop the RX polling timer, RX has always
  been interrupt driven
 
 The 5 ms timer was added when the handler appeared not to run.  It does run: with the

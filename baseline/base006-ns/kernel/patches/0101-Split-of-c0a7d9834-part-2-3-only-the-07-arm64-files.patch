@@ -1,7 +1,7 @@
 From f104b5e3b563a2e5e91a203d64a9f9f4dcb16bd7 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:18 +0800
-Subject: [PATCH 101/324] Split of c0a7d9834 (part 2/3): only the 07-arm64
+Subject: [PATCH 101/325] Split of c0a7d9834 (part 2/3): only the 07-arm64
  files.
 
 Original subject: arm64: m7642: eMMC write works -- wait for the card, then prove it on the medium

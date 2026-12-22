@@ -1,7 +1,7 @@
 From fab4509d2e456b6b7e2909eb8aee0d31eb489f21 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 03:31:34 +0800
-Subject: [PATCH 286/324] wip(m7642): narrow the transmit failure with runtime
+Subject: [PATCH 286/325] wip(m7642): narrow the transmit failure with runtime
  switches
 
 Receive is fully verified: frames from the wired segment arrive, are counted in

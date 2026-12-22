@@ -1,4 +1,4 @@
-From 344244d6a1f7bcc4feffb82567bb6970adf7dfda Mon Sep 17 00:00:00 2001
+From 6add04386e2f9cc736d5f8104ad6f0aa1e08431e Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:11 +0800
 Subject: [PATCH 01/13] dt-bindings: clock: add the MStar M7642 eMMC PLL
@@ -23,7 +23,7 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
 new file mode 100644
-index 000000000000..472b3088330c
+index 000000000000..e88d0d3ab453
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
 @@ -0,0 +1,53 @@
@@ -75,7 +75,7 @@ index 000000000000..472b3088330c
 +  - |
 +    clock-controller@1f247e00 {
 +        compatible = "mstar,m7642-emmc-pll";
-+        reg = <0x1f247e00 0x100>;
++        reg = <0x1f247e00 0x200>;
 +        clocks = <&xtal>;
 +        #clock-cells = <1>;
 +    };

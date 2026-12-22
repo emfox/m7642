@@ -85,7 +85,7 @@
 	 */
 	emmc_pll: clock-controller@1f247e00 {
 		compatible = "mstar,m7642-emmc-pll";
-		reg = <0x0 0x1f247e00 0x0 0x100>;
+		reg = <0x0 0x1f247e00 0x0 0x200>;
 		clocks = <&xtal>;
 		#clock-cells = <1>;
 	};
@@ -135,6 +135,7 @@
 			interrupts = <0 5 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
 			clock-names = "card";
+			mstar,emmc-pll = <&emmc_pll>;
 			status = "disabled";
 		};
 	};

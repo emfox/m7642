@@ -1,4 +1,4 @@
-From fa218c937205b8c5badf2d81ae8e782c7e8eba20 Mon Sep 17 00:00:00 2001
+From eb990c674fc3871157941ec7ec11b05ac3562602 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:12 +0800
 Subject: [PATCH 02/13] clk: mstar: add the M7642 eMMC PLL driver
@@ -28,8 +28,8 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
  drivers/clk/mstar/Kconfig              |  11 +
  drivers/clk/mstar/Makefile             |   1 +
- drivers/clk/mstar/clk-m7642-emmc-pll.c | 337 +++++++++++++++++++++++++
- 3 files changed, 349 insertions(+)
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 339 +++++++++++++++++++++++++
+ 3 files changed, 351 insertions(+)
  create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
 
 diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
@@ -62,10 +62,10 @@ index 17d97eedcd36..1513aecad94b 100644
 +obj-$(CONFIG_MSTAR_M7642_EMMC_PLL) += clk-m7642-emmc-pll.o
 diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
 new file mode 100644
-index 000000000000..aa04d2b33fa5
+index 000000000000..3499666c252c
 --- /dev/null
 +++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,339 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MStar M7642 eMMC PLL clock.
@@ -76,7 +76,9 @@ index 000000000000..aa04d2b33fa5
 + * 2x output is a fixed factor of it.
 + *
 + * Byte offsets in the PLL bank: 0x10 feedback divider, 0x14 post divider,
-+ * 0x18 reset, 0x1c test, 0x60 fractional part, 0x64 integer part.
++ * 0x18 reset, 0x1c test, 0x60 fractional part, 0x64 integer part.  The
++ * upper ATOP/SDR PHY registers are owned by the eMMC host driver and are
++ * accessed through the regmap this driver publishes.
 + *
 + * The mux that selects this PLL and the gate that supplies the eMMC controller
 + * are in CLKGEN0.  They are separate clocks and are not part of this driver.
@@ -154,7 +156,7 @@ index 000000000000..aa04d2b33fa5
 +	.reg_bits	= 32,
 +	.val_bits	= 32,
 +	.reg_stride	= 4,
-+	.max_register	= 0xfc,
++	.max_register	= 0x1fc,
 +	.fast_io	= true,
 +};
 +

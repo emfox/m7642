@@ -1,7 +1,7 @@
 From 14a38e6b707d1c01b7061009920fa71643ff1992 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sun, 6 Dec 2026 22:36:43 +0800
-Subject: [PATCH 268/324] video: mstar-gflip: raise the output-mux trigger, and
+Subject: [PATCH 268/325] video: mstar-gflip: raise the output-mux trigger, and
  let the window settle
 
 Three details from m7642's own GPL HAL (reference/m7642-hal), none of which

@@ -1,7 +1,7 @@
 From cb15cba216a9e9833f7764d2a6966fddb06862ae Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:10 +0800
-Subject: [PATCH 038/324] Split of b55871d0d (part 2/2): only the 08-dts files.
+Subject: [PATCH 038/325] Split of b55871d0d (part 2/2): only the 08-dts files.
 
 Original subject: arm64: mstar: m7642 DTS gains an emac node; driver takes its IRQ from DT
 ---

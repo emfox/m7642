@@ -1,7 +1,7 @@
 From 0ad089e2666690a7c6da69574b625658850099c0 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:39 +0800
-Subject: [PATCH 242/324] m7642: emac -- trace hook on MHal_EMAC_WritReg32
+Subject: [PATCH 242/325] m7642: emac -- trace hook on MHal_EMAC_WritReg32
 
 The vendor driver is the only known-working reference for this MAC, so its
 ordered register writes are the ground truth the cadence port has been missing.

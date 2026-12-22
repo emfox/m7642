@@ -1,7 +1,7 @@
 From e0e7b859405445d1bb87a2e857f20397143e11b8 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:15 +0800
-Subject: [PATCH 076/324] phy: mstar m7642 usb2: port 3 answers, but not as an
+Subject: [PATCH 076/325] phy: mstar m7642 usb2: port 3 answers, but not as an
  EHCI at 0x1f222600
 
 Bisected with panic-handover milestones (validated first: ms=1..6 all return at +20 s,
