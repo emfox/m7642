@@ -1652,3 +1652,30 @@ probeRW 已解决 Android 端物理内存读回；后续若继续 DIP，应优�
 `SC1_SCMI`/DMS 路径，而不是继续在 OP_CAPTURE 寄存器上盲试。
 
 当前板子：stock Android，p8 未改。
+
+
+## 50. SC1_SCMI HAL 为桩；DIP OP capture 进一步判断（2026-12-23 00:3x）
+
+检查 `libutopia.so` 中的 SC1_SCMI 路径：
+
+```text
+HAL_XC_DIP_SC1_SCMI_ENABLE = 0x177d7c -> mov r0,#1; bx lr  （空桩）
+```
+
+即 SC1_SCMI 这一路在当前库中**没有实际实现**；此前看到的
+`HAL_XC_DIP_SC1_SCMI_ENABLE` 名称不能作为可用输出 capture 路径的依据。
+`HAL_XC_DIP_EnableCaptureStream` 虽有实体实现，但通过 `UtopiaOpen(11)` 的
+instance 直接调用会段错误，且没有公开的 `MApi_XC_DIP_EnableCaptureStream` 包装。
+
+结合 probeRW 的验证结果：
+
+```text
+DIP Query/Get/Init/SetWin/SetDIPR/OutputCapture/Ena/CapOneFrameFast：返回成功
+目标 0x42300000 / 0x54400000 / 0x54C00000：读回全 0
+SC1_SCMI：HAL 空桩
+```
+
+目前更倾向于：M7642 该固件的 **DIP OP_CAPTURE 没有可用的显示输出 capture 通路**；
+若仍需硬件捕获，需要厂商 DIP/SC1_SCMI 实现或另一条 DMS/IMI 路径。
+probeRW 已解决 Android 物理内存读回；后续显示实验仍可继续，但不应再把
+DIP OP capture 当作必然可用的闭环手段。
