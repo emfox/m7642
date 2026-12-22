@@ -2275,3 +2275,41 @@ vendor 的 `HAL_GOP_SetGOPEnable2SC`/对应 GOP_SC 位；GOP0/GOP1 即使
 3. 观察 GOP0/GOP1 窗口在补齐 GOP→SC 使能后是否开始影响下半屏。
 
 板子恢复 stock Android/p8。
+
+
+## 62. GOP→SC 的具体寄存器实现与 Linux 缺口（2026-12-23 06:4x）
+
+`HAL_GOP_SetGOPEnable2SC` 的具体访问还可以进一步拆开：
+
+```text
+HAL_GOP_Read16Reg 0x1FFC
+HAL_GOP_Read16Reg 0x2F0C
+HAL_GOP_Write16Reg 0x402F42 / 44 / 46 / 48 / 4A ...
+```
+
+`HAL_GOP_Write16Reg` 会按地址高位识别 GOP 内部 bank：
+
+```text
+0x1200, 0x2800, 0x2F00, 0x1F00, 0x0600 ...
+```
+
+`HAL_GOP_SetGOPEnable2SC` 对 GOP0..4 的 destination 位做 RMW，最后
+把结果写进 GOP 的 `0x402F4x` 组；这些寄存器就是当前 Linux
+`mstar-gflip` 没有触碰的 GOP→SC 连接层。
+
+调用链：
+
+```text
+Ioctl_GOP_Init -> MDrv_GOP_SetGOPEnable2SC -> HAL_GOP_SetGOPEnable2SC
+Ioctl_GOP_SetDst -> MDrv_GOP_SetGOPEnable2SC
+```
+
+当前 `mstar-gflip.c` 只有 GOP window/CTRL/bank 提交，没有
+`GOP_SC`、`Enable2SC`、`0x402F4x` 代码。因此：
+
+- GOP0/GOP1 的窗口虽然可以写入，但没有真正进入 SC/输出；
+- 之前直接改 SC mux/window 也没有用，因为 SC 的 GOP 输入连接本身未建立；
+- GOP2 的上半屏白可能是另一条已存在的直接路径，需要后续用实际寄存器验证。
+
+下一步是移植/模拟 `HAL_GOP_SetGOPEnable2SC` 的 GOP→SC 位，并对比
+Android normal 与 Linux normal 的 `0x402F4x`。
