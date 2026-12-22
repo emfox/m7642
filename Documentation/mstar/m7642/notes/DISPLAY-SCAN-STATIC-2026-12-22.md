@@ -1072,3 +1072,46 @@ GOP2 window0 = 0x51, RBLK=0x24E00000
 ```
 
 板子已恢复 Android。
+
+
+## 33. GOP0 完整 RMW 初始化仍不驱动下半屏（2026-12-22 21:4x）
+
+在正常启动路径、GOP2 已使上半屏全白的基础上，对 GOP0 做完整 RMW 初始化：
+
+```text
+GOP0 global CTRL0       : 0x4009 -> 0xC009
+GOP0 MULTI_ALPHA        : 0x1310 -> 0x1710（保留原值并置 bit10）
+GOP0 GOP_INT            : bit1 VS_EN
+GOP0 BANK_FWR           : bit7 PIXEL_BASE_EN
+GOP0 clock              : clear disable
+GOP0 window0            : CTRL0=0x51, RBLK=0x2D100000, 1920x1080, pitch=1920,
+                          CSC=0x0D, 32bpp
+GOP0 scaler             : 960/1080, ratios 0x800/0x800
+OSD                     : 0xC000（GOP2+GOP0）
+BAK_SEL bank0           : 0x5000（gop0+gop2 WR_ACK）
+```
+
+用户报告：
+
+> **上半屏仍白，下半屏仍是斜条纹。**
+
+因此下半屏不是 GOP0 window0（也不是之前排除的 GOP1、GOP2 window1）。
+此外：
+
+- GOP2 `VEND=2160`、16MB 白色 ring、`0x30000000` 白色 fb4k 都不能改变下半屏；
+- `GOP_SC_OCMIXER_ALPHA` 寄存器不可写，GOP2 blending/alpha 不改变画面；
+- OSD enable=0 时黑屏，说明最终输出被这一级控制，但具体哪一路供下半屏仍未识别。
+
+当前最可能的剩余方向：
+
+1. 面板/TCON 的第二条 V-by-One 输出/端口；
+2. 不在 GOP0/1/2 窗口里的另一条 SC/DIP 输出通路；
+3. 需要读取比 GOP 更高的 SC 输出配置，而不是继续调整 GOP 实例。
+
+测试结束已从 Linux 恢复 stock p8：
+
+```text
+6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
