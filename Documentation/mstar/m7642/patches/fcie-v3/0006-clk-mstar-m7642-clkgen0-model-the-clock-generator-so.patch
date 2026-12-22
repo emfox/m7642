@@ -1,0 +1,189 @@
+From 69bff78b3b0844550068803e063510d2a6dbe7f4 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Mon, 21 Dec 2026 16:00:25 +0800
+Subject: [PATCH 06/13] clk: mstar: m7642-clkgen0: model the clock-generator
+ sources
+
+The CLKGEN0 eMMC source field can select fixed clock-generator rates
+besides the crystal and the two eMMC PLL outputs.  Model those sources as
+internal fixed-rate parents using the M7642 vendor source table, so the
+MMC core can request the 300 kHz identification clock and the fixed
+intermediate rates.
+
+The 300 kHz source also requires bit 0 of the eMMC PLL test register.
+Link the CLKGEN0 node to the PLL provider and toggle that bit when the
+0xd source is selected; clear it for all other sources.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/clk/mstar/clk-m7642-clkgen0.c | 85 +++++++++++++++++++++++----
+ 1 file changed, 73 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
+index 34350ff9a2dd..3884d7caebd9 100644
+--- a/drivers/clk/mstar/clk-m7642-clkgen0.c
++++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
+@@ -12,6 +12,7 @@
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/io.h>
++#include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -19,13 +20,15 @@
+ 
+ /* CLKGEN0 index 0x64, byte offset in the CLKGEN0 register bank. */
+ #define M7642_CKG_FCIE_REG	0x190
+-#define M7642_CKG_FCIE_GATE	BIT(0)
+ #define M7642_CKG_FCIE_SRC_MASK	GENMASK(5, 2)
+ #define M7642_CKG_FCIE_GFSW	BIT(6) /* 0: xtal, 1: nfie_p source */
++#define M7642_CKG_FCIE_SRC_300K	0xd
++#define M7642_CKG_PLL_TEST_SLOW	0x74
+ 
+ struct m7642_clkgen0_mux {
+ 	struct device		*dev;
+ 	void __iomem		*reg;
++	struct regmap		*pll_regmap;
+ 	struct clk_hw		hw;
+ };
+ 
+@@ -35,14 +38,23 @@ to_m7642_clkgen0_mux(struct clk_hw *hw)
+ 	return container_of(hw, struct m7642_clkgen0_mux, hw);
+ }
+ 
+-static const struct clk_parent_data m7642_clkgen0_parents[] = {
+-	{ .fw_name = "xtal" },
+-	{ .fw_name = "emmc_pll_1x" },
+-	{ .fw_name = "emmc_pll_2x" },
++/*
++ * Source field values in CLKGEN0 eMMC register.  Values 0x0, 0xb and 0xc
++ * have real clock-provider parents in the device tree.  The remaining values
++ * are fixed clock-generator sources; their rates are taken from the M7642
++ * vendor eMMC clock source table (12 MHz, 20 MHz, 32 MHz, 36 MHz, 40 MHz,
++ * 43.2 MHz, 54 MHz, 62 MHz, 72 MHz, 86 MHz, 24 MHz, 48 MHz and 300 kHz).
++ * Source 0xa is unused in the current-generation source map.
++ */
++static const u32 m7642_clkgen0_parent_vals[] = {
++	0x0, 0xb, 0xc,
++	0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9, 0xd, 0xe, 0xf,
+ };
+ 
+-/* Source field values of the parents above. */
+-static const u32 m7642_clkgen0_parent_vals[] = { 0x0, 0xb, 0xc };
++static const u32 m7642_clkgen0_fixed_rates[] = {
++	20000000, 32000000, 36000000, 40000000, 43200000, 54000000,
++	62000000, 72000000, 86000000, 300000, 24000000, 48000000,
++};
+ 
+ static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
+ {
+@@ -64,13 +76,25 @@ static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
+ 	return 0;
+ }
+ 
++static void m7642_clkgen0_set_slow(struct m7642_clkgen0_mux *mux, bool slow)
++{
++	if (!mux->pll_regmap)
++		return;
++
++	regmap_update_bits(mux->pll_regmap, M7642_CKG_PLL_TEST_SLOW,
++			   BIT(0), slow ? BIT(0) : 0);
++}
++
+ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
+ {
+ 	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
+ 	u32 val;
+ 
++	u32 src;
++
+ 	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_vals))
+ 		return -EINVAL;
++	src = m7642_clkgen0_parent_vals[index];
+ 
+ 	/*
+ 	 * Match the vendor source-change sequence.  Bit 6 is named
+@@ -87,14 +111,13 @@ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
+ 
+ 	val = readl(mux->reg);
+ 	writel((val & ~M7642_CKG_FCIE_SRC_MASK) |
+-	       FIELD_PREP(M7642_CKG_FCIE_SRC_MASK,
+-			  m7642_clkgen0_parent_vals[index]),
+-	       mux->reg);
++	       FIELD_PREP(M7642_CKG_FCIE_SRC_MASK, src), mux->reg);
+ 	readl(mux->reg);
+ 
+ 	val = readl(mux->reg);
+ 	writel(val | M7642_CKG_FCIE_GFSW, mux->reg);
+ 	readl(mux->reg);
++	m7642_clkgen0_set_slow(mux, src == M7642_CKG_FCIE_SRC_300K);
+ 
+ 	return 0;
+ }
+@@ -117,9 +140,11 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	struct clk_hw_onecell_data *clk_data;
+ 	struct m7642_clkgen0_mux *mux;
+ 	struct clk_init_data init = { };
++	struct clk_parent_data *parent_data;
+ 	struct clk_hw *gate;
+ 	char *mux_name, *gate_name;
+ 	void __iomem *base;
++	unsigned int i;
+ 	int ret;
+ 
+ 	base = devm_platform_ioremap_resource(pdev, 0);
+@@ -132,6 +157,42 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 
+ 	mux->dev = dev;
+ 	mux->reg = base + M7642_CKG_FCIE_REG;
++	mux->pll_regmap = syscon_regmap_lookup_by_phandle(dev->of_node,
++							  "mstar,emmc-pll");
++	if (IS_ERR(mux->pll_regmap))
++		return dev_err_probe(dev, PTR_ERR(mux->pll_regmap),
++				     "cannot get eMMC PLL regmap\n");
++
++	/*
++	 * Keep the PLL test bit consistent with the source the bootloader
++	 * left selected; changing the mux later updates it as well.
++	 */
++	m7642_clkgen0_set_slow(mux,
++		FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg)) ==
++		M7642_CKG_FCIE_SRC_300K);
++
++	parent_data = devm_kcalloc(dev, ARRAY_SIZE(m7642_clkgen0_parent_vals),
++				   sizeof(*parent_data), GFP_KERNEL);
++	if (!parent_data)
++		return -ENOMEM;
++	parent_data[0].fw_name = "xtal";
++	parent_data[1].fw_name = "emmc_pll_1x";
++	parent_data[2].fw_name = "emmc_pll_2x";
++	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_fixed_rates); i++) {
++		struct clk_hw *fixed;
++		char *fixed_name;
++
++		fixed_name = devm_kasprintf(dev, GFP_KERNEL, "%s-cg-%u",
++					    dev_name(dev), i);
++		if (!fixed_name)
++			return -ENOMEM;
++		fixed = devm_clk_hw_register_fixed_rate(dev, fixed_name, NULL,
++							0,
++							m7642_clkgen0_fixed_rates[i]);
++		if (IS_ERR(fixed))
++			return PTR_ERR(fixed);
++		parent_data[3 + i].hw = fixed;
++	}
+ 
+ 	mux_name = devm_kasprintf(dev, GFP_KERNEL, "%s-mux", dev_name(dev));
+ 	gate_name = devm_kasprintf(dev, GFP_KERNEL, "%s-fcie", dev_name(dev));
+@@ -141,8 +202,8 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	init.name = mux_name;
+ 	init.ops = &m7642_clkgen0_mux_ops;
+ 	init.flags = CLK_SET_RATE_PARENT;
+-	init.parent_data = m7642_clkgen0_parents;
+-	init.num_parents = ARRAY_SIZE(m7642_clkgen0_parents);
++	init.parent_data = parent_data;
++	init.num_parents = ARRAY_SIZE(m7642_clkgen0_parent_vals);
+ 	mux->hw.init = &init;
+ 
+ 	ret = devm_clk_hw_register(dev, &mux->hw);
