@@ -2475,3 +2475,43 @@ xcker 不调用 MApi_GOP_InitByGOP
 下一步应检查 `ImageDisp_init` / `ImageDisp_displayByGOP` 的真实调用链，
 确认是否有通过函数指针或间接路径调用 `MApi_GOP_InitByGOP`；若没有，
 则这条 libimgdisp 线索也应排除。板子 stock Android。
+
+
+## 67. mboot 反汇编的符号/函数定位限制（2026-12-23 07:3x）
+
+针对用户提出的“mboot 参考代码/反汇编/显示库静态分析应该能得出”的质疑，
+重新核对：
+
+- mboot 源码 `MsAppRegister.c` 中有 `MsDrvGOP_Init()` 调用；
+- mboot 二进制中存在 `MsDrvGOP_Init` 名称字符串，VA `0x2768411d`，
+  代码引用出现在 `0x2744f45c`/`0x2744f498`/`0x2744f4f4`；
+- 反汇编该处是 bootlogo/命令路径的字符串/调试引用，未直接看到对
+  `MsDrvGOP_Init` 的函数调用；具体函数体/地址仍未被唯一确定。
+- `libapiGOP.a`：
+  ```text
+  k2 / emerald    archive 可被 ar 解析
+  celtics/clippers archive 报 malformed
+  ```
+  `libapiPNL.a` 多个 BSP 也报 malformed。也就是说，参考源码只提供了一部分，
+  预编译库并不总能直接反汇编。
+- `libimgdisp.so` 的 `MApi_GOP_InitByGOP` 仍然只有 import、无不带间接调用的
+  直接调用；不能仅凭 import 认为它会调用。
+- mboot 的符号名表（0x252.../0x286...）有函数名字符串，但未找到对应的
+  “名字 → 地址”表；需要借助调用点/命令表/签名反向定位。
+
+所以答案不是“静态分析不能”，而是：
+
+```text
+mboot 的参考源码不完整 + 部分预编译 archive malformed + 无符号地址表
+       ↓
+需要用反汇编锚点/已知源码/编译器特征恢复函数边界
+       ↓
+然后再与 utpa2k/libutopia/Android libs 的静态调用图对齐
+```
+
+这项工作尚未做完；之前 “必须拿 Android 实际调用栈/vendor 源码” 的 blocked
+结论应撤回。下一步继续静态反汇编，优先：
+
+1. 在 mboot 命令表/调用点恢复 `MsDrvGOP_Init`/`MsDrv_PNL_Init` 的函数地址；
+2. 用 `k2`/`emerald` 的 libapiGOP.a 对照 `MApi_GOP_InitByGOP`/GOP_SC；
+3. 追踪 `libimgdisp` 的间接/函数指针调用，确认是否真的使用 GOP init。
