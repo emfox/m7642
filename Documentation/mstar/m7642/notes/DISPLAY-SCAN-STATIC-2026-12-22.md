@@ -1679,3 +1679,71 @@ SC1_SCMI：HAL 空桩
 若仍需硬件捕获，需要厂商 DIP/SC1_SCMI 实现或另一条 DMS/IMI 路径。
 probeRW 已解决 Android 物理内存读回；后续显示实验仍可继续，但不应再把
 DIP OP capture 当作必然可用的闭环手段。
+
+
+## 51. 强行导入 4.9 厂模块到 7.4 内核（2026-12-23 04:5x）
+
+目标：把 4.9.118 Android 内核的显示模块二进制拿到 7.4.0+ 主线内核直接加载。
+
+原始 4.9 模块均标记：
+
+```text
+vermagic=4.9.118+ SMP preempt mod_unload modversions aarch64
+```
+
+目标内核配置：
+
+```text
+# CONFIG_MODVERSIONS is not set
+# CONFIG_MODULE_FORCE_LOAD is not set
+# CONFIG_MODULE_SIG is not set
+```
+
+### 测试对象
+
+以 `kdrv_xc.ko`（XC ioctl display driver）为最小无依赖对象。
+直接 `insmod` 的演进错误：
+
+1. 原始模块：`invalid module format`（vermagic/struct module 不匹配）；
+2. 只把 `.modinfo` 的 vermagic 改为 `7.4.0+ SMP preempt mod_unload aarch64`：
+   ` .gnu.linkonce.this_module section size must match ...`
+3. 把 `.gnu.linkonce.this_module` 从 0x300 裁到目标 0x2c0，并把
+   init/cleanup relocation 从 0x160/0x2e8 改到目标 0x130/0x288：
+   `module PLT section(s) missing`；
+4. 添加空 `.plt` / `.init.plt`：
+   `kdrv_xc: no flags for exported symbols`；
+5. 添加 `__kflagstab`：
+   终于通过模块格式/PLT/flags 检查，但进入符号解析后失败：
+
+```text
+kdrv_xc: Unknown symbol getnstimeofday64
+kdrv_xc: Unknown symbol lx_mem4_addr
+kdrv_xc: Unknown symbol kmalloc_order_trace
+kdrv_xc: Unknown symbol __stack_chk_fail
+kdrv_xc: Unknown symbol usleep_range
+...
+```
+
+静态统计：
+
+```text
+kdrv_xc: 117 undefined, 39 missing (System.map)
+utpa2k:  403 undefined, 288 missing
+mstar_fbdev_mi: 82 undefined, 50 missing
+mdrv_ldm: 102 undefined, 52 missing
+```
+
+缺失不仅是 API 改名，还包含 4.9 厂内核内置的 `Chip_*`、`MIU1_BASE`、
+`MIU2_BASE`、`lx_mem*`、`MDrv_MIU_*` 等私有符号，其他 vendor 模块也
+没有定义它们。`utpa2k` 另有大量 `__crc_*` / 厂商内部符号。
+
+### 结论
+
+- **通过二进制修补可以越过 4.9→7.4 的 module loader 格式检查**：
+  vermagic、struct module 大小/init/exit offset、PLT、`__kflagstab`；
+- 但仅靠“强行导入”无法运行原厂模块：**符号 ABI 和私有 kernel 内建符号缺失**，
+  且 `utpa2k`/fbdev 等更大的显示模块缺口更多；
+- 要让原厂显示栈在新内核运行，需要做完整的 **vendor 符号/ABI 兼容层**，而不是
+  简单 insmod。
+
+测试后已从 Linux 恢复 stock p8 并回到 Android。
