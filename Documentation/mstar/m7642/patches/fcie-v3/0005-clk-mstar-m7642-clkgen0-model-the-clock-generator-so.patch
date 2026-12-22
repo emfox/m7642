@@ -1,20 +1,28 @@
-From ed3b13e2163db738b365b0fa5bdac714f812dc5b Mon Sep 17 00:00:00 2001
+From 04746bfd3938bbed51ff0c60fffb7090200b6fab Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 16:00:25 +0800
 Subject: [PATCH 05/13] clk: mstar: m7642-clkgen0: model the clock-generator
  sources
 
-The CLKGEN0 eMMC source field can select fixed clock-generator rates besides the crystal and the two eMMC PLL outputs.  Model those sources as internal fixed-rate parents using the M7642 vendor source table, so the MMC core can request the 300 kHz identification clock and the fixed intermediate rates.
+The CLKGEN0 eMMC source field can select fixed clock-generator rates
+besides the crystal and the two eMMC PLL outputs.  Model those sources as
+internal fixed-rate parents using the M7642 vendor source table, so the
+MMC core can request the 300 kHz identification clock and the fixed
+intermediate rates.
 
-The source values and rates come from the vendor eMMC_linux.h BIT_FCIE_CLK_* definitions and eMMC_platform.c:eMMC_clock_setting(); source 0xa is unused on this generation.  The 300 kHz source also requires bit 0 of the eMMC PLL test register; link CLKGEN0 to the PLL provider and toggle that bit when 0xd is selected.
+The source values and rates come from the vendor eMMC_linux.h
+BIT_FCIE_CLK_* definitions and eMMC_platform.c:eMMC_clock_setting();
+source 0xa is unused on this generation.  The 300 kHz source also requires
+bit 0 of the eMMC PLL test register; link CLKGEN0 to the PLL provider and
+toggle that bit when 0xd is selected.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- drivers/clk/mstar/clk-m7642-clkgen0.c | 104 ++++++++++++++++++++++----
- 1 file changed, 89 insertions(+), 15 deletions(-)
+ drivers/clk/mstar/clk-m7642-clkgen0.c | 103 ++++++++++++++++++++++----
+ 1 file changed, 88 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
-index 34350ff9a2dd..fb0835108352 100644
+index 34350ff9a2dd..41dc5e9d8f59 100644
 --- a/drivers/clk/mstar/clk-m7642-clkgen0.c
 +++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
 @@ -12,6 +12,7 @@
@@ -84,7 +92,7 @@ index 34350ff9a2dd..fb0835108352 100644
  
  static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
  {
-@@ -56,21 +80,33 @@ static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
+@@ -56,21 +80,32 @@ static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
  		return 0;
  
  	val = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, reg);
@@ -111,17 +119,16 @@ index 34350ff9a2dd..fb0835108352 100644
  {
  	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
  	u32 val;
++	u32 src;
  
 -	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_vals))
-+	u32 src;
-+
 +	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_table))
  		return -EINVAL;
 +	src = m7642_clkgen0_parent_table[index].source;
  
  	/*
  	 * Match the vendor source-change sequence.  Bit 6 is named
-@@ -87,14 +123,13 @@ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
+@@ -87,14 +122,13 @@ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
  
  	val = readl(mux->reg);
  	writel((val & ~M7642_CKG_FCIE_SRC_MASK) |
@@ -138,7 +145,7 @@ index 34350ff9a2dd..fb0835108352 100644
  
  	return 0;
  }
-@@ -117,9 +152,11 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+@@ -117,9 +151,12 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
  	struct clk_hw_onecell_data *clk_data;
  	struct m7642_clkgen0_mux *mux;
  	struct clk_init_data init = { };
@@ -147,10 +154,11 @@ index 34350ff9a2dd..fb0835108352 100644
  	char *mux_name, *gate_name;
  	void __iomem *base;
 +	unsigned int i;
++	u32 src;
  	int ret;
  
  	base = devm_platform_ioremap_resource(pdev, 0);
-@@ -132,6 +169,43 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+@@ -132,6 +169,42 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
  
  	mux->dev = dev;
  	mux->reg = base + M7642_CKG_FCIE_REG;
@@ -164,9 +172,8 @@ index 34350ff9a2dd..fb0835108352 100644
 +	 * Keep the PLL test bit consistent with the source the bootloader
 +	 * left selected; changing the mux later updates it as well.
 +	 */
-+	m7642_clkgen0_set_slow(mux,
-+		FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg)) ==
-+		M7642_CKG_FCIE_SRC_300K);
++	src = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg));
++	m7642_clkgen0_set_slow(mux, src == M7642_CKG_FCIE_SRC_300K);
 +
 +	parent_data = devm_kcalloc(dev, ARRAY_SIZE(m7642_clkgen0_parent_table),
 +				   sizeof(*parent_data), GFP_KERNEL);
@@ -194,7 +201,7 @@ index 34350ff9a2dd..fb0835108352 100644
  
  	mux_name = devm_kasprintf(dev, GFP_KERNEL, "%s-mux", dev_name(dev));
  	gate_name = devm_kasprintf(dev, GFP_KERNEL, "%s-fcie", dev_name(dev));
-@@ -141,8 +215,8 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+@@ -141,8 +214,8 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
  	init.name = mux_name;
  	init.ops = &m7642_clkgen0_mux_ops;
  	init.flags = CLK_SET_RATE_PARENT;

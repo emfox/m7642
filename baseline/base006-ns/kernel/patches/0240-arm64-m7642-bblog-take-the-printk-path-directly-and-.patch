@@ -1,7 +1,7 @@
 From bfc058eff1f1821be760087f0e034fdf04a50392 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:39 +0800
-Subject: [PATCH 240/326] arm64: m7642 -- bblog: take the printk path directly,
+Subject: [PATCH 240/327] arm64: m7642 -- bblog: take the printk path directly,
  and only the narrative
 
 Three fixes from reading the code before flashing it:

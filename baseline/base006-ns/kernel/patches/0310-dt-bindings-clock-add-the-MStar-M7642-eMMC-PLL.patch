@@ -1,7 +1,7 @@
 From 609869f4da831cdea87d3f1e34ee0f6d11dc6754 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:11 +0800
-Subject: [PATCH 310/326] dt-bindings: clock: add the MStar M7642 eMMC PLL
+Subject: [PATCH 310/327] dt-bindings: clock: add the MStar M7642 eMMC PLL
 
 The eMMC PLL on the MStar M7642 (sold by MediaTek as the MT9652) has no
 continuous frequency control: it is programmed from a table of sixteen

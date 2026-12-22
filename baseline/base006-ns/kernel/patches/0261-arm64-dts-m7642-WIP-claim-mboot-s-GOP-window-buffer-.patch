@@ -1,7 +1,7 @@
 From 9aa95a6a712b1bdeef9c78ba0ec0a501e7efc294 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sun, 6 Dec 2026 06:22:35 +0800
-Subject: [PATCH 261/326] arm64: dts: m7642: WIP -- claim mboot's GOP window
+Subject: [PATCH 261/327] arm64: dts: m7642: WIP -- claim mboot's GOP window
  buffer as the framebuffer
 
 mboot leaves GOP window 4 enabled and pointing at 0x24E00000 (its logo buffer) on

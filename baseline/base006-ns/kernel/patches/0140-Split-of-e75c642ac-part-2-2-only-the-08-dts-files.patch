@@ -1,7 +1,7 @@
 From a0f8a3db2c1367f486d4eb08da2b07210cfbb688 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:24 +0800
-Subject: [PATCH 140/326] Split of e75c642ac (part 2/2): only the 08-dts files.
+Subject: [PATCH 140/327] Split of e75c642ac (part 2/2): only the 08-dts files.
 
 Original subject: net: mstar: make the emac port actually probe and register eth0
 ---

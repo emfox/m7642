@@ -1,7 +1,7 @@
 From d236ca3c7c6d4d0f18ab76498c209328007b52d6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:22 +0800
-Subject: [PATCH 132/326] mt76: take the eeprom from the vendor dump when the
+Subject: [PATCH 132/327] mt76: take the eeprom from the vendor dump when the
  efuse read is invalid
 
 The efuse read through MT_EFUSE_CTRL returns data mt7615_check_eeprom() rejects

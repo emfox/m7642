@@ -1,6 +1,6 @@
-From f4d5d9caee823af4d6ce3154194ff51f8e949948 Mon Sep 17 00:00:00 2001
+From 9307380f5f14b601f98a21175ee58889038a465a Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Tue, 22 Dec 2026 11:08:52 +0800
+Date: Tue, 22 Dec 2026 13:28:21 +0800
 Subject: [PATCH 00/13] arm64: mstar: add M7642 eMMC clocks and FCIE support
 
 MStar M7642 eMMC clock and FCIE support.
@@ -32,22 +32,22 @@ Emfox Zhou (13):
   MAINTAINERS: add the MStar M7642 FCIE files
 
  .../bindings/clock/mstar,m7642-clkgen0.yaml   |   72 +
- .../bindings/clock/mstar,m7642-emmc-pll.yaml  |   53 +
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml  |   54 +
  .../devicetree/bindings/mmc/mstar,fcie.yaml   |   84 ++
  MAINTAINERS                                   |    4 +
  .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |    7 +
  arch/arm64/boot/dts/mstar/m7642.dtsi          |   60 +
  drivers/clk/mstar/Kconfig                     |   23 +
  drivers/clk/mstar/Makefile                    |    2 +
- drivers/clk/mstar/clk-m7642-clkgen0.c         |  260 ++++
- drivers/clk/mstar/clk-m7642-emmc-pll.c        |  339 +++++
+ drivers/clk/mstar/clk-m7642-clkgen0.c         |  259 ++++
+ drivers/clk/mstar/clk-m7642-emmc-pll.c        |  338 +++++
  drivers/irqchip/Kconfig                       |    2 +-
- drivers/mmc/host/Kconfig                      |   13 +
+ drivers/mmc/host/Kconfig                      |   14 +
  drivers/mmc/host/Makefile                     |    1 +
- drivers/mmc/host/mstar-fcie.c                 | 1174 +++++++++++++++++
+ drivers/mmc/host/mstar-fcie.c                 | 1192 +++++++++++++++++
  .../dt-bindings/clock/mstar-m7642-clkgen0.h   |    7 +
  .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |    8 +
- 16 files changed, 2108 insertions(+), 1 deletion(-)
+ 16 files changed, 2126 insertions(+), 1 deletion(-)
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
  create mode 100644 Documentation/devicetree/bindings/mmc/mstar,fcie.yaml

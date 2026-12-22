@@ -1,7 +1,7 @@
 From d6d3de6e2e169d2b38ea6fcb7e245582ad3b779c Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 22:30:15 +0800
-Subject: [PATCH 253/326] mmc: WIP -- prove which init path this port actually
+Subject: [PATCH 253/327] mmc: WIP -- prove which init path this port actually
  runs
 
 Instrumented eMMC_Init_Device_Ex() with a stage counter and the error it returns,

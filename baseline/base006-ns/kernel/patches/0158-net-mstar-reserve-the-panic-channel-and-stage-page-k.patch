@@ -1,7 +1,7 @@
 From 5d44c64b7ba94c760de6cf121fc1b99264ae7fda Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:26 +0800
-Subject: [PATCH 158/326] net: mstar: reserve the panic channel and stage page,
+Subject: [PATCH 158/327] net: mstar: reserve the panic channel and stage page,
  keep the working allocator
 
 Two changes, both deliberate:

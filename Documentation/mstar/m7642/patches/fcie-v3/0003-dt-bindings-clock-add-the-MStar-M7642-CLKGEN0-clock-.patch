@@ -1,4 +1,4 @@
-From fb60c4e7f01b7f929e906518c570f7efaf9de704 Mon Sep 17 00:00:00 2001
+From 1a587b03b09267d397f374b9c7e0245ae5072f87 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:23 +0800
 Subject: [PATCH 03/13] dt-bindings: clock: add the MStar M7642 CLKGEN0 clock
@@ -23,7 +23,7 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
 new file mode 100644
-index 000000000000..bef526130b67
+index 000000000000..7e637d61e8d8
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
 @@ -0,0 +1,72 @@
@@ -74,9 +74,9 @@ index 000000000000..bef526130b67
 +  mstar,emmc-pll:
 +    $ref: /schemas/types.yaml#/definitions/phandle
 +    description:
-+      Phandle to the M7642 eMMC PLL provider.  The PLL driver publishes its
-+      register map through syscon; test register bit 0 must be set when this
-+      controller selects the 300 kHz clock-generator source.
++      Phandle to the M7642 eMMC PLL/ATOP block.  Bit 0 of its test register
++      must be set when this controller selects the 300 kHz clock-generator
++      source.
 +
 +required:
 +  - compatible

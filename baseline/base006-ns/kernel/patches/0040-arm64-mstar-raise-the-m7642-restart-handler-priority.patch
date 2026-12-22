@@ -1,7 +1,7 @@
 From 6c8f9eca93bbb09b0effaad11e4f875d775a341e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:10 +0800
-Subject: [PATCH 040/326] arm64: mstar: raise the m7642 restart handler
+Subject: [PATCH 040/327] arm64: mstar: raise the m7642 restart handler
  priority to 210 - PSCI registers at 200 and earlier, and equal priorities run
  in registration order, so PSCI always won; its SYSTEM_RESET is unimplemented
  here so the call failed and PM51 went to standby

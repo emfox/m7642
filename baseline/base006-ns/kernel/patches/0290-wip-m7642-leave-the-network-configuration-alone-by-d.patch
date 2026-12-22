@@ -1,7 +1,7 @@
 From 0b8844334c3f1b86e8ba1b74c74f61bbc6480b70 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 06:00:12 +0800
-Subject: [PATCH 290/326] wip(m7642): leave the network configuration alone by
+Subject: [PATCH 290/327] wip(m7642): leave the network configuration alone by
  default
 
 Forcing the vendor's 0x843 into every NCFGR write did not survive contact with the

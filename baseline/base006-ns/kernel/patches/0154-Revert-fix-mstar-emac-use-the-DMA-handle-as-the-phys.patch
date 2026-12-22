@@ -1,7 +1,7 @@
 From ac9804e96123dc5594856f463b756104a591208e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 154/326] Revert "fix(mstar-emac): use the DMA handle as the
+Subject: [PATCH 154/327] Revert "fix(mstar-emac): use the DMA handle as the
  physical address (identity on this bus)"
 
 This reverts commit 9b817c4bfed38c427703c9463070b64d2d9c4f25.

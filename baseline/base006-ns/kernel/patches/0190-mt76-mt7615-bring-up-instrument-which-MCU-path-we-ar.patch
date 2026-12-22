@@ -1,7 +1,7 @@
 From 73580509a705d5eb0256ddf0e2763da666168492 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:31 +0800
-Subject: [PATCH 190/326] mt76: mt7615 bring-up -- instrument which MCU path we
+Subject: [PATCH 190/327] mt76: mt7615 bring-up -- instrument which MCU path we
  are on, and a bmc-index knob
 
 add_bss now prints the vif, link_idx, mt76_idx, omac, wcid_idx and

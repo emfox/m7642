@@ -1,4 +1,4 @@
-From 89d18f2f8041bead535fe3e05e23744d40382669 Mon Sep 17 00:00:00 2001
+From b0afe918e3a8810b8acf9d28410ed7f6463d488d Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
 Subject: [PATCH 07/13] dt-bindings: mmc: add the MStar M7642 FCIE controller
@@ -15,7 +15,7 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
 
 diff --git a/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
 new file mode 100644
-index 000000000000..c781572a0d79
+index 000000000000..185f2fd7dd3d
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
 @@ -0,0 +1,84 @@
@@ -25,13 +25,13 @@ index 000000000000..c781572a0d79
 +$id: http://devicetree.org/schemas/mmc/mstar,fcie.yaml#
 +$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+title: MStar M7642 FCIE SD/eMMC controller
++title: MStar M7642 FCIE eMMC controller
 +
 +maintainers:
 +  - Emfox Zhou <emfox@debian.org>
 +
 +description:
-+  The FCIE block is the SD/eMMC host controller found in MStar TV SoCs.
++  The FCIE block is the eMMC host controller found in MStar TV SoCs.
 +  The SoC integration (bus width, card detect and the clock feeding it)
 +  differs between boards, so those come from the device tree.
 +
@@ -58,7 +58,7 @@ index 000000000000..c781572a0d79
 +  mstar,emmc-pll:
 +    $ref: /schemas/types.yaml#/definitions/phandle
 +    description:
-+      Phandle to the M7642 eMMC PLL/ATOP block whose syscon regmap contains
++      Phandle to the M7642 eMMC PLL/ATOP block.  Its register range contains
 +      the BYPASS/SDR pad-path mode registers used by this controller.
 +
 +  interrupts:

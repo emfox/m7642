@@ -1,7 +1,7 @@
 From 6aba6cb757ad91b7da77cf2c02f985170e04c59d Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:05 +0800
-Subject: [PATCH 009/326] arm64: pi/map_range: bring-up comment about the
+Subject: [PATCH 009/327] arm64: pi/map_range: bring-up comment about the
  earlier colour checkpoints
 
 ---

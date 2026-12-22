@@ -1,7 +1,7 @@
 From 6b1a5bed6876749c35f873b86bdf768fad94b215 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:26 +0800
-Subject: [PATCH 161/326] Revert "net: mstar: give the MAC a dma-ranges bus and
+Subject: [PATCH 161/327] Revert "net: mstar: give the MAC a dma-ranges bus and
  use coherent memory"
 
 This reverts commit 7734791880618fdd6c43ab6441a557453143906d.

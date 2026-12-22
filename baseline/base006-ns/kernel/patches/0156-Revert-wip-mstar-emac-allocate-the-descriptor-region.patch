@@ -1,7 +1,7 @@
 From 07b0906f5a6f352740f7d62b50c33de644495fb6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:25 +0800
-Subject: [PATCH 156/326] Revert "wip(mstar-emac): allocate the descriptor
+Subject: [PATCH 156/327] Revert "wip(mstar-emac): allocate the descriptor
  region with dma_alloc_coherent"
 
 This reverts commit 2a69735bd655ae07227a3e50330f830c823a0b0c.

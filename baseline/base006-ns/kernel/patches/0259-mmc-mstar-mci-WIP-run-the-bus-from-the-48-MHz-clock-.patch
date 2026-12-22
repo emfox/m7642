@@ -1,7 +1,7 @@
 From ae5f845e9462dbe24ab0399497f450da6c83958e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sun, 6 Dec 2026 02:58:02 +0800
-Subject: [PATCH 259/326] mmc: mstar-mci: WIP -- run the bus from the 48 MHz
+Subject: [PATCH 259/327] mmc: mstar-mci: WIP -- run the bus from the 48 MHz
  clock generator
 
 The driver never derived the bus clock from ios->clock: it selected the 200 MHz

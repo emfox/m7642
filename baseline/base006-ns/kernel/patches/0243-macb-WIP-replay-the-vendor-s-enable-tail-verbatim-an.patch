@@ -1,7 +1,7 @@
 From 7092b6dc558885d8a3cc27ce614923e354ce39b7 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:40 +0800
-Subject: [PATCH 243/326] macb: WIP -- replay the vendor's enable tail
+Subject: [PATCH 243/327] macb: WIP -- replay the vendor's enable tail
  verbatim, and it still dies
 
 CFG was entirely wrong: macb wrote 0x00020100 (Cadence bit positions, and bit 17

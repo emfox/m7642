@@ -1,7 +1,7 @@
 From 636d6691dd64d7a9ab231a499e685df2b6e45346 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 16:00:48 +0800
-Subject: [PATCH 321/326] MAINTAINERS: add the MStar M7642 FCIE files
+Subject: [PATCH 321/327] MAINTAINERS: add the MStar M7642 FCIE files
 
 Add the FCIE binding and driver to the arm64 MStar TV SoC entry.
 

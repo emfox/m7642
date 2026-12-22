@@ -1,0 +1,438 @@
+From 07a9e0abc4f58765973b8eccf502f422e0bf615a Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 13:22:43 +0800
+Subject: [PATCH 327/327] mmc: mstar-fcie: fix probe cleanup and IRQ event
+ handling
+
+Use devm_clk_get_enabled so probe error paths release the card clock, make the IRQ event state atomic and reset it before each command, use the vendor eMMC_PlatformInit condition for the 1.8V/ATOP pad setup, and clean up the FCIE Kconfig dependencies, binding wording and DTS node name.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   |  6 +-
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml  |  3 +-
+ .../devicetree/bindings/mmc/mstar,fcie.yaml   |  6 +-
+ arch/arm64/boot/dts/mstar/m7642.dtsi          |  2 +-
+ drivers/clk/mstar/clk-m7642-clkgen0.c         |  7 +-
+ drivers/clk/mstar/clk-m7642-emmc-pll.c        |  1 -
+ drivers/mmc/host/Kconfig                      |  7 +-
+ drivers/mmc/host/mstar-fcie.c                 | 94 +++++++++++--------
+ 8 files changed, 72 insertions(+), 54 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+index bef526130b67..7e637d61e8d8 100644
+--- a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
++++ b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+@@ -45,9 +45,9 @@ properties:
+   mstar,emmc-pll:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description:
+-      Phandle to the M7642 eMMC PLL provider.  The PLL driver publishes its
+-      register map through syscon; test register bit 0 must be set when this
+-      controller selects the 300 kHz clock-generator source.
++      Phandle to the M7642 eMMC PLL/ATOP block.  Bit 0 of its test register
++      must be set when this controller selects the 300 kHz clock-generator
++      source.
+ 
+ required:
+   - compatible
+diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+index e88d0d3ab453..a91c846b2398 100644
+--- a/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
++++ b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+@@ -17,7 +17,8 @@ description: |
+   part and a post divider.  Each setting yields a 1x clock and a 2x clock.
+ 
+   The mux that selects between those outputs and the gate that supplies the
+-  eMMC controller are part of CLKGEN0, not of this block.
++  eMMC controller are part of CLKGEN0, not of this block.  The block's register
++  range also contains the ATOP/SDR pad-mode controls used by the eMMC host.
+ 
+ properties:
+   compatible:
+diff --git a/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+index c781572a0d79..185f2fd7dd3d 100644
+--- a/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
++++ b/Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+@@ -4,13 +4,13 @@
+ $id: http://devicetree.org/schemas/mmc/mstar,fcie.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: MStar M7642 FCIE SD/eMMC controller
++title: MStar M7642 FCIE eMMC controller
+ 
+ maintainers:
+   - Emfox Zhou <emfox@debian.org>
+ 
+ description:
+-  The FCIE block is the SD/eMMC host controller found in MStar TV SoCs.
++  The FCIE block is the eMMC host controller found in MStar TV SoCs.
+   The SoC integration (bus width, card detect and the clock feeding it)
+   differs between boards, so those come from the device tree.
+ 
+@@ -37,7 +37,7 @@ properties:
+   mstar,emmc-pll:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description:
+-      Phandle to the M7642 eMMC PLL/ATOP block whose syscon regmap contains
++      Phandle to the M7642 eMMC PLL/ATOP block.  Its register range contains
+       the BYPASS/SDR pad-path mode registers used by this controller.
+ 
+   interrupts:
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index ce353497425f..78160726626f 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -121,7 +121,7 @@ mst_intc: interrupt-controller@1f2032d0 {
+ 	 * The FCIE controller uses the CLKGEN0 FCIE output and the MStar
+ 	 * interrupt gate.  It is disabled until the board enables it.
+ 	 */
+-	fcie_dma_window: fcie-dma-window {
++	fcie_dma_window: fcie-dma-bus {
+ 		compatible = "simple-bus";
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
+index fb0835108352..41dc5e9d8f59 100644
+--- a/drivers/clk/mstar/clk-m7642-clkgen0.c
++++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
+@@ -101,7 +101,6 @@ static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
+ {
+ 	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
+ 	u32 val;
+-
+ 	u32 src;
+ 
+ 	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_table))
+@@ -157,6 +156,7 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	char *mux_name, *gate_name;
+ 	void __iomem *base;
+ 	unsigned int i;
++	u32 src;
+ 	int ret;
+ 
+ 	base = devm_platform_ioremap_resource(pdev, 0);
+@@ -179,9 +179,8 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	 * Keep the PLL test bit consistent with the source the bootloader
+ 	 * left selected; changing the mux later updates it as well.
+ 	 */
+-	m7642_clkgen0_set_slow(mux,
+-		FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg)) ==
+-		M7642_CKG_FCIE_SRC_300K);
++	src = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, readl(mux->reg));
++	m7642_clkgen0_set_slow(mux, src == M7642_CKG_FCIE_SRC_300K);
+ 
+ 	parent_data = devm_kcalloc(dev, ARRAY_SIZE(m7642_clkgen0_parent_table),
+ 				   sizeof(*parent_data), GFP_KERNEL);
+diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+index 3499666c252c..32e595ec9553 100644
+--- a/drivers/clk/mstar/clk-m7642-emmc-pll.c
++++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+@@ -25,7 +25,6 @@
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+-#include <linux/regmap.h>
+ 
+ #define M7642_PLL_FBDIV		0x10
+ #define M7642_PLL_PDIV		0x14
+diff --git a/drivers/mmc/host/Kconfig b/drivers/mmc/host/Kconfig
+index 695f9618cb26..3d7fe900c66d 100644
+--- a/drivers/mmc/host/Kconfig
++++ b/drivers/mmc/host/Kconfig
+@@ -1438,12 +1438,13 @@ config M7642_DISABLE_CACHE
+ 
+ 	  Say Y for the m7642 bring-up.
+ config MMC_MSTAR_FCIE
+-	tristate "MStar M7642 FCIE SD/eMMC controller"
+-	depends on OF && (ARCH_MSTAR || COMPILE_TEST)
++	tristate "MStar M7642 FCIE eMMC controller"
++	depends on OF && COMMON_CLK && (ARCH_MSTAR || COMPILE_TEST)
++	select MFD_SYSCON
+ 	select REGMAP
+ 	select REGMAP_MMIO
+ 	help
+-	  Support for the MStar M7642 FCIE SD/eMMC host controller.  The
++	  Support for the MStar M7642 FCIE eMMC host controller.  The
+ 	  controller has 16-bit registers on a four-byte stride and uses its
+ 	  own ADMA engine for block transfers.
+ 
+diff --git a/drivers/mmc/host/mstar-fcie.c b/drivers/mmc/host/mstar-fcie.c
+index 07f62c6a85cb..aa7d7748321c 100644
+--- a/drivers/mmc/host/mstar-fcie.c
++++ b/drivers/mmc/host/mstar-fcie.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * MStar M7642 FCIE SD/eMMC controller.
++ * MStar M7642 FCIE eMMC controller.
+  *
+  * Based on the MStar/SigmaStar FCIE driver for msc313 by Daniel Palmer.
+  * The FCIE register map is the same; M7642-specific clock, PHY,
+@@ -10,6 +10,7 @@
+  * transfers use an ADMA descriptor ring; card events can be reported through
+  * the card interrupt or polled when no interrupt is described.
+  */
++#include <linux/atomic.h>
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/dma-mapping.h>
+@@ -81,7 +82,8 @@
+ #define DDR_MODE_32BIT_MACRO	BIT(12)
+ #define DDR_MODE_PAD_IN_SEL_SD	BIT(13)
+ #define DDR_MODE_FALL_LATCH	BIT(14)
+-#define DDR_MODE_MACRO_MASK	(BIT(7) | BIT(8) | BIT(12) | BIT(13) | 				 BIT(14) | BIT(15))
++#define DDR_MODE_MACRO_MASK	(BIT(7) | BIT(8) | BIT(12) | BIT(13) | \
++				 BIT(14) | BIT(15))
+ 
+ /* one command/response word lives at 0x80 + index * 4 */
+ 
+@@ -173,7 +175,7 @@ struct mstar_fcie {
+ 	bool use_adma;
+ 	int irq;
+ 	wait_queue_head_t wait;
+-	u32 event;
++	atomic_t event;
+ 	bool polled;			/* no interrupt described in DT */
+ };
+ 
+@@ -212,14 +214,29 @@ static int mstar_fcie_pll_write(struct mstar_fcie *fcie, unsigned int reg,
+ 
+ static int mstar_fcie_phy_init(struct mstar_fcie *fcie)
+ {
++	u32 emmc_test;
+ 	int ret;
+ 
+-	/* 1.8V IO, delay latch 7 and the vendor ATOP patch. */
++	/* Match the vendor eMMC_FCIE_SetDelayLatch(7) default. */
+ 	ret = mstar_fcie_pll_update(fcie, M7642_PLL_DLY_LATCH,
+ 				    GENMASK(7, 4) | BIT(1),
+ 				    (3 << 4) | BIT(1));
+ 	if (ret)
+ 		return ret;
++
++	ret = regmap_read(fcie->pll, M7642_PLL_EMTEST, &emmc_test);
++	if (ret) {
++		dev_err(fcie->dev, "cannot read PLL emmc_test: %d\n", ret);
++		return ret;
++	}
++
++	/*
++	 * The vendor eMMC_PlatformInit() only changes the 1.8V/ATOP bits
++	 * when bit 0 is not already set.
++	 */
++	if (emmc_test & BIT(0))
++		return 0;
++
+ 	ret = mstar_fcie_pll_update(fcie, M7642_PLL_EMTEST,
+ 				    BIT(0) | BIT(2), BIT(0) | BIT(2));
+ 	if (ret)
+@@ -301,9 +318,9 @@ static int mstar_fcie_set_phy_mode(struct mstar_fcie *fcie, unsigned int timing)
+ 		return ret;
+ 
+ 	/*
+-	 * The validation board uses the BYPASS path for legacy identification
+-	 * and for HS52.  The vendor's separate 8-bit SDR macro path caused the
+-	 * HS switch command to time out on this board and is not enabled here.
++	 * Keep the BYPASS path for legacy identification and HS52.  The
++	 * vendor's 8-bit SDR macro path made the HS switch time out on the
++	 * M7642 boards tested and is not enabled here.
+ 	 */
+ 	ret = mstar_fcie_pll_update(fcie, M7642_PLL_EMTEST, BIT(10), BIT(10));
+ 	if (ret)
+@@ -370,7 +387,8 @@ static irqreturn_t mstar_fcie_irq(int irq, void *data)
+ 
+ 	/* write-1-to-clear, and remember what we saw for the waiter */
+ 	fcie_write(fcie, REG_INT, flags);
+-	fcie->event |= flags & (INT_CMD_END | INT_DATA_END | INT_BUSY_END | INT_ERR);
++	atomic_or(flags & (INT_CMD_END | INT_DATA_END | INT_BUSY_END | INT_ERR),
++		  &fcie->event);
+ 	wake_up(&fcie->wait);
+ 
+ 	return IRQ_HANDLED;
+@@ -400,12 +418,18 @@ static int mstar_fcie_wait_event(struct mstar_fcie *fcie, unsigned int want)
+ 		return ret;
+ 	}
+ 
+-	fcie->event = 0;
+-	ret = wait_event_timeout(fcie->wait, fcie->event & want,
++	ret = wait_event_timeout(fcie->wait,
++				 atomic_read(&fcie->event) & want,
+ 				 usecs_to_jiffies(M7642_CMD_TIMEOUT_US));
+-	if (ret && (fcie->event & want))
+-		fcie_write(fcie, REG_INT, fcie->event & want);
+-	return ret ? 0 : -ETIMEDOUT;
++	if (!ret)
++		return -ETIMEDOUT;
++
++	val = atomic_read(&fcie->event) & want;
++	if (val) {
++		fcie_write(fcie, REG_INT, val);
++		atomic_and(~want, &fcie->event);
++	}
++	return 0;
+ }
+ 
+ /**
+@@ -437,6 +461,8 @@ static int mstar_fcie_send_cmd(struct mmc_host *host, struct mmc_command *cmd)
+ 	 * following command.
+ 	 */
+ 	fcie_write(fcie, REG_SD_STS, 0xffff);
++	if (!fcie->polled)
++		atomic_set(&fcie->event, 0);
+ 
+ 	if (cmd->opcode != 12) {
+ 		/* 2. the card must not be holding D0 low */
+@@ -512,7 +538,6 @@ static int mstar_fcie_send_cmd(struct mmc_host *host, struct mmc_command *cmd)
+ 		   fcie->polled ? 0 : (INT_CMD_END | INT_DATA_END | INT_BUSY_END | INT_ERR));
+ 	fcie_write(fcie, REG_SD_STS, 0x003f);
+ 
+-
+ 	/* 7. wait for completion */
+ 	ret = mstar_fcie_wait_event(fcie, INT_CMD_END);
+ 	sts = fcie_read(fcie, REG_SD_STS);
+@@ -606,10 +631,11 @@ static int mstar_fcie_wait_data(struct mstar_fcie *fcie, struct mmc_data *data)
+ 	if (!fcie->polled) {
+ 		unsigned int want = INT_DATA_END | INT_ERR;
+ 
+-		wait_event_timeout(fcie->wait, fcie->event & want,
++		wait_event_timeout(fcie->wait,
++				   atomic_read(&fcie->event) & want,
+ 				   usecs_to_jiffies(timeout_us));
+-		val = fcie->event & want;
+-		fcie->event &= ~want;
++		val = atomic_read(&fcie->event) & want;
++		atomic_and(~want, &fcie->event);
+ 		if (val)
+ 			fcie_write(fcie, REG_INT, val);
+ 		sts = fcie_read(fcie, REG_SD_STS);
+@@ -634,7 +660,7 @@ static int mstar_fcie_wait_data(struct mstar_fcie *fcie, struct mmc_data *data)
+ 		val = fcie_read(fcie, REG_INT);
+ 		if (val & (INT_DATA_END | INT_ERR))
+ 			break;
+-		udelay(50);
++		usleep_range(50, 100);
+ 	}
+ 
+ 	if (val)
+@@ -735,7 +761,6 @@ static void mstar_fcie_request(struct mmc_host *host, struct mmc_request *mrq)
+ 			(mrq->data->flags & MMC_DATA_READ) ? DMA_FROM_DEVICE
+ 							   : DMA_TO_DEVICE;
+ 
+-
+ 		/*
+ 		 * Retry the complete command and transfer; retrying means
+ 		 * re-issuing the command rather than poking the engine.
+@@ -752,7 +777,7 @@ static void mstar_fcie_request(struct mmc_host *host, struct mmc_request *mrq)
+ 				 ((mrq->data->blocks > 1) ||
+ 				  !(mrq->data->flags & MMC_DATA_READ));
+ 		fcie->dma_nents = dma_map_sg(fcie->dev, mrq->data->sg,
+-					    mrq->data->sg_len, dir);
++					     mrq->data->sg_len, dir);
+ 		if (!fcie->dma_nents) {
+ 			mrq->cmd->error = -EIO;
+ 			mrq->data->error = -EIO;
+@@ -837,8 +862,9 @@ static void mstar_fcie_request(struct mmc_host *host, struct mmc_request *mrq)
+ 			 * writing SD_CTRL alone can leave the engine stuck.
+ 			 */
+ 			if (attempt + 1 < 5) {
+-				dev_dbg(fcie->dev, "reinit FCIE after data error (attempt %d)\n",
+-					 attempt + 1);
++				dev_dbg(fcie->dev,
++					"reinit FCIE after data error (attempt %d)\n",
++					attempt + 1);
+ 				mstar_fcie_reset(fcie);
+ 				fcie->soc_data->hw_init(fcie);
+ 				mstar_fcie_set_phy_mode(fcie, fcie->timing);
+@@ -928,7 +954,6 @@ static void mstar_fcie_set_ios(struct mmc_host *host, struct mmc_ios *ios)
+  */
+ static void mstar_fcie_hw_init(struct mstar_fcie *fcie)
+ {
+-
+ 	/* Card clock on, 8-bit bus, eMMC enable and active. */
+ 	fcie_write(fcie, REG_SD_MODE, SD_MODE_CLK_EN | (SD_MODE_BUSWIDTH_8 << 1));
+ 	fcie_write(fcie, REG_FUNC_CTL, FUNC_CTL_EMMC_EN | FUNC_CTL_EMMC_ACTIVE);
+@@ -997,7 +1022,6 @@ static int mstar_fcie_probe(struct platform_device *pdev)
+ 	const struct mstar_fcie_soc_data *soc_data;
+ 	struct mstar_fcie *fcie;
+ 	struct mmc_host *host;
+-	struct resource *res;
+ 	void __iomem *base;
+ 	int ret;
+ 
+@@ -1019,7 +1043,7 @@ static int mstar_fcie_probe(struct platform_device *pdev)
+ 		return ret;
+ 	host->caps |= soc_data->caps;
+ 
+-	base = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
++	base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(base))
+ 		return PTR_ERR(base);
+ 
+@@ -1034,14 +1058,10 @@ static int mstar_fcie_probe(struct platform_device *pdev)
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(fcie->pll),
+ 				     "no eMMC PLL control regmap\n");
+ 
+-	fcie->clk = devm_clk_get(&pdev->dev, "card");
++	fcie->clk = devm_clk_get_enabled(&pdev->dev, "card");
+ 	if (IS_ERR(fcie->clk))
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(fcie->clk), "no card clock\n");
+ 
+-	ret = clk_prepare_enable(fcie->clk);
+-	if (ret)
+-		return ret;
+-
+ 	/*
+ 	 * The descriptor ring is DMA-coherent memory in the controller's DMA
+ 	 * address window; dma-ranges in the DT describes that window.
+@@ -1073,6 +1093,7 @@ static int mstar_fcie_probe(struct platform_device *pdev)
+ 	host->max_blk_count = soc_data->max_blk_count;
+ 
+ 	init_waitqueue_head(&fcie->wait);
++	atomic_set(&fcie->event, 0);
+ 
+ 	/*
+ 	 * Use the FCIE interrupt when the platform provides one; keep polling
+@@ -1104,10 +1125,8 @@ static int mstar_fcie_probe(struct platform_device *pdev)
+ 	fcie->timing = MMC_TIMING_LEGACY;
+ 
+ 	ret = mmc_add_host(host);
+-	if (ret) {
+-		clk_disable_unprepare(fcie->clk);
++	if (ret)
+ 		return ret;
+-	}
+ 
+ 	return 0;
+ }
+@@ -1115,11 +1134,8 @@ static int mstar_fcie_probe(struct platform_device *pdev)
+ static void mstar_fcie_remove(struct platform_device *pdev)
+ {
+ 	struct mmc_host *host = platform_get_drvdata(pdev);
+-	struct mstar_fcie *fcie = mmc_priv(host);
+ 
+ 	mmc_remove_host(host);
+-	clk_disable_unprepare(fcie->clk);
+-
+ }
+ 
+ static int mstar_fcie_suspend(struct device *dev)
+@@ -1143,8 +1159,10 @@ static int mstar_fcie_resume(struct device *dev)
+ 	mstar_fcie_reset(fcie);
+ 	fcie->soc_data->hw_init(fcie);
+ 	ret = mstar_fcie_set_phy_mode(fcie, fcie->timing);
+-	if (ret)
++	if (ret) {
++		clk_disable_unprepare(fcie->clk);
+ 		return ret;
++	}
+ 	return 0;
+ }
+ 
+@@ -1169,6 +1187,6 @@ static struct platform_driver mstar_fcie_driver = {
+ module_platform_driver(mstar_fcie_driver);
+ 
+ MODULE_LICENSE("GPL");
+-MODULE_DESCRIPTION("MStar M7642 FCIE SD/eMMC controller");
++MODULE_DESCRIPTION("MStar M7642 FCIE eMMC controller");
+ MODULE_AUTHOR("Emfox Zhou <emfox@debian.org>");
+ MODULE_AUTHOR("Daniel Palmer <daniel@0x0f.com>");

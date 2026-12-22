@@ -59,7 +59,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | 物件 | 状态 |
 |---|---|
 | **`baseline/base006`** | **当前 Debian 基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像不入库，md5 `3a9e729e...` |
-| **`baseline/base006-ns`** | **当前 no-storage 基线**：v3 DTS 底 + FCIE 13-patch（PLL reg 0x200 / FCIE host BYPASS PHY）+ 必要 EMAC/USB3/WiFi 私有节点，MCI=n/FCIE=m；326 patches；2026-12-22 串口/SSH/FCIE 高速枚举实测（CLKGEN0 单表） |
+| **`baseline/base006-ns`** | **当前 no-storage 基线**：v3 DTS 底 + FCIE 13-patch（PLL reg 0x200 / FCIE host BYPASS PHY；v10 审查修复）+ 必要 EMAC/USB3/WiFi 私有节点，MCI=n/FCIE=m；327 patches；2026-12-22 串口/SSH/FCIE 高速枚举与模块重载实测（CLKGEN0 单表；v10 修复） |
 | `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
@@ -67,7 +67,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `kernel/linux-up-dts` `upstream-dts-v3` @ `1a4cb3e` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency；**2026-12-22 已发** <20261221175942.4-1-emfox@debian.org> |
 | `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 binding 暂缓，未发；base v3 直接用 msc313e |
 | `kernel/linux-up-clk` `upstream-clk-v1` @ `a52bcc7` | 已发送的 v1 历史；旧 split v2/clkgen0 分支、tag 和 patch 目录已删除；最新 clock 实现以 13patch 的 6 个 clock commit（v7.4 适配在 base006-ns）为准 |
-| `kernel/linux-up-dts` 分支 `fcie-upstream-v9` @ `f4d5d9c` | **13patch 按逻辑重排 + PHY 修正**（基于 `upstream-dts-v3` @ `1a4cb3e`）：PLL 2 → CLKGEN0 3 → irqchip 1 → FCIE binding/driver 2 → FCIE PHY mode 1 → DTS 3 → MAINTAINERS 1；PLL reg 0x200；CLKGEN0 单表 source/rate 带 vendor 来源；FCIE host 经 PLL syscon 配置 BYPASS；patch 档案 `patches/fcie-v3/`；未发 |
+| `kernel/linux-up-dts` 分支 `fcie-upstream-v10` @ `9307380` | **13patch 按逻辑重排 + PHY 修正 + v10 审查修复**（基于 `upstream-dts-v3` @ `1a4cb3e`）：PLL 2 → CLKGEN0 3 → irqchip 1 → FCIE binding/driver 2 → FCIE PHY mode 1 → DTS 3 → MAINTAINERS 1；Kconfig 依赖、DTS `fcie-dma-bus`、devm clock、atomic IRQ event、PHY 条件、checkpatch 清理；patch 档案 `patches/fcie-v3/`；未发 |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
 
 - 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。
@@ -81,7 +81,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 | 系列 | 状态 |
 |---|---|
-| eMMC PLL | v1 已发；旧拆分 v2 已删除。最新版本在 `fcie-upstream-v7` 13patch / base006-ns 的 6 个 clock 提交中：PLL binding + driver + SDR PHY state 与 CLKGEN0 binding + driver + clock-generator sources；为下一 clock 系列源，未发 |
+| eMMC PLL | v1 已发；旧拆分 v2 已删除。最新版本在 `fcie-upstream-v10` 13patch / base006-ns 的 5 个 clock 提交中：PLL binding + driver 与 CLKGEN0 binding + driver + clock-generator sources；为下一 clock 系列源，未发 |
 | CLKGEN0 | 旧拆分 v1 已删除；最新同 13patch 的 6 个 clock 提交；eMMC source mux/gate、PLL 1x/2x、clock-generator 固定源与 300 kHz/PLL test bit 已建模；未发 |
 | watchdog | v1 → v2；**v3 binding 暂缓**：base DTS v3 直接使用现有 `mstar,msc313e-wdt`；独立 Kconfig（ARCH_MSTAR）、nowayout/identity 后续单独做；未发 |
 | arm64 DTS | v1 → v2 → v3；**v3 已发送（2026-12-22）**：rebase 到 v7.4 final；修 Sashiko 项（timer clocks、fixed-clock 名、移除 emmc_pll 节点、watchdog 直接用 msc313e）；前两封保留 Conor Acked-by；无 watchdog 依赖；Message-ID <20261221175942.4-1-emfox@debian.org> |
@@ -96,7 +96,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 ### 下一步（按优先级）
 
-1. **上游**：等待 DTS v3 的反馈；watchdog v3 binding 暂缓；下一 clock 系列从已适配 v7.4 的 base006-ns/13patch 6 个 clock 提交提取（旧 upstream-clk-v2/clkgen0-v1 已删除），待发送；`patches/emmc-clock-dts/` 的节点要等 clock/FCIE binding 进树后并进 DTS 下一版。
+1. **上游**：等待 DTS v3 的反馈；watchdog v3 binding 暂缓；下一 clock 系列从已适配 v7.4 的 base006-ns/13patch 5 个 clock 提交提取（旧 upstream-clk-v2/clkgen0-v1 已删除），待发送；`patches/emmc-clock-dts/` 的节点要等 clock/FCIE binding 进树后并进 DTS 下一版。
 2. **板子/主线**：要跑 FCIE、显示等旧用户态实验，先恢复 Debian rootfs；FCIE 主线仍停在
    “CMD9 稳定化”，G1 只是成功过一次，G2/G3 未坐实（见 FCIE-LEDGER + RESUME）。
 3. **显示**：仍 blocked。串口只给日志；缺厂方运行期初始化数据、缺 capture、无参考机。

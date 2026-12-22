@@ -121,7 +121,7 @@
 	 * The FCIE controller uses the CLKGEN0 FCIE output and the MStar
 	 * interrupt gate.  It is disabled until the board enables it.
 	 */
-	fcie_dma_window: fcie-dma-window {
+	fcie_dma_window: fcie-dma-bus {
 		compatible = "simple-bus";
 		#address-cells = <2>;
 		#size-cells = <2>;

@@ -103,3 +103,12 @@ insmod mstar-fcie.ko:
   raw 512-byte read: md5 ce6a9730267a632b99ef9f16ee532031
   SDR macro test: mmc0 switch to high-speed failed err -110 (not enabled)
   clean image md5: 70c9a364918235b4e3bf9a2cb6066734
+
+=== 2026-12-22 v10 review fixes ===
+FCIE Kconfig MFD_SYSCON/COMMON_CLK; DTS fcie-dma-bus; devm_clk_get_enabled;
+atomic event reset before command; PHY init conditional; checkpatch cleanup.
+mmc0: new high speed MMC card at address 0001
+mmcblk0: BJTD4R 29.1 GiB
+raw 512-byte read: ce6a9730267a632b99ef9f16ee532031
+rmmod/insmod re-enumeration: ok
+clean image md5: 635a454130e3a851b9a2ad277a80fadb

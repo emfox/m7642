@@ -1,7 +1,7 @@
 From 7b72fdf64b44a98e8e8a89c0ede243255a10a5ae Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:29 +0800
-Subject: [PATCH 181/326] wip(mt76): dump the stack once when a vendor request
+Subject: [PATCH 181/327] wip(mt76): dump the stack once when a vendor request
  times out
 
 The 0x9830 read that every MT7663 bring-up attempt here hangs on is an EXT

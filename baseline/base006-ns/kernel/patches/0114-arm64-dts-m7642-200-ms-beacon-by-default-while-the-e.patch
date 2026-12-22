@@ -1,7 +1,7 @@
 From 755ebb857437b1cd6abf87698010b91377303dfa Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:20 +0800
-Subject: [PATCH 114/326] arm64: dts: m7642: 200 ms beacon by default while the
+Subject: [PATCH 114/327] arm64: dts: m7642: 200 ms beacon by default while the
  early death is open
 
 Bootargs back to the 08:22 set (4 CPUs, sleep 45 s, wdg 60 s) plus the two

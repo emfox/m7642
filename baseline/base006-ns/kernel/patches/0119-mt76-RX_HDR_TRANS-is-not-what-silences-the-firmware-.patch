@@ -1,7 +1,7 @@
 From 951643ec6fe1c1ce2565b0c1a122e53d670cae8a Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:21 +0800
-Subject: [PATCH 119/326] mt76: RX_HDR_TRANS is not what silences the firmware
+Subject: [PATCH 119/327] mt76: RX_HDR_TRANS is not what silences the firmware
  -- make the skip opt-in
 
 wifi6 (command sent) and wifi7 (command skipped) have the same twelve MCU RX

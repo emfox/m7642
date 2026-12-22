@@ -1,7 +1,7 @@
 From 5f3d86ec0a962c6a672a6163108560a6a5caf6c2 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:22 +0800
-Subject: [PATCH 131/326] Split of 849a42a9c (part 2/2): only the 08-dts files.
+Subject: [PATCH 131/327] Split of 849a42a9c (part 2/2): only the 08-dts files.
 
 Original subject: mt76: print the efuse read result, and freeze the wifi28 bootargs
 ---

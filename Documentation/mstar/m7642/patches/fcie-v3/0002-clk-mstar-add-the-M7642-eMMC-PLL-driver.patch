@@ -1,4 +1,4 @@
-From eb990c674fc3871157941ec7ec11b05ac3562602 Mon Sep 17 00:00:00 2001
+From f004f8df889b1922705aff59c655cc943c252281 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:35:12 +0800
 Subject: [PATCH 02/13] clk: mstar: add the M7642 eMMC PLL driver
@@ -28,8 +28,8 @@ Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
  drivers/clk/mstar/Kconfig              |  11 +
  drivers/clk/mstar/Makefile             |   1 +
- drivers/clk/mstar/clk-m7642-emmc-pll.c | 339 +++++++++++++++++++++++++
- 3 files changed, 351 insertions(+)
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 338 +++++++++++++++++++++++++
+ 3 files changed, 350 insertions(+)
  create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
 
 diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
@@ -62,10 +62,10 @@ index 17d97eedcd36..1513aecad94b 100644
 +obj-$(CONFIG_MSTAR_M7642_EMMC_PLL) += clk-m7642-emmc-pll.o
 diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
 new file mode 100644
-index 000000000000..3499666c252c
+index 000000000000..32e595ec9553
 --- /dev/null
 +++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
-@@ -0,0 +1,339 @@
+@@ -0,0 +1,338 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MStar M7642 eMMC PLL clock.
@@ -92,7 +92,6 @@ index 000000000000..3499666c252c
 +#include <linux/module.h>
 +#include <linux/of.h>
 +#include <linux/platform_device.h>
-+#include <linux/regmap.h>
 +#include <linux/regmap.h>
 +
 +#define M7642_PLL_FBDIV		0x10
