@@ -33,7 +33,7 @@ acceptance:
   - 加载后 mmc0 识别 BJTD4R 29.1 GiB，26 个分区，boot0/boot1/rpmb 齐全
   - 模块可以 rmmod 再 insmod，卡片重新枚举
 fcie_13patch: |
-  使用最新 fcie-upstream-v13 staging 内容：eMMC PLL、CLKGEN0、二者 binding、
+  使用最新 fcie-upstream-v14 最终 7-patch 内容（与 v13 staging 树相同）：eMMC PLL、CLKGEN0、二者 binding、
   mstar-fcie binding/driver、MST_IRQ Kconfig、FCIE MAINTAINERS 条目。
   本地 DTS 增加 12 MHz crystal、emmc_pll、clkgen0、mst_intc、fcie-dma-bus/
   FCIE 节点；FCIE 节点 status="okay" 以便模块加载时探测。

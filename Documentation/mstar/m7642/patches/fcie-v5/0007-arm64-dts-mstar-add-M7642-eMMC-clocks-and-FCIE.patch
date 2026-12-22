@@ -1,0 +1,110 @@
+From ecbfd1e9f0a21baadb9d23247060cb4aceaee319 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 15:57:25 +0800
+Subject: [PATCH 7/7] arm64: dts: mstar: add M7642 eMMC clocks and FCIE
+
+Add the M7642 eMMC PLL/ATOP, CLKGEN0 and FCIE nodes and enable the
+eMMC controller on the FFALCON 65S535D Pro board.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  7 +++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 63 +++++++++++++++++++
+ 2 files changed, 70 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+index 89299d504250..558512aa4669 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+@@ -44,3 +44,10 @@ memory@180000000 {
+ &uart0 {
+ 	status = "okay";
+ };
++
++&fcie {
++	bus-width = <8>;
++	non-removable;
++	max-frequency = <52000000>;
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index 7e9c623d3273..faa2914e5387 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -6,6 +6,8 @@
+  * describes below.
+  */
+ 
++#include <dt-bindings/clock/mstar-m7642-clkgen0.h>
++#include <dt-bindings/clock/mstar-m7642-emmc-pll.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ 
+ / {
+@@ -76,6 +78,67 @@ xtal: clock-12m {
+ 		clock-output-names = "xtal";
+ 	};
+ 
++	/*
++	 * The eMMC PLL is programmed from a table of enumerated rates.  The mux
++	 * that selects it and the gate that feeds the eMMC controller are in
++	 * CLKGEN0 and belong to the M7642 clock controller, not to this block.
++	 */
++	emmc_pll: clock-controller@1f247e00 {
++		compatible = "mstar,m7642-emmc-pll";
++		reg = <0x0 0x1f247e00 0x0 0x200>;
++		clocks = <&xtal>;
++		#clock-cells = <1>;
++		#phy-cells = <0>;
++	};
++
++	/*
++	 * CLKGEN0 owns the mux and gate for the eMMC controller clock.  The
++	 * driver models the clock generator's fixed-rate sources internally.
++	 */
++	clkgen0: clock-controller@1f201600 {
++		compatible = "mstar,m7642-clkgen0";
++		reg = <0x0 0x1f201600 0x0 0x200>;
++		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
++			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>,
++			 <&emmc_pll 2>;
++		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x",
++			      "emmc_pll_300k";
++		#clock-cells = <1>;
++	};
++
++	/*
++	 * Legacy interrupt gate between the peripherals and the GIC.  The child
++	 * lines are SPI numbers; mask registers are at 0x34 + spi/16.
++	 */
++	mst_intc: interrupt-controller@1f2032d0 {
++		compatible = "mstar,mst-intc";
++		interrupt-controller;
++		#interrupt-cells = <3>;
++		interrupt-parent = <&gic>;
++		reg = <0x0 0x1f2032d0 0x0 0x30>;
++		mstar,irqs-map-range = <0 63>;
++	};
++
++	fcie_dma_window: fcie-dma-bus {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++
++		fcie: mmc@1f222600 {
++			compatible = "mstar,m7642-fcie";
++			reg = <0x0 0x1f222600 0x0 0x1000>;
++			interrupt-parent = <&mst_intc>;
++			interrupts = <0 5 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
++			clock-names = "card";
++			phys = <&emmc_pll>;
++			phy-names = "emmc";
++			status = "disabled";
++		};
++	};
++
+ 	watchdog: watchdog@1f006000 {
+ 		compatible = "mstar,msc313e-wdt";
+ 		reg = <0x0 0x1f006000 0x0 0x40>;
