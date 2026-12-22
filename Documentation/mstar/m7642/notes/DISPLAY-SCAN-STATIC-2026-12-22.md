@@ -1037,3 +1037,38 @@ GOP2 window0 = 0x51, RBLK=0x24E00000
 ```
 
 板子已恢复 Android。
+
+
+## 32. 图层/α 假设与下半屏继续排除（2026-12-22 21:3x）
+
+用户提出假设：屏幕有一层正常显示层 + 一层 OSD 叠加层，叠加层可能带 alpha。
+
+针对该假设做了以下验证：
+
+- GOP2 window0 blending 打开（CTRL0 bit14）并把 W_ALPHA 从 0xFF 改成 0x80：
+  画面不变，仍上白下斜条纹；
+- 尝试写 `GOP_SC_OCMIXER_ALPHA`（0x1F205EA0，SC_REG 基址 0x1F205E00 + 0x28）：
+  读回 0，写入不生效（读回仍 0）；
+- `0x1F205EDC` OCBANKSEL 也读回 0；
+- OSD enable `0x1F260018=0` 为黑屏，`0x8000` 为上半白下半斜条纹。
+
+下半屏继续排除：
+
+- 将 GOP2 VEND 从 1080 改为 2160：仍上半白、下半斜条纹；
+- 将 0x2D100000 起完整 16 MB 填白：仍只上半白；
+- 填 0x30000000 8 MB 白：下半不变；
+- 正确重新初始化 GOP0（恢复 CTRL0=0xC009、MULTI_ALPHA=0x0400、BANK_FWR=0x80，
+  window0 指向 0x2D100000 全白，OSD 开 bit15+bit14，fire）：下半仍斜条纹；
+- GOP1 window0 指向同一白色 buffer 并 fire：下半仍斜条纹。
+
+所以如果叠加层假设成立，它不由这些 GOP/SC alpha 寄存器控制；
+下半屏供数也仍不是 GOP0/1/2 的窗口，且不是 0x2D100000 的后 8 MB 或 0x30000000。
+更可能是 **第二路面板端口/输出路径**（旧注记的面板双 1920 通道）或 TCON 侧状态。
+
+测试结束从 Linux 恢复 stock p8：
+
+```text
+6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
