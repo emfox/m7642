@@ -48,7 +48,7 @@ CLKGEN0 节点（第二封草稿，driver 已写）：
 	};
 ```
 
-## CLKGEN0 v1（2026-12-21 已写，见 `patches/upstream-clkgen0-v1/`）
+## CLKGEN0（2026-12-21 已写；旧 split 目录已删除，最新见 13patch/base006-ns）
 
 - 一个 `clock-controller@1f201600` 节点，不是每个 mux 一个节点；`#clock-cells = <1>`，
   目前只有一个输出 `MSTAR_M7642_CLKGEN0_FCIE`。
@@ -126,7 +126,7 @@ PLL 输出（2026-12-21 核实）：
   <https://github.com/fifteenhex/linux/tree/intern-miyoo-master/arch/arm/boot/dts/sigmastar>）。
   这样 PLL 节点不用引用 CLKGEN0，4 字节 carve 的问题自然消失。
 
-## 对 clk v2 的影响（2026-12-21 已按此写出，见 `patches/upstream-clk-v2/`）
+## 对 clk v2 的影响（2026-12-21 已按此写出；旧 split 目录已删除）
 
 binding：
 
@@ -138,7 +138,7 @@ binding：
   和表编程，没有 power 位；eMMC 路径上的 enable 是 CLKGEN0 的 gate（归
   CLKGEN0 clock controller）。`reg_emmcpll_0x68` bit0 的 `reg_emmc_en` 和 bit1
   `reg_emmc_ddr_en` 是 pad/PHY 设置，不是 PLL clock gate。
-- CLKGEN0 的 binding 已在 `patches/upstream-clkgen0-v1/` 单独做，不塞进本 binding。
+- CLKGEN0 的 binding 在旧的 split 系列中单独做过；旧目录已删除，最新版本见 13patch。
 
 driver：
 

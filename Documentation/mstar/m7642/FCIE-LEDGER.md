@@ -440,7 +440,7 @@
 - 下一步：数据引擎（S4）仍为唯一大阻塞；先让同一卡上 EXT_CSD 数据落地，再谈 `dd`/写。板子当前在 `ser1-fcie` 镜像（SSH 可用）。
 
 ### 2026-12-21 10:0x —— 复用 ser1 的模块化尝试与启动入口阻塞
-- DTS / clk 工作已打 tag 保存：up-dts `dts-saved-20261221`、`emmc-clk-dts-saved-20261221`；up-clk `clk-saved-20261221-clkgen0`、`clk-saved-20261221-pll`。
+- DTS / clk 工作曾打 tag 保存：up-dts `dts-saved-20261221`、`emmc-clk-dts-saved-20261221`；旧 up-clk 的 `clk-saved-20261221-*` 已随过期 split 系列删除。
 - FCIE 分支 `fcie-dev-20261221` @ `82a1fc079c2d`：`host->f_init = 48MHz`（此前注释要求设置但代码缺失）；`MSTAR_M7642_EMMC_PLL` Kconfig 改 tristate，便于作为模块加载。
 - 原 `ser1` 内核没有 `CONFIG_REGMAP` / `REGMAP_MMIO`，也没有 PLL clock provider，不能直接 insmod `mstar-fcie.ko`；`ser1-fcie` workspace 在 ser1 配置上只补了 `CONFIG_REGMAP=y`（以及 PLL/FCIE 为 `=m`），initramfs 与 ser1 相同；模块已编出：`clk-m7642-emmc-pll.ko`、`mstar-fcie.ko`、`regmap-mmio.ko`。
 - 启动尝试：Android 上 `boot-file.sh` 的 Android 路径写不了 BCB（`su -c` 只有 uid 2000）；改用环境已核实为文件启动值的 `adb reboot recovery`，等待 240 s 仍未出现 SSH/网络。随后用智能插座 powercycle 回 Android。

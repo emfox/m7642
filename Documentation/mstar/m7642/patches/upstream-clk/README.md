@@ -1,8 +1,8 @@
 # eMMC PLL v1 — superseded by v2 (status 2026-12-21)
 
-> **v1 patches (2)** are still in `patches/` under this directory.  The
-> reworked v2 series is in [../upstream-clk-v2/](../upstream-clk-v2/README.md).
-> The review notes below are kept as the v1 record.
+> **v1 patches (2)** are kept here as the sent v1 history.  The old split v2/
+> clkgen0 series has been removed (superseded by the integrated 13patch); the
+> latest clock implementation is the 6 clock commits in `base006-ns`.
 
 
 The v1 review is in the v1 thread:
@@ -49,4 +49,4 @@ With the model above, v2 also drops the CLKGEN0 gate from binding and driver
 entirely (second reg, reg-names, enable/disable/is_enabled); `#clock-cells`
 stays `<0>` for now.  The PLL node name becomes `clock-controller@1f247e00`.
 
-v2 has since been generated; see ../upstream-clk-v2/.
+The old split v2 has been removed; latest clock work is in the integrated 13patch / base006-ns commits.
