@@ -2444,3 +2444,34 @@ Linux:   缺失
 4. 只有确认这条 HAL 路径与下半屏相关，才在 Linux 重实现它。
 
 板子保持 stock Android。
+
+
+## 66. 修正：libimgdisp 中的 MApi_GOP_InitByGOP 没有找到直接调用（2026-12-23 07:2x）
+
+上一节把 `libimgdisp.so` 的 `MApi_GOP_InitByGOP` 当作 Android GOP
+初始化入口。进一步检查发现：
+
+```text
+libimgdisp.so:
+  import MApi_GOP_InitByGOP
+  string "MApi_GOP_InitByGOP fail!"
+  但 disassembly 中没有 bl 到该 PLT stub
+  readelf -r 只有 JUMP_SLOT，没有 ABS32 函数指针引用
+```
+
+也就是说，`MApi_GOP_InitByGOP` 可能是死 import/未使用，不能据此断言
+Android 当前通过 `libimgdisp` 初始化 GOP。之前 0x1F2680xx 的 GOP_SC
+候选读数也为 0，进一步说明这条路径没有确认。
+
+当前能够确认的只有：
+
+```text
+utpa2k 中存在 HAL_GOP_SetGOPEnable2SC / MDrv_GOP_SetGOPEnable2SC
+Ioctl_GOP_Init / Ioctl_GOP_SetDst 调用它们
+Android 当前 0x1F2680xx、0x1F205E00 等候选寄存器为 0
+xcker 不调用 MApi_GOP_InitByGOP
+```
+
+下一步应检查 `ImageDisp_init` / `ImageDisp_displayByGOP` 的真实调用链，
+确认是否有通过函数指针或间接路径调用 `MApi_GOP_InitByGOP`；若没有，
+则这条 libimgdisp 线索也应排除。板子 stock Android。
