@@ -1256,3 +1256,41 @@ GOP_MUX=0x81、OSD=0xF800、GOP0 window0=0x4051、ALPHA=0x80FF）并 fire GOP0�
 ```
 
 板子已恢复 Android。
+
+
+## 38. 精确复刻 Android GOP0 + 连续 flip 仍只显示黑底 logo（2026-12-22 22:0x）
+
+为排除地址与单次 fire 的影响，将 Android GOP0 的原始地址 `0x30244000` 加入 reserved-memory，
+并精确复刻：
+
+```text
+GOP_MUX = 0x81
+OSD     = 0xF800
+GOP0 global/CSC = Android 探针值
+GOP0 window0:
+  CTRL0 = 0x4051
+  RBLK  = 0x30244000（0x7E9000 全白）
+  HEND/VEND = 1920/1080
+  PITCH = 1920
+  ALPHA = 0x80FF
+  SIZE  = 0x7E9000
+  AFBC   = 0x1000（Android 值），随后又清 0 再测
+```
+
+并分别：
+
+- 单次 fire GOP0；
+- 连续 3 秒 30Hz GOP0 flip（bank0 BAK_SEL bit12）。
+
+用户报告均为：
+
+> 正常黑底 logo
+
+因此：
+
+1. 精确 Android GOP0 全局/CSC/window 配置 + 原地址 + 连续 flip，仍不能让 GOP0 显示白缓冲；
+2. AFBC 开/关都不是唯一原因；
+3. 说明 Android 的 GOP0 显示还依赖其它状态（可能 MIU/TLB、SC/OSD 输出、Android 合成器持续配置或 TCON 状态），
+   不是仅靠 GOP0 寄存器组和单块 framebuffer 能复刻。
+
+测试结束已恢复 stock p8 和 Android。
