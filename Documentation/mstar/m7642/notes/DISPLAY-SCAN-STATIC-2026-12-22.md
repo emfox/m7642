@@ -2602,3 +2602,46 @@ celtics/clippers：ARM，虽然 ar malformed，但可以手动抽 ELF object
 4. 继续补出 MsDrvGOP_Init 的调用参数和 boot 初始化顺序。
 
 板子保持 stock Android。
+
+
+## 70. ARM BSP 反汇编：celtics 更接近 M7642 ulpa2k；MApi_GOP_InitByGOP 接口（2026-12-23 08:1x）
+
+从 celtics/clippers 抽取的 ARM object 继续反汇编：
+
+- `MApi_GOP_InitByGOP`：
+  ```text
+  UtopiaOpen(5, ...)
+  UtopiaIoctl(..., GOP init info, 0x18)
+  ```
+  它是 mboot 用户态 GOP 初始化接口，不直接写 RIU；
+- mboot 的 `MDrv_GOP_SetGOPEnable2SC`/`HAL_GOP_SetGOPEnable2SC` 已经能找到；
+- celtics 与 clippers 的 HAL 有差异：
+
+```text
+celtics HAL_GOP_SetGOPEnable2SC: 主要写 0x402F4x
+clippers HAL: 还额外写 0x2F6E / 0x2F70 组
+```
+
+而当前 M7642 的 `utpa2k` HAL 反汇编中没有 `2F6E/2F70` 组，
+更接近 **celtics** 的版本。因此后续 M7642 静态分析优先使用
+**celtics 的 ARM BSP object**，而 clippers 可能属于另一种芯片修订。
+
+此外：
+
+```text
+celtics/libapiPNL.a obj03:
+  MDrv_PNL_TCON_Init -> MHal_PNL_TCON_Init
+```
+
+PNL TCON 初始化仍需继续沿 `MHal_PNL_TCON_Init` 和 mboot 的
+`Init_TCON_Panel`/`_parseAndDump_TCON_bin` 路径恢复。
+
+结论：之前“参考库不能用于静态分析”需要修正为：
+
+```text
+k2/emerald: MIPS，不能用
+celtics/clippers: ARM，可从 malformed archive 抽 ELF
+M7642 utpa2k 与 celtics 的 GOP HAL 更接近
+```
+
+下一步优先反汇编 celtics 的 GOP/PNL/TCON object，并与 mboot 调用点对齐。
