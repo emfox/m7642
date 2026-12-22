@@ -2389,3 +2389,58 @@ MIU dual/DualAID：空/无关路径
 
 所以目前仍没有一条被证实能解释下半屏的显示线；下一步需要
 Android 实际调用栈或 vendor 源码/更准确的寄存器映射。板子 stock Android。
+
+
+## 65. Android GOP 初始化来自 libimgdisp，而非 xcker（2026-12-23 07:1x）
+
+在 Android vendor libs 中搜索 GOP init 调用者，找到：
+
+```text
+/vendor/lib/libimgdisp.so:
+  MApi_GOP_InitByGOP
+  MApi_GOP_InitByGOP fail!
+```
+
+`xcker.ko` 只使用 `MApi_GOP_SetConfigEx`；它没有 `MApi_GOP_InitByGOP`。
+`libmmdisp`/`libmi3`/libutpa 相关库也没有找到 GOP Init 调用。
+
+libutopia 中的实现：
+
+```text
+MApi_GOP_InitByGOP:
+  pthread_mutex
+  UtopiaOpen(8, ...) / UtopiaIoctl(cmd 31)
+  UtopiaIoctl(...)
+```
+
+而 `Ioctl_GOP_Init` 的反汇编里能看到：
+
+```text
+MDrv_GOP_SetGOPEnable2SC
+MDrv_GOP_SetIPSel2SC
+MDrv_GOP_InitMux
+MDrv_GOP_SetIOMapBase
+...
+```
+
+因此在 Android 上，GOP 初始化/SC 连接很可能是由
+`libimgdisp` -> `MApi_GOP_InitByGOP` 这条 **用户态 HAL 路径**触发的，
+而不是 xcker 或 `MApi_GOP_SetConfigEx` 单独完成。
+
+当前 Linux 只有 kernel-side `mstar-gflip`，没有 Android 的
+`libimgdisp`/`MApi_GOP_InitByGOP` 初始化层。这给了一个新的候选缺失层：
+
+```text
+Android: libimgdisp -> MApi_GOP_InitByGOP -> GOP init/SC enable
+Linux:   缺失
+```
+
+但前面 `0x1F2680xx` 读回为 0，说明还需确认这条路径在 M7642 当前显示态
+是否真的写 GOP_SC；下一步需要：
+
+1. 反汇编 `libimgdisp.so`，确认它调用的 `MApi_GOP_InitByGOP` 参数及 GOP 实例；
+2. 跟踪 `MApi_GOP_InitByGOP` 的 ioctl 号与 `Ioctl_GOP_Init` 的关系；
+3. 对比 Android/Linux 的 GOP init 结果与 0x402F4x 值；
+4. 只有确认这条 HAL 路径与下半屏相关，才在 Linux 重实现它。
+
+板子保持 stock Android。
