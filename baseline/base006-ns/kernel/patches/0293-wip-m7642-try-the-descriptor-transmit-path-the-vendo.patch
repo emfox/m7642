@@ -1,7 +1,7 @@
 From 8e52ca279f318b27b62be156827f11cf4c5c4e63 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 06:35:25 +0800
-Subject: [PATCH 293/331] wip(m7642): try the descriptor transmit path the
+Subject: [PATCH 293/332] wip(m7642): try the descriptor transmit path the
  vendor uses
 
 The vendor's descriptor mode fills {addr, len | WRAP} and kicks the engine by

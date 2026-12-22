@@ -1,7 +1,7 @@
 From 2d00ee00c01c72e8ade2adca112db97bb6df1aa9 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 20:56:27 +0800
-Subject: [PATCH 248/331] mmc: WIP -- DDR52 on, the first of the four bring-up
+Subject: [PATCH 248/332] mmc: WIP -- DDR52 on, the first of the four bring-up
  speed switches
 
 Found the reason this port writes at ~150 kB/s while the same card does ~37 MB/s

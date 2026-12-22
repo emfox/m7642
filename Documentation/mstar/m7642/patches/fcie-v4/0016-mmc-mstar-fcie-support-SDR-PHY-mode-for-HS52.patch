@@ -1,7 +1,7 @@
 From 0b8d1c56b7320db6ca089aa5ed97f8bef45d3669 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 14:59:41 +0800
-Subject: [PATCH 16/16] mmc: mstar-fcie: support SDR PHY mode for HS52
+Subject: [PATCH 16/17] mmc: mstar-fcie: support SDR PHY mode for HS52
 
 Drive the M7642 eMMC PHY through PHY_MODE_MMC and switch the ATOP/SDR and FCIE DDR_MODE paths when the bus is eight bits wide.  The SDR macro path is not used during the initial one-bit timing switch; applying it after the bus-width switch makes HS52 enumeration and data transfers work on the FFALCON board.  Also fetch optional card regulators through the MMC core.
 

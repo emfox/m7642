@@ -1,7 +1,7 @@
 From 55f094f66497140d92af7a13b5022ecd99d351bc Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:04 +0800
-Subject: [PATCH 004/331] Split of de688f0de (part 2/2): only the 08-dts files.
+Subject: [PATCH 004/332] Split of de688f0de (part 2/2): only the 08-dts files.
 
 Original subject: arm64: mstar: add m7642 platform and TCL 65S535D device tree
 ---

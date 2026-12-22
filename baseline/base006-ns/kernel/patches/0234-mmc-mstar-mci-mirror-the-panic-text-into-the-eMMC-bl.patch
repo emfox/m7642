@@ -1,7 +1,7 @@
 From 72613d54f8d4cb40e67cebf6c8f3536de990e760 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:38 +0800
-Subject: [PATCH 234/331] mmc: mstar-mci -- mirror the panic text into the eMMC
+Subject: [PATCH 234/332] mmc: mstar-mci -- mirror the panic text into the eMMC
  black box
 
 The DRAM report page is ordinary memory for Android, which zeroes it while

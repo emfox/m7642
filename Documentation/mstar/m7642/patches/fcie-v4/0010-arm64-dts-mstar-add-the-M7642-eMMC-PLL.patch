@@ -1,7 +1,7 @@
 From c62661aa1144abb99674e0165de4b5c9b13bf75b Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 00:40:16 +0800
-Subject: [PATCH 10/16] arm64: dts: mstar: add the M7642 eMMC PLL
+Subject: [PATCH 10/17] arm64: dts: mstar: add the M7642 eMMC PLL
 
 The eMMC PLL is a clock provider of its own: it multiplies the 12 MHz
 crystal into a table of enumerated rates and has no gate of its own.

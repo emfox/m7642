@@ -1,7 +1,7 @@
 From c25c3f5f23a272902628434dc73099701e15009e Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:13 +0800
-Subject: [PATCH 059/331] mmc: mstar-mci: drop card_busy and give the card a
+Subject: [PATCH 059/332] mmc: mstar-mci: drop card_busy and give the card a
  20ms grace period after the last write. SD_STATUS reads 0xff00 here so
  BIT_SD_CARD_BUSY is always zero and any card_busy based on it reports
  never-busy; with card_busy present the 7.3 core stops asking for R1, so every

@@ -1,7 +1,7 @@
 From 483cc446786590c754598d06619b47225b09c50b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:19 +0800
-Subject: [PATCH 107/331] arm64: m7642: freeze the bring-up tree state the
+Subject: [PATCH 107/332] arm64: m7642: freeze the bring-up tree state the
  11-28 rounds were built from
 
 These files were sitting uncommitted in the working tree while images were

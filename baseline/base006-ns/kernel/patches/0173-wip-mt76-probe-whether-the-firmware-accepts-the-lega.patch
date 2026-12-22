@@ -1,7 +1,7 @@
 From c8e28830c3dbac26c78c881c6f0d42f2e989fc37 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:28 +0800
-Subject: [PATCH 173/331] wip(mt76): probe whether the firmware accepts the
+Subject: [PATCH 173/332] wip(mt76): probe whether the firmware accepts the
  legacy scan command (cid 3)
 
 ---

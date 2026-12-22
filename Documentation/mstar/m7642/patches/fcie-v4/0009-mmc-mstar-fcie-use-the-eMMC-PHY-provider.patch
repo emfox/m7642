@@ -1,7 +1,7 @@
 From 68e735201701e7f1df8c4a2a3204711ee912beaa Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 14:14:11 +0800
-Subject: [PATCH 09/16] mmc: mstar-fcie: use the eMMC PHY provider
+Subject: [PATCH 09/17] mmc: mstar-fcie: use the eMMC PHY provider
 
 Use the generic PHY provider exposed by the M7642 eMMC PLL block for
 ATOP/pad setup instead of accessing PLL registers through syscon.  The

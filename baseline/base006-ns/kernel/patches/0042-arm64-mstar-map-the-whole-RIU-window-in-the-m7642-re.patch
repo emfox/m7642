@@ -1,7 +1,7 @@
 From e47b4bc30d41274c362ac67d9e39f7e85a928b1b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:11 +0800
-Subject: [PATCH 042/331] arm64: mstar: map the whole RIU window in the m7642
+Subject: [PATCH 042/332] arm64: mstar: map the whole RIU window in the m7642
  restart handler
 
 The two 2-byte ioremaps at 0x1f201fcc / 0x1f20210c could fail, and the NULL

@@ -1,7 +1,7 @@
 From e5c7e96a53c79fa5c61e991ff3905c24822617e5 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 16:00:38 +0800
-Subject: [PATCH 12/16] arm64: dts: mstar: add and enable the M7642 FCIE
+Subject: [PATCH 12/17] arm64: dts: mstar: add and enable the M7642 FCIE
 
 Describe the FCIE controller in the M7642 SoC DTS and enable it with the
 board wiring on the FFALCON 65S535D Pro.

@@ -1,7 +1,7 @@
 From f5b95632fe1055390dc3939a10dd6042bb8a6203 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:33 +0800
-Subject: [PATCH 205/331] mt76: mt7615 -- tolerate the shared ROM patch
+Subject: [PATCH 205/332] mt76: mt7615 -- tolerate the shared ROM patch
  semaphore, and add the vendor-patch/stock-N9 pairing
 
 On MT7663 the ROM patch is shared with Bluetooth behind a firmware semaphore; when the

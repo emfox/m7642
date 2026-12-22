@@ -1,7 +1,7 @@
 From 5a4e83840f5216488b5939a73b1e64dcbbd2ebdd Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:22 +0800
-Subject: [PATCH 124/331] Split of 4e58eddb0 (part 2/3): only the 04-wifi
+Subject: [PATCH 124/332] Split of 4e58eddb0 (part 2/3): only the 04-wifi
  files.
 
 Original subject: m7642: drop the A/B switches whose answer was 'no difference' -- match the vendor

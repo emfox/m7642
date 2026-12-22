@@ -1,7 +1,7 @@
 From 2aa398ed8668b66c544e506e6a407fcbb2fffa77 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:07 +0800
-Subject: [PATCH 024/331] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FNO?=
+Subject: [PATCH 024/332] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FNO?=
  =?UTF-8?q?=5FPAD=5FSWITCH=20=E2=80=94=E2=80=94=20CMD6=20=E5=85=A8?=
  =?UTF-8?q?=E9=83=A8=E8=B7=91=E9=80=9A=EF=BC=8C=E5=8D=A1=E8=BF=9B=E5=85=A5?=
  =?UTF-8?q?=20high=20speed?=

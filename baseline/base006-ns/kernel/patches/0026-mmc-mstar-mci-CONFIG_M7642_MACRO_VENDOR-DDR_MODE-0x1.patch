@@ -1,7 +1,7 @@
 From fcdb48ec5afff540a74eaf3e0e234dabc7dfdcc0 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:07 +0800
-Subject: [PATCH 026/331] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FMA?=
+Subject: [PATCH 026/332] =?UTF-8?q?mmc:=20mstar-mci:=20CONFIG=5FM7642=5FMA?=
  =?UTF-8?q?CRO=5FVENDOR=EF=BC=88=E5=8E=82=E7=BC=96=E7=A0=81=20DDR=5FMODE?=
  =?UTF-8?q?=3D0x1100=20+=20pll68=3D0x03=EF=BC=89?=
 MIME-Version: 1.0

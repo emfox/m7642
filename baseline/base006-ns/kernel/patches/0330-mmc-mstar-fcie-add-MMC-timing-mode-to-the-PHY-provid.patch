@@ -1,7 +1,7 @@
 From dc064a162641093bfa9f47dc6334634dc3ffae0f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 14:47:09 +0800
-Subject: [PATCH 330/331] mmc: mstar-fcie: add MMC timing mode to the PHY
+Subject: [PATCH 330/332] mmc: mstar-fcie: add MMC timing mode to the PHY
  provider
 
 Add a generic PHY MMC timing mode, use it from the FCIE host, and switch the ATOP/SDR path only after the bus width reaches eight bits.  This validates whether the earlier SDR failure was caused by switching the 8-bit macro while the card was still on a narrow bus.

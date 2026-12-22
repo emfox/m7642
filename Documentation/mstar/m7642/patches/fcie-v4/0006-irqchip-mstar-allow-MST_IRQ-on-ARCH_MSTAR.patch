@@ -1,7 +1,7 @@
 From f0e82a66abf1e7d2e499355829345efda212c07f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
-Subject: [PATCH 06/16] irqchip: mstar: allow MST_IRQ on ARCH_MSTAR
+Subject: [PATCH 06/17] irqchip: mstar: allow MST_IRQ on ARCH_MSTAR
 
 The MStar interrupt gate is also used by the arm64 M7642, whose MStar
 INTC routes peripheral lines to the GIC.  Allow MST_IRQ to be selected

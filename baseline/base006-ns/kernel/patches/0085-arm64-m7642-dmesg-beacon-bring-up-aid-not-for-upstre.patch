@@ -1,7 +1,7 @@
 From cd5e67e9c0bf6f1ebe88a4216eb7918a3d2b5c6b Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:16 +0800
-Subject: [PATCH 085/331] arm64: m7642: dmesg beacon (bring-up aid, not for
+Subject: [PATCH 085/332] arm64: m7642: dmesg beacon (bring-up aid, not for
  upstream)
 
 LOCAL BRING-UP AID.  The only read-back channel on this board is PA

@@ -1,7 +1,7 @@
 From 6528026b91383f054bef3dd3b5b94d9134c7b43c Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:32 +0800
-Subject: [PATCH 197/331] mt76: mt7615 -- switches to skip mt76's own 0xED
+Subject: [PATCH 197/332] mt76: mt7615 -- switches to skip mt76's own 0xED
  BSS/STA records (m7642_no_tlv_bss/no_tlv_sta)
 
 Both default off.  With them on (plus m7642_vendor_bss and m7642_flat_sta_rec)

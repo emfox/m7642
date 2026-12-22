@@ -1,7 +1,7 @@
 From 2cda9ffc2a446125613c5028f373d8d1537a36f4 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:20 +0800
-Subject: [PATCH 109/331] Split of c2ab6109c (part 3/5): only the 04-wifi
+Subject: [PATCH 109/332] Split of c2ab6109c (part 3/5): only the 04-wifi
  files.
 
 Original subject: arm64: m7642: freeze the bring-up tree state the 11-28 rounds were built from

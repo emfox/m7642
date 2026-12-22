@@ -12,15 +12,15 @@ derived_from: |
   的 13-patch 版本，适配到本地 DTS；它替换了旧本地 FCIE 驱动。
 boot: boots
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: ba29ae95abbd8de0055002ace6cdc05f342c8ebd
-kernel_patches: 331
-commits: 331
+kernel_tip: 0b6104d661ee32f9aff19af38c39771709e568d2
+kernel_patches: 332
+commits: 332
 image_policy: |
   **镜像不进 git**（33 MB，太大）；本目录只存源码级材料。镜像用
   ws.sh init base006-ns <ws> + ws.sh build <ws> + ws.sh image <ws> 重新产出。
   本次实测镜像：
-      image md5  245638cf78ac7bdd9f00123c49e0b898
-      image size 0xd50000 (kimage md5 1c105108e9aeb47c47e0a8eb3b431309)
+      image md5  c1ba311dee88b3f2d10baddcdf58d372
+      image size 0xd50000 (kimage md5 f074b63af5b5171aa87b4c4a850844af)
   config md5（归档 config 去掉了 INITRAMFS_SOURCE）:
       bbad8c77f7c20b4e4da1aaa431fc64dc
 acceptance:
@@ -87,6 +87,14 @@ verified_2026_12_22_fcie_phy: |
 
 
 
+
+verified_2026_12_22_fcie_sg: |
+  SG block-size调整后再次实测：
+  - FCIE 使用 data->blksz 作为 block size，短 SG 只允许单段场景；
+  - mmc0: new high speed MMC card at address 0001；
+  - mmcblk0: BJTD4R 29.1 GiB；
+  - 2 MiB 多块读取成功（p17）。
+
 verified_2026_12_22_fcie_sdr: |
   v13 进一步验证并修复：
   - PLL 第 3 个 clock output `emmc_pll_300k` 通过 enable/disable 控制
@@ -99,8 +107,8 @@ verified_2026_12_22_fcie_sdr: |
     mmcblk0: BJTD4R 29.1 GiB；
     raw 512-byte read md5 ce6a9730267a632b99ef9f16ee532031；
     4 MiB block read 成功；rmmod/insmod 后重新枚举成功；
-  - 干净镜像 md5 245638cf78ac7bdd9f00123c49e0b898（0xd50000），
-    kimage 1c105108e9aeb47c47e0a8eb3b431309。
+  - 干净镜像 md5 c1ba311dee88b3f2d10baddcdf58d372（0xd50000），
+    kimage f074b63af5b5171aa87b4c4a850844af。
   注意：此分支为 staging（16 patches），提交前需把 follow-up commit
   折叠到最终系列。
 
@@ -137,7 +145,7 @@ notes: |
     /dev/mmcblk*，不要把它当成 base005-ns 的“无任何模块”状态。
   - MCI=n 时 EMAC HAL 仍需要 mstar_pm_base；base006-ns 在 emac 驱动里
     提供该 fallback 定义（MCI=y 时仍由 MCI 提供）并保留 export。
-  - 331 条 kernel patches 为完整可重放序列，基于 v7.4；FCIE 13patch 代码是
+  - 332 条 kernel patches 为完整可重放序列，基于 v7.4；FCIE 13patch 代码是
     当前 fcie-upstream-v9 的文件，不是旧本地 FCIE 驱动。
   - PLL clk driver 不再写 ATOP/SDR PHY 寄存器；FCIE host 经 syscon regmap
     负责当前已验证的 BYPASS 模式。vendor SDR macro 路径会破坏 HS 切换，
@@ -146,5 +154,5 @@ notes: |
     base005 本地 DTS 的延续。
   - initramfs 的 /init 在 eth0 carrier 后安装默认路由；默认网关
     192.168.10.1，可用 cmdline `m7642_gw=` 覆盖。
-  - 镜像 md5 含时间戳，不可作为可复现身份；身份以 kernel_base、331 条
+  - 镜像 md5 含时间戳，不可作为可复现身份；身份以 kernel_base、332 条
     patch、config 和实测行为为准。

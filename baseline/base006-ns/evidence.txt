@@ -130,3 +130,9 @@ mmcblk0: BJTD4R 29.1 GiB
 4 MiB read: ok
 rmmod/insmod re-enumeration: ok
 clean image md5: 245638cf78ac7bdd9f00123c49e0b898
+
+=== 2026-12-22 SG block-size fix test ===
+2 MiB block read from p17: ok
+mmc0: new high speed MMC card at address 0001
+mmcblk0: BJTD4R 29.1 GiB
+clean image md5: c1ba311dee88b3f2d10baddcdf58d372

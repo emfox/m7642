@@ -1,0 +1,42 @@
+From bc1e84a06f4e51839ae64118cc20210702cb8d99 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 15:09:09 +0800
+Subject: [PATCH 17/17] mmc: mstar-fcie: use the data block size for SG
+ transfers
+
+Use data->blksz as the controller block size and only let a short segment reduce it for the single-segment case, matching the vendor assumption that a short SG segment is alone.  Warn once if a multi-segment transfer contains a shorter segment.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/mmc/host/mstar-fcie.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/mmc/host/mstar-fcie.c b/drivers/mmc/host/mstar-fcie.c
+index 1f42a89bd05c..6fb3680ce3e3 100644
+--- a/drivers/mmc/host/mstar-fcie.c
++++ b/drivers/mmc/host/mstar-fcie.c
+@@ -513,7 +513,7 @@ static void mstar_fcie_prepare_data(struct mstar_fcie *fcie, struct mmc_data *da
+ 	struct mstar_fcie_adma_desc *desc = fcie->adma;
+ 	struct scatterlist *sg;
+ 	unsigned int len = data->blksz * data->blocks;
+-	unsigned int blk_size = (len >= 512) ? 512 : len;
++	unsigned int blk_size = data->blksz;
+ 	unsigned int nents = fcie->dma_nents ? fcie->dma_nents : data->sg_len;
+ 	unsigned int i;
+ 
+@@ -556,8 +556,13 @@ static void mstar_fcie_prepare_data(struct mstar_fcie *fcie, struct mmc_data *da
+ 		desc[i].addr = (u32)addr;
+ 		desc[i].len = seglen;
+ 		desc[i].addr2 = (u32)(addr >> 32);
+-		if (seglen < 512)
+-			blk_size = seglen;
++		if (seglen < blk_size) {
++			if (nents == 1)
++				blk_size = seglen;
++			else
++				dev_warn_once(fcie->dev,
++					      "short segment in multi-segment transfer\n");
++		}
+ 	}
+ 
+ 	fcie_write(fcie, REG_BLK_SIZE, blk_size);

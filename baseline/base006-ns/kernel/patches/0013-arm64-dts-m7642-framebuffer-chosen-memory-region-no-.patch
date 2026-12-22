@@ -1,7 +1,7 @@
 From 91787e56f4bbd9639f994effc27747ad4406c9dd Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:05 +0800
-Subject: [PATCH 013/331] =?UTF-8?q?arm64:=20dts:=20m7642:=20framebuffer=20?=
+Subject: [PATCH 013/332] =?UTF-8?q?arm64:=20dts:=20m7642:=20framebuffer=20?=
  =?UTF-8?q?=E5=AE=9A=E7=A8=BF=E4=B8=BA=20/chosen=20+=20memory-region=20+?=
  =?UTF-8?q?=20no-map?=
 MIME-Version: 1.0

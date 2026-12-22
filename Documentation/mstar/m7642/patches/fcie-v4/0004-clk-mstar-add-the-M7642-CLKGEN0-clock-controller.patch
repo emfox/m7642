@@ -1,7 +1,7 @@
 From a8d4f9eaa44edcba70683a6ef38d7023580f349c Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:23 +0800
-Subject: [PATCH 04/16] clk: mstar: add the M7642 CLKGEN0 clock controller
+Subject: [PATCH 04/17] clk: mstar: add the M7642 CLKGEN0 clock controller
 
 CLKGEN0 contains the source mux and gate for the eMMC controller clock.
 The driver exposes that clock and supports the modelled inputs: the 12 MHz

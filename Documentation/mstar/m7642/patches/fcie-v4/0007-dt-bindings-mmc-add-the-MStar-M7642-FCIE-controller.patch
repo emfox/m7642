@@ -1,7 +1,7 @@
 From 528d0218d4e58cdd7bc951e1cf8293ba63aba0d0 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 15:22:29 +0800
-Subject: [PATCH 07/16] dt-bindings: mmc: add the MStar M7642 FCIE controller
+Subject: [PATCH 07/17] dt-bindings: mmc: add the MStar M7642 FCIE controller
 
 Document the MStar M7642 FCIE SD/eMMC host controller.  It has a single
 register window and one card clock; the interrupt is optional because

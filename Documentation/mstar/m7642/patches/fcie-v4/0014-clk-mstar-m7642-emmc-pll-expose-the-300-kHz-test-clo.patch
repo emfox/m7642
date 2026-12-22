@@ -1,7 +1,7 @@
 From 5be4baa32b920a968f6ddb6af70550975a66f848 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 14:45:12 +0800
-Subject: [PATCH 14/16] clk: mstar: m7642-emmc-pll: expose the 300 kHz test
+Subject: [PATCH 14/17] clk: mstar: m7642-emmc-pll: expose the 300 kHz test
  clock
 
 Expose the PLL test-register slow clock as a third clock output, with enable/disable toggling bit 0.  CLKGEN0 selects it as a normal parent and no longer needs a syscon regmap; the PLL driver no longer publishes the register block via syscon.

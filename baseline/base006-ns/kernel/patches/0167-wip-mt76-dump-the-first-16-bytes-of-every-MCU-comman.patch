@@ -1,7 +1,7 @@
 From 066764cd8cac02074d6c9e51862f6f1651097e08 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:27 +0800
-Subject: [PATCH 167/331] wip(mt76): dump the first 16 bytes of every MCU
+Subject: [PATCH 167/332] wip(mt76): dump the first 16 bytes of every MCU
  command so the two 0x8ed variants can be compared
 
 ---

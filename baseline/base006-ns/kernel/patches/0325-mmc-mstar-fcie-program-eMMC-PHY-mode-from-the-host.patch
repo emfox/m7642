@@ -1,7 +1,7 @@
 From bfb722dceee50b278c9f29b2bc2379999e51db7d Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 10:45:39 +0800
-Subject: [PATCH 325/331] mmc: mstar-fcie: program eMMC PHY mode from the host
+Subject: [PATCH 325/332] mmc: mstar-fcie: program eMMC PHY mode from the host
 
 Move the PLL/ATOP pad-mode setup out of the clock driver and perform it from the FCIE host via the PLL syscon regmap.  The validated board state uses BYPASS for legacy and HS52; the vendor 8-bit SDR macro path caused the HS switch to time out in testing.
 

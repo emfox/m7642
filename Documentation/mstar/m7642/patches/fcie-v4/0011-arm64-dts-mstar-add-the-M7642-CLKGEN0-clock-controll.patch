@@ -1,7 +1,7 @@
 From e409cdefc6da6a1e7e27d0d33bcd94a729e42d18 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Mon, 21 Dec 2026 01:54:56 +0800
-Subject: [PATCH 11/16] arm64: dts: mstar: add the M7642 CLKGEN0 clock
+Subject: [PATCH 11/17] arm64: dts: mstar: add the M7642 CLKGEN0 clock
  controller
 
 CLKGEN0 owns the source mux and gate for the eMMC controller clock.  The

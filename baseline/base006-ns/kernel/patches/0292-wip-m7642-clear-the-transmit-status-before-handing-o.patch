@@ -1,7 +1,7 @@
 From bd76475a299f4cc2c6815954b3677c97e5a94bad Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Tue, 8 Dec 2026 06:21:36 +0800
-Subject: [PATCH 292/331] wip(m7642): clear the transmit status before handing
+Subject: [PATCH 292/332] wip(m7642): clear the transmit status before handing
  over the frame
 
 The vendor's write sequence does it in that order.  Two boots then behaved

@@ -1,7 +1,7 @@
 From 551596328e737dbd18de4c01367d55626986dbb5 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 11:09:00 +0800
-Subject: [PATCH 326/331] clk: mstar: m7642-clkgen0: use single source table
+Subject: [PATCH 326/332] clk: mstar: m7642-clkgen0: use single source table
 
 Fold the source-value and fixed-rate arrays into one table carrying source, rate and optional firmware parent name.  Document the vendor BIT_FCIE_CLK_* and eMMC_clock_setting() source of the table.
 

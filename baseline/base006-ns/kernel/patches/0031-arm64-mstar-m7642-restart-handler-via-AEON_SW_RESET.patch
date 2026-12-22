@@ -1,7 +1,7 @@
 From c7e7011690a2401f121e56081bc55dbe95688faa Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:08 +0800
-Subject: [PATCH 031/331] arm64: mstar: m7642 restart handler via AEON_SW_RESET
+Subject: [PATCH 031/332] arm64: mstar: m7642 restart handler via AEON_SW_RESET
 
 Vendor sequence from mdrv_system.c:MDrv_SYS_ResetAeon():
   MHEG5_CPU_STOP(0x0fe6) = 1; msleep(1);

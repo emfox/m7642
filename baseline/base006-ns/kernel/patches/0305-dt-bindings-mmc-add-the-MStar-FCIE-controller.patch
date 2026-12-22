@@ -1,7 +1,7 @@
 From 0c159fe685598e39b0e29da2985e583ad1d9503b Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 8 Dec 2026 18:40:21 +0800
-Subject: [PATCH 305/331] dt-bindings: mmc: add the MStar FCIE controller
+Subject: [PATCH 305/332] dt-bindings: mmc: add the MStar FCIE controller
 
 The FCIE block is the SD/eMMC/SDIO host of the MStar and SigmaStar SoCs.  Two
 compatibles so far; the clock and the interrupt are optional because the m7642 has

@@ -1,7 +1,7 @@
 From f99a569e774c23135a5513554f556e70130985d6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:31 +0800
-Subject: [PATCH 192/331] Split of 3e26c7b03 (part 2/2): only the 05-emac
+Subject: [PATCH 192/332] Split of 3e26c7b03 (part 2/2): only the 05-emac
  files.
 
 Original subject: (Also includes the pre-existing, uncommitted instrumentation in drivers/net/ethernet/mstar/emac/mdrv_emac_v3.c -- the wired-ethernet bring-up prints that every image since net75 has been built with.  No behaviour change from this session; it is committed here only so that "git status clean" can be used as the single-variable guarantee again.)

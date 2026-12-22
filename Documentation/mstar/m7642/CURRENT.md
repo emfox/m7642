@@ -59,7 +59,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | 物件 | 状态 |
 |---|---|
 | **`baseline/base006`** | **当前 Debian 基线**：Linux 7.4 final + 307 base005 补丁 + UART0 serial console；308 patches；2026-12-21 实机验证；镜像不入库，md5 `3a9e729e...` |
-| **`baseline/base006-ns`** | **当前 no-storage 基线**：v3 DTS 底 + FCIE 13-patch（PLL reg 0x200 / FCIE host BYPASS PHY；v13 staging SDR/300k）+ 必要 EMAC/USB3/WiFi 私有节点，MCI=n/FCIE=m；331 patches；2026-12-22 串口/SSH/FCIE 高速枚举与模块重载实测（CLKGEN0 单表；v13 SDR/300k） |
+| **`baseline/base006-ns`** | **当前 no-storage 基线**：v3 DTS 底 + FCIE 13-patch（PLL reg 0x200 / FCIE host BYPASS PHY；v13 staging SDR/300k）+ 必要 EMAC/USB3/WiFi 私有节点，MCI=n/FCIE=m；332 patches；2026-12-22 串口/SSH/FCIE 高速枚举与模块重载实测（CLKGEN0 单表；v13 SDR/300k） |
 | `linux-full` 分支 `fcie-wip-20261211` @ `25594325` | 事故前 FCIE WIP，已提交（工程态，不是可用驱动） |
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
@@ -82,7 +82,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | 系列 | 状态 |
 |---|---|
 | eMMC PLL | v1 已发；旧拆分 v2 已删除。最新版本在 `fcie-upstream-v10` 13patch / base006-ns 的 5 个 clock 提交中：PLL binding + driver 与 CLKGEN0 binding + driver + clock-generator sources；为下一 clock 系列源，未发 |
-| CLKGEN0 | 旧拆分 v1 已删除；最新同 13patch 的 6 个 clock 提交；eMMC source mux/gate、PLL 1x/2x、clock-generator 固定源与 300 kHz/PLL test bit 已建模；未发 |
+| CLKGEN0 | 旧拆分 v1 已删除；最新同 13patch 的 5 个 clock 提交（另含 300 kHz clock output follow-up）；eMMC source mux/gate、PLL 1x/2x、clock-generator 固定源与 300 kHz/PLL test bit 已建模；未发 |
 | watchdog | v1 → v2；**v3 binding 暂缓**：base DTS v3 直接使用现有 `mstar,msc313e-wdt`；独立 Kconfig（ARCH_MSTAR）、nowayout/identity 后续单独做；未发 |
 | arm64 DTS | v1 → v2 → v3；**v3 已发送（2026-12-22）**：rebase 到 v7.4 final；修 Sashiko 项（timer clocks、fixed-clock 名、移除 emmc_pll 节点、watchdog 直接用 msc313e）；前两封保留 Conor Acked-by；无 watchdog 依赖；Message-ID <20261221175942.4-1-emfox@debian.org> |
 

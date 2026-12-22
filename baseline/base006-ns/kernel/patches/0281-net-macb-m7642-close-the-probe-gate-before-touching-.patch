@@ -1,7 +1,7 @@
 From 16cc56856cdb24f2c9d85372b2f862c8df06af03 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Mon, 7 Dec 2026 07:02:46 +0800
-Subject: [PATCH 281/331] net: macb: m7642: close the probe gate before
+Subject: [PATCH 281/332] net: macb: m7642: close the probe gate before
  touching the hardware
 
 Booting an image with CONFIG_MACB=y and m7642_enable=0 hung the machine: the

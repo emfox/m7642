@@ -1,7 +1,7 @@
 From c80fa1eddd363a33bb769a654e666890e0bba4c0 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Tue, 22 Dec 2026 14:59:41 +0800
-Subject: [PATCH 15/16] phy: add PHY_MODE_MMC for MMC timing selection
+Subject: [PATCH 15/17] phy: add PHY_MODE_MMC for MMC timing selection
 
 Allow a generic PHY provider to receive the MMC timing value as the set_mode() submode.  This is needed by the Mstar M7642 eMMC PHY, where the ATOP/SDR pad mode depends on the card timing.
 

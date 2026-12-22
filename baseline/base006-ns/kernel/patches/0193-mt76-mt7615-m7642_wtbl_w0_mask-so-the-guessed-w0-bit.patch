@@ -1,7 +1,7 @@
 From 122ac4ea160d2c81e12cdd6e45286ec69f97fd82 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:31 +0800
-Subject: [PATCH 193/331] mt76: mt7615 -- m7642_wtbl_w0_mask, so the guessed w0
+Subject: [PATCH 193/332] mt76: mt7615 -- m7642_wtbl_w0_mask, so the guessed w0
  bits can be A/B'd
 
 BIT(25)/BIT(28) were adopted from the vendor dump's field order without a bit

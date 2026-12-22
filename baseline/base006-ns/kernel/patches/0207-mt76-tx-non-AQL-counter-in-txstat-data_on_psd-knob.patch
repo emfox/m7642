@@ -1,7 +1,7 @@
 From 0be1ebd94a8d32157c35b0a8720acc23246f43a6 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:34 +0800
-Subject: [PATCH 207/331] mt76: tx -- non-AQL counter in txstat, data_on_psd
+Subject: [PATCH 207/332] mt76: tx -- non-AQL counter in txstat, data_on_psd
  knob
 
 m7642_txstat now shows each wcid's non_aql_packets (a wcid is skipped entirely at 16 and

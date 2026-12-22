@@ -1,7 +1,7 @@
 From ad24a00378a9f19fe5bf01f2a7df7f97441b6880 Mon Sep 17 00:00:00 2001
 From: emfox <emfox@debian.org>
 Date: Sat, 5 Dec 2026 16:09:27 +0800
-Subject: [PATCH 169/331] wip(mt76): bulk transfers halt the OUT endpoint;
+Subject: [PATCH 169/332] wip(mt76): bulk transfers halt the OUT endpoint;
  clear the halt and retry
 
 Every single retry after usb_clear_halt() succeeds (14/14), so the 'a few transfers
