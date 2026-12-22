@@ -345,3 +345,33 @@ ADC      -> Hal_ADC_set_mux
    而不是只看 GOP_INT；
 4. 需要继续查 `MDrv_SC_Open/Activate`、SC 私有命令队列和 `STGEN` 启动寄存器，
    而不是继续调窗口内容。
+
+
+## 13. no-eye 判据修正（2026-12-22 19:3x）
+
+`reg-poll` 加入采样时间/速率统计后重新测量，结果修正了前面的一个推论：
+
+- 未加载任何显示模块时，`0x1F240420`（GOP0_INT）已在
+  `0x00bb <-> 0x40bb` 间变化，实测约 **61.5 Hz**；
+- 加载 `mstar-gflip` 后，`0x1F241020`（GOP2_INT）也约 **58-64 Hz**；
+- 卸载/加载 `mstar-pnl` 不改变 GOP_INT 的 60 Hz 左右节拍；
+- 与此同时 `0x1F262148`（STGEN 状态）始终为 `0x2202`，**0 Hz**。
+
+因此：
+
+1. **GOP_INT 60 Hz 不是 mstar-pnl 特有的启动证据**；它可以是 bootloader 已有的
+   GOP 帧节拍。不能用它单独证明面板正在接收新帧。
+2. `0x1F262148` 不变化，说明当前状态不能确认 STGEN/面板扫描在输出新帧；它适合作为
+   后续 no-eye 判据之一，但仍需和 GOP 帧节拍分开看。
+3. 之前“mstar-pnl 把 GOP_INT 从 idle 变成 60 Hz”的结论要回收；当时看到的
+   `0x1F240420` 是 GOP0，而我们的 gflip 驱动的是 GOP2。GOP0 baseline 本来就在跳。
+4. 真正的目标仍是让 **STGEN/SC 输出新帧**；GOP 内部帧节拍不是充分条件。
+
+下一步 no-eye 验证应同时记录：
+
+```text
+0x1F240420 / 0x1F241020  GOP 帧节拍
+0x1F262148               STGEN 状态
+0x1F262004/014/018/01c   timing 状态
+SC mux 与 OSD enable 值
+```
