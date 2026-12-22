@@ -2016,3 +2016,40 @@ MDrv_PNL_TCON_Set_PanelConig:
    和相关 VOP/PNL 页，确认双口 bit 是否在 Linux 被清掉。
 
 板子保持 stock Android。
+
+
+## 56. mboot/TCON 表的静态入口（2026-12-23 05:4x）
+
+从 `utpa2k` 看，TCON 子 bank 访问只在 `0x1F206000`：
+
+```text
+MHal_PNL_Read_TCON_SubBank  : read 0x1F206000 low byte
+MHal_PNL_Switch_TCON_SubBank: write low byte, high byte preserved
+MHal_PNL_TCON_Patch         : 0x1F206000 low nibble = 8, 0x1F20600C bit1
+MHal_PNL_TCON_GPIOPatch     : 0x1F206000 low byte = 0x0A, 0x1F206140 bit1
+```
+
+`MDrv_PNL_TCON_Init` 仍只是调用空的 `MHal_PNL_TCON_Init`，
+`MDrv_PNL_TCON_Set_PanelConig` 调用 `MHal_PNL_Init_XC_Clk`；这些路径都没有
+出现 `VOP_21`/`MOD_4A`。
+
+另一方面，mboot 的原始镜像/反汇编里能找到：
+
+```text
+MDrv_PNL_TCON_DumpMODRegTab       字符串引用 VA 0x2754235c
+PNL_DBG:u8TConBinVersion          字符串引用 VA 0x27544a08
+_parseAndDump_TCON_bin            字符串；在 0x2747473c 有代码引用
+Load_TConToFlash                  多个代码引用
+```
+
+其中 `MDrv_PNL_TCON_DumpMODRegTab` 的调试字符串确认 mboot 有
+`MDrv_PNL_TCON_DumpMODRegTab`/TCON MOD 表逻辑；`_parseAndDump_TCON_bin`
+则说明 mboot 内确实有 TCON183 解析/转储路径。下一步应：
+
+1. 从 `0x2747473c` 回溯 `_parseAndDump_TCON_bin` 的调用者，定位真正的 TCON183
+   解析循环；
+2. 在该循环里找对 `MOD_4A`/`VOP_21`（或 TCON MOD/VOP 子表）的写入；
+3. 验证 Android normal 与 Linux normal 的双口 bit 差异。
+
+当前 Linux 的 `mstar-pnl.c` 仍没有任何 `VOP_21`/`MOD_4A` 设置；
+`MDrv_XC_EnableMiuDualMode` 等 MIU 路线继续排除。板子保持 stock Android。
