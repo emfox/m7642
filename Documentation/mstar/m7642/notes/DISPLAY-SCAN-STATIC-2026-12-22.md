@@ -824,3 +824,43 @@ p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
 ```
 
 板子已恢复 Android。
+
+
+## 26. 正常路径 OSD=0 黑屏；Linux 可直接写 p8（2026-12-22 21:0x）
+
+在正常启动路径、无显示模块的状态下读取：
+
+```text
+0x1F260018 = 0xA000
+```
+
+写入：
+
+```text
+0x1F260018 = 0x0000
+```
+
+用户报告：**黑屏**。随后恢复 `0xA000`，说明面板输出确实受 OSD enable
+控制；原 logo 并不是完全不受 SoC 控制的静态残影。
+
+另外，重基后的测试镜像加载：
+
+```text
+insmod /lib/modules/7.4.0+/mstar-fcie.ko
+```
+
+即可得到 `/dev/mmcblk0p8`。已经从 Linux 侧直接验证：
+
+```sh
+dd if=/tmp/next.img of=/dev/mmcblk0p8 bs=1M conv=fsync
+sync
+```
+
+并读回 md5 确认。恢复 stock p8 同样不需要回到 Android：
+
+```text
+stock p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
+```
+
+因此后续正常路径迭代流程改为：当前 Linux 测试镜像 → load mstar-fcie →
+SSH 传新镜像 → 直接写 p8/读回校验 → powercycle；只有最终或异常恢复才回 Android。
