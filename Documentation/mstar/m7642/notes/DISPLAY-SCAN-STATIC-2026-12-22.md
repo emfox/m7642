@@ -2089,3 +2089,54 @@ strh ... [r5]
 3. 还需比较 Android normal 与 Linux normal 的 TCON/PNL 实际值。
 
 板子保持 stock Android。
+
+
+## 58. TCON183 的 6 字节记录与 VOP 输出配置候选（2026-12-23 06:0x）
+
+继续对照 mboot 代码和 TCON183 数据：
+
+- mboot 在 `0x274746b4` 附近按 **6 字节**步进解析记录；
+  `ldrh` 读第一个 16 位，随后比较 `#0x54`，再取后面的 16 位字段；
+- 这与 `TCON183.bin` 的多个子表吻合，例如 `0x2558` 开始：
+
+```text
+1e 11 ff 2c 00 11    -> reg 0x111e, mask 0x2cff, value 0x1100
+1e 12 ff 2c 00 11    -> reg 0x121e, mask 0x2cff, value 0x1100
+...
+```
+
+即 6 字节记录很可能是：
+
+```text
+{ u16 reg, u16 mask, u16 value }
+```
+
+在 TCON183 偏移 `0x27f0` 找到一条非常关键的记录：
+
+```text
+1e 11 ff ff 55 55
+-> reg=0x111e, mask=0xffff, value=0x5555
+```
+
+`0x5555` 与 xcker 的 `MApi_PNL_MOD_OutputConfig_User` 实参一致，而且
+`0x5555` 的 bit8 为 1；结合面板配置注释：
+
+```text
+m_bPanelDualPort -> VOP_21[8], MOD_4A[1]
+```
+
+这条 **`reg=0x111e, value=0x5555`** 很可能是 TCON183 中 VOP/panel 输出配置
+对应的记录（是否就是 `VOP_21` 还需要按 M7642 的 TCON 寄存器编号映射确认）。
+
+同时检查 TCON183 未找到简单的 `0x0094`/`0x4A`（MOD_4A 可能使用了不同的
+寄存器编号/子 bank 编码），所以 `MOD_4A[1]` 还不能从该文件直接定位。
+
+下一步：
+
+1. 用 mboot 的 TCON 解析函数/表，把 `0x111e` 映射到 TCON 寄存器编号；
+2. 在 TCON183 的其他子表（尤其 0x21fc/0x2214/0x27ea 附近）寻找 MOD_4A；
+3. 对比 Android normal 与 Linux normal 写入 TCON183 表的差异；
+4. 若 Android 确实写 `{0x111e,0xffff,0x5555}` 而 Linux 不写，可以作为双口
+   使能缺失的直接证据。
+
+板子保持 stock Android。
