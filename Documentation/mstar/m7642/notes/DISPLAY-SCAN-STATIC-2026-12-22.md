@@ -920,3 +920,42 @@ p8 md5 = 6272b10dcaf5e9efa40491d87f2c1289
 下一步候选是直接验证 **0x2D100000（vendor recovery_fbaddr）** 与
 **0x30000000（fb4k）** 作为实际 scanout/TLB 目标；如果任一地址全白后画面变白，
 就能确定正常路径的真实取数基址。继续在 0x24E00000 上试图改变颜色不再有收益。
+
+
+## 29. BAK_SEL bank0 修复仍未改变黑白竖条（2026-12-22 21:1x）
+
+对照 vendor `MHal_GFLIP_Fire()` 和 `_HAL_GOP_UpdateReg()` 发现：
+GOP 的 FWR/WAIT_ACK 位应写入 **GOP bank0** 的 `BAK_SEL`（0x1F2405FC），
+而不是实例自己的 global bank。此前 gflip 对 gop2 写的是 0x1F2411FC，属于错误地址。
+
+测试分支已修正：
+
+```text
+commit: bc6aedca7324
+mstar_gflip_fire()/commit(): 统一使用 bank0 G_BANK_SEL/G_BANK_SEL_EX
+flip_tick: 先写 RBLK 地址，再 fire ack（按 MHal_GFLIP_SetFlipToGop）
+```
+
+重新加载修正后的 `mstar-gflip.ko` 到正常路径（gop2，32bpp 四象限缓冲，
+flips=30，OSD 仅 GOP2）后：
+
+```text
+0x1F2405FC (bank0 BAK_SEL) 读回 0
+0x1F2411FC (gop2 BAK_SEL) 读回 0
+GOP2 window0 = 0x51, RBLK=0x24E00000
+```
+
+用户报告仍是：
+
+> 黑白竖条/雪花/频闪
+
+说明除了 latch 地址，GOP2 窗口寄存器/时序本身仍未让面板接收新的内容。
+修正本身是按 vendor 源码来的，应保留，但还不是最终缺口。
+
+测试后从 Linux 成功恢复 stock p8：
+
+```text
+6272b10dcaf5e9efa40491d87f2c1289
+```
+
+板子已恢复 Android。
