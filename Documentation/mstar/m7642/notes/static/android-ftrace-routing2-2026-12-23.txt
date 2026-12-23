@@ -1,0 +1,2794 @@
+# Android stock tcl_m7642 runtime ftrace, route2, 2026-12-23
+# tracer: function + func_stack_trace
+# triggers: HOME, open com.tcl.tvsmartalbum, wm size 1280x720, wm size reset, HOME, open com.kookong.tvplus, HOME
+# filter:
+#   MDrv_GOP_VOP_Path_Sel
+#   MApi_GOP_SetConfigEx
+#   MI_DISP_IMPL_XC_SetConnect_EX
+#   MI_DISP_IMPL_XC_SetWin_EX
+#   MDrv_XC_EnableWindow
+#   Hal_SC_enable_window
+#   Hal_SC_mux_set_mainwin_ip_mux
+#   MDrv_GOP_GWIN_SetMux
+# --- raw trace ---
+# tracer: function
+#
+# entries-in-buffer/entries-written: 520/520   #P:4
+#
+#                              _-----=> irqs-off
+#                             / _----=> need-resched
+#                            | / _---=> hardirq/softirq
+#                            || / _--=> preempt-depth
+#                            ||| /     delay
+#           TASK-PID   CPU#  ||||    TIMESTAMP  FUNCTION
+#              | |       |   ||||       |         |
+              sh-15782 [002] ...1  2498.416854: tracing_mark_write: ROUTE2_START
+ graphic_mi_work-3528  [001] ...1  2499.090842: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2499.090847: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2499.102126: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2499.102131: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2499.113468: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2499.113474: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.125170: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.125174: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2499.141981: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2499.141985: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2499.158765: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2499.158771: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2499.175377: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2499.175382: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.191849: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.191853: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.208312: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.208316: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.225840: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.225844: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.242426: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.242430: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.258939: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.258943: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.275421: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.275426: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.292973: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.292978: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.309468: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.309472: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2499.326059: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2499.326065: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.342643: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.342648: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.359223: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.359228: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2499.376622: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2499.376627: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+              sh-15782 [001] ...1  2500.026050: tracing_mark_write: OPEN_ALBUM
+ graphic_mi_work-3528  [001] ...1  2500.672791: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2500.672796: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ vendor.ipel.eng-3093  [001] ....  2500.726622: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5675
+ vendor.ipel.eng-3093  [001] ....  2500.726636: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :12765
+ vendor.ipel.eng-3093  [001] ....  2500.726638: set_ux_thread: ipelUpdate setux pid:12765
+ vendor.ipel.eng-3093  [001] ....  2500.726665: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5763
+ vendor.ipel.eng-3093  [001] ....  2500.726671: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :12847
+ vendor.ipel.eng-3093  [001] ....  2500.726673: set_ux_thread: ipelUpdate setux pid:12847
+ graphic_mi_work-3528  [003] ...1  2500.749291: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2500.749296: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2500.765350: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2500.765357: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2500.782477: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2500.782482: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2500.810956: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2500.810960: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2500.823257: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2500.823262: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2500.849299: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2500.849305: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2500.866138: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2500.866144: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2500.882924: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2500.882929: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2500.899606: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2500.899611: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2500.916320: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2500.916325: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2500.933076: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2500.933080: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2500.949631: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2500.949635: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2500.966129: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2500.966134: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2500.983643: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2500.983648: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2501.000165: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2501.000170: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2501.016705: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2501.016709: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2501.033214: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2501.033219: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2501.050718: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2501.050723: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2501.067232: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2501.067236: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2501.083728: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2501.083733: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2501.100228: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2501.100233: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2501.117745: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2501.117750: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2501.134216: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2501.134221: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+              sh-15782 [001] ...1  2502.831574: tracing_mark_write: WM_SIZE_1280
+ graphic_mi_work-3528  [003] ...1  2502.934774: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2502.934781: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2502.969265: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2502.969269: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2503.021814: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2503.021819: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2503.385515: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2503.385520: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2503.910946: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2503.910952: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2503.914726: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2503.914732: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2503.929362: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2503.929369: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2504.009254: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2504.009260: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2504.026587: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2504.026591: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2504.042283: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2504.042288: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2504.059161: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2504.059167: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.075988: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.075993: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.092581: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.092586: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.109831: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.109836: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.126458: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.126463: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.143236: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.143242: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.159992: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.159998: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.175611: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.175616: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.192641: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.192646: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.209129: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.209134: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.225962: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.225967: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.242687: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.242692: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.259621: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.259627: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.276585: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.276590: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.293109: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.293114: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.309664: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.309669: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.326368: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.326373: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2504.342995: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2504.343001: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+              sh-15782 [003] ...1  2504.974799: tracing_mark_write: WM_SIZE_RESET
+ graphic_mi_work-3528  [002] ...1  2505.042011: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2505.042017: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2505.067433: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2505.067439: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2505.085215: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2505.085220: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2505.148431: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2505.148436: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2505.349559: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2505.349567: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2505.661166: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2505.661171: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2505.721821: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2505.721826: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.737604: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.737609: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.754326: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.754331: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.770841: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.770845: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2505.787490: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2505.787496: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2505.805175: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2505.805180: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2505.821786: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2505.821791: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2505.838408: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2505.838414: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2505.854999: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2505.855005: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2505.871656: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2505.871661: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.888324: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.888329: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.904989: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.904994: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.921670: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.921675: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2505.938471: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2505.938477: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.955230: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.955237: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2505.971909: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2505.971915: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2505.988707: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2505.988713: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2506.005442: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2506.005447: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2506.021993: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2506.021998: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+              sh-15782 [000] ...1  2507.089054: tracing_mark_write: HOME_AFTER_SIZE
+ vendor.ipel.eng-3093  [001] ....  2507.742565: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :12765
+ vendor.ipel.eng-3093  [001] ....  2507.742580: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5675
+ vendor.ipel.eng-3093  [001] ....  2507.742582: set_ux_thread: ipelUpdate setux pid:5675
+ vendor.ipel.eng-3093  [001] ....  2507.742613: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :12847
+ vendor.ipel.eng-3093  [001] ....  2507.742620: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5763
+ vendor.ipel.eng-3093  [001] ....  2507.742622: set_ux_thread: ipelUpdate setux pid:5763
+ graphic_mi_work-3528  [000] ...1  2507.783100: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2507.783107: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2507.805702: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2507.805708: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+  e4_trim-179:26-2746  [000] ....  2507.849270: ext4_trim_groups: discard info:group:0, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849278: ext4_trim_groups: discard info:group:1, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849283: ext4_trim_groups: discard info:group:2, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849288: ext4_trim_groups: discard info:group:3, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849292: ext4_trim_groups: discard info:group:4, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849296: ext4_trim_groups: discard info:group:5, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849301: ext4_trim_groups: discard info:group:6, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849305: ext4_trim_groups: discard info:group:7, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849310: ext4_trim_groups: discard info:group:8, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849314: ext4_trim_groups: discard info:group:9, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849318: ext4_trim_groups: discard info:group:10, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849323: ext4_trim_groups: discard info:group:11, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849327: ext4_trim_groups: discard info:group:12, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849331: ext4_trim_groups: discard info:group:13, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849335: ext4_trim_groups: discard info:group:14, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849340: ext4_trim_groups: discard info:group:15, internal offset:0, end:32767, minlen:8, trimed cnt:0
+  e4_trim-179:26-2746  [000] ....  2507.849344: ext4_trim_groups: discard info:group:16, internal offset:0, end:32767, minlen:8, trimed cnt:0
+ graphic_mi_work-3528  [002] ...1  2507.849400: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2507.849404: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2507.864213: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2507.864218: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2508.167505: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2508.167510: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.181944: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.181949: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.198491: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.198495: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.214961: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.214966: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.232497: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.232501: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.248982: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.248987: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.265466: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.265471: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.281959: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.281963: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.299449: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.299453: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.315900: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.315904: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.332483: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.332488: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.349028: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.349032: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.365521: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.365525: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.383032: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.383035: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.399476: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.399480: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.416018: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.416023: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.432533: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.432537: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.450034: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.450038: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.466512: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.466516: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.483022: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.483026: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.499514: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.499518: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.517060: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.517064: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.533636: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.533641: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.550101: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.550105: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.566633: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.566637: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.583156: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.583160: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.600708: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.600713: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.619071: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.619076: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.633521: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.633525: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.651063: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.651068: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.667549: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.667554: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.684032: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.684037: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.700577: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.700581: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.717075: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.717079: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.734607: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.734611: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.751081: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.751086: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.767596: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.767601: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.784119: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.784123: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.801646: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.801651: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.818121: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.818126: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.834739: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.834744: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.851248: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.851252: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.867772: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.867775: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2508.885381: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2508.885386: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.901883: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.901888: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.918394: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.918398: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.934918: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.934923: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2508.951402: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2508.951407: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2508.968924: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2508.968929: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+              sh-15782 [002] ...1  2509.701023: tracing_mark_write: OPEN_KOOKONG
+ graphic_mi_work-3528  [003] ...1  2510.314696: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2510.314702: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ vendor.ipel.eng-3093  [001] ....  2510.399622: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5675
+ vendor.ipel.eng-3093  [001] ....  2510.399637: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :7030
+ vendor.ipel.eng-3093  [001] ....  2510.399639: set_ux_thread: ipelUpdate setux pid:7030
+ vendor.ipel.eng-3093  [001] ....  2510.399665: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5763
+ vendor.ipel.eng-3093  [001] ....  2510.399672: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :13111
+ vendor.ipel.eng-3093  [001] ....  2510.399674: set_ux_thread: ipelUpdate setux pid:13111
+ graphic_mi_work-3528  [003] ...1  2510.430439: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2510.430444: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2510.458756: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2510.458762: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2510.482331: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2510.482336: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2510.661570: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2510.661575: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2510.700208: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2510.700212: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+   binder_server-5620  [000] ...1  2510.720470: MI_DISP_IMPL_XC_SetConnect_EX <-mi_disp_SetFreeze
+   binder_server-5620  [000] ...1  2510.720475: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => mi_disp_SetFreeze
+ => mi_disp_SetFreeze
+ => MI_DISP_ApplySetting
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_CIPHER_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+   binder_server-5620  [000] ...1  2510.722543: Hal_SC_mux_set_mainwin_ip_mux <-Hal_SC_mux_dispatch
+   binder_server-5620  [000] ...1  2510.722549: <stack trace>
+ => Hal_SC_mux_set_mainwin_ip_mux
+ => Hal_SC_mux_dispatch
+ => MDrv_XC_mux_dispatch
+ => MDrv_XC_Mux_GetPort
+ => MApi_XC_Mux_CreatePath_U2
+ => _XCIoctl
+ => XCIoctl
+ => UtopiaIoctl
+ => MApi_XC_EX_Mux_CreatePath
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => mi_disp_SetFreeze
+ => mi_disp_SetFreeze
+ => MI_DISP_ApplySetting
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_CIPHER_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2510.872125: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2510.872131: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2510.881051: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2510.881057: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2510.895691: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2510.895698: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2510.911683: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2510.911688: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2510.927330: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2510.927335: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2510.943979: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2510.943983: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2510.960594: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2510.960599: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2510.977173: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2510.977177: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2510.994754: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2510.994758: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2511.011326: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2511.011331: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.027995: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.028001: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2511.044623: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2511.044628: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.061200: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.061205: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.077795: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.077800: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.094323: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.094327: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.111916: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.111921: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.128539: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.128543: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.145113: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.145118: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.161743: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.161749: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2511.178377: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2511.178382: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2511.194982: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2511.194987: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2511.211667: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2511.211671: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.230962: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.230967: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.245626: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.245632: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2511.261760: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2511.261768: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.279714: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.279719: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.295513: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.295518: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.313798: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.313806: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.335128: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.335135: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2511.346071: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2511.346077: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.368682: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.368694: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.385271: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.385278: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2511.396125: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2511.396136: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.414974: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.414982: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.437359: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.437365: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.454773: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.454779: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [002] ...1  2511.463423: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [002] ...1  2511.463432: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+     HDMI Rx Mon-3651  [001] ...1  2511.466208: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [001] ...1  2511.466217: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+ graphic_mi_work-3528  [001] ...1  2511.480944: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.480951: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.497100: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.497106: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.517889: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.517897: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.530791: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.530800: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+     HDMI Rx Mon-3651  [002] ...1  2511.544668: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [002] ...1  2511.544675: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+ graphic_mi_work-3528  [000] ...1  2511.547727: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.547734: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.563643: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.563658: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.580612: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.580620: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2511.597519: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2511.597526: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [003] ...1  2511.614656: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2511.614665: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+     HDMI Rx Mon-3651  [002] ...1  2511.620765: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [002] ...1  2511.620771: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+ graphic_mi_work-3528  [003] ...1  2511.632077: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [003] ...1  2511.632084: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.650034: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.650042: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2511.664954: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2511.664963: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+     HDMI Rx Mon-3651  [003] ...1  2511.696563: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2511.696569: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2511.772523: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2511.772528: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2511.848564: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2511.848569: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [002] ...1  2511.924688: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [002] ...1  2511.924695: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2512.008599: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2512.008605: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2512.084604: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2512.084609: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [001] ...1  2512.164600: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [001] ...1  2512.164606: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2512.240713: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2512.240720: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [001] ...1  2512.316532: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [001] ...1  2512.316538: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2512.396562: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2512.396567: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2512.472593: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2512.472598: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [000] ...1  2512.548879: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [000] ...1  2512.548887: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [000] ...1  2512.627619: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [000] ...1  2512.627626: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [000] ...1  2512.700719: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [000] ...1  2512.700727: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [001] ...1  2512.776734: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [001] ...1  2512.776750: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [003] ...1  2512.852838: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [003] ...1  2512.852846: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [002] ...1  2512.932825: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [002] ...1  2512.932835: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [002] ...1  2513.016604: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [002] ...1  2513.016611: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [000] ...1  2513.092605: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [000] ...1  2513.092611: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+     HDMI Rx Mon-3651  [000] ...1  2513.168687: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [000] ...1  2513.168695: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+ vendor.ipel.eng-3093  [001] ....  2513.226740: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :7030
+ vendor.ipel.eng-3093  [001] ....  2513.226764: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5675
+ vendor.ipel.eng-3093  [001] ....  2513.226766: set_ux_thread: ipelUpdate setux pid:5675
+ vendor.ipel.eng-3093  [001] ....  2513.226815: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :13111
+ vendor.ipel.eng-3093  [001] ....  2513.226823: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5763
+ vendor.ipel.eng-3093  [001] ....  2513.226825: set_ux_thread: ipelUpdate setux pid:5763
+     HDMI Rx Mon-3651  [001] ...1  2513.248712: MI_DISP_IMPL_XC_SetConnect_EX <-MI_DISP_IMPL_XC_SetConnect_EX
+     HDMI Rx Mon-3651  [001] ...1  2513.248720: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => MsOS_MPool_Remove_PA2VARange
+ => kthread
+ => ret_from_fork
+   binder_server-13850 [000] ...1  2513.323816: MI_DISP_IMPL_XC_SetConnect_EX <-mi_disp_SetVRRHighFrameRateMode
+   binder_server-13850 [000] ...1  2513.323821: <stack trace>
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => mi_disp_SetVRRHighFrameRateMode
+ => mi_osd_CheckLayerExist
+ => mi_pipe_DisconnectInput
+ => MI_DISP_DisconnectInput
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_CIPHER_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2513.330194: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2513.330200: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2513.395700: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2513.395706: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [001] ...1  2513.406323: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [001] ...1  2513.406329: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2513.420186: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2513.420192: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ graphic_mi_work-3528  [000] ...1  2513.439439: MApi_GOP_SetConfigEx <-_MI_OSD_WindowReSize
+ graphic_mi_work-3528  [000] ...1  2513.439444: <stack trace>
+ => MApi_GOP_SetConfigEx
+ => _MI_OSD_WindowReSize
+ => MI_OSD_LayerSetAttr
+ => MI_DEV_UserCopyDoSetAttr
+ => MI_DEV_OS_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_OS_GetOp
+ => MI_DEV_OS_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+              sh-15782 [002] ...1  2515.181282: tracing_mark_write: ROUTE2_END

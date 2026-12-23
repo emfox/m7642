@@ -3897,3 +3897,65 @@ graph root（`max_graph_depth=1`）并抓了一次。trace 中出现 4 次 root 
 高成本 ApplySetting 动作；在正常应用切换/服务活动期间会被多次调用。
 
 板子仍为 stock Android。
+
+
+## 94. 运行时覆盖：OSD LayerSetAttr / wm size / force-stop（2026-12-23 10:2x–10:3x）
+
+又做了两组运行时 ftrace，目的是触发 OSD layer/window 与 VOP path：
+
+### 94.1 route2：应用启动 + `wm size 1280x720` / reset
+
+过滤函数：`MDrv_GOP_VOP_Path_Sel`、`MApi_GOP_SetConfigEx`、
+`MI_DISP_IMPL_XC_SetConnect_EX`、`MI_DISP_IMPL_XC_SetWin_EX`、
+`MDrv_XC_EnableWindow`、`Hal_SC_enable_window`、`Hal_SC_mux_set_mainwin_ip_mux`、
+`MDrv_GOP_GWIN_SetMux`。脚本内依次 HOME → 打开 `com.tcl.tvsmartalbum` →
+`wm size 1280x720` → `wm size reset` → HOME → 打开 `com.kookong.tvplus` → HOME。
+
+实测事件计数（完整 2781 行 trace）：
+
+- `MApi_GOP_SetConfigEx`：**209 次**，全部 `<- _MI_OSD_WindowReSize`；
+  抽查栈为 `_MI_OSD_WindowReSize` → `MI_OSD_LayerSetAttr` →
+  `MI_DEV_UserCopyDoSetAttr` → `MI_DEV_UserCopyIoctl` → ... →
+  `compat_SyS_ioctl`，任务 `graphic_mi_work`。即 Android OSD layer 属性设置
+  会高频调用 GOP SetConfigEx。
+- **`MDrv_GOP_VOP_Path_Sel`：0 次**。因此这 209 次 SetConfigEx 没有走
+  §89 的 type 9 / property 0x25 / w4==4 分支，`0x1F26216C` 在这轮没有被写。
+- `MI_DISP_IMPL_XC_SetConnect_EX`：26 次；多数来自 `HDMI Rx` 内核线程的循环，
+  以及 `mi_disp_SetVRRHighFrameRateMode` → `mi_osd_CheckLayerExist` →
+  `mi_pipe_DisconnectInput` → `MI_DISP_DisconnectInput` 路径。
+- `Hal_SC_mux_set_mainwin_ip_mux`：1 次，仍来自
+  `mi_disp_SetFreeze` → `MI_DISP_ApplySetting` 的 SetConnect_EX 路径
+  （出现在打开 `com.kookong.tvplus` 之后），再次复现 §91。
+- `MI_DISP_IMPL_XC_SetWin_EX`、`MDrv_XC_EnableWindow`、`Hal_SC_enable_window`、
+  `MDrv_GOP_GWIN_SetMux`：**均 0 次**。常规应用切换和 `wm size` 没有触发
+  窗口使能 / GOP GWIN mux / VOP path。
+
+### 94.2 route3：force-stop 应用
+
+过滤 `MI_OSD_LayerDestroy`、`MI_OSD_LayerCreate`、`MDrv_GOP_VOP_Path_Sel`、
+`MDrv_XC_EnableWindow`、`Hal_SC_enable_window`、`MI_DISP_IMPL_XC_SetWin_EX`、
+`MApi_GOP_GWIN_SetMux`、`MDrv_GOP_GWIN_SetMux`。触发：
+打开 `com.tcl.tvsmartalbum` → `am force-stop` → HOME → 打开
+`com.kookong.tvplus` → `am force-stop` → HOME。
+
+结果：**上述函数全部 0 次**，trace 只有 marker 和少量 ipel trace_printk。
+即 `am force-stop` 这两种 app 没有走到 OSD LayerDestroy/Create 或被过滤的
+VOP/window/GOP mux 路径。
+
+原始 trace：
+
+- `notes/static/android-ftrace-routing2-2026-12-23.txt`（94 KB）
+- `notes/static/android-ftrace-routing3-2026-12-23.txt`（3.7 KB）
+
+结论：
+
+1. 常规 OSD 属性更新（`MI_OSD_LayerSetAttr`/`_MI_OSD_WindowReSize`）会频繁
+   调用 `MApi_GOP_SetConfigEx`，但现在观测到的是非 type 9 的分支，不会写
+   VOP path。
+2. VOP path 的 type 9 分支、窗口使能、GOP_GWIN_SetMux 在普通 app 切换/wm size/
+   force-stop 中都没有触发；这些路径更可能只在**开机初始化或特定的
+   video/3D/窗口模式变更**中触发。要继续抓它们的调用者，需要 boot-time hook
+   或找到对应的特殊操作。
+3. SC mux 的 `mi_disp_SetFreeze` 路径仍可稳定复现（本轮又命中 1 次）。
+
+板子仍为 stock Android。

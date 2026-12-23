@@ -1,0 +1,53 @@
+# Android stock tcl_m7642 runtime ftrace, route3, 2026-12-23
+# tracer: function + func_stack_trace
+# triggers: open album, force-stop album, HOME, open kookong, force-stop kookong, HOME
+# filter:
+#   MI_OSD_LayerDestroy
+#   MI_OSD_LayerCreate
+#   MDrv_GOP_VOP_Path_Sel
+#   MDrv_XC_EnableWindow
+#   Hal_SC_enable_window
+#   MI_DISP_IMPL_XC_SetWin_EX
+#   MApi_GOP_GWIN_SetMux
+#   MDrv_GOP_GWIN_SetMux
+# --- raw trace ---
+# tracer: function
+#
+# entries-in-buffer/entries-written: 29/29   #P:4
+#
+#                              _-----=> irqs-off
+#                             / _----=> need-resched
+#                            | / _---=> hardirq/softirq
+#                            || / _--=> preempt-depth
+#                            ||| /     delay
+#           TASK-PID   CPU#  ||||    TIMESTAMP  FUNCTION
+#              | |       |   ||||       |         |
+              sh-16329 [002] ...1  2612.412806: tracing_mark_write: ROUTE3_START
+ vendor.ipel.eng-3093  [003] ....  2613.122614: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5675
+ vendor.ipel.eng-3093  [003] ....  2613.122629: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :12765
+ vendor.ipel.eng-3093  [003] ....  2613.122631: set_ux_thread: ipelUpdate setux pid:12765
+ vendor.ipel.eng-3093  [003] ....  2613.122661: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5763
+ vendor.ipel.eng-3093  [003] ....  2613.122668: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :12847
+ vendor.ipel.eng-3093  [003] ....  2613.122669: set_ux_thread: ipelUpdate setux pid:12847
+              sh-16329 [001] ...1  2615.229108: tracing_mark_write: FORCE_STOP_ALBUM
+ vendor.ipel.eng-3093  [003] ....  2615.316949: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :12765
+ vendor.ipel.eng-3093  [003] ....  2615.316967: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5675
+ vendor.ipel.eng-3093  [003] ....  2615.316970: set_ux_thread: ipelUpdate setux pid:5675
+ vendor.ipel.eng-3093  [003] ....  2615.317000: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :12847
+ vendor.ipel.eng-3093  [003] ....  2615.317017: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5763
+ vendor.ipel.eng-3093  [003] ....  2615.317019: set_ux_thread: ipelUpdate setux pid:5763
+              sh-16329 [002] ...1  2617.359740: tracing_mark_write: HOME
+ vendor.ipel.eng-3093  [001] ....  2619.678595: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5675
+ vendor.ipel.eng-3093  [001] ....  2619.678613: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :7030
+ vendor.ipel.eng-3093  [001] ....  2619.678616: set_ux_thread: ipelUpdate setux pid:7030
+ vendor.ipel.eng-3093  [001] ....  2619.678647: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5763
+ vendor.ipel.eng-3093  [001] ....  2619.678653: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :13111
+ vendor.ipel.eng-3093  [001] ....  2619.678655: set_ux_thread: ipelUpdate setux pid:13111
+              sh-16329 [003] ...1  2621.773275: tracing_mark_write: FORCE_STOP_KOOKONG
+ vendor.ipel.eng-3093  [001] ....  2621.881892: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :7030
+ vendor.ipel.eng-3093  [001] ....  2621.881916: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5675
+ vendor.ipel.eng-3093  [001] ....  2621.881919: set_ux_thread: ipelUpdate setux pid:5675
+ vendor.ipel.eng-3093  [001] ....  2621.881953: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :13111
+ vendor.ipel.eng-3093  [001] ....  2621.881970: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5763
+ vendor.ipel.eng-3093  [001] ....  2621.881973: set_ux_thread: ipelUpdate setux pid:5763
+              sh-16329 [002] ...1  2626.554793: tracing_mark_write: ROUTE3_END
