@@ -246,13 +246,13 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   `SetGOPClk`、逐窗口 `EnableGwin`、`InitMux` 等（§113）。Linux `mstar-gflip`
   只实现了其中 `_HAL_GOP_Init` 的子集。
 - **通用 mboot 源码仅作行为模式参考**（最终判据 = 在板 `mboot.bin` + Android
-  二进制）：mboot 参考源码
-  `~/coding/rastack/web/mboot/MstarCore/src/drivers/gop/MsDrvGop.c`
-  显示 `MsDrvGOP_Init` 调 `MApi_GOP_InitByGOP(..., g_logoGopIdx)` 和
-  `MApi_GOP_GWIN_SetMux`（env `GOP_SET_MUX`），`MsDrvGOP_Show` 走
-  `GetFreeFBID/GetFreeWinID` → `CreateFBbyStaticAddr(YUV422)` → `MapFB2Win` →
-  `SetBlending(...,0xFF)` → `Enable`。`bootlogo_gopidx` 只在 `bDelayLogo` 时读取；
-  否则 `g_logoGopIdx` 默认 0（§113）。
+  二进制）：mboot 参考源码 `MsDrvGop.c` 的流程可参考，但**在板 `mboot.bin`
+  的签名/参数来源不同（§115）**：`MsDrvGOP_Init`（0x2744f350）入口 `mov r6,r0`，
+  GOP index 由调用方传入，函数内不引用 `bootlogo_gopidx`（该字符串只在
+  0x274028c4/0x27426220 两处被引用）；`MsDrvGOP_Show` 也是
+  `Show(gopIdx, dst_info, ...)` 形态，buffer info 为 32-bit packed 布局。
+  在板二进制的 `MsDrvGOP_Init` 确认调用 `0x274fb974`（`MApi_GOP_InitByGOP`）
+  和 `0x274fa4d8`（`SwitchGOP`），并引用 `GOP_SET_MUX`。
 - mboot `0x2744f350`（MsDrvGOP_Init 强候选）调用 `0x274fb974` -> `MApi_GOP_InitByGOP`，
   还调用 `MApi_GOP_GWIN_SetForceWrite` / `MApi_GOP_GWIN_SwitchGOP`。
 - `0x27474b28 = MsDrv_PNL_Init`，内部写 `0x5555/0x55`；`panel_init` 的 helper

@@ -5467,3 +5467,60 @@ mux4 -> GOP0
    为准。
 
 板子仍不可达；本节引用的指令/地址全部来自在板 Android 二进制。
+
+
+## 115. 在板 mboot.bin 核对：`MsDrvGOP_Init/Show` 的二进制形态（2026-12-23 14:0x）
+
+按 2026-12-23 的判据要求（在板 mboot.bin 也是最终依据），用
+`tools/host/mboot-an.py` 重新核对了在板 `tools/tv/fw/mboot/mboot.bin` 中
+`MsDrvGOP_Init` / `MsDrvGOP_Show` 的代码形态。结论是：**通用源码的流程可以
+作模式参考，但本板二进制的函数签名/参数来源与源码不同，不能照抄。**
+
+### 115.1 在板 `MsDrvGOP_Init`（0x2744f350）
+
+在板函数起始 0x2744f350：
+
+- 入口即 `mov r6, r0`，**GOP index 由参数 r0 传入**；
+- 通过 `g_IPanel` 的方法取 width/height/HStart，写入栈上
+  `GOP_InitInfo`（sp+0x38 附近）；
+- 调用 0x274fb974：`r0 = GOP_InitInfo 指针`、`r1 = r6`（此前已定位为
+  `MApi_GOP_InitByGOP`）；
+- 调用 0x274fa4d8：`r0 = r6`（此前已定位为 `MApi_GOP_GWIN_SwitchGOP`）；
+- 引用 `"GOP_SET_MUX"`（0x2744f4d0），随后解析 0..9/冒号字符串并调用
+  `SetMux` 路径；
+- 函数在 0x2744f678 返回。
+
+关键差异：
+
+- 通用源码在 `MsDrvGOP_Init` 内部 `if (bDelayLogo) getenv("bootlogo_gopidx")`；
+- 在板 `mboot.bin` 的这个函数**没有** `bootlogo_gopidx` 字符串引用；该字符串
+  在板二进制中只在 0x274028c4、0x27426220 两处被引用（在 `MsDrvGOP_Init`
+  之外的其它代码）。所以本板的 GOP index 是在更上层选定后作为参数传入的。
+- 这说明“正常 env=2、recovery=0”的选择逻辑必须从在板二进制的上游调用链/
+  env 解析处确认，不能用通用源码在 `MsDrvGOP_Init` 内的 if 直接断言。
+
+### 115.2 在板 `MsDrvGOP_Show`（约 0x2744f6d0 起）
+
+在板函数在 0x2744f6e0 附近的代码：
+
+- `r6 = r0`（GOP index），`r4 = r1`（buffer/info 指针），即本板是
+  `Show(gopIdx, dst_info, ...)` 形态，与通用源码的
+  `Show(dst_info, bHorStretch, bVerStretch, x, y)` 签名不同；
+- 入口调用 0x274f9c48(1)（对应 SetForceWrite(TRUE)）、再以 r6 调
+  0x274fa4d8（SwitchGOP）；
+- 后续按源码模式调用 SetStretch、SetGOPDst、GetFreeFBID/GetFreeWinID、
+  CreateFBbyStaticAddr、MapFB2Win、SetBlending(...,FALSE,0xFF)、
+  SetForceWrite(FALSE)、EnableWindow；
+- 内部使用 32-bit packed 的 GFX_BufferInfo 字段（r4+0x00..0x13）取值，说明
+  该板 **buffer info 结构布局也与通用源码/头文件版本需单独核对**。
+
+### 115.3 结论边界
+
+- 在板 mboot.bin 已经能确认：`MsDrvGOP_Init` 调的是 `MApi_GOP_InitByGOP`
+  （而非 `MHal_GRAPHIC_InitGopPart`），并且 GOP index 由上层传入；
+- `MsDrvGOP_Show` 的实际参数顺序/结构布局与通用源码不同，不能按源码直接
+  拼寄存器或 C 结构；
+- 本板 mboot 选择 `bootlogo_gopidx`/recovery 的逻辑仍需在 0x274028c4、
+  0x27426220 两处字符串引用附近继续静态追（或待板子恢复后动态读 env）；
+- 所有最终结论以在板 mboot.bin 的上述地址和实际调用行为为准；通用源码仅作
+  流程参照。
