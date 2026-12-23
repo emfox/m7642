@@ -7,6 +7,7 @@
 > **2026-12-22：display/TCON 已升为第一优先级；phase-0 静态分析见 [DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)。**
 > **2026-12-23：显示模块机理总览与移植蓝图见 [DISPLAY-MECHANISM-MAP.md](notes/DISPLAY-MECHANISM-MAP.md)。**
 > **2026-12-23 全流程确认（在板二进制/内存/寄存器）：[notes/confirm/00-FULL-FLOW-CONFIRMATION.md](notes/confirm/00-FULL-FLOW-CONFIRMATION.md)；独立审计：[notes/confirm/07-audit.md](notes/confirm/07-audit.md)；寄存器/内存 CSV：[05-register-inventory.csv](notes/confirm/05-register-inventory.csv)、[05-memory-map.csv](notes/confirm/05-memory-map.csv)。**
+> **2026-12-23 19:xx 板卡恢复后的动态验证：[09-DYNAMIC-VERIFY-2026-12-23.md](notes/confirm/09-DYNAMIC-VERIFY-2026-12-23.md)；移植准备：[10-PORT-PREP-2026-12-23.md](notes/confirm/10-PORT-PREP-2026-12-23.md)。关键更新：可见 GOP0 window 的每帧写者是 MI_OSD（`graphic_mi_work`），GFLIP 仅做 GetVsync；Mode1 的 0xC0 由 HWC 启动写入；CSC 0x30 写者仍待闭合。**
 > 事故记录：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)；
 > 恢复过程/事故前进度：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
 

@@ -1,6 +1,8 @@
 # M7642 显示模块机理与移植蓝图
 
 > **2026-12-23 全流程确认报告：[confirm/00-FULL-FLOW-CONFIRMATION.md](confirm/00-FULL-FLOW-CONFIRMATION.md)；审计：[confirm/07-audit.md](confirm/07-audit.md)；寄存器/内存 CSV：[confirm/05-register-inventory.csv](confirm/05-register-inventory.csv)、[confirm/05-memory-map.csv](confirm/05-memory-map.csv)。**
+>
+> **2026-12-23 19:xx 动态复核（板卡已恢复）：[confirm/09-DYNAMIC-VERIFY-2026-12-23.md](confirm/09-DYNAMIC-VERIFY-2026-12-23.md)；移植准备：[confirm/10-PORT-PREP-2026-12-23.md](confirm/10-PORT-PREP-2026-12-23.md)。本文中把 GFLIP 当作可见 W_RBLK 写者候选、把 HWC 实现列为未知的静态判断，应以 09 的动态结果为更新：可见 GOP0 window 的每帧配置由 MI_OSD（`graphic_mi_work`）完成；GFLIP 在 stock normal 仅提供 GetVsync。**
 
 日期：2026-12-23。基于在板 Android 二进制（built-in Android 内核、mik.ko、
 utpa2k.ko、xcker.ko）、在板 mboot.bin、在板 `init.fusion.rc.orig` 以及已有的
