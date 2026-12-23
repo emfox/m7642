@@ -173,7 +173,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   UI layer/window 的 `MI_OSD_LayerCreate` / `MI_OSD_WindowCreate` HAL 顺序：
   LayerCreate 不初始化 GOP、不写 VOP path；`MIXER_SetOutputTiming` 在该芯片是
   stub；`CreateWin_Assign_32FB` 会先 SwitchGOP/GetFreeWinID/Map32FB2Win，因此
-  “只写 window0 寄存器”不等于 Android 的 OSD 创建动作。
+  “只写 window0 寄存器”不等于 Android 的 OSD 创建动作。§112 进一步确认
+  `GOP_GWIN_GetFreeWinID` 按当前 GOP 从运行时基址表扫描空闲 window id
+  （bss+0x436fd0，GOP0..5 不同起始 id），所以 Android 的 UI window 是动态分配的，
+  不能假设一定是 window0；Linux `mstar-gflip` 当前固定 `GOP_WINDOW=0` 是简化。
 - Android ftrace 可用（note §90）：debugfs/tracing 存在，
   `available_filter_functions`（73947 条）含 built-in `MHal_GRAPHIC_InitGopPart`
   以及 `MApi_XC_Set_New_Setting`/`SetIPMux*`/`Hal_SC_mux_set_mainwin_ip_mux`/

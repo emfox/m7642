@@ -5175,3 +5175,39 @@ Linux 侧如果要把 UI 跑起来，需要决定是：
 `MI_OSD_LayerCreate`/`WindowCreate` 的完整调用清单仍可继续向具体 HAL 展开成
 寄存器 bit，但当前静态分析已确认：它们不会替调用方初始化 GOP 实例，也不会
 写 VOP path，且 MIXER output timing 在该芯片是 stub。板子仍不可达。
+
+
+## 112. GOP window 是状态化分配的，不是固定 window0（2026-12-23 13:3x）
+
+§111 里 `CreateWin_Assign_32FB` 的 “GetFreeWinID” 进一步追到 utpa2k 的窗口分配器：
+
+```text
+MApi_GOP_GWIN_GetFreeWinID (0x3680b0)
+  -> GOP_GWIN_GetFreeWinID (0x357ea0)
+     -> 取当前 GOP（MDrv_GOP_Get）
+     -> 取该 GOP 的 window 数（MDrv_GOP_GetGwinNum）
+     -> 从 bss+0x436fd0 的 per-GOP window-id 基址表取该 GOP 的起始 id
+     -> _GOP_SelGwinId2 / MDrv_GOP_GetGwinNum 扫描一段 window id
+     -> 返回第一个空闲 id；无可用返回 0xff
+MApi_GOP_GWIN_CreateWin_Assign_32FB (0x36d040)
+  -> SwitchGOP(gop)
+  -> GetFreeWinID()
+  -> Map32FB2Win(fb, winid)             # UtopiaIoctl cmd 0x202
+```
+
+要点：
+
+1. `GOP_GWIN_GetFreeWinID` 按 `MDrv_GOP_Get` 返回的 GOP 分支，GOP0..GOP5 使用不同的
+   起始窗口编号；窗口编号在 `bss+0x436fd0` 的表里，是运行时初始化的，不是固定
+   的 0/1/2 常量。
+2. 因此 Android 的 `MI_OSD_WindowCreate` 调 `CreateWin_Assign_32FB` 时，**不要求
+   window0**；它拿当前 GOP 的第一个空闲 window。多个启动层 (bootlogo/其他) 先占
+   用 window 时，UI 层的 window id 会随之变化。
+3. Linux 的 `mstar-gflip` 把 `GOP_WINDOW` 固定为 0，直接按该 bank 写 window 寄存器；
+   这绕过了“当前 GOP / free window id”的软件状态。对单实例、单一 UI 层来说，若
+   分配表确实从 0 开始则可能等价；但它不是 Android 的完整动作，不能据此认为
+   Android 的 UI layer 一定就在 window0。
+4. 若要严格对齐 Android 的 layer 初始化，需要在 Linux 侧固定住分配结果或模拟
+   per-GOP 起始 id + 占用扫描，而不是仅复制 window0 寄存器。
+
+板子仍不可达；以上是 utpa2k 0x357ea0 / 0x36d040 的静态结果。
