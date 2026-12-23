@@ -127,6 +127,13 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   这是单独写最终寄存器不能等效的“动作”之一。raw:
   [notes/static/android-ftrace-runtime-2026-12-23.txt](notes/static/android-ftrace-runtime-2026-12-23.txt)。
   该 13 秒窗口未命中 VOP path/SetIPMux/窗口使能等其它过滤函数。
+- 沿栈追到 `MI_DISP_ApplySetting`/`mi_disp_SetFreeze`（mik.ko，note §92）：
+  `mi_disp_SetFreeze` 还直接调用 SetConnect_EX、SetPanelTiming、SetWindowInfo、
+  GetConnect_EX、SetVideoMute_EX、SetCommand、CFD_Control、SetPqBypass、
+  SetSourceOffset、SetWin_EX、EnableGameMode_EX、SetPictureQuality、
+  SetHdrGRule 等；`MI_DISP_ApplySetting` 还调用 SetOutputTimingFrameRate、
+  ForceSetPanelTiming、ChangeOutputResolution_EX、SetWin_EX 等。Linux 缺的是
+  这整段 ApplySetting/SetFreeze 配置动作，不是单个 SC mux 值。
 - libutopia 用户态初查：`MApi_XC_SetIPMux`（0x48dd50）就是 `UtopiaIoctl(cmd=0x89)`；
   `MApi_XC_Set_New_Setting`（0x488234）在 libutopia 内只被
   `MApi_XC_Rerout_for_Capture_VOP_Data`（0x488490）调用，后者只被
@@ -170,9 +177,9 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    mik `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize` 的 SetConfigEx(type 9)，
    SC mux 路径已由运行时 ftrace 抓到（§91：mi_disp_SetFreeze/MI_DISP_ApplySetting
    → xcker SetConnect_EX→Mux_CreatePath_U2→Hal_SC_mux_set_mainwin_ip_mux）。
-   下一步：在 Linux 侧复现这条 ApplySetting/SetConnect 的“动作”（或等价序列），
-   而不是只写最终寄存器；查 VOP path 何时触发、全局 GOP_MUX 写者；对同路径差异
-   （正常 p8 或 Android recovery）复核。`0x1F262148` 继续作为 no-eye 判据。
+   下一步：按 §92 的 ApplySetting/SetFreeze 调用清单在 Linux 侧复现这条“动作”
+   （或等价序列），而不是只写最终寄存器；查 VOP path 何时触发、全局 GOP_MUX 写者；
+   对同路径差异（正常 p8 或 Android recovery）复核。`0x1F262148` 继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；

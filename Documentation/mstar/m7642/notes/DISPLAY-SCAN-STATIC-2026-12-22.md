@@ -3849,3 +3849,34 @@ binder_server-13850 ... Hal_SC_mux_set_mainwin_ip_mux <-Hal_SC_mux_dispatch
    （§89 的 mik OSD type 9）和其他路由仍需别的触发条件或开机 trace。
 
 板子仍为 stock Android。
+
+
+## 92. `MI_DISP_ApplySetting` / `mi_disp_SetFreeze` 的调用规模（2026-12-23 10:3x）
+
+沿 §91 的运行时栈继续反查 mik.ko 中的两个上层函数：
+
+- `MI_DISP_ApplySetting`（mik.ko 0xd6cf8）直接调用：
+  `MI_DISP_IMPL_XC_SetOutputTimingFrameRate`、`ForceSetPanelTiming`、
+  `ChangeOutputResolution_EX`（多处）、`CheckInitStatus`、`SetWin_EX`
+  （多处）、`SetPanelTiming`、`mi_dispout_SetAttr`、`mi_disp_NviewSetWin`
+  等。
+- `mi_disp_SetFreeze`（mik.ko 0xd4198）直接调用：
+  `MI_DISP_IMPL_XC_SetConnect_EX`（0xd4900，§91 栈中的那一处）、
+  `SetPanelTiming`、`SetWindowInfo`、`GetConnect_EX`、`SetVideoMute_EX`、
+  `SetCommand`、`CFD_Control`、`SetPqBypass`、`SetSourceOffset`、`SetWin_EX`、
+  `GetGameModeStatus_EX`、`EnableGameMode_EX`、`SetLowLatency_EX`、
+  `SetLockPoint_EX`、`SetPictureQuality`、`SetHdrGRule`、`SetQualityDemoMode_EX`
+  等。
+
+所以 Android 在 UI 切换/冻结 setting 时走的是 **一次大规模的 ApplySetting /
+SetFreeze 配置动作**：它同时改时序、分辨率、窗口、连接（SetConnect）、PQ、
+game mode 等，SC mux 的 `Hal_SC_mux_set_mainwin_ip_mux` 只是其中一个可寄存器
+观察到的结果。Linux 的 `mstar-gflip`/`mstar-pnl` 只负责帧缓冲窗口和部分 SC/TG
+回放，没有这条上层 ApplySetting 动作，这也解释了为什么只抄最终寄存器值不能
+复现 Android 画面。
+
+§91 的栈中 `MI_DEV_*` / 重复帧的具体 unwind 可能受内联影响，但
+`MI_DISP_ApplySetting` / `mi_disp_SetFreeze` → `MI_DISP_IMPL_XC_SetConnect_EX`
+这条关系由 mik.ko 的 `nm -u` 和直接调用点（0xd4900 等）独立确认。
+
+板子仍为 stock Android。
