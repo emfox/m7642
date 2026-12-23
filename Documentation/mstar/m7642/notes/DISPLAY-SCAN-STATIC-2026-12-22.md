@@ -4016,9 +4016,30 @@ VOP/window/GOP mux 路径。
 - `MI_OSD_Init` 的 boot 侧调用者：`mstar_fbdev_mi.ko` 的 `mstar_FB_InitContext`
   （0x37b0）、`dtv_driver.ko` 的 `MTGOSD_Init`（0xf896c）和
   `MTGPHOTO4K_Init`（0xfb568）。
-- 因此 BSS+0x50 不是零默认，而是由 `MI_OSD_Init` 从系统配置 0x900 填充；配置
-  对象实际字节仍待从 TV 配置/动态读取确认。静态链已闭合到“配置项 0x900 → 表 →
-  helper → SetMux → GOP_MUX”，仅差配置值本身。
+- 因此 BSS+0x50 不是零默认，而是由 `MI_OSD_Init` 从系统配置 0x900 填充。静态链已
+  闭合到“配置项 0x900 → 表 → helper → SetMux → GOP_MUX”。
+- **配置 0x900 的值来源（2026-12-23 11:5x 续2，TV config 备份）**：只读备份
+  `m7642-build/backups/tvconfig.img` 中的 `config/OSD/OsdConfig.ini` 有：
+  - `LAYER_ZORDER0..4 = [1,0,2,3,4]`
+  - `LAYER_DST0..4 = [0,0,0,0,16]`
+  - `VQ:BUFFER_SIZE = 0`
+  共 11 个整数 = **44 字节**，正好等于 `mi_sys_GetConfigData(0x900)` 的 0x2C 字节。
+  `mik.ko` 同时含 `LAYER_ZORDER:LAYER_ZORDER%d`、`LAYER_DST:LAYER%d_DESTINATION`、
+  `VQ:BUFFER_SIZE`、`sys_config:gOSDConfigINI` 等键/文件字符串。
+  若该 44 字节块按“5 项 zorder + 5 项 dst + 1 项 VQ”排列，前 3 项 `[1,0,2]` 经
+  helper（MaxGOP=3）正好得到实测 `GOP_MUX=0x81`。**这基本把配置值闭合到 OsdConfig.ini**；
+  块内字段顺序仍待配置解析代码确认。
+- 相关配置见同一备份：
+  - `config/OSD/OsdDefine.ini` 的 `[MI]`：`UI_HD=3, UI_SD=2, SUBTITLE=0,
+    STILLIMAGE_HD=3, STILLIMAGE_SD=4, CAP_HD=2, CAP_SD=3`，`BOOTLOGO_GOPINDEX=2`；
+  - `config/dfbrc.ini` 的 `DFBRC_MUX0..4_GOPINDEX = [3,1,0,2,4]`、
+    `DFBRC_LAYER0..4_GOPINDEX = [3,0,2,1,4]`（计数 5）。
+  utpa2k 内有字符串警告 “GOP no OPMux double buffer, so layer configuration
+  (dfbrc.ini & OsdConfig.ini) need to match with each other”。实测 GOP_MUX 跟的是
+  OsdConfig 的 z-order `[1,0,2]`，不是 dfbrc 的 `[3,1,0]`；这份 dfbrc/OsdConfig 映射
+  不一致是否影响显示，值得单独核查。
+- `config/mik_init.ini` 的 `[MI_OSD] MI_OSD_INIT=0`（不在 insmod 时自动 init），与
+  mstar_fbdev_mi/dtv_driver 显式调用 `MI_OSD_Init` 的分工一致。
 - 可能的上游影响：`MHal_GRAPHIC_InitGopPart` 会按 `GOP_MUX` 的 mux→GOP 映射置
   OSD enable（0x1F260018 的 bit(15−mux)）。Android normal 的 0x81（mux2→GOP2）与
   Linux recovery 基线的 0x42（mux1→GOP0）至少会把该位指向不同 mux；这与实测
