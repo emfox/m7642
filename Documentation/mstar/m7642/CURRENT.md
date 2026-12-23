@@ -84,15 +84,18 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   调用）；`0x1F26216C` 由 `MDrv_GOP_VOP_Path_Sel`（`Ioctl_GOP_SetProperty` 调用）；
   `0x1F2405F8` 由 GOP GWIN/MIXER 的 SetMux API（xcker 未直接 import）；
   `0x1F260018` 由 vendor `MHal_GRAPHIC_InitGopPart` 按每个 GOP 实例置
-  bit(15−opMux)；`0x1F201754`/`0x1F205C04` 由 `HAL_SC_ip_set_ipmux` 写，但其直接
-  调用者 `MApi_XC_Set_New_Setting`/`MApi_XC_SetIPMux_U2` 不在 xcker import 中，
-  来源仍未定位。xcker 也没有直接 import GOP GWIN/MIXER SetMux。
+  bit(15−opMux)；`0x1F201754`/`0x1F205C04` 有两个写者：`HAL_SC_ip_set_ipmux`
+  和 `Hal_SC_mux_set_mainwin_ip_mux`；运行时 ftrace（§91）实测正常 UI 切换走
+  后者（xcker SetConnect_EX→Mux_CreatePath_U2→MDrv_XC_Mux_GetPort→
+  Hal_SC_mux_dispatch）。xcker 没有直接 import GOP GWIN/MIXER SetMux
+  （mik.ko 有）。
   包装 API 的 UtopiaIoctl 命令号已抽出：EnableWindow=0xBC、Main=0xEE、Sub=0xEF、
   Mux_Init=0x57、CreatePath=0x59、DeletePath=0x5A、EnablePath=0x5B、
   GetPathInfo=0x5F、OSDC_Control=0x11E、SetOSDLayer=0xE1、SetIPMux=0x89、
   GOP_GWIN_SetMux=0x8、GOP_SetConfigEx=0x2/0x4。`_XCIoctl`（0x145748）通过
   16 位相对跳表 + XC private 函数指针表分发；按 slot 与静态 U2 指针表顺序对齐：
-  Mux 组（0x57/0x59/0x5a/0x5b/0x5f）→ Mux_*_U2（软件状态/不写 SC ipmux）；
+  Mux 组（0x57/0x59/0x5a/0x5b/0x5f）→ Mux_*_U2；但 CreatePath_U2 会经
+  MDrv_XC_Mux_GetPort 等写 SC mux（§91 实测），只是不走 HAL_SC_ip_set_ipmux；
   0x89 → SetIPMux_U2 → HAL_SC_ip_set_ipmux；0xbc/0xee/0xef → EnableWindow/
   Main/SubWindow_U2 → MDrv_XC_EnableWindow → Hal_SC_enable_window；
   0xe1 → SetOSDLayer_U2；0x11e → OSDC_Control_U2。窗口组相对 Mux 组表基址差
@@ -114,12 +117,23 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `Hal_SC_enable_window*`。`kptr_restrict=2` 使 kallsyms 地址全 0，但 ftrace 可按名
   过滤；尚未改 boot hook。当前启动期 hook 需设计可回滚方案，运行时可用
   func_stack_trace/function_graph 抓可重新触发的 OSD/window 操作。
+- 运行时 ftrace 已成功抓到 SC mux 真实调用链（note §91）：HOME→tvsmartalbum→HOME→
+  kookong→HOME 切换期间，`Hal_SC_mux_set_mainwin_ip_mux` 的栈为
+  `compat_SyS_ioctl` → `MI_DEV_UserCopyIoctl` → `MI_DISP_ApplySetting` →
+  `mi_disp_SetFreeze` → `MI_DISP_IMPL_XC_SetConnect_EX` →
+  `MApi_XC_EX_Mux_CreatePath` → `MApi_XC_Mux_CreatePath_U2` →
+  `MDrv_XC_Mux_GetPort` → `MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch`。
+  即 Android 的“设置冻结/应用切换”动作通过 xcker SetConnect 路径写 SC1 mux/window；
+  这是单独写最终寄存器不能等效的“动作”之一。raw:
+  [notes/static/android-ftrace-runtime-2026-12-23.txt](notes/static/android-ftrace-runtime-2026-12-23.txt)。
+  该 13 秒窗口未命中 VOP path/SetIPMux/窗口使能等其它过滤函数。
 - libutopia 用户态初查：`MApi_XC_SetIPMux`（0x48dd50）就是 `UtopiaIoctl(cmd=0x89)`；
   `MApi_XC_Set_New_Setting`（0x488234）在 libutopia 内只被
   `MApi_XC_Rerout_for_Capture_VOP_Data`（0x488490）调用，后者只被
   `MApi_XC_ReadVOPData` 调用，是 capture/reroute 路径。`/vendor/lib`、
-  `/system/lib` 中未发现其它库引用 SetIPMux/Set_New_Setting 字样；Android normal
-  的 SC1 mux 0x0C/0x0630 真正调用者仍未定位（可能经通用 ioctl/其它服务）。
+  `/system/lib` 中未发现其它库引用 SetIPMux/Set_New_Setting 字样。Android normal
+  的 SC1 mux 0x0C/0x0630 已由 §91 运行时 ftrace 定位为 xcker SetConnect_EX→
+  Mux_CreatePath_U2→Hal_SC_mux_set_mainwin_ip_mux，不是这条 SetIPMux 路径。
 - `probeRW` 已验证可在 stock Android 读物理内存（`insmod ... addr=... op=r`，`rmmod` 触发），
   是 Android 侧物理读回的可靠工具。
 
@@ -153,18 +167,19 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    USER/实参路径）可以继续静态追，但不再是下半屏首要嫌疑。
 4. GOP/SC/TG 输出路由：Android normal ↔ Linux recovery 差异组已拿到（§87），
    xcker 调用图和 ioctl→U2 映射已整理（§88），VOP path 链已确认是
-   mik `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize` 的 SetConfigEx(type 9)。
-   下一步：查这两个 mik OSD 操作何时执行、Linux 缺失的完整 OSD init 序列；
-   继续定位 `MApi_XC_Set_New_Setting`/`SetIPMux` cmd 0x89 的 Android normal
-   调用者以及全局 GOP_MUX 写者；对同路径差异（正常 p8 或 Android recovery）
-   复核。`0x1F262148`（STGEN 周期变化）继续作为 no-eye 判据。
+   mik `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize` 的 SetConfigEx(type 9)，
+   SC mux 路径已由运行时 ftrace 抓到（§91：mi_disp_SetFreeze/MI_DISP_ApplySetting
+   → xcker SetConnect_EX→Mux_CreatePath_U2→Hal_SC_mux_set_mainwin_ip_mux）。
+   下一步：在 Linux 侧复现这条 ApplySetting/SetConnect 的“动作”（或等价序列），
+   而不是只写最终寄存器；查 VOP path 何时触发、全局 GOP_MUX 写者；对同路径差异
+   （正常 p8 或 Android recovery）复核。`0x1F262148` 继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
 7. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
-8. 动态验证备选：Android ftrace（func_stack_trace/function_graph）可用，目标函数名在
-   available_filter_functions 中；先用可重新触发的 OSD/window 操作抓调用栈，若必须
-   抓启动期顺序再设计可回滚 boot hook。
+8. 动态验证：Android ftrace（function+func_stack_trace）已验证可用，已抓到 SC mux
+   运行时栈（§91）；需继续抓 VOP path/窗口使能/开机期调用时，可设计可回滚 boot
+   hook 或进一步找可重新触发的操作。
 
 详细证据链：[notes/DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)；
 其它阶段文档：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、

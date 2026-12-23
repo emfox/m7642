@@ -3627,16 +3627,18 @@ utpa2k 的实际 HAL 才能完全闭环。
   `MApi_XC_Mux_Init_U2`（只写 SC private 软件 mux 表，不写硬件）、
   `MApi_XC_Mux_EnablePath_U2`（只做软件 path 状态）、`CreatePath_U2`
   （只调 `MHal_XC_SetOfflineSource`/检查 FSS），均没有直接调用
-  `HAL_SC_ip_set_ipmux`。所以 **SC1 mux/window 0x0C/0x0630 不是 xcker 的
-  Mux 命令写的**，只能来自 cmd 0x89 `SetIPMux` 或直接
-  `MApi_XC_Set_New_Setting`；`xcker.ko` 不 import 它们。Android 侧必须由
-  其它内核模块或用户态 libutopia/HAL 发出，仍需继续定位。
+  `HAL_SC_ip_set_ipmux`。**但 §91 的运行时 ftrace 证明：**
+  `MApi_XC_Mux_CreatePath_U2` 会经 `MDrv_XC_Mux_GetPort` → `MDrv_XC_mux_dispatch`
+  → `Hal_SC_mux_dispatch` → `Hal_SC_mux_set_mainwin_ip_mux` 写
+  `0x1F201754` / `0x1F205C04`（不是 `HAL_SC_ip_set_ipmux`）。因此先前
+  “xcker Mux 命令不写 0x0C/0x0630”的结论作废；运行时触发者见 §91
+  （`mi_disp_SetFreeze` / `MI_DISP_ApplySetting`）。
 
 ### 88.3 §87 各差异寄存器对应的写者链
 
 | 寄存器 | utpa2k 内的直接写者 | 上游/说明 |
 |---|---|---|
-| `0x1F201754` / `0x1F205C04` | `HAL_SC_ip_set_ipmux`（0x2b2820）、`Hal_SC_mux_set_mainwin_ip_mux` | `HAL_SC_ip_set_ipmux` 的直接调用者是 `MApi_XC_Set_New_Setting`（0x1adc38）和 `MApi_XC_SetIPMux_U2`（0x1b36f8）。`xcker.ko` **没有 import** `MApi_XC_SetIPMux*` 或 `MApi_XC_Set_New_Setting`；它只 import `MApi_XC_EX_Mux_*`。所以 0x0C/0x0630 不是 xcker 直接 SetIPMux 写的（可能来自别的内核模块/用户态，或 Mux 路径的间接 handler，仍需追）。 |
+| `0x1F201754` / `0x1F205C04` | `HAL_SC_ip_set_ipmux`（0x2b2820）、`Hal_SC_mux_set_mainwin_ip_mux` | `HAL_SC_ip_set_ipmux` 的直接调用者是 `MApi_XC_Set_New_Setting`（0x1adc38）和 `MApi_XC_SetIPMux_U2`（0x1b36f8）。`xcker.ko` 没有 import `MApi_XC_SetIPMux*` 或 `MApi_XC_Set_New_Setting`；它只 import `MApi_XC_EX_Mux_*`。**但 §91 运行时 ftrace 证实** `MI_DISP_IMPL_XC_SetConnect_EX` → `MApi_XC_EX_Mux_CreatePath`（cmd 0x59）→ `MApi_XC_Mux_CreatePath_U2` → `MDrv_XC_Mux_GetPort` → `MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch` → `Hal_SC_mux_set_mainwin_ip_mux` 会写这两处；触发源为 `mi_disp_SetFreeze` / `MI_DISP_ApplySetting`（见 §91）。 |
 | `0x1F264040` | `Hal_SC_enable_window`（0x260da0）/ burst（0x2335b0） | `MDrv_XC_EnableWindow`（0x1fc448）调用；直调者为 `MApi_XC_EnableWindow_U2`（0x1fc598）、`EnableMainWindow_U2`（0x1fc728）、`EnableSubWindow_U2`（0x1fc8b0）。xcker 的 `SetWin_EX`/`EnableWindow_EX` 正是这些窗口使能的语义层（经 EX API）。0x2C01 vs 0x2001 对应 xcker 多开了窗口/窗口号。 |
 | `0x1F26216C` | `MHal_GOP_VOP_Path_Sel`（0x389d88） | `MDrv_GOP_VOP_Path_Sel`（0x382278）→ 由 `Ioctl_GOP_SetProperty`（0x35b718，调用点 0x35bcd0）调用；`GOPIoctl` 会调到 `Ioctl_GOP_SetProperty`。xcker 只 import `MApi_GOP_SetConfigEx`（内部走 UtopiaIoctl），是否落到此 ioctl 还需命令号对照。 |
 | `0x1F2405F8` | `MDrv_GOP_GWIN_SetMux` → `HAL_GOP_GWIN_SetMUX`；`MDrv_GOP_MIXER_SetMux` → `HAL_GOP_MIXER_SetMux` | xcker **没有 import** `MApi_GOP_GWIN_SetMux`/`MApi_GOP_MIXER_SetMux` 等直接 mux API。GOP 实例初始化层（`libimgdisp`/vendor GOP）或其它模块负责。 |
@@ -3655,9 +3657,11 @@ utpa2k 的实际 HAL 才能完全闭环。
    （`Ioctl_GOP_SetProperty`）以及 `libimgdisp` 的 `MApi_GOP_InitByGOP` 不在
    xcker 的直接 import 里；这一层与当前“只初始化一个 GOP”的静态结论一致，
    要继续在 `libimgdisp`/vendor GOP init 中找 `InitGopPart` 和 `SetOSDEnable` 的完整序列；
-4. **SC IP mux/window 的 0x0C/0x0630**：直接写者 `HAL_SC_ip_set_ipmux` 的上游
-   (`MApi_XC_Set_New_Setting`/`SetIPMux`) 不在 xcker import 里，需继续在其它模块或
-   Android 用户态 HAL 中定位。
+4. **SC IP mux/window 的 0x0C/0x0630**：§91 运行时 ftrace 已抓到真实路径：
+   xcker `MI_DISP_IMPL_XC_SetConnect_EX` → `MApi_XC_EX_Mux_CreatePath` → ...
+   → `Hal_SC_mux_set_mainwin_ip_mux`，由 32-bit Android 用户态 ioctl
+   (`mi_disp_SetFreeze` → `MI_DISP_ApplySetting`) 在 UI 切换时触发。
+   `HAL_SC_ip_set_ipmux` 是另一条直写路径，不是本次观测到的路径。
 
 下一步静态工作（按优先级）：
 
@@ -3688,10 +3692,12 @@ utpa2k 的实际 HAL 才能完全闭环。
   `MApi_XC_ReadVOPData`（0x4af660，调用点 0x4af6c8）调用。
 - 在 Android `/vendor/lib/*.so` 与 `/system/lib/*.so` 的字串搜索中，
   `MApi_XC_SetIPMux` / `Set_New_Setting` 只命中 `libutopia.so`，没有看到
-  其它用户态库显式 import；因此 Android normal 的 SC1 mux 0x0C/0x0630 到底
-  由哪个用户态/内核调用者通过 cmd 0x89 或 `Hal_SC_mux_dispatch` 写入，仍待解
-  （可能是通用 UtopiaIoctl 调用、静态链接进 libutopia 内部的路径，或其它未搜
-  到的服务进程）。
+  其它用户态库显式 import。Android normal 的 SC1 mux 0x0C/0x0630 后续已由
+  §91 的运行时 ftrace 抓到：不是走 `MApi_XC_SetIPMux`，而是走
+  `mi_disp_SetFreeze`/`MI_DISP_ApplySetting` → `MI_DISP_IMPL_XC_SetConnect_EX` →
+  `MApi_XC_EX_Mux_CreatePath` → `MApi_XC_Mux_CreatePath_U2` →
+  `MDrv_XC_Mux_GetPort` → `MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch` →
+  `Hal_SC_mux_set_mainwin_ip_mux`。
 
 附加：已拉取 `libmmdisp.so`、`mstar.hardware.hwcomposer.composer@2.3.so`、
 `mstar.hardware.imgdisp@1.0-impl.so`、`mstar.hardware.mmdisp@1.0-impl.so` 到
@@ -3740,7 +3746,7 @@ utpa2k 的实际 HAL 才能完全闭环。
 0x1F26216C  VOP path         <- mik OSD type 9 → cmd4/prop 0x25/w4=4（已确认静态链）
 0x1F2405F8  GOP_MUX          <- 未定位（mik SetMux 是窗口级；built-in GOP init 也要查）
 0x1F260018  OSD enable       <- MHal_GRAPHIC_InitGopPart（built-in，按 GOP 实例置位）
-0x1F201754/0x1F205C04 SC mux <- MApi_XC_SetIPMux/Set_New_Setting，调用者仍未定位
+0x1F201754/0x1F205C04 SC mux <- xcker SetConnect_EX→Mux_CreatePath_U2→Hal_SC_mux_dispatch→Hal_SC_mux_set_mainwin_ip_mux（§91 实测）
 ```
 
 ## 90. Android ftrace 可用性（2026-12-23 10:1x）
@@ -3769,5 +3775,77 @@ utpa2k 的实际 HAL 才能完全闭环。
 `MApi_GOP_SetConfigEx` / `MDrv_GOP_VOP_Path_Sel` / `MApi_XC_SetIPMux` /
 `Hal_SC_enable_window` 在运行时触发时的调用者；需先找到能重新触发对应路径的
 Android 操作，或设计一个可回滚的开机 hook。
+
+板子仍为 stock Android。
+
+## 91. 运行时 ftrace：SC mux 实际由 xcker SetConnect_EX/Mux_CreatePath 写入（2026-12-23 10:2x）
+
+在 stock Android 上做了无眼运行时 ftrace：
+
+- 用 `tvroot` 脚本配置 `function` tracer + `options/func_stack_trace`，过滤
+  `MDrv_GOP_VOP_Path_Sel`、`HAL_SC_ip_set_ipmux`、`Hal_SC_mux_set_mainwin_ip_mux`、
+  `MHal_GRAPHIC_InitGopPart`、`MApi_XC_Set_New_Setting`、`MApi_XC_SetIPMux`、
+  `MApi_XC_EX_Mux_Init`、`MDrv_XC_EnableWindow`、`Hal_SC_enable_window`、
+  `MApi_GOP_GWIN_SetMux`、`MDrv_GOP_GWIN_SetMux`。
+- 在 trace 打开期间，同一脚本用 `/system/bin/input` 和 `/system/bin/monkey`
+  执行 HOME → `com.tcl.tvsmartalbum` → HOME → `com.kookong.tvplus` → HOME 切换。
+  `trace_marker` 打了 RUNTIME_START / RUNTIME_END。
+- 抓到 1 条目标事件（另有若干 vendor.ipel 的 trace_printk）：
+
+```text
+binder_server-13850 ... Hal_SC_mux_set_mainwin_ip_mux <-Hal_SC_mux_dispatch
+<stack trace>
+=> Hal_SC_mux_set_mainwin_ip_mux
+=> Hal_SC_mux_dispatch
+=> MDrv_XC_mux_dispatch
+=> MDrv_XC_Mux_GetPort
+=> MApi_XC_Mux_CreatePath_U2
+=> _XCIoctl
+=> XCIoctl
+=> UtopiaIoctl
+=> MApi_XC_EX_Mux_CreatePath
+=> MI_DISP_IMPL_XC_SetConnect_EX
+=> mi_disp_SetFreeze
+=> mi_disp_SetFreeze
+=> MI_DISP_ApplySetting
+=> MI_DEV_CIPHER_GetOp
+=> MI_DEV_UserCopyIoctl
+=> MI_DEV_CIPHER_GetOp
+=> MI_DEV_CIPHER_GetOp
+=> compat_SyS_ioctl
+=> el0_svc_naked
+```
+
+原始 trace：`notes/static/android-ftrace-runtime-2026-12-23.txt`。
+
+结论与更正：
+
+1. **§88.2.2 的旧结论必须更正**：SC1 mux/window `0x1F201754` / `0x1F205C04`
+   不是只能由 cmd 0x89 `SetIPMux` 写。xcker 的
+   `MI_DISP_IMPL_XC_SetConnect_EX` → `MApi_XC_EX_Mux_CreatePath`（cmd 0x59）→
+   `MApi_XC_Mux_CreatePath_U2` → `MDrv_XC_Mux_GetPort` →
+   `MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch` →
+   `Hal_SC_mux_set_mainwin_ip_mux` 会写这两个寄存器。它不经过
+   `HAL_SC_ip_set_ipmux`，所以之前只按 `HAL_SC_ip_set_ipmux` 的调用者追踪漏掉了
+   这条路径。
+2. **触发者是 32-bit Android 用户态 ioctl 的 ApplySetting 路径**：
+   `compat_SyS_ioctl` → `MI_DEV_UserCopyIoctl` → `MI_DISP_ApplySetting` →
+   `mi_disp_SetFreeze` → `MI_DISP_IMPL_XC_SetConnect_EX`。其中
+   `MI_DISP_ApplySetting` / `mi_disp_SetFreeze` / `MI_DEV_UserCopyIoctl` 都在
+   `mik.ko`；`MI_DISP_IMPL_XC_SetConnect_EX` 在 `xcker.ko`（`mik.ko` 也 import
+   了它，多处直接调用）。栈里的 `MI_DEV_CIPHER_GetOp` / `mi_disp_SetFreeze`
+   重复帧可能来自 unwind/内联近似，但 `MI_DISP_ApplySetting` →
+   `MI_DISP_IMPL_XC_SetConnect_EX` → ... → `Hal_SC_mux_set_mainwin_ip_mux`
+   这一段完整、连续。
+3. 这就是 Android 正常显示时建立 SC mux 的“动作”之一：在 UI/应用切换/冻结
+   设置时，由 mik 的 ApplySetting 调 xcker 的 SetConnect/Mux_CreatePath，
+   `MDrv_XC_Mux_GetPort` 内部再走 mux_dispatch 写 SC mux。Linux `mstar-gflip`
+   没有这条 ApplySetting/SetConnect 路径，单纯把 `0x1F201754=0x0C`、
+   `0x1F205C04=0x0630` 写进去不等于执行了这条动作（也就不经过
+   `Hal_SC_mux_set_mainwin_ip_mux` 里的私有队列/OPTEE 状态操作）。
+4. 本次 13 秒窗口内没有抓到 `MDrv_GOP_VOP_Path_Sel`、`HAL_SC_ip_set_ipmux`、
+   `MApi_XC_SetIPMux`、`MDrv_XC_EnableWindow`、`Hal_SC_enable_window`、
+   `MApi_GOP_GWIN_SetMux` 等；说明这段 UI 切换只触发了 SC mux 路径。VOP path
+   （§89 的 mik OSD type 9）和其他路由仍需别的触发条件或开机 trace。
 
 板子仍为 stock Android。

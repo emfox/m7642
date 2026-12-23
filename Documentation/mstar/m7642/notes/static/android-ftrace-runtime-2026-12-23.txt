@@ -1,0 +1,75 @@
+# Android stock tcl_m7642 runtime ftrace capture, 2026-12-23 10:18
+# method: ftrace function tracer + options/func_stack_trace, invoked via tvroot;
+#         app switches (HOME -> com.tcl.tvsmartalbum -> HOME -> com.kookong.tvplus -> HOME)
+# filter:
+#   --- filter ---
+#   MHal_GRAPHIC_InitGopPart
+#   MApi_XC_EX_Mux_Init [utpa2k]
+#   MApi_XC_Set_New_Setting [utpa2k]
+#   MApi_XC_SetIPMux [utpa2k]
+#   MDrv_XC_EnableWindow [utpa2k]
+#   Hal_SC_mux_set_mainwin_ip_mux [utpa2k]
+#   Hal_SC_enable_window [utpa2k]
+#   HAL_SC_ip_set_ipmux [utpa2k]
+#   MApi_GOP_GWIN_SetMux [utpa2k]
+#   MDrv_GOP_GWIN_SetMux [utpa2k]
+#   MDrv_GOP_VOP_Path_Sel [utpa2k]
+# --- raw trace ---
+# tracer: function
+#
+# entries-in-buffer/entries-written: 28/28   #P:4
+#
+#                              _-----=> irqs-off
+#                             / _----=> need-resched
+#                            | / _---=> hardirq/softirq
+#                            || / _--=> preempt-depth
+#                            ||| /     delay
+#           TASK-PID   CPU#  ||||    TIMESTAMP  FUNCTION
+#              | |       |   ||||       |         |
+              sh-14017 [003] ...1  2012.164712: tracing_mark_write: RUNTIME_START
+ vendor.ipel.eng-3093  [001] ....  2015.498566: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5675
+ vendor.ipel.eng-3093  [001] ....  2015.498581: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :12765
+ vendor.ipel.eng-3093  [001] ....  2015.498584: set_ux_thread: ipelUpdate setux pid:12765
+ vendor.ipel.eng-3093  [001] ....  2015.498609: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5763
+ vendor.ipel.eng-3093  [001] ....  2015.498616: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :12847
+ vendor.ipel.eng-3093  [001] ....  2015.498617: set_ux_thread: ipelUpdate setux pid:12847
+ vendor.ipel.eng-3093  [001] ....  2018.290576: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :12765
+ vendor.ipel.eng-3093  [001] ....  2018.290594: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5675
+ vendor.ipel.eng-3093  [001] ....  2018.290597: set_ux_thread: ipelUpdate setux pid:5675
+ vendor.ipel.eng-3093  [001] ....  2018.290626: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :12847
+ vendor.ipel.eng-3093  [001] ....  2018.290633: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5763
+ vendor.ipel.eng-3093  [001] ....  2018.290635: set_ux_thread: ipelUpdate setux pid:5763
+ vendor.ipel.eng-3093  [001] ....  2020.962630: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5675
+ vendor.ipel.eng-3093  [001] ....  2020.962647: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :7030
+ vendor.ipel.eng-3093  [001] ....  2020.962650: set_ux_thread: ipelUpdate setux pid:7030
+ vendor.ipel.eng-3093  [001] ....  2020.962678: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :5763
+ vendor.ipel.eng-3093  [001] ....  2020.962685: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :13111
+ vendor.ipel.eng-3093  [001] ....  2020.962686: set_ux_thread: ipelUpdate setux pid:13111
+   binder_server-13850 [000] ...1  2021.271342: Hal_SC_mux_set_mainwin_ip_mux <-Hal_SC_mux_dispatch
+   binder_server-13850 [000] ...1  2021.271350: <stack trace>
+ => Hal_SC_mux_set_mainwin_ip_mux
+ => Hal_SC_mux_dispatch
+ => MDrv_XC_mux_dispatch
+ => MDrv_XC_Mux_GetPort
+ => MApi_XC_Mux_CreatePath_U2
+ => _XCIoctl
+ => XCIoctl
+ => UtopiaIoctl
+ => MApi_XC_EX_Mux_CreatePath
+ => MI_DISP_IMPL_XC_SetConnect_EX
+ => mi_disp_SetFreeze
+ => mi_disp_SetFreeze
+ => MI_DISP_ApplySetting
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_UserCopyIoctl
+ => MI_DEV_CIPHER_GetOp
+ => MI_DEV_CIPHER_GetOp
+ => compat_SyS_ioctl
+ => el0_svc_naked
+ vendor.ipel.eng-3093  [001] ....  2023.754436: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :7030
+ vendor.ipel.eng-3093  [001] ....  2023.754456: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5675
+ vendor.ipel.eng-3093  [001] ....  2023.754459: set_ux_thread: ipelUpdate setux pid:5675
+ vendor.ipel.eng-3093  [001] ....  2023.754500: ipel_uxexpress_release: ipelUpdate ipel _uxexpress_release :13111
+ vendor.ipel.eng-3093  [001] ....  2023.754507: ipel_uxexpress_set: ipelUpdate ipel uxexpress_set :5763
+ vendor.ipel.eng-3093  [001] ....  2023.754509: set_ux_thread: ipelUpdate setux pid:5763
+              sh-14017 [003] ...1  2025.704520: tracing_mark_write: RUNTIME_END
