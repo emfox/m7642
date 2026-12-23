@@ -4956,8 +4956,9 @@ register_framebuffer(fb0)
 值非零即返回 TRUE。`mstar_fb_probe` 在 `IsInit(0)` 为真时直接跳到
 `register_framebuffer`，**不会调用 `MDrv_GRAPHIC_InitGopPart(0)`**。
 
-现有 Android 正常态只读快照中 GOP0 `HS_PIPE=0x011C`（非零），因此 Android
-正常启动的 `mstar_fb_probe` 很可能跳过 InitGopPart。不能把 Android 的
+Android 正常态只读快照中 GOP0 `HS_PIPE=0x011C`（非零）。这只是运行态快照，
+不能区分它是 bootloader 留下的还是内核写的；**如果 fb probe 运行时它已经非零，
+`IsInit(0)` 就会跳过 InitGopPart**。因此不能把 Android 的
 `0x1F260018=0xF800` 简单归因于“fb probe 调用了 InitGopPart(0) 给多个 GOP 置
 OSD 位”，这条归因需要板子恢复后动态核实（§88 的该处推断先降级）。
 
@@ -4968,11 +4969,16 @@ OSD 位”，这条归因需要板子恢复后动态核实（§88 的该处推�
 写目标实例 MULTI_ALPHA bit10
 写目标实例 BANK_FWR bit7
 按实例清时钟门控：GOP0->GOP0CLK bit0；GOP1->GOP0CLK bit8；GOP2->GOP2CLK bit0
-调 MHal_GOP_SetPipeDelay(gop)
 for mux=0..2（MAX_GOP_MUX=3）：
     if (GOP_MUX[mux] == gop)
         MHal_GOP_SetOSDBEnable(mux)
 ```
+
+GPL 源码版本的 `MHal_GRAPHIC_InitGopPart` 还会在时钟门控后调用
+`MHal_GOP_SetPipeDelay(gop)`，但 Android 二进制里该函数没有这个调用：
+`MHal_GOP_SetPipeDelay`（0x88f3214）在 built-in Image 里只有另外两个调用点
+（0x88f490c/0x88f49d4，位于模板化/无符号 helper 中），不在 InitGopPart。
+这再次说明本机 Android 二进制与随附 GPL 源码有版本差异，移植以二进制为准。
 
 `MHal_GOP_SetOSDBEnable(mux)` 的 bit 映射在二进制中确认是
 `0x1F260018 |= 1 << (15 - mux)`（mux=0..4 分别是 bit15..bit11）。
