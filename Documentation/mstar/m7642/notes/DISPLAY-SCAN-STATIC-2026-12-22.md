@@ -5365,9 +5365,17 @@ for (i = 0; i < max_gop; i++) {
 }
 ```
 
-即 Android 启动时不是初始化一个 GOP，而是**遍历所有 GOP，跳过
-bootlogo 正在使用的那一个，其余全部初始化**。这与 Linux `mstar-gflip`
-只能选一个 `gop_instance` 形成直接差别。
+`MDrv_GOP_GetMaxGOPNum`（utpa2k 0x3751b0）直接返回 3，因此这个循环的
+索引实际是 0、1、2。`w25` 来自 `mi_hwcaps_GetOsdCaps()` 输出结构的 byte7
+（capability 表每项 13 B，表项 0..25 中该 byte 多为 3，少数为 0 或 2）；
+当 bootlogo 标志为 1 且 `i == w25` 时跳过该实例。也就是说，它可能跳过某些
+配置下的 bootlogo GOP，也可能因为 `w25==3`（超出 0..2）而把 0/1/2 全部
+初始化。具体跳过哪一个取决于运行时选中的 OSD capability 项，但“循环初始化
+其余 all GOP”这一点在代码上确定。
+
+即 Android 启动时不是初始化一个 GOP，而是**遍历 GOP 0..2，跳过
+bootlogo 正在使用的那一个（若命中），其余全部初始化**。这与 Linux
+`mstar-gflip` 只能选一个 `gop_instance` 形成直接差别。
 
 ### 114.2 `MApi_GOP_InitByGOP` 的 UTPA2k 展开会写 OSD enable 的 5 位
 
