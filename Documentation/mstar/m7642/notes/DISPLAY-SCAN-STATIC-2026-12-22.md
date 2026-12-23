@@ -4610,8 +4610,58 @@ input source 0x1c
 
 1. xcker callback 的 port 输出是否真的成为 `Hal_SC_mux_dispatch` 的 source id
    0x64（目前是数值吻合，尚未在 `GetPort` 表项/运行栈参数中验证）；
+   **2026-12-23 12:3x 补：§105 发现 callback 的保存字段在 UTPA2k 无直接读者，
+   且 xcker 的 GetPortMappingMatrix 调用使用 memset 0 的缓冲，此候选进一步降级。**
 2. 目的参数 1 从哪里传（应为 Mux_CreatePath 请求中的 destination/main path）；
 3. 其余 source 0x50/0x65/0x6e 走哪个分支、对应什么 SC window/mux 3/7/8 等，
    可以按同样方法继续展开。
 
 板子仍不可达，本节是静态支路推断。
+
+
+## 105. 静态反证：xcker 的 input-source 回调在 UTPA2k 中无直接读者（2026-12-23 12:3x）
+
+§104 把 `source 0x1c → port 0x64`（xcker 回调）与 dispatch 中所需的
+`source id=0x64` 做了数值闭合。继续检查这条链，发现静态证据不足，需要降级为
+“未证实候选”。
+
+### 105.1 回调指针被存入但无人读取
+
+- xcker 对 `_msAPI_XC_InputSource_InputPort_Mapping` 的引用只有两个数据字面量：
+  0x24d58、0x2ae88，均作为 x1 传给 `MApi_XC_EX_Mux_Init`；xcker 自身没有
+  `bl 0x6248` 之类的直接调用。
+- UTPA2k 客户封装 `MApi_XC_EX_Mux_Init`（0x12eb50）把 x1 作为数据放在
+  0x12eba8 处调用 `UtopiaIoctl` cmd 0x57。
+- U2 handler `MApi_XC_Mux_Init_U2`（0x1c5d40）在 0x1c5dc4 计算
+  private+0x342a、在 0x1c5dd4 把 x1 存入该字段。
+- 对 utpa2k `.text` + `.text.unlikely` 全扫 `#0x42a`/`#0x342a` 访存：只有上述
+  初始化 store（以及少量其它结构的无关命中），**没有对 private+0x342a 的直接读取**。
+  即 UTPA2k 内核路径可静态看到的代码没有调用这个回调。
+
+因此仅凭“xcker 传了 callback”不能推出 callback 的输出被写入 port 表或进入
+`Hal_SC_mux_dispatch` 的 source id。0x64 的数值相同可能只是巧合，或由另一条
+未看到的配置/调用路径建立。
+
+### 105.2 port matrix 的真实填充者仍未知
+
+- xcker 中 `MApi_XC_Mux_GetPortMappingMatrix` 的唯一调用点是 helper 0x18fe8 的
+  0x192e0；该 helper 的 x28 在 0x191fc 被 `memset(0)`，代码顺序上没有显式填充，
+  所以这次调用更像“清零/复位”或方向待确认，不是已证实的真实矩阵来源。
+- 全模块扫描显示，只有 xcker.ko import 了 `MApi_XC_Mux_GetPortMappingMatrix`，
+  其它内核模块（mik/xcker/...）没有直接引用；但该 API 的 U2 命令也可由用户态经
+  libutopia/ioctl 调用，当前板子不可用、完整 /vendor/lib 也不在本机，因此还不能
+  定位其真实调用者。
+- 由 §103 的 helper 逻辑，运行时的 MDrv_XC_mux_dispatch 只有在 GetPort 返回
+  count>0 时才会被调用；所以 0x1F201754/0x1F205C04 的 3/3 所需的表项在运行时
+  确实是“非零”的。xcker 这一次全 0 的 Init 调用不可能是那组非零表项的唯一来源。
+
+结论：
+
+1. §104 的分支映射仍然成立：`Hal_SC_mux_dispatch` 收到 source id=0x64、目的=1
+   才会写出 mainwin 3/3；
+2. 但 source id=0x64 **不是**已证实的 xcker callback 输出。xcker callback 被保存
+   到 UTPA2k private+0x342a 后，在 UTPA2k 中未见直接读者；xcker 的矩阵 API 调用
+   传入的是清零缓冲；
+3. 后续唯一能闭合的方向是找到运行时调用 `MApi_XC_Mux_GetPortMappingMatrix`
+   （cmd 0x64）或其它方式设置 private+0x361c 表的真实调用者（很可能是用户态
+   服务/库，或尚未识别的内核初始化路径），或板子恢复后直接读取该表内容。
