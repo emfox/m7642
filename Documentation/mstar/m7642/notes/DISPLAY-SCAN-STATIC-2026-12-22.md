@@ -5027,3 +5027,65 @@ bootloader 的初始化结果并在 Android 接管后禁用它，而不是把它
 注意：vendor 的 `utpa2k`/xcker 另有一套 GOP/OSD HAL，可能还初始化/配置其它
 OSD 层；本节的“唯一 GOP init”限定在 built-in fbdev 路径。板子仍不可达，以上
 全部是静态结果。
+
+
+## 110. `MI_OSD_Init` 的配置项与初始化结构（2026-12-23 13:1x）
+
+继续把 OSD 管理器的初始化与最终 GOP/面板写区分开。`mik.ko` 的
+`MI_OSD_Init`（0x1818b0）本身很薄：当全局初始化标志（`bss+0xc440b8+0x38`）
+未置位时，进入 0x181330 的内部初始化；其流程可静态拆成：
+
+```text
+mi_sys_GetConfigData(0x900, bss+0xc440b8+0x50)   # 0x2C，OsdConfig（zorder/DST/VQ）
+mi_sys_GetConfigData(0x902, stack 0x100 buffer)   # MMAP_PATH 字符串
+mi_osd_InitHW
+  -> 首次进入 0x180338（位于 MI_OSD_LayerCreate 符号区间内的独立 init helper）
+     -> MI_SYS_GetMmapLayout（按层类型选择 OSD 显存大小）
+     -> MApi_GFX_Init
+     -> MApi_GOP_RegisterFBFmtCB / RegisterXCIsInterlaceCB /
+        RegisterXCGetCapHStartCB / RegisterXCReduceBWForOSDCB
+_MI_OSD_InitLayerCtrl
+_MI_OSD_InitWinCtrl
+_MI_OSD_InitSurfCtrl
+_MI_OSD_InitColorMatrix
+```
+
+`mi_osd_InitHW` 的入口在 0x1812a8，检查 `bss+0xc440b8+0x1f2` 后调用上面的
+0x180338；这说明 `MI_OSD_Init` 做的是 OSD 管理器的**软件上下文、OSD 显存与
+GOP/XC 回调注册**，而不是最终 GOP/OSD enable 寄存器本身。`MApi_GFX_Init`
+（utpa2k 0x393680）只是 `UtopiaOpen(6)` + ioctl cmd 0，不在这里初始化 GOP0/2。
+
+### 110.1 配置 ID 的语义（重要澄清）
+
+- **0x900**：44 字节 `[LAYER_ZORDER0..4, LAYER0..4_DESTINATION, VQ]`，来源
+  `/vendor/tvconfig/config/OSD/OsdConfig.ini`（§95/§97/§98 已闭合）。
+- **0x901**：`mi_sys_GetConfigData` 的 0x901 分支（0x217338）把
+  `sys_cfg+0x16ec0` 的 5 个字节复制给调用方。写入点是 §97 解析的
+  `OsdDefine.ini [MI]`：`UI_HD, UI_SD, SUBTITLE, STILLIMAGE_HD, STILLIMAGE_SD`。
+  但 `MI_OSD_Init` 的初始化链**不读 0x901**；mik.ko 中唯一直接调用
+  `mi_sys_GetConfigData(0x901, ...)` 的位置在 `MI_CAP_Open`（0x925e4，capture
+  路径）。因此 `UI_HD=3 / UI_SD=2 ...` 不应被当作 MI_OSD 主初始化里的
+  layer→GOP 映射；至少在当前模块中它用于 capture 相关选择。
+- **0x902**：不是 OSD 寄存器表，而是 256 字节字符串；其背景是
+  `ModelConfig_%d:MMAP_PATH` 的 16×256 字节槽（解析器写入
+  `sys_cfg+0x17fc5`），`MI_OSD_Init` 取第一槽用于 MMAP 布局/路径。
+  之前把它当“OSD 初始化配置 blob”的读法需要排除。
+
+`mstar_fbdev_mi.ko` 的 `mstar_FB_InitContext`（0x3780）只是转调
+`MI_OSD_Init`；`mstar_FB_LayerCreate`（0x37e0）转调
+`MI_OSD_LayerCreate`；`mstar_FB_DisalbeBootlogo` 转调
+`MI_OSD_DisableBootLogo`。真正落到 GOP/OSD 寄存器的动作仍在
+`MI_OSD_LayerCreate`/`WindowCreate`/`DisableBootLogo` 之后的 HAL/XC 调用，
+与 §95 的 GOP_MUX 写者链一致。
+
+### 110.2 对调试与移植的意义
+
+1. 不要把“MI_OSD_Init 没设某个 GOP/OSD 寄存器”当作缺失初始化：它的职责是
+   建软件上下文/显存和注册回调；真正的 GOP 实例初始化仍由 `mstar_fb_probe`
+   （§109）和 bootloader 完成。
+2. `OsdDefine.ini` 的 `UI_HD/UI_SD/...` 在本机（mik.ko）里对 capture 路径有意
+   义，不能仅凭这些值推导 UI 层在 GOP0 还是其它实例；需要看 `MI_OSD_LayerCreate`
+   的入参和后续 HAL 调用。
+3. 若下一步要在 Linux 侧重建 OSD overlay，最小集应包含：`_HAL_GOP_Init`/
+   window 配置（§109）、GOP_MUX 表（§95）、OSD enable 位、以及 OSDC window /
+   layer 的软件控制路径；`MI_OSD_Init` 的 0x900/0x902 配置不是完整替代品。

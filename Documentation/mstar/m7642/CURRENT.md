@@ -165,7 +165,11 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   同尺寸，前 3 项 `[1,0,2]` 正好产生 0x81；字段顺序已由 `.text.unlikely`
   0x186c8 的 INI 解析冷函数确认（zorder[5]+dst[5]+VQ，见 note §97）；`dfbrc.ini`
   差异相关的 warning 已定位为能力告警而非实际比较（note §98），是否影响显示待查；
-  动态闭环待板子恢复。
+  动态闭环待板子恢复。§110 补充：MI_OSD_Init 的 0x902 是
+  `ModelConfig_%d:MMAP_PATH` 字符串（16×256 槽），不是 OSD 寄存器表；0x901
+  （OsdDefine 的 UI_HD/UI_SD/...）在本模块只被 `MI_CAP_Open` capture 路径读取，
+  不能当作主显示初始化的 layer→GOP 映射。`MI_OSD_Init` 本身主要建软件上下文/
+  显存并注册 GOP/XC 回调，不直接初始化 GOP 实例（§110）。
 - Android ftrace 可用（note §90）：debugfs/tracing 存在，
   `available_filter_functions`（73947 条）含 built-in `MHal_GRAPHIC_InitGopPart`
   以及 `MApi_XC_Set_New_Setting`/`SetIPMux*`/`Hal_SC_mux_set_mainwin_ip_mux`/
