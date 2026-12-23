@@ -122,8 +122,9 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `mstar_FB_InitContext`/`MTGOSD_Init`/`MTGPHOTO4K_Init`）。配置 0x900 的
   0x2C 字节与 tvconfig 备份 `OsdConfig.ini` 的 5 zorder + 5 dst + VQ（44 B）
   同尺寸，前 3 项 `[1,0,2]` 正好产生 0x81；字段顺序已由 `.text.unlikely`
-  0x186c8 的 INI 解析冷函数确认（zorder[5]+dst[5]+VQ，见 note §97），仅
-  `dfbrc.ini` 映射差异待查；动态闭环待板子恢复。
+  0x186c8 的 INI 解析冷函数确认（zorder[5]+dst[5]+VQ，见 note §97）；`dfbrc.ini`
+  差异相关的 warning 已定位为能力告警而非实际比较（note §98），是否影响显示待查；
+  动态闭环待板子恢复。
 - Android ftrace 可用（note §90）：debugfs/tracing 存在，
   `available_filter_functions`（73947 条）含 built-in `MHal_GRAPHIC_InitGopPart`
   以及 `MApi_XC_Set_New_Setting`/`SetIPMux*`/`Hal_SC_mux_set_mainwin_ip_mux`/

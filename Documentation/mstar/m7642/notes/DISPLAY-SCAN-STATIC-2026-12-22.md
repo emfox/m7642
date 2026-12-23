@@ -4039,7 +4039,8 @@ VOP/window/GOP mux 路径。
   utpa2k 内有字符串警告 “GOP no OPMux double buffer, so layer configuration
   (dfbrc.ini & OsdConfig.ini) need to match with each other”。实测 GOP_MUX 跟的是
   OsdConfig 的 z-order `[1,0,2]`，不是 dfbrc 的 `[3,1,0]`；这份 dfbrc/OsdConfig 映射
-  不一致是否影响显示，值得单独核查。
+  不一致是否影响显示，值得单独核查。**注：该字符串实际是能力告警，不是对两份配置的
+  比较结果，见 §98。**
 - `config/mik_init.ini` 的 `[MI_OSD] MI_OSD_INIT=0`（不在 insmod 时自动 init），与
   mstar_fbdev_mi/dtv_driver 显式调用 `MI_OSD_Init` 的分工一致。
 - 可能的上游影响：`MHal_GRAPHIC_InitGopPart` 会按 `GOP_MUX` 的 mux→GOP 映射置
@@ -4164,3 +4165,39 @@ MI_OSD BSS+0x50 → helper → SetMux → GOP_MUX。
 
 仍待后续核查：dfbrc.ini 的 GOP 映射与 OsdConfig.ini z-order 不一致（§95），
 以及 Linux/Android 在 `MHal_GRAPHIC_InitGopPart` 之后对 OSD enable 位的实际使用。
+
+
+## 98. DFBRC/OsdConfig 告警的真实触发点（2026-12-23 12:0x）
+
+§95 里看到的字符串“GOP no OPMux double buffer, so layer configuration
+(dfbrc.ini & OsdConfig.ini) need to match with each other”不是程序比较两个配置文件后
+报的错。它在 utpa2k 的 **Ioctl_GOP_SetMux（0x35dc50）** 和
+**Ioctl_GOP_SetLayer（0x3619a0）** 中各打印一次，触发条件是模块内部能力/状态：
+
+- 两者在设置完 GOP mux 后检查 `[private+0xc9]`：
+  - 若为 1，调用 `MDrv_GOP_GWIN_Trigger_MUX`（0x382d1c）提交 MUX；
+  - 否则（不走 Trigger 路径）检查全局 `.bss+0x436fd0` 的 `+8` 字段，若 >1 就打印该告警。
+- 告警本身使用固定函数名字符串（Ioctl_GOP_SetMux / Ioctl_GOP_SetLayer），没有任何
+  读取/比较 `dfbrc.ini` 或 `OsdConfig.ini` 内容的代码；utpa2k 里也没有 dfbrc.ini
+  解析函数，只有这条告警字符串。
+- 所以它是“本平台没有 OPMux double buffer，改动立即生效，因此两份 layer 配置必须
+  保持一致”的模式提示，不是检测结果；两台不同配置的机器即使配置一致也会打印。
+
+另外确认了一条独立的 GOP_MUX 写者路径：
+
+- `Ioctl_GOP_SetLayer` 对请求中的每个 layer 调
+  `MDrv_GOP_MapLayer2Mux`（0x376d78）得到 mux，再调
+  `MDrv_GOP_GWIN_SetMux`（0x3761f0）。
+- `MDrv_GOP_MapLayer2Mux` 从资源私有区的 layer→mux 表（`[handle+0x1000+0xb13]`
+  指向的对象 + `layer*4` + `0x6d`）取出 mux。这只影响经由该 ioctl 的 layer 请求；
+  它与已知 MI_OSD helper 直接写 GOP_MUX 的路径不同。
+
+对当前问题的意义：
+
+1. “dfbrc.ini 的 `[3,1,0,2,4]` vs OsdConfig 的 `[1,0,2]`”仍可能造成 layer 与 mux
+   配置不一致，因为本平台无 OPMux double buffer；但该告警不能证明发生了不一致，也
+   不能当作已捕获的运行时错误。
+2. Utpa2k/内核模块没有直接解析 dfbrc.ini；若该文件确实影响 layer→mux，则读取和
+   下发发生在用户态或其它组件，当前未定位。
+3. `Ioctl_GOP_SetLayer` 是 GOP_MUX 的另一条可能写者；Android 正常态的 0x81 是否
+   最终由 MI_OSD 路径写入，仍待恢复后抓这两个 ioctl 的运行时调用。
