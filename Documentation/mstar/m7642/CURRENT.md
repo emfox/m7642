@@ -33,11 +33,19 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   实例初始化，不能只写 window 寄存器。
 - `m_u8LogoGopIdx` 只是 env 缺失时的 fallback：来源是 E_DB_MISC（dbtable index 10），
   不是 Android misc；本机 env 已有 `bootlogo_gopidx=2`，所以当前 GOP2 基线不读它。
-- 面板是 `LINK_EXT` + link-ext 51（`LINK_VBY1_10BIT_8LANE`）；mboot 源码的
+- 面板是 `LINK_EXT` + link-ext 51（`LINK_VBY1_10BIT_8LANE`）；mboot 顶层
   `MsDrv_PNL_Init` 该分支走 `0x5555/0x55` + `ForceSetPanelDCLK(2x)` +
-  `Init_MISC(4K2K_60HZ)`，**不检查 `m_bPanelDualPort`**。utpa2k 的 MOD_4A
-  （`0x1F206494`）也只在非 8-lane 分支写 `0x5A0`；8-lane 分支不写。
-  因此“缺 VOP_21/MOD_4A 双口位”目前不是已证实原因。
+  `Init_MISC(4K2K_60HZ)`，不检查 `m_bPanelDualPort`。但低层 `MApi_PNL_Init`
+  会读该位：`MApi_PNL_Init_U2` -> helper 0x313c80 -> `_MAPI_PNL_SetMFTMode`，
+  返回 mode（link-ext 51 时 dualport=1 -> 2、0 -> 5）并存入 private+0x2F6E。
+  link-ext 51 在 `MHal_PNL_Init_MOD` 的短跳表实际落到 0x3392d4（写
+  `0x1F2064B0=0x22`），不读该 mode；主路径不写 MOD_4A（`0x1F206494`）。
+  因此“缺 VOP_21/MOD_4A 双口位”目前不是已证实原因，MFT mode 最终写哪个硬件
+  寄存器尚未确定。
+- Android stock 正常全屏实测（2026-12-23）：`0x1F206494=0x0000`（MOD_4A bit1=0）、
+  `0x1F223C00=0x5555`、`0x1F223C04=0x0055`、`0x1F206404=0x0FF0`。所以 Android
+  全屏并不依赖 MOD_4A[1]。原始 dump：
+  [notes/static/display-android-pnl-2026-12-23.txt](notes/static/display-android-pnl-2026-12-23.txt)。
 - Linux `mstar-pnl` 只回放 SC/TG，没有 PNL 层初始化（DCLK 2x / Init_MISC /
   OutputConfig / LPLL）；其回放表只写 `0x1F201xxx` + `0x1F260xxx-0x1F267xxx`，
   不碰 `0x1F206xxx` / `0x1F223xxx`，因此不会覆盖 mboot 的 PNL/TCON 输出配置。
@@ -80,9 +88,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    注意正常路径的 GOP2 是已初始化实例，所以这只能作为下半屏候选，不是已证实原因。
 2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
    不要再从 recovery 结果推断正常路径。
-3. 面板 PNL 层：读 Android/Linux 的 `0x1F206494`（MOD_4A）确认 dual-port
-   bit1；确认 `ForceSetPanelDCLK(2x)`、`Init_MISC(4K2K_60HZ)`、`OutputConfig`
-   在 mboot→Linux 后是否保留；缺失则先在 `mstar-pnl` 补这些，而不是先猜双口位。
+3. 面板 PNL/MFT 层：Android 已实测 `0x1F206494=0`；继续解码
+   `MHal_PNL_Init_MOD` 0x3391cc 的 MFT mode jump table，确认 dual-port mode
+   最终写哪个硬件寄存器（候选 VOP_21）；读 Linux 的同一寄存器作对照，并确认
+   `ForceSetPanelDCLK(2x)`、`Init_MISC(4K2K_60HZ)`、`OutputConfig` 状态。
 4. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 5. 若 GOP/PNL 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；

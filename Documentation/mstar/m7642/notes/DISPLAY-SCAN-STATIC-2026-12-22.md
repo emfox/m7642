@@ -3287,11 +3287,14 @@ TCON 表里，而不是上述顶层 `MsDrv_PNL_Init()` 分支。
 
 - MOD 寄存器页基址是 `0x1F206400`（`MHal_PNL_Init_MOD` 里先写
   `0x1F206000 + 0x400`）；`MOD_4A` 即 `0x1F206494`（偏移 1172）。
-- 整个 PNL 范围里对 `0x1F206494` 的读写在 `MHal_PNL_Init_MOD` 的
-  **0x3396c0 / 0x33a1f0** 两处，都是把低 11 位写成 `0x5A0`（保留 bit15:11）。
-  这两处属于 link-ext 0x2d/0x30 与 0x2e/0x31 的分支，而不是 51。
-- link-ext 51 进入的是 0x33891c 分支（到 0x3391a4），在该范围内没有
-  `#1172` 访问；也就是说 utpa2k 的这条 8-lane 分支没有写 MOD_4A[1]。
+- 整个 PNL 范围里对 `0x1F206494` 的写在 `MHal_PNL_Init_MOD` 的
+  **0x3396c0 / 0x33a1f0** 两处，都是把低 11 位写成 `0x5A0`（保留 bit15:11）；
+  这两处属于较深的其它分支，不能仅凭地址断定与哪个 link-ext 对应。
+- 重新解 `MHal_PNL_Init_MOD` 的 link-ext 0x2d..0x3b 短跳表
+  （`0x338908` 引用的 `.rodata+0x23f90`）后：**0x33/0x34 实际跳到
+  0x3392d4，不是 0x33891c**。0x3392d4 检查 panel[+12]==0xf00（3840）后写
+  `0x1F2064B0=0x22`，再回 0x338984；该路径不写 `0x1F206494`。所以
+  “51 分支不写 MOD_4A[1]”的结论成立，但路径是 **0x3392d4**。
 
 另一个缺口：Linux 的 `mstar-pnl.c` 目前只回放 SC/TG（
 `Hal_SC_ip_Init_for_internal_timing`、`Hal_SC_sw_db`），没有实现
@@ -3319,5 +3322,59 @@ TCON 表里，而不是上述顶层 `MsDrv_PNL_Init()` 分支。
    过渡后是否仍有效；如果被清，优先在 `mstar-pnl` 补这两项而不是硬猜双口位。
 
 
+
+板子保持 stock Android。
+
+
+## 85. Android 实测 MOD_4A=0；低层 PNL init 确实消费 dual-port 位（2026-12-23 09:2x）
+
+板子现已恢复可访问（`192.168.10.61:5555`，stock Android 9 / 4.9.118+，
+`sys.boot_completed=1`）。注意：`/factory/su -p` 虽然 euid=0，但 `CapEff=0`，
+不能 `insmod`；用 `tvroot` init 服务（CapEff=0x3fffffffff）运行 probeRW 才成功。
+
+Android 正常态实测（probeRW）：
+
+```text
+0x1F206494 = 0x0000   ; MOD_4A，bit1 (m_bPanelDualPort) = 0
+0x1F206400 = 0x0000
+0x1F206404 = 0x0FF0
+0x1F206000 = 0x0007   ; 当前 TCON sub-bank/selector
+0x1F223C00 = 0x5555
+0x1F223C04 = 0x0055
+0x1F223D1C = 0x0900
+```
+
+原始 dump：`notes/static/display-android-pnl-2026-12-23.txt`。
+
+结论：**Android 正常全屏时 MOD_4A 的 bit1 为 0**。因此“缺 MOD_4A[1]”不能作为
+Linux 下半屏原因；Android 也不是靠这一位实现双口。另：旧 §52.3 表里写
+`0x1F206400=0x0FF0`，本次实测 `0x0FF0` 在 `0x1F206404`（`0x1F206400=0`）；
+疑为旧读取的地址偏移记录误差，后续引用以本次原始 dump 为准。
+
+补充 §84：顶层 `MsDrv_PNL_Init` 的 LINK_EXT/51 分支不读 `m_bPanelDualPort`，
+但低层 `MApi_PNL_Init` 会读：
+
+- `MApi_PNL_Init_U2`（0x316118）在 0x3161d4 调静态 helper 0x313c80；
+- helper 在 0x314078 `ldrb w1,[x19,#8]`、0x31407c `ubfx x1,x1,#5,#1`
+  （bit5 = `m_bPanelDualPort`），0x314080 把它作为 w1 调
+  `_MAPI_PNL_SetMFTMode`（0x313a88）；
+- `_MAPI_PNL_SetMFTMode` 读 `[resource_private+0x2EC8]`（与 link-ext 的
+  0x33/0x65/0x3a 比较），结合 dualport 位返回 mode 2..5；helper 把返回值存到
+  `resource_private+0x2000+0xF6E = +0x2F6E`（0x314084）；
+- 0x33891c 另有一个分支读 `[private+0x2F6E]`（mode），mode 2..5 时经
+  0x3391cc 的 jump table 继续；但 link-ext 0x33/0x34 的短跳表实际落到
+  0x3392d4，不经过这里。
+- 按 `_MAPI_PNL_SetMFTMode` 的短跳表（`.rodata+0x23588`）推：若
+  `[private+0x2EC8]==0x33`，dualport=1 返回 mode 2，dualport=0 返回 mode 5。
+  该模式值存在 private+0x2F6E；51 的主路径（0x3392d4）不读它。
+
+因此目前只能说：`m_bPanelDualPort` 会被低层 PNL 初始化读取并算出 MFT mode，
+但它在 link-ext 51 主路径中最终驱动哪个硬件寄存器仍未定位，且 MOD_4A 实测为 0。
+下一份静态工作应找 private+0x2F6E 在其它 PNL 函数/分支里的读取点。
+
+附加探测：尝试把 `0x1F206000` 低字节从 7 写 0x10 以切换 TCON sub-bank，
+读回变成 0；恢复成 7 后读回 7，且 `0x1F206400` 页内容与之前相同。
+该寄存器不是本机可直接切到 VOP bank 的简单 selector（0x10 可能越界/自清），
+据此没有定位到 VOP_21。
 
 板子保持 stock Android。
