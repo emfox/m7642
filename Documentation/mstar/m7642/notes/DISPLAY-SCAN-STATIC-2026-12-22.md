@@ -3557,6 +3557,37 @@ MApi_PNL_SetSSC_Fmodulation / Rdeviation / En
 注意：这些 `MApi_*` 很多本身是 `UtopiaIoctl` 包装，要把 xcker 调用的 API 号映射到
 utpa2k 的实际 HAL 才能完全闭环。
 
+### 88.2.1 包装 API 的 UtopiaIoctl 命令号
+
+从各 `MApi_*` 包装体的 `mov w1,#...` 提取（实际实现是另一侧的 `*_U2` 或
+`_XCIoctl` 分发）：
+
+| 包装 API | 命令 |
+|---|---:|
+| `MApi_XC_EX_EnableWindow` | `0xbc` |
+| `MApi_XC_EX_EnableMainWindow` | `0xee` |
+| `MApi_XC_EX_EnableSubWindow` | `0xef` |
+| `MApi_XC_EX_Mux_Init` | `0x57` |
+| `MApi_XC_EX_Mux_CreatePath` | `0x59` |
+| `MApi_XC_EX_Mux_DeletePath` | `0x5a` |
+| `MApi_XC_EX_Mux_EnablePath` | `0x5b` |
+| `MApi_XC_EX_Mux_GetPathInfo` | `0x5f` |
+| `MApi_XC_OSDC_Control` | `0x11e` |
+| `MApi_XC_EX_SetOSDLayer` | `0xe1` |
+| `MApi_XC_EX_SetWindow` | `0x14` |
+| `MApi_XC_SetIPMux` | `0x89` |
+| `MApi_GOP_GWIN_SetMux` | `0x8` |
+| `MApi_GOP_SetConfigEx` | `0x2` 和 `0x4` 两次 |
+
+`_XCIoctl`（0x145748）本身不是普通 switch：它把命令 1..0x180 用 `.rodata`
+的 16 位偏移表跳到各个 thunk，每个 thunk 再从 XC private 表的某个固定偏移取
+函数指针调用（例如 `add x19,x19,#0xbc4; ldr x2,[x19]; blr x2`）。这些函数指针
+由驱动初始化填入，因此“命令号 → 实际 handler”还需要解析 XC private 函数表；
+不能直接当成静态函数调用链。`xcker` 的 SetConnect_EX 走 0x57/0x59/0x5b/0x5f
+这组 Mux 命令，和直接写 `0x1F201754` 的 `MApi_XC_Set_New_Setting` /
+`MApi_XC_SetIPMux_U2` 不是同一组命令；这也解释了为什么仅凭 xcker 调用图
+还不能把 0x0C/0x0630 归给它。
+
 ### 88.3 §87 各差异寄存器对应的写者链
 
 | 寄存器 | utpa2k 内的直接写者 | 上游/说明 |
