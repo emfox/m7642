@@ -5089,3 +5089,89 @@ GOP/XC 回调注册**，而不是最终 GOP/OSD enable 寄存器本身。`MApi_G
 3. 若下一步要在 Linux 侧重建 OSD overlay，最小集应包含：`_HAL_GOP_Init`/
    window 配置（§109）、GOP_MUX 表（§95）、OSD enable 位、以及 OSDC window /
    layer 的软件控制路径；`MI_OSD_Init` 的 0x900/0x902 配置不是完整替代品。
+
+
+## 111. `MI_OSD_LayerCreate` / `MI_OSD_WindowCreate` 的 HAL 调用序列（2026-12-23 13:2x）
+
+§110 说明 `MI_OSD_Init` 不初始化 GOP 实例。继续追到真正创建 UI layer/window 的
+两个入口（mik.ko），得到 Android OSD 层实际下发的 API 序列。以下按函数内地址
+顺序列出主路径（同名的第二次调用多为错误重试分支，省略）：
+
+```text
+MI_OSD_LayerCreate (0x17f320)
+  mi_hwcaps_GetOsdCaps
+  MApi_GOP_GetChipCaps
+  MDrv_VE_Get_Output_Video_Std
+  MApi_GOP_MIXER_SetOutputTiming        # 本芯片上是空实现，见下
+  MApi_GOP_GWIN_GetGwinNum
+  mi_sys_GetConfigData(0x244)           # 1 字节配置
+  MApi_GOP_GWIN_SetBnkForceWrite
+  _MI_OSD_GetMmapMiu
+  MApi_GOP_MIUSel
+  MApi_GOP_GWIN_SwitchGOP
+  MApi_GOP_GWIN_EnableTransClr
+  MApi_GOP_GWIN_SetGOPDst
+  MApi_GOP_GWIN_EnableProgressive
+  MApi_GOP_GWIN_Set_HSCALE
+  MApi_GOP_GWIN_Set_VSCALE
+  MApi_GOP_SetConfigEx(type 2)          # property 0xE, w4=1；不是 VOP path
+  MApi_GOP_GWIN_Set_STRETCHWIN
+  MApi_PNL_GetStatusEx
+  MApi_GOP_GWIN_OutputColor
+  MApi_GOP_GWIN_SetBnkForceWrite
+
+MI_OSD_WindowCreate (0x169460)
+  MApi_GOP_GWIN_GetGwinNum
+  MApi_GOP_GWIN_CreateWin_Assign_32FB    # = SwitchGOP + GetFreeWinID + Map32FB2Win
+  MApi_GOP_GWIN_Switch2Gwin
+  MApi_GFX_EndDraw
+  MApi_GOP_SetUVSwap
+  MApi_GOP_GWIN_SetBlending
+  MI_OS_CreateQueue
+  MApi_GOP_SetYCSwap
+```
+
+### 111.1 几个容易误判的地方
+
+1. **`MApi_GOP_MIXER_SetOutputTiming` 在本芯片不写寄存器**：
+   `MDrv_GOP_MIXER_SetOutputTiming`（0x37b7d0）调用
+   `HAL_GOP_MIXER_SetOutputTiming`（0x387eac），后者是 28 字节 stub，只返回 9；
+   MDrv 丢弃返回值并返回 1。因此它看似在 LayerCreate 主路径，实际没有
+   register 副作用，不应作为下半屏候选。
+2. **`SetConfigEx(type 2)` 不是 VOP path**：type 2 生成 property 0xE / w4=1，
+   而 VOP path 需要 property 0x25 / w4=4（§89）。所以 `MI_OSD_LayerCreate`
+   本身不写 `0x1F26216C`；该寄存器的写者仍是 destroy/resize 的 type 9。
+3. **LayerCreate 不调用 `_HAL_GOP_Init` / `InitGopPart`**：它假定 GOP 实例已
+   由 bootloader 或 `mstar_fb_probe` 初始化（§109），只做该实例的 layer/window
+   属性、scaler、dst、output color、blending 等配置。
+4. **`CreateWin_Assign_32FB` 不是简单写 window 寄存器**：它先 `SwitchGOP`，
+   再 `GetFreeWinID`，再 `Map32FB2Win`；即它同时维护“当前 GOP / 空闲 window
+   / 32-bit framebuffer 映射”的软件状态，然后才在 WindowCreate 中写 blend/
+   format。Linux 的 `mstar-gflip` 直接按固定 window0 写寄存器，绕过了这一层；
+   这解释了为什么只替换最终 window 值可能不等价于 Android 的创建动作。
+
+### 111.2 对移植的落点
+
+Android 的 UI 输出不是“一个 GOP 窗口寄存器组”，而是：
+
+```text
+bootloader 初始化 GOP（正常路径 GOP2）
++ mstar_fb_probe 初始化 GOP0/fb0
++ MI_OSD_Init（软件上下文 + 回调）
++ MI_OSD_LayerCreate（GOP/MIXER/GWIN/scaler/stretch/output color 属性）
++ MI_OSD_WindowCreate（32FB 映射 + blending + queue）
++ GOP_MUX（§95）与 OSD enable（§109）等路由位
++ SC/TCON/STGEN
+```
+
+Linux 侧如果要把 UI 跑起来，需要决定是：
+
+- 继续直接寄存器编程，则至少要把 LayerCreate/WindowCreate 等价语义补齐：
+  GOP 选择、free window 分配、32FB 映射、dst/scaler/stretch、output color、
+  blending；不能只写 window 地址/尺寸；或
+- 在最小范围内重建 `MI_OSD` 的 layer/window 控制数据结构，让上述 API 序列
+  落到同一组 GOP/SC 寄存器。
+
+`MI_OSD_LayerCreate`/`WindowCreate` 的完整调用清单仍可继续向具体 HAL 展开成
+寄存器 bit，但当前静态分析已确认：它们不会替调用方初始化 GOP 实例，也不会
+写 VOP path，且 MIXER output timing 在该芯片是 stub。板子仍不可达。

@@ -169,7 +169,11 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   `ModelConfig_%d:MMAP_PATH` 字符串（16×256 槽），不是 OSD 寄存器表；0x901
   （OsdDefine 的 UI_HD/UI_SD/...）在本模块只被 `MI_CAP_Open` capture 路径读取，
   不能当作主显示初始化的 layer→GOP 映射。`MI_OSD_Init` 本身主要建软件上下文/
-  显存并注册 GOP/XC 回调，不直接初始化 GOP 实例（§110）。
+  显存并注册 GOP/XC 回调，不直接初始化 GOP 实例（§110）。§111 列出真正创建
+  UI layer/window 的 `MI_OSD_LayerCreate` / `MI_OSD_WindowCreate` HAL 顺序：
+  LayerCreate 不初始化 GOP、不写 VOP path；`MIXER_SetOutputTiming` 在该芯片是
+  stub；`CreateWin_Assign_32FB` 会先 SwitchGOP/GetFreeWinID/Map32FB2Win，因此
+  “只写 window0 寄存器”不等于 Android 的 OSD 创建动作。
 - Android ftrace 可用（note §90）：debugfs/tracing 存在，
   `available_filter_functions`（73947 条）含 built-in `MHal_GRAPHIC_InitGopPart`
   以及 `MApi_XC_Set_New_Setting`/`SetIPMux*`/`Hal_SC_mux_set_mainwin_ip_mux`/
