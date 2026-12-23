@@ -137,7 +137,7 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   Create/EnablePath；`Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`；
   `Init_OSDC` 调 `MApi_XC_OSDC_Control`。
 - 目标寄存器归属：`0x1F264040` 直接由 `Hal_SC_enable_window`（`MDrv_XC_EnableWindow`
-  调用）；`0x1F26216C` 的 bits[1:0] 由 `MDrv_GOP_VOP_Path_Sel`（`Ioctl_GOP_SetProperty` 调用），bits[6:7] 等候选由 `MDrv_GOP_SetGOPEnable2Mode1`（property 0x0A）或 `HAL_GOP_PowerState` 整字恢复写（§122）；
+  调用）；`0x1F26216C` 的 bits[1:0] 由 `MDrv_GOP_VOP_Path_Sel`（`Ioctl_GOP_SetProperty` 调用），bits[6:7] 等候选由 `MDrv_GOP_SetGOPEnable2Mode1`（property 0x0A）或 `HAL_GOP_PowerState` 整字恢复（仅 restore，不能创造新值；§122）；
   `0x1F2405F8` 由 GOP GWIN/MIXER 的 SetMux API（xcker 未直接 import）；
   `0x1F260018` 由 vendor `MHal_GRAPHIC_InitGopPart` 按每个 GOP 实例置
   bit(15−opMux)；`0x1F201754`/`0x1F205C04` 有两个写者：`HAL_SC_ip_set_ipmux`
@@ -169,7 +169,7 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   Ioctl_GOP_SetProperty→MDrv_GOP_VOP_Path_Sel→0x1F26216C bits[1:0]。
   补充修正（§122）：RIU base 实际为 0x1F200000；Android 0xC2/Linux 0x02 的
   差异 bits[6:7] 的候选写者是 `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A 或
-  `HAL_GOP_PowerState` 整字恢复，而非 VOP path 低 2 位；二者运行时谁执行尚未定位。
+  `HAL_GOP_PowerState` 整字 restore（仅搬运旧值，不能产生新值）；原始 0xC0 只能来自 Mode1 property 0x0A 或 bootloader，运行时谁设置尚未定位。
   `MApi_GOP_GWIN_SetMux` 的 mik 调用点实际在无名 helper 0x174e80（不在
   `MI_OSD_WindowDisableScroll`；该函数结束于 0x174e30），由
   `MI_OSD_LayerCreate`/`_MI_OSD_DisableBootLogo` 等调用（fbdev/dtv 的

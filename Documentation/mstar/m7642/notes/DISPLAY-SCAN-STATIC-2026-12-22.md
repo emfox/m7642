@@ -5977,6 +5977,17 @@ mi_osd_EnterStrMode (mik 0x181bf0)
 因此 Android 的 0xC2 也可能是电源状态 save/restore 留下的整字值，而不是
 property 0x0A 的 Mode1 写。仅凭静态链不能断言本板走的是哪一个候选。
 
+但 `HAL_GOP_PowerState` 的方向已可从代码确认：
+
+- `w1==1`（0x388b78 分支）把寄存器读入 `[x20+0x940..]`，是 **save/dump**；
+- `w1==2`（0x3889ec 分支）把 `[x20+0x940..]` 写回寄存器，是 **restore**。
+
+因此在 `0x1F26216C` 的 bits[6:7] 上，PowerState restore **只能搬运一个已经存在
+的值，不能凭空产生 0xC0**。如果 Android 的 0xC2 在任何 STR save 之前就已存在，
+其最初来源只能是 `HAL_GOP_SetGOPEnable2Mode1`（property 0x0A）或 bootloader；
+如果先发生过一次 save，则 restore 可以把该旧值保留下来。这个区分决定了
+“0xC0 差异”是初始化时写的还是 STR 生命周期中保留的，仍需运行时确认。
+
 因此对 0x1F26216C 需要区分两层：
 
 | 位 | 静写者 | 语义 |
@@ -5994,8 +6005,9 @@ property 0x0A 的 Mode1 写。仅凭静态链不能断言本板走的是哪一�
 
 - 之前“`0x1F26216C` 由 VOP path 写入”只对 bits[1:0] 成立；
 - Android 0x00C2 与 Linux 0x0002 的差异主体是 bits[6:7]，候选写者是
-  `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A 或 `HAL_GOP_PowerState` 的整字
-  恢复；肯定不是 `MHal_GOP_VOP_Path_Sel` 的 bits[1:0]；
+  `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A 或 bootloader 留下的值；
+  `HAL_GOP_PowerState` 的 mode2 只能 restore 这个旧值（mode1 才 save），
+  不能单独制造该差异；肯定不是 `MHal_GOP_VOP_Path_Sel` 的 bits[1:0]；
 - “把 0xC2 整体写到 Linux 仍画面不变”只排除了这整组位的组合效果，
   不能单独否定 VOP path 或 Mode1 enable 在移植中的必要性；
 - 后续若要把完整 GOP enable 状态补齐，应同时考虑这两层，而不是只写
