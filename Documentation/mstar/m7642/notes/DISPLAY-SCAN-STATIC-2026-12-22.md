@@ -6302,3 +6302,73 @@ buf+0x28 char[32]
   其能否被在板 GOP API 接受需动态验证；
 - packed struct 的偏移是二进制事实，不能按旧头文件自然对齐布局去构造 ioctl
   数据结构。
+
+
+## 127. `MI_OSD_LayerCreate` 的 GOP 选择由调用方 config[0] 给出（2026-12-23 15:5x）
+
+继续追“FB_LAYER_ID 如何变成 GOP/window”时，确认了 `MI_OSD_LayerCreate`
+（mik 0x17f320）选择 GOP 的入口：
+
+```text
+x21 = layer config 指针（第一参数）
+0x17f3f8: w22 = *(u32 *)x21        # config[0]
+0x17f3fc: if (w22 > 4) error
+0x17f424..: table = [0x...]; check table[w22*0x68].byte0 == w22
+0x17f498: w26 = (u8)w22
+0x17fab4: MApi_GOP_GWIN_SwitchGOP(w26)
+其后 SetGOPDst / SetHSCALE / SetVSCALE / Set_STRETCHWIN / OutputColor 等
+都用 w26 作为 GOP index。
+```
+
+所以：
+
+- `MI_OSD_LayerCreate` 不会从 OsdConfig 的 zorder/GOP_MUX 表反推该 layer 的
+  GOP；**GOP index 是调用方在 layer config 的第一个 u32 里直接传入的**；
+- OsdConfig 的 `[1,0,2]` 表用于全局 GOP_MUX（mux→GOP），是另一件事；
+- 这也解释了为什么 MI_OSD 层里同时存在“GOP index 参数”和“全局
+  GOP_MUX 表”：前者决定创建窗口在哪个 GOP，后者决定各 GOP 输出到哪个 mux。
+
+### 127.1 mstar_fbdev_mi 侧的 FB_LAYER_ID
+
+`mstar_fbdev_mi.ko` 的 `[FBDEV0]` 解析路径：
+
+- `_fb_ParseOsdcINI` 的解析逻辑把 `FB_LAYER_ID=1` 写到 fbdev controller
+  表项的 `+4`；
+- 同一表项还写 `FB_WINDOW_WIDTH/HEIGHT` 到 `+20/+24` 与 `+28/+32`；
+- 在真正创建 layer 的 helper（mstar_fbdev_mi 0x2348）里：
+  - 用当前 timing 覆盖对象 `+28/+32`（窗口宽高）；
+  - 把对象 `+4` 作为 layer config 指针传给
+    `mstar_FB_LayerCreate` -> `MI_OSD_LayerCreate`；
+- 同一对象的 `+4` 字段还在 0x2688/0x2764 附近与 `BOOTLOGO_GOPINDEX` 比较，
+  说明该字段确实被当作 GOP index 使用。
+
+因此，若解析表项与 `mstar_FB_LayerCreate` 的对象是同一个（字段偏移完全一致，
+且 BOOTLOGO_GOPINDEX 也作用于该字段），则：
+
+```text
+[FBDEV0] FB_LAYER_ID = 1
+  -> MI_OSD_LayerCreate config[0] = 1
+  -> MApi_GOP_GWIN_SwitchGOP(1)
+  -> fbdev layer 使用 GOP1（2 GWin 实例）
+```
+
+这并不能直接证明 Android 运行态只有 GOP0 win0 的成因，但说明：
+
+- **`FB_LAYER_ID=1` 很可能是 fbdev 层的 GOP index，fbdev/fb0 走 GOP1，
+  而不是 GOP0**；
+- Android 运行态唯一 active 的 GOP0 win0 可能是 HWC/SF 的另一条 layer 创建
+  路径（runtime 中 GOP1 window0 是 disabled）。
+- 该结论仍有一个未闭合点：fbdev parser 的表项与 `[parent+0x880]` 指向的
+  layer 对象之间的指针赋值链尚未直接抓到；需要用运行时 ftrace 确认
+  `MApi_GOP_GWIN_SwitchGOP` 的实参。
+
+### 127.2 对移植路线的修正
+
+如果目标是“在 Linux 上用 fbdev 显示”：
+
+- 应优先对齐 Android 的 fbdev 路径：GOP1 + FB_LAYER_ID=1，而不是当前
+  `gop_instance=2`；
+- 若要模拟 Android 可见 UI（HWC/SF 路径），应另行对齐 GOP0 + 多 layer
+  (`MI_OSD_LayerCreate`) 的创建语义；
+- GOP2 是 1G/1 GWin 的 bootlogo 实例，不适合作为 Linux 主显示的默认实例，
+  但这一点仍需动态验证。

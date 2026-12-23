@@ -48,8 +48,14 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   两个实例。Linux `mstar-gflip` 只有一个 `gop_instance`（默认 GOP2），缺少这一整层。
   但 §124：在板 `HAL_GOP_GetMaxGwinNumByGOP` 给出 GOP0/1 各 2 win、GOP2 1 win；
   Android runtime 实际只有 **GOP0 win0 EN=1**，GOP0 win1/GOP1/GOP2 window 都
-  disabled。可见 UI 在 GOP0 win0，GOP2 是 1 GWin 实例（2G/1G 编号与 GWin 数 2/1 对齐，未证明是带宽含义）；移植主路径应对齐
-  GOP0，而不是当前默认的 GOP2。
+  disabled。可见 UI 在 GOP0 win0，GOP2 是 1 GWin 实例（2G/1G 编号与 GWin 数 2/1 对齐，未证明是带宽含义）。
+- §127：`MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32，
+  它直接传给 `MApi_GOP_GWIN_SwitchGOP`（`MI_OSD_LayerCreate` 0x17f3f8/0x17fab4），
+  不是从 OsdConfig zorder 反推。`mstar_fbdev_mi` 的 `FB_LAYER_ID=1` 很可能就是
+  这个 GOP index，因此 **fb0 路径可能是 GOP1，而 Android 运行态可见的 GOP0 win0
+  可能是 HWC/SF 的另一条 layer 路径**。移植前须明确目标是“Linux fbdev 显示
+  （可能走 GOP1）”还是“Android HWC UI 等价显示（GOP0 + 多 layer）”；当前默认
+  GOP2 应排除。
 - §126：MI_OSD_Init 构造的 GOP_InitInfo 在栈上是 packed 布局：+0 PanelWidth、
   +2 PanelHeight、+4 HStr、+6 EnableVsyncFlip=1、+7 RBAdr（layout 0x16c 的
   field8+field16）、+15 RBLen（layout 0x16c 的 field24）。0x16c=364 与
