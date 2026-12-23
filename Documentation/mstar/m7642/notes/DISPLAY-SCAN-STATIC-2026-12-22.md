@@ -5752,3 +5752,80 @@ MDrv_GOP_InitMux（条件路径）           # 可能把 GOP_MUX 重置为 0x468
    连接寄存器，不能互相替代。
 
 板子仍不可达；本节依据在板 utpa2k.ko 的地址和运行时已有快照。
+
+
+## 120. `Ioctl_GOP_Init` 其余子步骤的实际寄存器落点（2026-12-23 14:5x）
+
+补齐 §113/§119 的剩余三块：
+
+### 120.1 `MDrv_GOP_PerClientInit`
+
+`MDrv_GOP_PerClientInit`（0x37eab8）顺序调用：
+
+```text
+MDrv_GOP_GFLIP_Init(gop, ...)
+  -> _MDrv_GFLIPIO_Init
+  -> MHal_GOP_GFLIP_IntEnable    # 打开 GOP 中断
+MDrv_GOP_SetRegDMA(gop, ...)
+  -> HAL_GOP_Write16Reg × 4
+GOP_GWIN_UpdateReg
+```
+
+`MDrv_GOP_SetRegDMA`（0x3759e0）自身写 4 个 `HAL_GOP_Write16Reg`，寄存器参数
+分别为 `bank+0x1f0c`（两处，mask 0x1ff / 0xfffffe00）、`bank+0x1f0e`
+（full word）和条件分支的 `bank+0x1f3e`（mask 0x30）；这是 GOP 的 RegDMA
+起始地址/长度/使能配置。若 `GOP_InitInfo` 的 Regdma 地址为 0，走的是清
+`bank+0x1f3e` bits[5:4] 的零分支；具体以调用方传入的字段为准。
+
+### 120.2 `MDrv_GOP_SetVOPNBL(0)`
+
+`Ioctl_GOP_Init` 在 0x35a940 调用 `MDrv_GOP_SetVOPNBL`，传入 `w1=0`。
+`MDrv_GOP_SetVOPNBL`（0x37aca8）的两条写：
+
+```text
+HAL_GOP_Write16Reg(reg=0x10_2f46, value=0x0, mask=0x20)
+HAL_GOP_Write16Reg(reg=0x0f_2f56, value=0x40, mask=0x40)
+```
+
+按 `HAL_GOP_Write16Reg` 的 0x2f00 分支、全局配置字节为 1：
+
+```text
+0x10_2f46 -> 0x1F000000 + 2*(0x46 + 0x130000 + 0x1000) = 0x1F26208C
+0x0f_2f56 -> 0x1F000000 + 2*(0x56 + 0x130000 + 0x0f00) = 0x1F261EAC
+```
+
+即它清 `0x1F26208C` bit5、置 `0x1F261EAC` bit6。后续若需要复现 GOP init，
+这两条也应计入。
+
+### 120.3 目前的 `Ioctl_GOP_Init` 结构（在板二进制）
+
+```text
+SetIOMapBase
+GWIN_ForceWrite_Update / GetGwinNum / Get_MIU_Sel / SelGwinId2
+PerClientInit：
+  GFLIP_Init（GOP 中断使能）
+  SetRegDMA（bank+0x1f0c/1f0e/1f3e）
+  GWIN_UpdateReg
+SetForceWrite / SetBnkForceWrite
+SetIOMapBase
+SetVOPNBL(0)              -> 0x1F26208C bit5=0, 0x1F261EAC bit6=1
+Palette opts
+MDrv_GOP_Init             -> HAL_GOP_Init(21 writes)
+                             + 2× SetDram_Addr
+                             + 17 extra writes (bank+0x1fxx 等)
+                             + GWIN_UpdateReg
+SetStretchWin             -> 0x1F2404C0/C4/C8/CC/D0/D4/D8 等
+SetIPSel2SC(3)            -> 0x1F260014
+EnableTransClr
+SetGOPEnable2SC(gop,1)    -> 0x1F260018 的 mux 位
+EnableProgressive / SetAlphaInverse / SetDstPlane / SetGOPClk
+逐窗口 IsEnabled / SetBlending / EnableGwin
+InitMux(条件)             -> GOP_MUX 可能被写 0x4688
+```
+
+因此，在板 `MApi_GOP_InitByGOP` 的寄存器级语义已经可以拆成：
+**GOP 实例硬件初始化（HAL_GOP_Init + MDrv 额外写）→ 中断/DMA 资源初始化 →
+SC 输入/OSD mux 连接 → 窗口属性/使能 → 必要时恢复 GOP_MUX**。下一步移植
+不能只看 window 寄存器，而要按此顺序实现最小子集。
+
+板子仍不可达；以上来自在板 utpa2k.ko 的静态反汇编。
