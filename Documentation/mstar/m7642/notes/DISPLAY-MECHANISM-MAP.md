@@ -197,8 +197,9 @@ Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
 
 - multi-GOP init 只是把 GOP0/1/2 都初始化并各自置 OSD enable 位；
 - 实际可见 UI 在 GOP0 win0，不是 GOP1/GOP2；
-- Linux 当前默认 `gop_instance=2` 使用的是 **1G/单 window 的 GOP2**，而
-  Android 主 UI 使用 **2G/双 window 的 GOP0**；在移植时应把主显示路径对齐 GOP0。
+- Linux 当前默认 `gop_instance=2` 使用的是 **1 GWin 的 GOP2**，而
+  Android 主 UI 使用 **2 GWin 的 GOP0**；在移植时应把主显示路径对齐 GOP0。
+  `2G/2GX/1G` 与 GWin 数 2/2/1 对齐，当前不能把它当作已证明的带宽标签。
 
 ---
 
@@ -273,7 +274,7 @@ PNL/TCON 与面板输出路径相同的结论较稳。
 | 无动态 window 分配 | GetFreeWinID / Map32FB2Win | 固定 window0 与 Android 不符 |
 | 无 MI_OSD Layer/Window 模型 | MI_OSD_LayerCreate / WindowCreate | 只有裸 GOP 窗口，没有 OSD 层语义 |
 | 无 SC/xcker 路由 | SC1 mux/window、0x1F264040、0x1F260018 | Android 的多层输出路由缺失 |
-| 默认实例为 GOP2（1G/1 win） | Android 主 UI 在 GOP0（2G/2 win） | 主显示应先对齐 GOP0；GOP2 适合 bootlogo/小窗口 |
+| 默认实例为 GOP2（1 GWin） | Android 主 UI 在 GOP0（2 GWin） | 主显示应先对齐 GOP0；2G/1G 当前只确认与 GWin 数对齐，未证明带宽含义 |
 | 无 HWC/SF 用户态 | hwcomposer + SurfaceFlinger + MI_OSD | fbdev 简单显示与 Android UI 合成不同 |
 
 ---

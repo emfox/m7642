@@ -6173,10 +6173,14 @@ GOP2 = GFLIP_GOP_IDX_1G   (1 GWin)
 - GOP0/1 各有两个 window，GOP2 只有 1 个；Linux 目前固定 window0 只在
   “每实例只用第一窗口”时够用，但 GOP0/1 的第二个 window 是 Android 可能的
   overlay/PIP 资源；
-- Linux `mstar-gflip` 默认 `gop_instance=2` 使用的是 **GOP2（1G、1 window）**，
-  而 Android 主 UI 使用 **GOP0（2G、2 window）**。GOP2 的带宽/能力标签（1G）
-  是否与 4K60 下半屏欠载有关仍需动态验证，但“默认实例选错”现在是一个比
-  “没有初始化 GOP1”更具体的候选。
+- Linux `mstar-gflip` 默认 `gop_instance=2` 使用的是 **GOP2（1 GWin）**，
+  而 Android 主 UI 使用 **GOP0（2 GWin）**。`2G/2GX/1G` 的编号与
+  `MAX_GOP0_GWIN=2`、`MAX_GOP1_GWIN=2`、`MAX_GOP2_GWIN=1` 对齐，目前应
+  把它理解为 **GWin/功能级别**，没有静态证据表明它代表带宽上限；因此不能
+  直接断言 GOP2 会导致 4K60 下半屏欠载。
+- 但“默认实例选错”仍是一个比“没有初始化 GOP1”更具体的候选：Android 主 UI
+  的可见窗口在 GOP0 win0，而 Linux 当前把帧写到 GOP2 win0。需要用板子验证
+  GOP0（2 GWin）路径是否比 GOP2（1 GWin）路径更接近 Android 状态。
 
 另：GOP0 的 window1 `CTRL0=0x9000` 只是 enabled=0 的残留配置（第二窗口未被
 使用），不能把它的 `RBLK_H=0x7E` 当成活动扫描地址。
