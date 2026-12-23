@@ -4394,3 +4394,73 @@ out2[1] = *(u32 *)(entry+8)
   的值从哪里来，再考虑在 Linux 侧等价实现。
 
 板子仍不可达；本节全是静态结果。
+
+
+## 102. xcker 的 XC mux 初始化：input-source→port 回调与 port matrix 调用（2026-12-23 12:2x）
+
+承接 §101，继续查 xcker 里谁调用 `MApi_XC_EX_Mux_Init` /
+`MApi_XC_Mux_GetPortMappingMatrix`。在 xcker 的 XC Init 路径找到两处关键调用。
+
+### 102.1 启动时的 input-source→port 回调
+
+xcker 的 `MI_DISP_IMPL_XC_Init2_EX`（0x24740）和
+`MI_DISP_IMPL_XC_Init_EX`（0x2a2b8）都在 boot 初始化时调用
+`MApi_XC_EX_Mux_Init`：
+
+```text
+Init2_EX 0x249cc: x1 = 0x24d58 -> _msAPI_XC_InputSource_InputPort_Mapping
+Init_EX  0x2a82c: x1 = 0x2ae88 -> _msAPI_XC_InputSource_InputPort_Mapping
+```
+
+`_msAPI_XC_InputSource_InputPort_Mapping`（xcker 0x6248，0xc8 字节）是一个
+callback，参数为输入 source（w0）和两个输出指针（x1=port, x2=valid）：
+
+```text
+source 0x17 -> port 0x50
+source 0x1c -> port 0x64
+source 0x25 -> port 0x65
+source 0x28 -> port 0x6e
+0x17..0x28 中其余 source -> valid=0
+```
+
+（由 0x6310 处字面量指向 .rodata+0x3c60 的 18 字节跳表解出。）
+这些输出值不是 SC mainwin 的 4-bit mux 字段（0..3），而是
+input-source 侧的 port/route 枚举，不能直接解释 §87 的 `0x1F201754=0x0C`
+（mux 字段 3）。
+
+### 102.2 xcker 在 Init_EX 里调用 GetPortMappingMatrix
+
+`MI_DISP_IMPL_XC_Init_EX` / `Init2_EX` 还通过无名 helper **0x18fe8**
+（调用点 0x2a744 / 0x24988）准备一个 12 字节/项的矩阵：
+
+- helper 0x18fe8 用 `kmalloc(count*12)` 分配 x28（0x191e4），随后
+  `memset(x28,0,count*12)`（0x191fc）；在 `count` 来自 [x29+0x76] 的循环中，
+  它把 x28 的 12 字节项整理到栈上 x8，并在 0x192d4..0x192e0 调用 xcker 中
+  唯一的：
+
+```text
+0x192e0: MApi_XC_Mux_GetPortMappingMatrix(x0=x8, w1=count*12)
+```
+
+- 代码顺序上，x28 在 memset 之后、进入读它的 loop 之前没有显式写入；
+  若没有被调函数经全局间接填充，则此次调用送出的矩阵是全 0。因此该调用
+  可能是 **初始化时的清零/复位**，也可能是 Get 方向（读内核表到 x8），
+  需结合 U2 调用约定与运行时确认；但它确实是 xcker 在 XC Init 路径中唯一
+  一处 `GetPortMappingMatrix` 调用。
+- 之后该 helper 还调用 `MApi_XC_GetCapability(0x100)`、`MApi_XC_EX_Init`、
+  `MApi_XC_EX_SetFrameColor`、`MApi_XC_EX_SetDispWindowColor`，说明它属于
+  XC 初始化/freerun 初始化段，而不是普通 app 切换。
+
+### 102.3 现在能确定的部分
+
+- **xcker 是 XC port/mux 初始化的上游**：启动时通过
+  `MApi_XC_EX_Mux_Init` 注册 input-source→port callback，并在 Init_EX 中经
+  helper 0x18fe8 调用 port matrix API。
+- UTPA2k 中 `MDrv_XC_Mux_GetPort`（§101）读的 private+0x361c 表，其输入与
+  xcker 这条 Init 链相关；Linux 的 mstar-gflip 没有 xcker/XC Init 层，缺少的
+  不只是最终 SC mux 值。
+- 仍有两点需要继续：
+  1. 0x18fe8 中 x28 的真实填充来源/`GetPortMappingMatrix` 的 Get-Set 方向；
+  2. callback 的 4 个 port 枚举 (0x50/0x64/0x65/0x6e) 如何转成
+     `0x1F201754` 的 mux 3 以及 SC window=3。
+  这些都需要继续静态追 xcker/Mux 路径或等板子恢复后抓 XC Init 的实际参数。

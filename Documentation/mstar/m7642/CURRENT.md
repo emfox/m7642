@@ -79,6 +79,11 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   按 port 索引读 private+0x361c 的 12 B/项记录；该表不是 UTPA2k 常量，
   `MApi_XC_Mux_GetPortMappingMatrix_U2` 用 memcpy 将调用方数据写入该表（§101）。
   Linux 没有这层 port matrix/XC dispatch；最终 0x0C/0x0630 不能静态映射到 GOP。
+- xcker 启动时在 `MI_DISP_IMPL_XC_Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`
+  （回调 `_msAPI_XC_InputSource_InputPort_Mapping`，source 0x17/0x1c/0x25/0x28
+  → port 0x50/0x64/0x65/0x6e），并经 helper 0x18fe8 调用
+  `MApi_XC_Mux_GetPortMappingMatrix`（12 字节/项；xcker 唯一调用点，§102）。
+  port 枚举如何变成 SC mux/window 字段 3/3 仍未解。
 - DIP capture：`MSOS_Init -> UtopiaInit -> DIP init -> CapOneFrameFast=1`，但 probeRW
   读 `0x42300000`（uncached RAM 洞）、`0x54400000`、`0x54C00000` 均全 0；source/op/window
   循环无结果；`SC1_SCMI` HAL 是空桩。
