@@ -87,6 +87,11 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   bit(15−opMux)；`0x1F201754`/`0x1F205C04` 由 `HAL_SC_ip_set_ipmux` 写，但其直接
   调用者 `MApi_XC_Set_New_Setting`/`MApi_XC_SetIPMux_U2` 不在 xcker import 中，
   来源仍未定位。xcker 也没有直接 import GOP GWIN/MIXER SetMux。
+  包装 API 的 UtopiaIoctl 命令号已抽出：EnableWindow=0xBC、Main=0xEE、Sub=0xEF、
+  Mux_Init=0x57、CreatePath=0x59、DeletePath=0x5A、EnablePath=0x5B、
+  GetPathInfo=0x5F、OSDC_Control=0x11E、SetOSDLayer=0xE1、SetIPMux=0x89、
+  GOP_GWIN_SetMux=0x8、GOP_SetConfigEx=0x2/0x4。`_XCIoctl`（0x145748）通过
+  0x16 位相对跳表 + XC private 函数指针表分发，handler 还需继续解。
 - `probeRW` 已验证可在 stock Android 读物理内存（`insmod ... addr=... op=r`，`rmmod` 触发），
   是 Android 侧物理读回的可靠工具。
 
