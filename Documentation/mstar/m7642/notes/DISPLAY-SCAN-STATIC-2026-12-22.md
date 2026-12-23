@@ -3245,3 +3245,66 @@ recovery:                                  isBootToRecovery() 为真 -> showLogo
   dbtable/raw_io 初始化）；只有在确实要读/改 `m_u8LogoGopIdx` 时才需要继续。
 
 板子保持 stock Android。
+
+
+## 84. 面板 PNL 初始化：8-lane VBY1 分支与 `m_bPanelDualPort`（2026-12-23 11:0x）
+
+面板 ini 已确认：
+
+```text
+m_ePanelLinkType    = 10   -> LINK_EXT
+m_ePanelLinkExtType = 51   -> LINK_VBY1_10BIT_8LANE
+m_bPanelDualPort    = 1
+m_bPanelDoubleClk   = 1
+```
+
+在源码 `~/coding/rastack/web/mboot/MstarCore/src/drivers/panel/MsDrvPanel.c`
+里，`MsDrv_PNL_Init()` 的 LINK_EXT 分支（595-658）对 link-ext 51
+（`LINK_VBY1_10BIT_8LANE`）走的是 CELTICS 分支（632-656）：
+
+```text
+MApi_PNL_SetLPLLTypeExt(51)                          ; 600
+MApi_PNL_MOD_OutputConfig_User(0x5555, 0x0055, 0)    ; 650（CELTICS；FRC 分支是 0x5500）
+MApi_BD_LVDS_Output_Type(4)                          ; 652，LVDS_SINGLE_OUTPUT_B
+MApi_PNL_ForceSetPanelDCLK(panelDCLK * 2, TRUE)      ; 653，VBY1 8-lane 4K 的 2x DCLK
+MApi_PNL_Init_MISC(E_APIPNL_MISC_4K2K_ENABLE_60HZ)   ; 654
+```
+
+观测到的 `0x1F223C00=0x5555`/`0x1F223C04=0x55` 与 CELTICS 分支的
+`0x5555/0x0055` 一致（FRC 分支会写 `0x5500`），支持这条分支判断。
+
+关键点：**这个 LINK_EXT/51 分支不检查 `m_bPanelDualPort`**。
+`m_bPanelDualPort` 在这个源文件里只出现在：
+
+- LINK_LVDS 分支的 `MApi_BD_LVDS_Output_Type(panel_data->m_bPanelDualPort ? 0 : 4)`（:592）；
+- `BD_MB100_120814R1` 的板级 MFC 块（:696 附近，不是本板默认分支）。
+
+因此“Linux 漏设 VOP_21[8]/MOD_4A[1] 双口位”目前**不能当作下半屏的已证实原因**；
+若这些位确实由 mboot 设置，设置点只可能在更下层的 `MApi_PNL_Init()` 库或
+TCON 表里，而不是上述顶层 `MsDrv_PNL_Init()` 分支。
+
+进一步看 utpa2k 的 PNL HAL：
+
+- MOD 寄存器页基址是 `0x1F206400`（`MHal_PNL_Init_MOD` 里先写
+  `0x1F206000 + 0x400`）；`MOD_4A` 即 `0x1F206494`（偏移 1172）。
+- 整个 PNL 范围里对 `0x1F206494` 的读写在 `MHal_PNL_Init_MOD` 的
+  **0x3396c0 / 0x33a1f0** 两处，都是把低 11 位写成 `0x5A0`（保留 bit15:11）。
+  这两处属于 link-ext 0x2d/0x30 与 0x2e/0x31 的分支，而不是 51。
+- link-ext 51 进入的是 0x33891c 分支（到 0x3391a4），在该范围内没有
+  `#1172` 访问；也就是说 utpa2k 的这条 8-lane 分支没有写 MOD_4A[1]。
+
+另一个缺口：Linux 的 `mstar-pnl.c` 目前只回放 SC/TG（
+`Hal_SC_ip_Init_for_internal_timing`、`Hal_SC_sw_db`），没有实现
+`MsDrv_PNL_Init` 里的 PNL 层序列（DCLK 2x、`Init_MISC(4K2K_60HZ)`、
+`OutputConfig`、LPLL 等）。这些状态在 mboot 启动时可能还保留，所以它不是
+下半屏的直接证明；但如果 Linux 侧回放把其中某些清掉，就需要补这段。
+下一步静态/实测目标：
+
+1. 在 Android/Linux 正常态读 `0x1F206494`，确认 MOD_4A[1] 实际值（现有
+   只有 `0x1F223C00/04` 对比，没有这一项）；
+2. 继续追 `MApi_PNL_Init`/`MHal_PNL_Init` 对 link-ext 51 的寄存器序列，
+   看 VOP_21/MOD_4A 是否在其中；
+3. 确认 `ForceSetPanelDCLK(2x)` 与 `Init_MISC(4K2K_60HZ)` 在 mboot→Linux
+   过渡后是否仍有效；如果被清，优先在 `mstar-pnl` 补这两项而不是硬猜双口位。
+
+板子保持 stock Android。

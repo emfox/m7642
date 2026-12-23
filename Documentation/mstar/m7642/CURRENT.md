@@ -33,9 +33,16 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   实例初始化，不能只写 window 寄存器。
 - `m_u8LogoGopIdx` 只是 env 缺失时的 fallback：来源是 E_DB_MISC（dbtable index 10），
   不是 Android misc；本机 env 已有 `bootlogo_gopidx=2`，所以当前 GOP2 基线不读它。
+- 面板是 `LINK_EXT` + link-ext 51（`LINK_VBY1_10BIT_8LANE`）；mboot 源码的
+  `MsDrv_PNL_Init` 该分支走 `0x5555/0x55` + `ForceSetPanelDCLK(2x)` +
+  `Init_MISC(4K2K_60HZ)`，**不检查 `m_bPanelDualPort`**。utpa2k 的 MOD_4A
+  （`0x1F206494`）也只在非 8-lane 分支写 `0x5A0`；8-lane 分支不写。
+  因此“缺 VOP_21/MOD_4A 双口位”目前不是已证实原因。
+- Linux `mstar-pnl` 只回放 SC/TG，没有 PNL 层初始化（DCLK 2x / Init_MISC /
+  OutputConfig / LPLL）；需确认这些 mboot 状态在 mboot→Linux 过渡后是否保留。
 - Android/Linux 的 panel output config 相同：
   `0x1F223C00=0x5555`、`0x1F223C04=0x55`；mboot 的 `MsDrv_PNL_Init` 也写相同
-  `0x5555/0x555`。因此“Linux 漏设 PNL 双口/0x5555”不是已证实原因。
+  `0x5555/0x55`。因此“Linux 漏设 PNL 双口/0x5555”不是已证实原因。
 - MIU dual / dual framebuffer 在 utpa2k 中是空实现；DualAID 是 420/GE 路径。
 - SC1/SC2 的 mux/window 直接写 Android 值曾测试无可见变化；`Hal_SC_mux_*` 还会写 SC 私有
   命令队列并检查 `MDrv_XC_OPTEE_IsAnyPipe_Active`，Linux 没有该队列/OP-TEE 路径的确认。
@@ -55,7 +62,7 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `Ioctl_GOP_Init` -> `MDrv_GOP_SetGOPEnable2SC` -> `HAL_GOP_SetGOPEnable2SC`。
 - mboot `0x2744f350`（MsDrvGOP_Init 强候选）调用 `0x274fb974` -> `MApi_GOP_InitByGOP`，
   还调用 `MApi_GOP_GWIN_SetForceWrite` / `MApi_GOP_GWIN_SwitchGOP`。
-- `0x27474b28 = MsDrv_PNL_Init`，内部写 `0x5555/0x555`；`panel_init` 的 helper
+- `0x27474b28 = MsDrv_PNL_Init`，内部写 `0x5555/0x55`；`panel_init` 的 helper
   `0x2743f698`（检查 3840×2160，调用 `MsDrv_PNL_Init`）是 `Init_TCON_Panel` 强候选；
   `panel_pre_init` 的 helper 是 `0x2743f8ac`。
 - GOP 实例选择：优先 env `bootlogo_gopidx`（本机各 env dump 均为 2）；env 缺失时才用
@@ -72,10 +79,13 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    注意正常路径的 GOP2 是已初始化实例，所以这只能作为下半屏候选，不是已证实原因。
 2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
    不要再从 recovery 结果推断正常路径。
-3. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
+3. 面板 PNL 层：读 Android/Linux 的 `0x1F206494`（MOD_4A）确认 dual-port
+   bit1；确认 `ForceSetPanelDCLK(2x)`、`Init_MISC(4K2K_60HZ)`、`OutputConfig`
+   在 mboot→Linux 后是否保留；缺失则先在 `mstar-pnl` 补这些，而不是先猜双口位。
+4. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
-4. 若 GOP 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
-5. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
+5. 若 GOP/PNL 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
+6. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
 
 详细证据链：[notes/DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)；
 其它阶段文档：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、
