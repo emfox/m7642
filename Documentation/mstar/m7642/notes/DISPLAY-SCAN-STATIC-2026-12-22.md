@@ -6898,3 +6898,28 @@ YUV/其它”或实际硬件 bit 语义与旧源码不同。必须动态确认�
 ```
 
 同时记录窗口的几何/颜色/亮度变化，以确定 2G GOP0 的实际 CSC 语义。
+
+
+### 135.4 GOP OutputColor 与窗口 CSC 是两条不同的颜色路径
+
+在核对 CSC 时同时确认了两个容易混淆的 API：
+
+- `MDrv_GOP_GWIN_OutputColor`（utpa2k 0x375d5c）：按 GOP 实例取 bank offset，
+  通过 `HAL_GOP_Write16Reg` 写 GOP 全局控制字的 bit10（mask 0x400），按传入的
+  color type 置/清。它对应 vendor 源码的 `_HAL_GOP_OutputColor_EX` /
+  `_MDrv_GRAPHIC_OutputColor_EX`，是 **GOP 输出颜色空间（RGB/YUV）选择**。
+- `MDrv_GOP_GWIN_SetGwinInfo` / `MHal_GOP_GWIN_SetColorMatrix`：处理 window
+  的输入格式/CSC 系数；其中可以看到以 mask 0x10 写颜色控制位的序列，对应
+  window CSC bit4（YUV/RGB 输入选择）。
+
+所以：
+
+```text
+GOP CTRL0 bit10      -> GOP 输出颜色空间；Linux 驱动 mstar_gflip_init 清 bit10
+window C_CSC bit4    -> window 输入颜色空间；Linux mstar_gflip_show 当前写 0x000D
+```
+
+当前 Linux 驱动对 `OutputColor RGB` 的 bit10 清除是覆盖的（对应
+`_fb_gwin_init` 的 OutputColor_EX(RGB)）；未对齐的是 window 级 C_CSC 的
+per-instance 值（GOP0=0x30/GOP2=0x0D），不要把两者混为一谈。这也解释了为什么
+仅修改 window CSC 不会改变 GOP 输出颜色空间，反之亦然。

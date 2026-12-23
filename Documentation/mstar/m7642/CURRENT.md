@@ -65,7 +65,8 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   该格式/CSC差异需动态确认，不一定与下半屏相关；按 vendor “RGB 只清 bit4”的
   语义，GOP0 候选值可测 0x20（GOP2 基值0x0D），而 Android 运行态为0x30。
   另外源码 `gop_instance=2`/未使用 `#define GOP_INSTANCE 2` 与“Default 0”
-  注释不一致，DT 缺失时会回退到 GOP2，应清理。
+  注释不一致，DT 缺失时会回退到 GOP2，应清理。注意 GOP 全局 OutputColor
+  bit10 是另一条颜色路径，驱动已清 bit10；不要把 window CSC 混同于它（§135.4）。
 - §127：`MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32，
   它直接传给 `MApi_GOP_GWIN_SwitchGOP`（`MI_OSD_LayerCreate` 0x17f3f8/0x17fab4），
   不是从 OsdConfig zorder 反推。`mstar_fbdev_mi` 的 `FB_LAYER_ID=1` 很可能就是
