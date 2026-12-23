@@ -1,6 +1,7 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
 > **2026-12-24 更新。本文是唯一交接入口。**
+> **2026-12-24 07:30 米家 IR 根因修复：** 电视遥控挂在 `xiaomi.wifispeaker.oh2p`（did 866227196）下，云端虚拟遥控 DID 在重建遥控或重启音箱后会变；`mihome-ctl ir-send` 读取的 `mi-ir.json` 缓存长期停留在旧 DID（默认状态目录又在只读 `/` 上，`mihome-ctl ir` 无法刷新），旧 DID 要么 `-6 no permit`，要么 code0 但不出红外。新增 `tools/host/mi-ir-send.py`，每次发送前现取 `/v2/irdevice/controllers` 当前 DID 并立即 click（失败刷新重试）；`_mihome.sh ir_power`、`tvpower.sh` 及 run*.sh 已全部改走该 helper。07:22 现取 DID 发 POWER 已把电视从 0 W 唤醒到 82 W、ADB 在线；07:27 helper 发 MUTE 实测 `STREAM_MUSIC` 静音从 false→true。详见 [20-MIHOME-IR-DID-2026-12-24.md](notes/confirm/20-MIHOME-IR-DID-2026-12-24.md)。
 > **⚠ 最新状态（2026-12-24 06:32）：** 电视已由用户恢复并回到 stock Android 在线（ADB 可读、插座约 79 W）；p26 是已测 overlay-alpha 镜像 `5db30ad7fca0cd683feb904b877fe97e`，kernel HEAD `252665c6cae0`，MPOOL Env 原厂。米家 IR 重置后只短暂可用，用户又重置过；**禁止从测试镜像用 busybox reboot -f 回 Android**。详见 [19-MSTAR-DRM-OVERLAY-GOP0WIN1-2026-12-24.md](notes/confirm/19-MSTAR-DRM-OVERLAY-GOP0WIN1-2026-12-24.md)。
 > **✅ 2026-12-23 18:40 恢复完成：串口 U-Boot 控制台 `run recoverycmd` 起 Debian，`insmod /lib/modules/7.4.0+/mstar-fcie.ko` 后写回 `/vendor/etc/init/init.fusion.rc`（md5 `8e6eaea0a31e2509227591dbcaa60880`），冷 powercycle 后 stock Android 正常；adb `192.168.10.61:5555` 在线、`sys.boot_completed=1`、`/vendor/etc/boottrace.sh` 不存在。经过与证据见 [INCIDENT-2026-12-23-vendor-init-hook.md](notes/INCIDENT-2026-12-23-vendor-init-hook.md)。**
 > **2026-12-23 显示线阶段交接见下一节；2026-12-21 总纲保留为历史。**

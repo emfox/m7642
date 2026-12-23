@@ -60,7 +60,7 @@ timeout 20 $M action --did $DID --siid 2 --aiid 1 >/dev/null 2>&1
 sleep 15
 timeout 20 $M action --did $DID --siid 2 --aiid 1 >/dev/null 2>&1
 sleep 5
-timeout 25 $M ir-send --remote 电视 --key POWER >/dev/null 2>&1
+timeout 30 "${IR_SEND:-$(dirname "$0")/mi-ir-send.py}" --remote 电视 --key POWER >/dev/null 2>&1
 
 # 5) 等它回来（回来 = 我们的内核完成了；不回来 = 按探针的条件为假/挂住）
 for i in $(seq 1 40); do

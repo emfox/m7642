@@ -137,3 +137,6 @@ mstar-drm ...: GOP0 win1 initial frame: CPU 0x9c100000 bus 0x7c100000
   kernel HEAD `252665c6cae0`，Env 原厂。
 - 下一次继续时应先确认电视已物理开机/Android 可达，再跑
   `kms-overlay` alpha/几何测试；不要在 IR 不可靠时反复 powercycle。
+- **07:30 更新：** 米家 IR 失效根因已找到并修复（虚拟遥控 DID 变化 + mihome-ctl 旧缓存；
+  新增 `tools/host/mi-ir-send.py` 每次现取当前 DID）。电视已回到 stock Android 在线，
+  可继续显示测试。详见 [20-MIHOME-IR-DID-2026-12-24.md](20-MIHOME-IR-DID-2026-12-24.md)。

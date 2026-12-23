@@ -75,7 +75,7 @@ sh_(){ timeout 60 $ADB -s $TV shell "su -c '$1'" </dev/null 2>&1 | tr -d '\r'; }
 setstate(){ local want=$1 i; for i in $(seq 1 20); do [ "$(sw)" = "$want" ] && return 0; tog; sleep 2; done; return 1; }
 recover(){	# user's timings: off 10s -> on -> 3s -> IR POWER
 	setstate False; sleep 10; setstate True; sleep 3
-	timeout 15 $M ir-send --remote 电视 --key POWER >/dev/null 2>&1
+	timeout 30 "${IR_SEND:-$(dirname "$0")/mi-ir-send.py}" --remote 电视 --key POWER >/dev/null 2>&1
 	local i; for i in $(seq 1 60); do sleep 3; adb_reset; have && return 0; done; return 1
 }
 

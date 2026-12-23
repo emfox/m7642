@@ -9,6 +9,8 @@ set -u
 M=${MIHOME:-$HOME/.local/bin/mihome-ctl}
 DID=${DID:-2188570626}
 REMOTE=${REMOTE:-电视}
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+IR_SEND=${IR_SEND:-$HERE/mi-ir-send.py}
 
 plug_state() {   # True / False, empty when unreachable
 	timeout 10 "$M" prop-get --did "$DID" --siid 2 --piid 1 2>/dev/null |
@@ -31,5 +33,7 @@ plug_set() {
 }
 
 ir_power() {
-	timeout 15 "$M" ir-send --remote "$REMOTE" --key POWER 2>&1 | tail -1
+	# Always resolve the current virtual-remote DID from the cloud; cached
+	# mi-ir.json goes stale when the remote is regenerated or the speaker rebooted.
+	timeout 30 "$IR_SEND" --remote "$REMOTE" --key POWER 2>&1 | tail -1
 }

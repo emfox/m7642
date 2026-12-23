@@ -39,7 +39,7 @@ power_cycle() {
 	echo "   上电 + 3s 后红外"
 	[ "$(sw)" != "True" ] && { timeout 8 "$M" action --did "$D" --siid 2 --aiid 1 >/dev/null 2>&1; }
 	sleep 3
-	timeout 15 "$M" ir-send --remote 电视 --key POWER >/dev/null 2>&1
+	timeout 30 "${IR_SEND:-$(dirname "$0")/mi-ir-send.py}" --remote 电视 --key POWER >/dev/null 2>&1
 }
 
 # 等 Android：5 分钟，期间定期重连

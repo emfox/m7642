@@ -43,7 +43,7 @@ on)
         echo "warning: pressing POWER while Android is up (deliberate standby)"
     fi
     echo "press $REMOTE/$KEY at $(date +%H:%M:%S)"
-    "$MIHOME" ir-send --remote "$REMOTE" --key "$KEY" || exit 1
+    "${IR_SEND:-$(dirname "$0")/mi-ir-send.py}" --remote "$REMOTE" --key "$KEY" || exit 1
     for i in $(seq 1 24); do
         sleep 5
         if up; then echo "android up at $(date +%H:%M:%S) (uptime $(ut)s)"; exit 0; fi

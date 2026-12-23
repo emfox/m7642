@@ -76,7 +76,7 @@ if ! adb_ok; then
 	for r in 1 2; do
 		[ "$(sw)" = "True" ] && { timeout 10 "$M" action --did "$D" --siid 2 --aiid 1 >/dev/null 2>&1; sleep 18; }
 		[ "$(sw)" != "True" ] && { timeout 10 "$M" action --did "$D" --siid 2 --aiid 1 >/dev/null 2>&1; sleep 12; }
-		timeout 20 "$M" ir-send --remote 电视 --key POWER >/dev/null 2>&1
+		timeout 30 "${IR_SEND:-$(dirname "$0")/mi-ir-send.py}" --remote 电视 --key POWER >/dev/null 2>&1
 		wait_boot && break
 		echo "   轮$r 未恢复 功率=$(pw)"
 	done
