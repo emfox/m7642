@@ -2550,7 +2550,7 @@ mboot 二进制中的名称字符串也没对应“名称→地址”表；现�
 板子保持 stock Android。
 
 
-## 69. 纠正：celtics/clippers 的 BSP 库是 ARM，可以从 malformed archive  抽取 中抽 ELF（2026-12-23 08:0x 08:0x）
+## 69. 纠正：celtics/clippers 的 BSP 库是 ARM，可从 malformed archive 抽取 ELF（2026-12-23 08:0x）
 
 上一条只测试了 k2/emerald：
 MIPS32，不能用于 M7642 ARM mboot。
@@ -2604,7 +2604,7 @@ celtics/clippers：ARM，虽然 ar malformed，但可以手动抽 ELF object
 板子保持 stock Android。
 
 
-## 70. ARM BSP 反汇编：celtics 更接近 M7642 ulpa2k；MApi_GOP_InitByGOP 接口（2026-12-23 08:1x）
+## 70. ARM BSP 反汇编：celtics 更接近 M7642 utpa2k；MApi_GOP_InitByGOP 接口（2026-12-23 08:1x）
 
 从 celtics/clippers 抽取的 ARM object 继续反汇编：
 
@@ -2856,7 +2856,7 @@ MsDrv_PNL_Init ...
 板子保持 stock Android。
 
 
-## 75. msdrv GOP 初始化函数入口（2026-12-23 09:0x）
+## 75. MsDrvGOP_Init 函数入口（2026-12-23 09:0x）
 
 `MsDrvGOP_Init` 的字符串引用在：
 
@@ -3047,7 +3047,7 @@ MsDrvGOP_Init (0x2744f350)
 板子保持 stock Android。
 
 
-## 78. 定位到 GOP 实例参数：m_u8LogoGopIdx（2026-12-23 09:4x）
+## 79. 定位到 GOP 实例参数：m_u8LogoGopIdx（2026-12-23 09:4x）
 
 沿 `0x2744f350`（MsDrvGOP_Init 强候选）的调用链回溯：
 
@@ -3097,7 +3097,7 @@ GOP 实例。
 板子保持 stock Android。
 
 
-## 79. m_u8LogoGopIdx 的存储位置排查（2026-12-23 09:5x）
+## 80. m_u8LogoGopIdx 的存储位置排查（2026-12-23 09:5x）
 
 由 mboot 反汇编确认：
 

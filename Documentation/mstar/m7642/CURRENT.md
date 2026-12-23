@@ -1,10 +1,72 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
-> **2026-12-21 更新。本文是唯一交接入口。**
+> **2026-12-23 更新。本文是唯一交接入口。**
+> **2026-12-23 显示线阶段交接见下一节；2026-12-21 总纲保留为历史。**
 > **第一要务：`RULES.md` 文首「绝不整盘裸写 eMMC」。**
 > **2026-12-22：display/TCON 已升为第一优先级；phase-0 静态分析见 [DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)。**
 > 事故记录：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)；
 > 恢复过程/事故前进度：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
+
+## 2026-12-23 显示线阶段交接（最新）
+
+> 本节是 2026-12-23 显示线阶段的交接；下面的 2026-12-21 总纲保留为历史。
+> 当前板子：**stock Android；p8 为 stock**。本阶段没有整盘写 eMMC。
+
+### 结论与状态
+
+```text
+显示：仍未全屏打通。正常路径 GOP2 window0 -> 0x2D100000 只出上半屏；下半屏仍条纹。
+无可用硬件显示输出 capture。DIP OP_CAPTURE 能返回成功但不写目标 buffer。
+无一套已证实能解释下半屏的显示线。
+```
+
+### 已确认 / 已排除
+
+- GOP2 window0 -> `0x2D100000`：上半屏白，下半屏斜/竖条纹；GOP0/GOP1/GOP2 其它窗口、
+  OSD、alpha、buffer 地址等已多次排除。
+- Android/Linux 的 panel output config 相同：
+  `0x1F223C00=0x5555`、`0x1F223C04=0x55`；mboot 的 `MsDrv_PNL_Init` 也写相同
+  `0x5555/0x555`。因此“Linux 漏设 PNL 双口/0x5555”不是已证实原因。
+- MIU dual / dual framebuffer 在 utpa2k 中是空实现；DualAID 是 420/GE 路径。
+- SC1/SC2 的 mux/window 直接写 Android 值曾测试无可见变化；`Hal_SC_mux_*` 还会写 SC 私有
+  命令队列并检查 `MDrv_XC_OPTEE_IsAnyPipe_Active`，Linux 没有该队列/OP-TEE 路径的确认。
+- DIP capture：`MSOS_Init -> UtopiaInit -> DIP init -> CapOneFrameFast=1`，但 probeRW
+  读 `0x42300000`（uncached RAM 洞）、`0x54400000`、`0x54C00000` 均全 0；source/op/window
+  循环无结果；`SC1_SCMI` HAL 是空桩。
+- 4.9 模块导入：可用二进制修补越过 vermagic/struct module/PLT/`__kflagstab`，但
+  `kdrv_xc` 仍缺 39 个符号、`utpa2k` 缺 288 个，不能直接运行。
+- `probeRW` 已验证可在 stock Android 读物理内存（`insmod ... addr=... op=r`，`rmmod` 触发），
+  是 Android 侧物理读回的可靠工具。
+
+### 当前静态线索（mboot / BSP）
+
+- 正确架构的参考库是 **celtics/clippers**（ARM）；k2/emerald 是 MIPS，不能直接对应 M7642。
+  虽然 archive 的 `ar` 报 malformed，但可按 ELF magic 手工抽 object。M7642 utpa2k 更接近 celtics。
+- `MApi_GOP_InitByGOP`：`UtopiaOpen(5)` + `UtopiaIoctl`；
+  `Ioctl_GOP_Init` -> `MDrv_GOP_SetGOPEnable2SC` -> `HAL_GOP_SetGOPEnable2SC`。
+- mboot `0x2744f350`（MsDrvGOP_Init 强候选）调用 `0x274fb974` -> `MApi_GOP_InitByGOP`，
+  还调用 `MApi_GOP_GWIN_SetForceWrite` / `MApi_GOP_GWIN_SwitchGOP`。
+- `0x27474b28 = MsDrv_PNL_Init`，内部写 `0x5555/0x555`；`panel_init` 的 helper
+  `0x2743f698`（检查 3840×2160，调用 `MsDrv_PNL_Init`）是 `Init_TCON_Panel` 强候选；
+  `panel_pre_init` 的 helper 是 `0x2743f8ac`。
+- GOP 实例参数来自 `Read_MiscSetting_ToFlash` 的 `m_u8LogoGopIdx`（`sp+4`）；
+  Android `misc` 前 64KB 只有 `boot-adb`，没有 MStar misc_data，所以该字段真实存储位置仍待查
+  （MBOOT/env/nvram/私有分区）。
+- `libimgdisp` 仅 import `MApi_GOP_InitByGOP`，未见直接调用，不能据此断言它是 GOP init 入口。
+
+### 下一步优先级
+
+1. 继续从 `Read_MiscSetting_ToFlash` 找 `m_u8LogoGopIdx` 的真实存储位置并读取数值；
+2. 确认 bootloader 是否只初始化了 `m_u8LogoGopIdx` 指定的一个 GOP；若是，Linux 需补其它 GOP 实例；
+3. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
+   并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
+4. 若 GOP 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
+5. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
+
+详细证据链：[notes/DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)；
+其它阶段文档：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、
+[notes/DISPLAY-OPTIONS.md](notes/DISPLAY-OPTIONS.md)、
+[notes/display-write-path.md](notes/display-write-path.md)。
 
 ## 2026-12-21 交接总纲
 
