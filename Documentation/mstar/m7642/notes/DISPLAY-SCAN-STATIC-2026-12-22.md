@@ -3204,7 +3204,11 @@ recovery:                                  isBootToRecovery() 为真 -> showLogo
   `MsDrvGOP_Init`；
 - Linux 若使用 GOP0/GOP1，需要自己补上实例初始化，不能只写 window 寄存器；
   但注意正常路径的 GOP2 是 mboot 已初始化的，所以“GOP2 下半屏缺失”不能仅由
-  “缺其它 GOP 初始化”直接解释，仍需和 SC/TCON 双口路径一起看。
+  “缺其它 GOP 初始化”直接解释，仍需和 SC/TCON 双口路径一起看；
+- 当前 `~/coding/m7642-build/kernel/linux-full/drivers/video/fbdev/mstar-gflip.c`
+  只注册一个 pdev、`gop_instance` 单值（默认 2），仅对该实例调用
+  `mstar_gflip_init()`；做多 GOP 实验需要先扩成多实例/多 pdev，或加一次性
+  初始化序列。
 
 板子保持 stock Android。
 
