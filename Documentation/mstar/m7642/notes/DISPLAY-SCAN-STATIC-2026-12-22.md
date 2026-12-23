@@ -6793,3 +6793,54 @@ bootloader 或其它路径设置（运行态 0x1F2404F0=0x1790 的 bit10=1），
 3. EnableTransClr(false) 置前到 probe init 更贴近 vendor；
 4. `mstar_gflip_osd_mux_enable` 的 `mux0..2` 与 built-in `InitGopPart` 一致，
    不是缺口；若要匹配 vendor MI_OSD 的 `0xF800`，需另行实现 5 字段版本。
+
+
+## 134. per-GOP CSC 与可见 window 归属（2026-12-23 16:6x）
+
+Android 运行态 GOP0/1/2 的 CSC 控制寄存器（bank_csc offset 0x20）值：
+
+```text
+GOP0 CSC (0x1F240880) = 0x0030
+GOP1 CSC (0x1F240E80) = 0x0030
+GOP2 CSC (0x1F241480) = 0x000D
+```
+
+而当前 Linux 驱动 `mstar_gflip_show` 对所有实例硬编码：
+
+```text
+C_CSC = 0x000D  (mask 0xffff)
+```
+
+即：
+
+- 当前 Linux 驱动若用 DT `gop-instance=<0>`，会把 Android 运行态 GOP0 的
+  CSC `0x0030` 改成 `0x000D`；
+- `0x000D` 是之前针对 GOP2 运行时值调出的值（源码 `_fb_gwin_update` 对 RGB
+  格式只要求清 bit4，旧代码以 0x0D 整体覆盖）；
+- Android 运行态的 per-instance 差异（GOP0/1 0x30, GOP2 0x0D）不能由
+  `mstar_gflip_show` 当前统一写入 0x000D 匹配。
+
+同时，built-in `mstar_fb` 的 `_fb_gwin_update()` 使用的源格式是
+`E_DRV_GOP_COLOR_ABGR8888`（枚举7），而 Android 运行态 GOP0 window0 的
+`W_CTRL0` format 字段是5（ARGB8888）。这意味着：
+
+- Android 可见的 GOP0 window0 很可能不是由 built-in `mstar_fb` 的
+  `_fb_gwin_update()` 最近写入的；built-in fb0 只初始化 GOP0 全局寄存器，
+  可见 window 的格式/参数可能由 vendor MI_OSD/HWC 设置；
+- 因此：`W_CTRL0` format5 + CSC0x30 是 Android 最终可见状态，而
+  built-in fb 自身路径的 `_fb_gwin_update` 会是 format7 + 清 bit4；
+- Linux 主路径当前驱动写 format5 + CSC0x0D，既不是 built-in `_fb_gwin_update`
+  的完整等价，也不是 Android 最终 CSC0x30。CSC bit4 是 YUV 输入标志这一点来自
+  旧源码；在 2G GOP0/1 上实际 0x30 的语义（是否仍表示 YUV/颜色转换）需要动态/
+  寄存器级确认，不能仅按旧源码推断。
+
+这至少带来两个移植注意点：
+
+1. 若主路径目标是对齐 Android **可见 GOP0 最终状态**，`C_CSC=0x000D`
+   需要复核，可能需要按实例写 `0x0030` 或先清 bit4 保留其它位（如 0x20）；
+2. 若要模拟 built-in `mstar_fb` 自身窗口（format7/ABGR8888），Linux 驱动
+   当前 format5 也不等价。需要明确移植目标到底是“Android HWC 可见层”还是
+   “built-in fb0 自身的 fbdev 层”。
+
+该 CSC 差异尚未证明与下半屏条纹相关；它可能只影响颜色/格式，但属于静态上
+确定存在、必须在移植时对齐的寄存器差异。

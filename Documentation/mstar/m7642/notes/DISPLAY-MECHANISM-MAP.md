@@ -202,6 +202,7 @@ W_HEND/VEND=0x0780/0x0438 (1920x1080)
 W_PITCH=0x0780
 W_ALPHA=0x80FF
 W_SIZE=0x7E9000 (1920x1080x4)
+C_CSC=0x0030 (GOP0；GOP1 也是 0x30，GOP2=0x0D)
 ```
 
 因此：
@@ -367,6 +368,11 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   而 Android 最终 GOP0 win0 为 bit14=1、`W_ALPHA=0x80FF`；W_ALPHA 高字节 0x80
   目前依赖 bootloader 遗留，驱动只写低字节 0xFF。这是显式状态差异，但早先
   “开 blending + alpha=0x80”测试未修复下半屏，不是已证实根因；
+- Android GOP0/1 的 CSC=0x30，GOP2=0x0D；当前 `mstar_gflip_show` 对任何实例都
+  写 C_CSC=0x000D，即使 DT 指向 GOP0 也会把 0x30 覆盖成 0x0D。挂出可见 GOP0
+  window 的 `_fb_gwin_update`（built-in 源码）使用 ABGR8888/format7 并清 CSC
+  bit4，运行态却是 format5+CSC0x30，提示可见 window 可能由 MI_OSD/HWC 设置。
+  这是需要动态确认的格式/CSC 差异（不一定与下半屏相关）；
 - 对 built-in GOP0 主路径，**不需要**把 vendor `Ioctl_GOP_Init` 的 21+17 次写
   全部加入；这些属于 vendor MI_OSD path。
 

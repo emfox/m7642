@@ -58,6 +58,11 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   可见 UI 在 GOP0 win0，GOP2 是 1 GWin 实例（2G/1G 编号与 GWin 数 2/1 对齐，未证明是带宽含义）。
   注意：这条多 GOP 初始化属于 **vendor MI_OSD 路径**；系统 built-in mstar_fb
   （fb0/可见 GOP0）只使用 `_HAL_GOP_Init`，不需要这 21+17 次额外写（§131/§132）。
+- §134：Android CSC 是 per-instance：GOP0/GOP1=0x30，GOP2=0x0D；当前驱动
+  `mstar_gflip_show` 对所有实例都写 C_CSC=0x000D，DT 指向 GOP0 时会覆盖0x30。
+  运行态 GOP0 window format5+CSC0x30，而 built-in `_fb_gwin_update` 用的是
+  ABGR8888/format7并清 bit4，说明可见 window 更可能由 MI_OSD/HWC 设置；
+  该格式/CSC差异需动态确认，不一定与下半屏相关。
 - §127：`MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32，
   它直接传给 `MApi_GOP_GWIN_SwitchGOP`（`MI_OSD_LayerCreate` 0x17f3f8/0x17fab4），
   不是从 OsdConfig zorder 反推。`mstar_fbdev_mi` 的 `FB_LAYER_ID=1` 很可能就是
