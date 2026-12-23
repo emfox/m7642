@@ -5679,3 +5679,76 @@ ID 在 Linux 驱动里目前没有对应写入；至少需要完成 ID→RIU 地
   一部分，不能把 GPL 版本当作在板 M7642 的最终实现。
 
 板子仍不可达；以上为在板 utpa2k.ko 的静态结果。
+
+
+## 119. `Ioctl_GOP_Init` 的其余连接/时钟子步骤（2026-12-23 14:4x）
+
+### 119.1 `HAL_GOP_InitMux` 会把 GOP_MUX 置为 identity 0x4688
+
+`Ioctl_GOP_Init` 的条件分支（0x35a3f8..0x35a404）可跳到 0x35ac80 调
+`MDrv_GOP_InitMux` → `HAL_GOP_InitMux`（0x3864c8）。后者只有一条写：
+
+```text
+HAL_GOP_Write16Reg(reg=0x1ffc, value=0x4688, mask=0xffff)
+```
+
+`0x1ffc` 经 HAL_GOP_Write16Reg 的 0x1f00 分支落到 **0x1F2405F8**（GOP_MUX）。
+0x4688 的 5 个 3-bit 字段是：
+
+```text
+mux0->GOP0, mux1->GOP1, mux2->GOP2, mux3->GOP3, mux4->GOP4
+```
+
+即 identity 映射。因此任何一次走到该分支的 `MApi_GOP_InitByGOP` 都可能把
+全局 GOP_MUX 重置成 0x4688；Android 运行态最终的 **0x81** 必然是之后由
+`MI_OSD` 的 SetGopMux 路径重新写回的（§95 的 helper 0x174e80 使用 0x900
+配置）。移植时顺序必须是：**GOP init（可能先留下 0x4688）→ 设置 GOP_MUX 0x81
+→ 再完成相应 OSD enable/窗口状态**，不能只依赖 bootloader 留下的 0x42/0x81。
+
+### 119.2 `HAL_GOP_SetIPSel2SC` 写 0x1F260014
+
+`Ioctl_GOP_Init` 还调用 `MDrv_GOP_SetIPSel2SC`，参数 `w1=3`（0x35aabc）。
+底层 `HAL_GOP_SetIPSel2SC`（0x387c30）：
+
+- 先读寄存器参数 `0x1fee`；按 HAL 公式落到 `0x1F000000 + 2*(0xee+0x120200)`
+  = **0x1F2405DC**；
+- 按 GOP index（0..6 分支）与读回值的 &0x7，写寄存器参数 `0x2f0a`；
+  `0x2f0a` 落到 **0x1F260014**；
+- 有 4 个 `HAL_GOP_Write16Reg` 调用点（按分支/掩码）。
+
+`0x1F260014` 是紧邻 OSD enable `0x1F260018` 的连接/选择寄存器；Android 运行态
+读数为 `0x0808`（前面已记录 Android/Linux 都是 0x0808）。它属于 GOP→SC 的
+输入选择层，与 0x1F260018 的 5 个 mux 使能位不是同一寄存器。
+
+### 119.3 GOP 时钟控制
+
+`MDrv_GOP_SetGOPClk`（0x3767ec）→ `HAL_GOP_SetGOPClk`（0x3870e8），HAL 使用
+寄存器参数 `0xb80`（物理 `0x1F001700`）和 `0xb82`（`0x1F001704`），并按
+`gop=0/1/2` 分支读写（12 个 `HAL_GOP_Write16Reg` 调用点、2 个
+`HAL_GOP_Read16Reg`）。这是实际 GOP clock gate 路径，Linux `mstar-gflip`
+目前没有调用/复刻它。
+
+### 119.4 对移植的结构化顺序
+
+综合 §113-§119，Android `MApi_GOP_InitByGOP(gop)` 的完整语义至少为：
+
+```text
+MDrv_GOP_SetIOMapBase / PerClientInit
+MDrv_GOP_Init (HAL_GOP_Init + DRAM addr + 17 个额外写 + UpdateReg)
+MDrv_GOP_SetStretchWin / SetGOPDst / EnableTransClr
+MDrv_GOP_SetIPSel2SC(3)
+MDrv_GOP_SetGOPClk(gop)
+MDrv_GOP_SetGOPEnable2SC(gop,1)       # 写 0x1F260018 的 OSD mux 位
+逐窗口 EnableGwin/Blending
+MDrv_GOP_InitMux（条件路径）           # 可能把 GOP_MUX 重置为 0x4688
+```
+
+因此 Linux 侧的正确顺序不是“只补一个缺失寄存器”，而是：
+
+1. 对 GOP 执行实际在板 `Ioctl_GOP_Init` 语义的序列；
+2. 之后按 OsdConfig 写回最终 GOP_MUX（本机 Android=0x81）；
+3. 再配置/使能实际 OSD window，并保留 boot logo GOP 交互；
+4. `0x1F260014`（IPSel2SC）和 `0x1F260018`（OSD enable）是两个独立的 SC
+   连接寄存器，不能互相替代。
+
+板子仍不可达；本节依据在板 utpa2k.ko 的地址和运行时已有快照。
