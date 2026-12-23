@@ -89,6 +89,11 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   回调虽把 0x1c→0x64，UTPA2k 对保存该回调的 private+0x342a 没有直接读取；xcker
   唯一的 GetPortMappingMatrix 调用又使用清零缓冲（§105）。所以 callback→source
   0x64 未证实；运行时非零 source 表的真实填充者待查（可能是用户态 cmd 0x64）。
+- 内核真正的 source→port 规则在 `MDrv_XC_MUX_MapInputSourceToVDYMuxPORT`
+  （0x175d80）：source 0x22/0x24/0x26 硬编码返回 **0x64**；0x02..0x13/0x17..0x1b
+  取 GetPort 表项 out2[0] 低字节；0/0x14..0x16/0x29..0x2a 取 out2[1] 低字节；其余 0。
+  它不调用 xcker 回调（§107），所以 dispatch 的 source 0x64 可能来自 0x22/0x24/0x26
+  的硬编码映射或表项，而不是 callback。
 - xcker 启动时在 `MI_DISP_IMPL_XC_Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`
   （回调 `_msAPI_XC_InputSource_InputPort_Mapping`，source 0x17/0x1c/0x25/0x28
   → port 0x50/0x64/0x65/0x6e），并经 helper 0x18fe8 调用

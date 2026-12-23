@@ -4737,3 +4737,60 @@ memcpy(x0, x1, x2)
   Android vendor 库不在本机，仍需后续找用户态调用者，或恢复板子后直接读表。
 - xcker 保存到 private+0x342a 的 input-source→port 回调是否被其它（非
   UTPA2k）路径消费，仍未找到直接读者。
+
+
+## 107. 真正的 source→port 规则：MapInputSourceToVDYMuxPORT（2026-12-23 12:4x）
+
+§102 中 xcker 传入的 `_msAPI_XC_InputSource_InputPort_Mapping` 与 UTPA2k 的
+source→dispatch 表关系未确认。本轮解出内核真正使用的 source→port 函数
+**`MDrv_XC_MUX_MapInputSourceToVDYMuxPORT`（0x175d80）**，并发现其中包含直接
+返回 **0x64** 的硬编码分支。
+
+### 107.1 函数流程
+
+`MDrv_XC_MUX_MapInputSourceToVDYMuxPORT(handle, w1=source)`：
+
+1. 在 0x175ddc 调 `MDrv_XC_Mux_GetPort(handle, source, out2=&x29+0x38,
+   out3=&x29+0x37)`；
+2. 按 source 分类返回：
+
+```text
+source 0x02..0x13  或 0x17..0x1b  -> out2[0] 的低字节
+source 0x00, 0x14..0x16, 0x29,0x2a -> out2[1] 的低字节
+source 0x22, 0x24, 0x26            -> 硬编码 0x64
+其余 source                         -> 0
+```
+
+具体分支：0x175de0 检查 0x17..0x1b、0x175dec 检查 0x02..0x13，命中则
+0x175e34 取 `[x29+0x38]`；0x175df8/0x175dfc/0x175e08 命中
+0x00/0x29/0x2a/0x14..0x16 则 0x175e64 取 `[x29+0x3c]`；
+0x175e14 的 `and w0,w19,#~4; cmp w0,#0x22` 与 0x175e20 的 `cmp w19,#0x24`
+命中 0x22/0x24/0x26 时在 0x175e2c 令 `w19=0x64`。
+
+这个函数**没有调用 xcker 的 `_msAPI_XC_InputSource_InputPort_Mapping` 回调**，
+也不读取 private+0x342a；因此 xcker 回调里 `source 0x1c -> port 0x64` 的映射
+不是此内核函数的规则（源 0x1c 落入“其余 source”，返回 0）。在 U2 侧
+`MApi_XC_MUX_MapInputSourceToVDYMuxPORT_U2`（0x1c7808）通过 0x1c785c 调用这个
+函数；它也不读上述回调。
+
+### 107.2 对 0x64 来源的意义
+
+- 运行时 `Hal_SC_mux_dispatch` 所需的 source id=0x64，至少有一个不依赖
+  xcker 回调和矩阵表的来源：输入 source 为 **0x22/0x24/0x26** 时，
+  `MDrv_XC_MUX_MapInputSourceToVDYMuxPORT` 直接返回 0x64。
+- 其余 source 的 port 值则来自 `MDrv_XC_Mux_GetPort` 的 `private+0x361c`
+  表项两个低字节；也就是说这张表的**已知消费者**不只是 helper 0x1c5628 的
+  dispatch source 列表，还包括该 source→port 函数（同一表项字段在不同调用点
+  被当作不同数值使用）。
+- 需注意：这里得到的是 `MapInputSource...` 的返回值；它如何进入
+  `Hal_SC_mux_dispatch` 的 w1=0x64 还需要运行时/另一条调用链确认。它目前比
+  xcker callback 0x1c→0x64 更有静态依据，因为 function body 明确写死了 0x64。
+
+### 107.3 小结
+
+- xcker callback 不作为 UTPA2k 内核 source→port 规则；
+- 内核 source→port 规则是“source 落在 0x02..0x13/0x17..0x1b 取表项 0，
+  落在 0/0x14..0x16/0x29..0x2a 取表项 1，0x22/0x24/0x26 硬编码 0x64，其余 0”；
+- 运行时 0x1F201754/0x1F205C04 的 3/3 分支仍要求 dispatch source=0x64、
+  destination=1（§104）；0x64 可能来自 0x22/0x24/0x26 的硬编码映射，也可能来自
+  private+0x361c 表的内容，尚不能区分。
