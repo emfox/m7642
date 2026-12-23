@@ -81,6 +81,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   ftrace 栈中的 `MDrv_XC_Mux_GetPort` 行其实是 helper 的符号解析结果）。该表不是
   UTPA2k 常量，`MApi_XC_Mux_GetPortMappingMatrix_U2` 会写入调用方数据（§101）。
   Linux 没有这层 XC dispatch；最终 0x0C/0x0630 不能静态映射到 GOP。
+- SC1 mainwin 实测字段 3/3 在 `Hal_SC_mux_dispatch` 中只匹配 0x22365c 一个调用点，
+  其条件为 **source id w1=0x64、目的 w2=1**（§104）；xcker 回调的
+  `source 0x1c → port 0x64` 与之数值闭合，但 callback 输出成为 dispatch source id
+  仍需动态/表项验证。
 - xcker 启动时在 `MI_DISP_IMPL_XC_Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`
   （回调 `_msAPI_XC_InputSource_InputPort_Mapping`，source 0x17/0x1c/0x25/0x28
   → port 0x50/0x64/0x65/0x6e），并经 helper 0x18fe8 调用

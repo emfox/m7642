@@ -4534,3 +4534,84 @@ MApi_XC_Mux_CreatePath_U2
   分层确认，不能把它们直接等同。
 - 运行时 ftrace 的 `MDrv_XC_Mux_GetPort` 行是缺失符号造成的**帧名伪影**，不是
   “GetPort 调用 Mux_dispatch”。CURRENT 和后续分析改用 helper 0x1c5628 的真实链。
+
+
+## 104. 反推实测 SC1 mainwin 3/3 的 dispatch 条件（2026-12-23 12:3x）
+
+§103 修正后的真实调用链给了 source id（`Hal_SC_mux_dispatch` 的 w1）和目的
+参数（w2）。继续解码 `Hal_SC_mux_dispatch` 内所有对
+`Hal_SC_mux_set_mainwin_ip_mux` 的调用，可以反推实测寄存器值 3/3 的来源。
+
+### 104.1 实测 3/3 只匹配一个调用点
+
+Android normal 读到的 SC1 mainwin：
+
+```text
+0x1F201754 bits[5:2] = 3   ; mux 参数 = 3
+0x1F205C04 bits[7:4] = 3   ; window 参数 = 3
+```
+
+`Hal_SC_mux_dispatch` 内对 SC1 mainwin writer（0x222b40）的调用点及参数：
+
+| 调用点 | window(w1) | mux(w2) | 条件/来源 |
+|---|---:|---:|---|
+| 0x2234ec | 0 | 0 | 某些 source 分支 |
+| 0x223578 | 2 | 2 | w20==? 的 mainwin 分支 |
+| 0x2235d4 | 8 | 8 | w20==1、w22!=0x64 |
+| 0x223634 | 7 | 7 | 某个 source 分支 |
+| **0x22365c** | **3** | **3** | **w20==1 且 w22==0x64** |
+| 0x223724 | 1 | 1/可变 | w20==1 的 ADC/source 分支 |
+
+其中 **只有 0x22365c 能写出 window=3、mux=3**。其分支路径：
+
+```text
+w22 == 0x64  (source id)
+  -> 0x22351c: cmp w20,#1 -> b.eq 0x2235c0
+  -> 0x2235c0: cmp w22,#0x64 -> b.eq 0x223650
+  -> 0x223650: mov w2,#3; mov w1,w2; bl Hal_SC_mux_set_mainwin_ip_mux
+```
+
+因此，如果实测 0x1F201754/0x1F205C04 的 3/3 来自 §91 捕获的这条
+`Hal_SC_mux_set_mainwin_ip_mux` 调用，则进入 `Hal_SC_mux_dispatch` 的参数必须是：
+
+```text
+w1 (source id) = 0x64
+w2 (destination) = 1
+```
+
+（w2=1 在 dispatch 内被解释为 mainwin 目的。）
+
+### 104.2 与 xcker 输入源回调的数值闭合候选
+
+§102 已解出 xcker 的 `_msAPI_XC_InputSource_InputPort_Mapping`：
+
+```text
+source 0x17 -> port 0x50
+source 0x1c -> port 0x64   <-- 与 dispatch 的 source id 0x64 相同
+source 0x25 -> port 0x65
+source 0x28 -> port 0x6e
+```
+
+于是出现一条数值上完全闭合的候选链：
+
+```text
+input source 0x1c
+  -> callback -> port 0x64
+  -> Hal_SC_mux_dispatch(w1=0x64, w2=1)
+  -> Hal_SC_mux_set_mainwin_ip_mux(3,3)
+  -> 0x1F201754=0x0C / 0x1F205C04=0x0630
+```
+
+这还解释了为什么此前把 `0x1F201754` 的 mux 字段数字“3”当作端口索引不对：
+3 是 `Hal_SC_mux_dispatch` 在该分支写死的窗口/mux 参数，而入口 source id 是
+0x64，目的参数是 1。
+
+仍待确认的点：
+
+1. xcker callback 的 port 输出是否真的成为 `Hal_SC_mux_dispatch` 的 source id
+   0x64（目前是数值吻合，尚未在 `GetPort` 表项/运行栈参数中验证）；
+2. 目的参数 1 从哪里传（应为 Mux_CreatePath 请求中的 destination/main path）；
+3. 其余 source 0x50/0x65/0x6e 走哪个分支、对应什么 SC window/mux 3/7/8 等，
+   可以按同样方法继续展开。
+
+板子仍不可达，本节是静态支路推断。
