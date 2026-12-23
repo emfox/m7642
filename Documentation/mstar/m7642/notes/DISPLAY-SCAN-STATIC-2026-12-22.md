@@ -3671,4 +3671,31 @@ utpa2k 的实际 HAL 才能完全闭环。
 4. 在 Linux 中把 `0x1F262148` 的周期变化作为每次改动的 no-eye 判据；
    仅当画面内容验证仍不足时，才再回到输出路由寄存器。
 
+### 88.5 libutopia 用户态侧（初查，2026-12-23 10:0x）
+
+`tools/tv` 侧拿到 `/vendor/lib/libutopia.so`（32-bit ARM，18 MB），并静态查了
+`MApi_XC_SetIPMux` / `Set_New_Setting` 的用户态去向：
+
+- `MApi_XC_SetIPMux`（0x48dd50）是 220 字节包装，`mov r1,#0x89` 后调
+  `UtopiaIoctl`（0x48dd88/0x48dd8c），与内核侧命令号 0x89 一致；
+  `MApi_XC_SetIPMux_U2`（0x48dc48）是直调实现。
+- `MApi_XC_Set_New_Setting`（0x488234）在 libutopia 内部通过 PLT 被
+  `MApi_XC_Rerout_for_Capture_VOP_Data`（0x488490）在 0x488664 / 0x4886c8
+  调用；该函数先保存当前 setting，冻结/改写 capture 字段，调用
+  `Set_New_Setting`，脉冲 `HAL_SC_set_IPM_capture_start`，再恢复原 setting。
+  它是 capture/reroute 路径，不是正常启动设置的直接证据。
+- `MApi_XC_Rerout_for_Capture_VOP_Data` 在 libutopia 内只被
+  `MApi_XC_ReadVOPData`（0x4af660，调用点 0x4af6c8）调用。
+- 在 Android `/vendor/lib/*.so` 与 `/system/lib/*.so` 的字串搜索中，
+  `MApi_XC_SetIPMux` / `Set_New_Setting` 只命中 `libutopia.so`，没有看到
+  其它用户态库显式 import；因此 Android normal 的 SC1 mux 0x0C/0x0630 到底
+  由哪个用户态/内核调用者通过 cmd 0x89 或 `Hal_SC_mux_dispatch` 写入，仍待解
+  （可能是通用 UtopiaIoctl 调用、静态链接进 libutopia 内部的路径，或其它未搜
+  到的服务进程）。
+
+附加：已拉取 `libmmdisp.so`、`mstar.hardware.hwcomposer.composer@2.3.so`、
+`mstar.hardware.imgdisp@1.0-impl.so`、`mstar.hardware.mmdisp@1.0-impl.so` 到
+`m7642-build/analysis/android-libs/`；它们没有直接引用上述 API 名，符合
+“经 libmi3/libutopia 的高层接口转发”的结构，但高层调用点仍需继续追。
+
 板子仍为 stock Android。
