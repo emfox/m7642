@@ -3708,7 +3708,8 @@ utpa2k 的实际 HAL 才能完全闭环。
 - `Ioctl_GOP_SetProperty` 入口把 w4 保存到 w19（0x35b740）；VOP path 分支
   （0x35bcac）先检查 **w4(w19)==4**，然后才 `bl MDrv_GOP_VOP_Path_Sel`
   （0x382278）→ `MHal_GOP_VOP_Path_Sel`（0x389d88）→ `0x1F26216C`。
-  该分支由哪个 property id（函数入口的 w1/w22）选中，尚未从 jump table 完全解出。
+  已解属性跳表：0x35c080 指向 .rodata+0x2469c，base 0x35b7c0；
+  **property id 0x25 的目标正是 0x35bcac**。
 - xcker 里唯一的 `MApi_GOP_SetConfigEx` 调用在 `MI_DISP_IMPL_XC_Get_CFD_Control`
   0x1d078：`w0=1, w1=2`。`MApi_GOP_SetConfigEx` 的 type 2 分支生成
   cmd=4、packet property id `0xE`、**w4=1**；因此它不可能进入 w4==4 的
@@ -3718,10 +3719,14 @@ utpa2k 的实际 HAL 才能完全闭环。
   `MI_OSD_GetLayerHandle`、`MI_OSD_LayerSetCustomSize`、`MI_OSD_LayerDestroy`、
   `_MI_OSD_SurfaceReSize`、`_MI_OSD_WindowReSize`、`MI_OSD_LayerCreate`；
   参数类型包含 2、9、0x401。其中 **type 9** 在 `MApi_GOP_SetConfigEx` 里生成
-  cmd=4、property id `0x25`、**w4=4**，是进入 VOP path 分支的最强静态候选；
+  cmd=4、property id `0x25`、**w4=4**；结合上一条的 property 0x25 → 0x35bcac，
+  得到已确认的静态链：
+  `MApi_GOP_SetConfigEx(type 9)` → GOPIoctl cmd 4 → `Ioctl_GOP_SetProperty`
+  (prop 0x25, w4==4) → `MDrv_GOP_VOP_Path_Sel` → `MHal_GOP_VOP_Path_Sel`
+  → `0x1F26216C`。
   type 9 调用实际出现在 `MI_OSD_LayerDestroy`（0x172938）和
-  `_MI_OSD_WindowReSize`（0x17cc70/0x17cc94）。仍需把 property 0x25 的分支
-  与 0x35bcac 对上，才能最终确认。
+  `_MI_OSD_WindowReSize`（0x17cc70/0x17cc94）。即 Android 的 OSD layer/window
+  管理路径会写 VOP path；xcker 的 type 2 调用不是该写者。
 - `mik.ko` 的 `MApi_GOP_GWIN_SetMux` 调用只在 `MI_OSD_WindowDisableScroll`
   （0x174ef0/0x174f3c），且传 `w1=0x0D`；它可能是**窗口 mux 属性**而非全局
   `0x1F2405F8` 的 GOP_MUX 写者。`GOP_MUX` 的全局写者仍未定位；注意
@@ -3732,7 +3737,7 @@ utpa2k 的实际 HAL 才能完全闭环。
 
 ```text
 0x1F264040  SC window enable  <- xcker 窗口使能路径
-0x1F26216C  VOP path         <- mik OSD type 9 (候选) / Ioctl_GOP_SetProperty w4=4
+0x1F26216C  VOP path         <- mik OSD type 9 → cmd4/prop 0x25/w4=4（已确认静态链）
 0x1F2405F8  GOP_MUX          <- 未定位（mik SetMux 是窗口级；built-in GOP init 也要查）
 0x1F260018  OSD enable       <- MHal_GRAPHIC_InitGopPart（built-in，按 GOP 实例置位）
 0x1F201754/0x1F205C04 SC mux <- MApi_XC_SetIPMux/Set_New_Setting，调用者仍未定位
