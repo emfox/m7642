@@ -69,8 +69,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `0x1F223C00=0x5555`、`0x1F223C04=0x55`；mboot 的 `MsDrv_PNL_Init` 也写相同
   `0x5555/0x55`。因此“Linux 漏设 PNL 双口/0x5555”不是已证实原因。
 - MIU dual / dual framebuffer 在 utpa2k 中是空实现；DualAID 是 420/GE 路径。
-- SC1/SC2 的 mux/window 直接写 Android 值曾测试无可见变化；`Hal_SC_mux_*` 还会写 SC 私有
-  命令队列并检查 `MDrv_XC_OPTEE_IsAnyPipe_Active`，Linux 没有该队列/OP-TEE 路径的确认。
+- SC1/SC2 的 mux/window 直接写 Android 值曾测试无可见变化。`Hal_SC_mux_*` 检查
+  `MDrv_XC_OPTEE_IsAnyPipe_Active`：为假时仅直接写寄存器；为真时才把
+  0x205C04/0x205D84 窗口 RMW 记入 OP-TEE 命令块（§99）。因此“缺队列”不能单独
+  解释直写无效；Android normal 是否 active 需动态读 flags +0x5176/+0x52da。
 - DIP capture：`MSOS_Init -> UtopiaInit -> DIP init -> CapOneFrameFast=1`，但 probeRW
   读 `0x42300000`（uncached RAM 洞）、`0x54400000`、`0x54C00000` 均全 0；source/op/window
   循环无结果；`SC1_SCMI` HAL 是空桩。

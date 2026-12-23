@@ -312,6 +312,8 @@ ADC      -> Hal_ADC_set_mux
   寄存器不等于完成 vendor 的 SC mux 请求”一致；
 - 因此下一步若继续 SC 路径，应查明该命令队列是纯软件状态还是硬件 mailbox；
   如果只是软件状态，就改用 `MDrv_SC` 的激活/提交路径，而不是继续盲写寄存器。
+  **（2026-12-23 12:1x 细化见 §99：队列只在 MDrv_XC_OPTEE_IsAnyPipe_Active 为真时
+  写入；为假时 vendor 函数本身也只写寄存器。因此“缺队列”不能单独解释直写无效。）**
 
 
 ## 12. 无需肉眼的寄存器测试（2026-12-22 19:1x）
@@ -4201,3 +4203,61 @@ MI_OSD BSS+0x50 → helper → SetMux → GOP_MUX。
    下发发生在用户态或其它组件，当前未定位。
 3. `Ioctl_GOP_SetLayer` 是 GOP_MUX 的另一条可能写者；Android 正常态的 0x81 是否
    最终由 MI_OSD 路径写入，仍待恢复后抓这两个 ioctl 的运行时调用。
+
+
+## 99. SC 私有命令队列的真相：OP-TEE pipe active 时的窗口 RMW（2026-12-23 12:1x）
+
+§60 把 SC 私有命令队列列为“直接写 SC mux/window 无效”的首要候选。继续追
+`MDrv_XC_OPTEE_IsAnyPipe_Active` 与队列后，结论需要收窄。
+
+### 99.1 队列不是无条件的
+
+`Hal_SC_mux_set_mainwin_ip_mux`（0x222b40）/`Hal_SC2_mux_set_mainwin_ip_mux`
+（0x222f90）都在写寄存器前调用 `MDrv_XC_OPTEE_IsAnyPipe_Active`（0x1d6620）。
+
+- 该函数从 OP-TEE 相关资源私有区读取两个 per-pipe 标志：
+  `[private+0x5000+0x176]` 和 `[private+0x5000+0x2da]`（两 pipe 间隔 0x164），
+  任一为 1 返回 1。
+- 返回 0 时，`Hal_SC_mux_*` 直接跳到 0x222cb8 / 0x2230a8，**只写目标寄存器**
+  （0x1F201754、0x1F205C04；SC2 为 0x1F201594、0x1F205D84），不碰队列。
+- 只有返回 1 时，路径才等待 `[private+0x5000+0x4c6]`（最多 0xc8 次
+  `MsOS_DelayTask(1)`），并在 `[private+0x5000+0x442]` 队列计数 <16 时追加条目。
+
+也就是说：**在没有 OP-TEE pipe active 的情况下，vendor 函数的行为与 Linux
+直接写寄存器完全相同**（两个寄存器都直接写）。因此 S1/S2 直写无变化不能归因于
+没实现队列，除非正常 UI 时 OP-TEE pipe active 标志实际为 1；这需要动态读该标志
+确认。
+
+### 99.2 队列是 OP-TEE 命令块中的寄存器 RMW 描述符
+
+队列位于 `private+0x5000+0x438` 起的一个 0x8f 字节 OP-TEE 命令块内：
+
+```text
++0x442   u32 队列计数（0..15）
++0x446   entry[0].cmd (u32)       ; 主 SC=0x102e02，SC2=0x102ec2
++0x44a   entry[0].data           ; 窗口字节（window<<4 | ...）
++0x44c   entry[0].mask           ; 主 SC=0xff；SC2=0xf0
+         每个 entry 8 字节，共 16 项
+```
+
+- `0x102e02 << 1 = 0x205c04`，`0x102ec2 << 1 = 0x205d84`。
+  `MDrv_XC_OPTEE_Mux`（0x1d7e08）在 w1=8 路径对每个条目做
+  `_XC_RIU_BASE + (cmd*2)` 的 16 位 RMW：读取旧值、按 mask/data 改位、写回。
+  即队列只是 **0x1F205C04 / 0x1F205D84 窗口寄存器** 的延迟写描述符；
+  0x1F201754 / 0x1F201594 的 mux 位不在队列中，始终直接写。
+- `MDrv_XC_OPTEE_Mux` 的 w1=7 路径设置 busy 标志 `private+0x5000+0x4c6=1`，
+  调 `_MDrv_XC_TEE_Send_Cmd(handle, 8, private+0x5000+0x438, 0x8f, 1)`，然后清队列
+  计数和 busy。OP-TEE 相关路径还会调用 `Hal_SC_update_to_shm` /
+  `_MDrv_XC_TEE_Send_Cmd`（见 `MDrv_XC_OPTEE_Update` 0x1d7cc8）。
+- 因此它是给 OP-TEE 共享命令块用的**延迟窗口提交**，不是通用 SC mux 提交引擎。
+
+### 99.3 对下半屏排查的影响
+
+- 非 OP-TEE-active 路径下，直写 SC mux/window 寄存器已经等价于 vendor 行为；
+  下半屏仍有问题说明缺的更可能是 **GOP/SC 输出路由/使能及时钟/窗口初始状态**，
+  不是 SC 私有队列。
+- 若正常 Android UI 时 `[private+0x5000+0x176]=1` 或 `+0x2da=1`，则应先研究
+  OP-TEE pipe active 的来源以及 Linux 是否需要对应；这需要板子恢复后读这两个字节
+  或抓 `MDrv_XC_OPTEE_IsAnyPipe_Active` 返回值。
+- 之前 S1/S2 只写 `0x1F201754`/`0x1F205C04` 的实验未设置队列，但在无 active pipe
+  时本来也不需要队列；实验失败不能给队列定罪。
