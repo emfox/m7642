@@ -50,6 +50,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   Android runtime 实际只有 **GOP0 win0 EN=1**，GOP0 win1/GOP1/GOP2 window 都
   disabled。可见 UI 在 GOP0 win0，GOP2 是 1 GWin 实例（2G/1G 编号与 GWin 数 2/1 对齐，未证明是带宽含义）；移植主路径应对齐
   GOP0，而不是当前默认的 GOP2。
+- §126：MI_OSD_Init 构造的 GOP_InitInfo 在栈上是 packed 布局：+0 PanelWidth、
+  +2 PanelHeight、+4 HStr、+6 EnableVsyncFlip=1、+7 RBAdr（layout 0x16c 的
+  field8+field16）、+15 RBLen（layout 0x16c 的 field24）。0x16c=364 与
+  `OsdDefine.ini [FBDEV0] FB_MMAP_ID=364` 相同。
 - **Android 在板启动顺序（init.fusion.rc.orig，md5 8e6e…）**：early-init 加载
   `utpa2k.ko`/`xcker.ko`/`mik.ko`；pre-bspko 写 `start hwcomposer/surfaceflinger`；
   early-boot 才 insmod `mstar_fbdev_mi.ko`/`dtv_driver.ko`。`MI_OSD_Init` 由

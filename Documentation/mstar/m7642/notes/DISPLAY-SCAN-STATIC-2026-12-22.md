@@ -6233,3 +6233,72 @@ FB_DFB_RESERVED = 1
   0x900/0x902。
 
 板子仍不可达；本节依据在板 tvconfig 备份和 mstar_fbdev_mi.ko 反汇编。
+
+
+## 126. `MI_OSD_Init` 构造的 GOP_InitInfo 与 0x16C mmap layout（2026-12-23 15:4x）
+
+`mi_osd_InitHW` 的 init helper 在调用 `MApi_GOP_InitByGOP` 前，先在栈上构造
+GOP_InitInfo（mik 0x180680..0x1807f8）：
+
+```text
+u16PanelWidth      <- IPanel.Width()
+u16PanelHeight     <- IPanel.Height()
+u16PanelHStr       <- IPanel.HStart()
+bEnableVsyncIntFlip = 1
+RBAdr              <- layout[0x16c].field8 + layout[0x16c].field16
+RBLen              <- layout[0x16c].field24
+```
+
+对应栈偏移为：
+
+```text
+GOP_InitInfo @ x29+0x90:
+  +0x00 u16 width
+  +0x02 u16 height
+  +0x04 u16 HStr
+  +0x06 u8  bEnableVsyncIntFlip (=1)
+  +0x07 u64 RB address        <- store x at +7（packed）
+  +0x0f u32 RB length         <- store at +15（packed）
+```
+
+这说明在板二进制消费的 `GOP_InitInfo` 是 **packed 布局**（RBAdr 在 +7、
+RBLen 在 +15），不能直接套用自然对齐的旧头文件结构。
+
+### 126.1 layout 0x16C 的来源
+
+`MI_OSD_Init` 调用 `MI_SYS_GetMmapLayout(0x16C, &buf)`。`MI_SYS_GetMmapLayout`
+（mik 0x1ff7b0）输出一个约 72 字节的结构：
+
+```text
+buf+0x00 u32
+buf+0x04 u32
+buf+0x08 u64
+buf+0x10 u64
+buf+0x18 u32
+buf+0x1c u32
+buf+0x20 u32
+buf+0x24 u32
+buf+0x28 char[32]
+```
+
+`MI_OSD_Init` 只用其中：
+
+- `buf+0x08` 与 `buf+0x10` 相加得到 GOP_InitInfo.RBAdr；
+- `buf+0x18` 得到 GOP_InitInfo.RBLen。
+
+`0x16C = 364` 恰好等于 tvconfig `OsdDefine.ini [FBDEV0] FB_MMAP_ID = 364`。
+已知 `mstar_fbdev_mi` 会解析并保存 FB_MMAP_ID，MI_OSD_Init 也在调用
+`MI_SYS_GetMmapLayout` 时硬编码同一 0x16C；两者指向同一 mmap region id
+的可能性很高。但 FB_MMAP_ID 在 fbdev 侧具体如何进入 mmap/布局调用，仍需
+继续在 `mstar_fbdev_mi` 和用户态 mmap 路径确认。
+
+### 126.2 对移植的意义
+
+- 直接按 GOP 寄存器写最小初始化时，GOP_InitInfo 至少需要：
+  panel width/height/HStr、bEnableVsyncIntFlip、RBAdr/RBLen；
+- 如果 Linux 侧使用自己的 framebuffer 地址，RBAdr/RBLen 应替换为对应
+  物理地址与长度，而不是照搬 Android 的 0x16C 分区地址；
+- 如果仅做静态图层/手动窗口，mboot 源码的 RBAdr=0/RBLen=0 是可行参考，但
+  其能否被在板 GOP API 接受需动态验证；
+- packed struct 的偏移是二进制事实，不能按旧头文件自然对齐布局去构造 ioctl
+  数据结构。

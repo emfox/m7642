@@ -201,6 +201,24 @@ Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
   Android 主 UI 使用 **2 GWin 的 GOP0**；在移植时应把主显示路径对齐 GOP0。
   `2G/2GX/1G` 与 GWin 数 2/2/1 对齐，当前不能把它当作已证明的带宽标签。
 
+### 3.6 MI_OSD_Init 的 GOP_InitInfo
+
+`mi_osd_InitHW` 在调用 `MApi_GOP_InitByGOP` 前构造的 GOP_InitInfo（mik
+0x180680..0x1807f8，栈上 packed 布局）：
+
+```text
++0x00 u16 PanelWidth       <- IPanel.Width()
++0x02 u16 PanelHeight      <- IPanel.Height()
++0x04 u16 PanelHStr        <- IPanel.HStart()
++0x06 u8  EnableVsyncFlip  = 1
++0x07 u64 RBAdr            <- layout(0x16c).field8 + field16
++0x0f u32 RBLen            <- layout(0x16c).field24
+```
+
+`MI_SYS_GetMmapLayout(0x16c)` 输出约 72 字节结构；0x16C=364 与
+`OsdDefine.ini [FBDEV0] FB_MMAP_ID=364` 相同。FB_MMAP_ID 到实际 mmap 调用
+的路径仍待确认，但 GOP init 的 RB 地址/长度确实取自这个 layout。
+
 ---
 
 ## 4. OSD 层与 window 模型
