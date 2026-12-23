@@ -5223,10 +5223,11 @@ MApi_GOP_GWIN_CreateWin_Assign_32FB (0x36d040)
 
 ## 113. mboot 源码与 UTPA2k `Ioctl_GOP_Init`：GOP 初始化其实有两层（2026-12-23 13:4x）
 
-> **判据边界（按用户 2026-12-23 明确要求）：最终结论以在板 Android 二进制行为为准。
-> 本节中的 mboot 源码只作行为模式参考；mboot 的版本/匹配硬件可能不同，不能据此
-> 定最终寄存器行为。真正的 Android 二进制证据见 §109（built-in Image）、§114
-> （mik/utpa2k）等。**
+> **判据边界（按用户 2026-12-23 明确要求）：最终结论以“在板二进制”行为为准，
+> 包括在板 Android（built-in vmlinux、mik.ko、utpa2k.ko、xcker.ko）和在板
+> `mboot.bin`。通用源码树里的 rastack mboot 源码只作行为模式参考；其版本/匹配硬件
+> 可能不同，不能据此定最终行为。Android 二进制证据见 §109、§114 等；mboot 的行为
+> 以在板 `mboot.bin` 的反汇编/字符串和实测为准。**
 
 本轮找到 mboot 侧 GOP 驱动源码：
 

@@ -245,7 +245,8 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   + 17 个 HAL 写 + UpdateReg）、`SetIPSel2SC(3)`、`SetGOPEnable2SC`、
   `SetGOPClk`、逐窗口 `EnableGwin`、`InitMux` 等（§113）。Linux `mstar-gflip`
   只实现了其中 `_HAL_GOP_Init` 的子集。
-- **仅作行为模式参考、不作最终判据**：mboot 参考源码
+- **通用 mboot 源码仅作行为模式参考**（最终判据 = 在板 `mboot.bin` + Android
+  二进制）：mboot 参考源码
   `~/coding/rastack/web/mboot/MstarCore/src/drivers/gop/MsDrvGop.c`
   显示 `MsDrvGOP_Init` 调 `MApi_GOP_InitByGOP(..., g_logoGopIdx)` 和
   `MApi_GOP_GWIN_SetMux`（env `GOP_SET_MUX`），`MsDrvGOP_Show` 走
