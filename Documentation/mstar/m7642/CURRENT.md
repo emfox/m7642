@@ -1,7 +1,7 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
 > **2026-12-23 更新。本文是唯一交接入口。**
-> **⚠ 2026-12-23 11:1x 紧急状态：当前板子不是 stock Android，Android 无法启动（为上电期 ftrace 修改了 `/vendor/etc/init/init.fusion.rc`）。** 原始文件备份在 `/data/local/root/init.fusion.rc.orig`；恢复需要串口或物理按键/U盘。详见 [INCIDENT-2026-12-23-vendor-init-hook.md](notes/INCIDENT-2026-12-23-vendor-init-hook.md)。
+> **✅ 2026-12-23 18:40 恢复完成：串口 U-Boot 控制台 `run recoverycmd` 起 Debian，`insmod /lib/modules/7.4.0+/mstar-fcie.ko` 后写回 `/vendor/etc/init/init.fusion.rc`（md5 `8e6eaea0a31e2509227591dbcaa60880`），冷 powercycle 后 stock Android 正常；adb `192.168.10.61:5555` 在线、`sys.boot_completed=1`、`/vendor/etc/boottrace.sh` 不存在。经过与证据见 [INCIDENT-2026-12-23-vendor-init-hook.md](notes/INCIDENT-2026-12-23-vendor-init-hook.md)。**
 > **2026-12-23 显示线阶段交接见下一节；2026-12-21 总纲保留为历史。**
 > **第一要务：`RULES.md` 文首「绝不整盘裸写 eMMC」。**
 > **2026-12-22：display/TCON 已升为第一优先级；phase-0 静态分析见 [DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)。**
@@ -13,7 +13,7 @@
 ## 2026-12-23 显示线阶段交接（最新）
 
 > 本节是 2026-12-23 显示线阶段的交接；下面的 2026-12-21 总纲保留为历史。
-> 当前板子：**因 /vendor init 的 boot-time ftrace hook 无法启动，待恢复；p8 为 stock**。本阶段没有整盘写 eMMC。
+> 当前板子：**2026-12-23 18:40 已恢复 stock Android normal；adb `192.168.10.61:5555` 在线，`sys.boot_completed=1`，vendor 的 `init.fusion.rc` 已回原 md5 `8e6eaea0a31e2509227591dbcaa60880`。** 事故与恢复过程见 [INCIDENT-2026-12-23-vendor-init-hook.md](notes/INCIDENT-2026-12-23-vendor-init-hook.md)。本阶段没有整盘写 eMMC。
 
 ### 结论与状态
 

@@ -1,8 +1,33 @@
 # INCIDENT 2026-12-23 — boot-time ftrace hook in /vendor init
 
-## 当前状态（重要）
+## 恢复完成（2026-12-23 18:40，已关闭）
 
-- **板子当前不是 stock Android，Android 起不来。** 用红外 POWER 开机后，插座功率会升到
+通过 HDMI2 串口恢复，未写整盘、未清 `/data`：
+
+1. 主机 `/dev/ttyUSB1`（115200 8N1）；冷 powercycle 后在上电阶段向串口持续发 CR，
+   进入 U-Boot 控制台 `<< M7642 >>#`。
+2. `printenv recoverycmd` 确认仍是文件启动值，执行 `run recoverycmd` 从
+   `/local/root/boot/our.img` 启动 Debian（当时是 no-storage 镜像）。
+3. Debian 内手动 `insmod /lib/modules/7.4.0+/mstar-fcie.ko`，出现
+   `/dev/mmcblk0p1..p26`；确认 `mmcblk0p23` 是 vendor。
+4. 将主机备份 `m7642-build/tmp/init.fusion.rc.orig`（md5
+   `8e6eaea0a31e2509227591dbcaa60880`）写回 `/vendor/etc/init/init.fusion.rc`，
+   `chown 0:0`、`chmod 644`、`sync`、卸载，并重新只读挂载校验 md5；
+   `/vendor/etc/boottrace.sh` 不存在。
+5. 先试过 Debian `reboot -f`，串口只看到 `AEON_SW_RESET` 后无后续输出；
+   改用智能插座 + IR 冷 powercycle 后正常启动 stock Android。
+6. 验证：adb `192.168.10.61:5555` 在线；`sys.boot_completed=1`；
+   Android 9；`/vendor/etc/init/init.fusion.rc` md5 为
+   `8e6eaea0a31e2509227591dbcaa60880`；`/vendor/etc/boottrace.sh` 不存在；ping 通。
+
+恢复日志：
+- `m7642-build/logs/serial-uboot-enter-20261223-182938.bin`（进入 U-Boot 控制台）
+- `m7642-build/logs/serial-recovercmd-20261223-183121.out`（起 Debian）
+- `m7642-build/logs/serial-restore2-20261223-183810/uart.bin`（冷启动 Android）
+
+## 事故时状态（2026-12-23 11:1x；已于 18:40 恢复）
+
+- **板子当时不是 stock Android，Android 无法启动（为上电期 ftrace 修改了 `/vendor/etc/init/init.fusion.rc`）。** 用红外 POWER 开机后，插座功率会升到
   ~79 W（SoC 在跑），约 60 s 后掉回 0 W / 待机；期间 `192.168.10.61` 无 ping、无 adb。
 - **没有做过整盘 eMMC 写。** 只在 `/vendor` 上修改了 `/vendor/etc/init/init.fusion.rc`；
   早先放的临时 `/vendor/etc/boottrace.sh` 已在改直接 hook 时删除。
