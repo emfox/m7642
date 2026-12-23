@@ -3733,11 +3733,12 @@ utpa2k 的实际 HAL 才能完全闭环。
   type 9 调用实际出现在 `MI_OSD_LayerDestroy`（0x172938）和
   `_MI_OSD_WindowReSize`（0x17cc70/0x17cc94）。即 Android 的 OSD layer/window
   管理路径会写 VOP path；xcker 的 type 2 调用不是该写者。
-- `mik.ko` 的 `MApi_GOP_GWIN_SetMux` 调用只在 `MI_OSD_WindowDisableScroll`
-  （0x174ef0/0x174f3c），且传 `w1=0x0D`；它可能是**窗口 mux 属性**而非全局
-  `0x1F2405F8` 的 GOP_MUX 写者。`GOP_MUX` 的全局写者仍未定位；注意
-  `MHal_GRAPHIC_InitGopPart` 是 built-in 内核符号（`/proc/kallsyms` 可见），
-  不在 vendor `.ko` 里。
+- `mik.ko` 的 `MApi_GOP_GWIN_SetMux` 调用点（0x174ef0/0x174f3c）**更正见 §95**：
+  它们不在 `MI_OSD_WindowDisableScroll`，而在独立的无名 helper 0x174e80 中；该 helper
+  由 `MI_OSD_LayerCreate`/`_MI_OSD_DisableBootLogo` 等调用，第二参数 0xD 是
+  `sizeof(GOP_MuxConfig)`。全局 `0x1F2405F8` 的写者链已定位到
+  `MI_OSD`/fbdev 层（详见 §95）。`MHal_GRAPHIC_InitGopPart` 是 built-in 内核
+  符号（`/proc/kallsyms` 可见），不在 vendor `.ko` 里。
 
 当前分工候选：
 
@@ -3959,3 +3960,66 @@ VOP/window/GOP mux 路径。
 3. SC mux 的 `mi_disp_SetFreeze` 路径仍可稳定复现（本轮又命中 1 次）。
 
 板子仍为 stock Android。
+
+
+## 95. GOP_MUX 全局写者链：MI_OSD helper → MApi_GOP_GWIN_SetMux → HAL_GOP_GWIN_SetMUX（2026-12-23 11:4x）
+
+针对 §89 遗留的 `0x1F2405F8`（GOP_MUX）全局写者，重新按函数边界看了 `mik.ko`
+的 SetMux 调用点。**发现 §89 的函数边界归属有误**：
+
+- `MI_OSD_WindowDisableScroll`（0x174c08，size 0x228）结束于 **0x174e30**。
+  `0x174ef0` / `0x174f3c` 的 `MApi_GOP_GWIN_SetMux` 调用**不在它里面**。
+- 0x174e80 起是一个**独立的无名 helper**（GOP 映射表→SetMux）：
+  1. 调 `MApi_GOP_GWIN_GetMaxGOPNum`（call 0x174ea8）。
+  2. 对 i=0..max-1：从 `.bss+c440b8+0x50+4*i` 读 32 位表项，填
+     `GopMux[i].u8GopIndex`、`u8MuxIndex=i`、最后 `u8MuxCounts=max`
+     （0x174eb4..0x174edc）。
+  3. 调 `MApi_GOP_GWIN_SetMux(&cfg, 0xD)`（0x174ef0；失败时 0x174f3c 再试）。
+     **0xD 是 `sizeof(GOP_MuxConfig)=6*2+1=13`，不是 mux 号。**
+- helper 的调用者（mik.ko，直接 `bl`）：
+  - `_MI_OSD_SetGopMux` 0x17bfa0（内部在 0x17bfc0 调用；先检查 BSS 的 +0x48 字节为 0）；
+  - `MI_OSD_LayerCreate` 0x180128（同 flag）；
+  - 无名函数 0x1809f8 / 0x180a14；
+  - `_MI_OSD_DisableBootLogo` 0x1810d4（0x1810cc 先把 BSS 的 +0x48 置 0）；
+  - 公共 `MI_OSD_DisableBootLogo` 0x181130 在 +0x48==1 时调用
+    `_MI_OSD_DisableBootLogo`（0x1811bc），因此也会走上述路径。
+- boot 模块侧的调用点：
+  - `mstar_fbdev_mi.ko`：`mstar_FB_LayerCreate`（0x37e0）→ `MI_OSD_LayerCreate`；
+    `mstar_FB_DisalbeBootlogo`（0x4380）→ `MI_OSD_DisableBootLogo`。
+  - `dtv_driver.ko`：`MTGOSD_PLA_FlipTo`（0xf9470）/`MTGOSD_PLA_Enable`（0xf9908）
+    → `MI_OSD_LayerCreate`；`MTGOSD_BASE_DisableLoaderLogo`（0xfa3d4）
+    → `MI_OSD_DisableBootLogo`。
+- 寄存器写者链（utpa2k）：
+  - `MApi_GOP_GWIN_SetMux`（0x367890）→ `UtopiaIoctl` cmd 8
+    → `MDrv_GOP_GWIN_SetMux`（0x3761f0）→ `HAL_GOP_GWIN_SetMUX`（0x386700）。
+  - `HAL_GOP_GWIN_SetMUX` 在 0x386884 分支计算 3-bit field
+    （mask `7<<(3*idx)`、value `<<(3*idx)`），以 `HAL_GOP_Write16Reg(reg=0x1ffc,...)`
+    写入。
+  - `HAL_GOP_Write16Reg`（0x385598）对 `w1=0x1ffc` 走 0x1f00 bank 分支，算出
+    offset `(0x120000 + (0x1ffc&0xff) + 0x200)*2 = 0x2405F8`。当 GOP instance
+    的 RIU base 为 0x1F000000 时就是实测的 **0x1F2405F8 GOP_MUX**。
+  - 这正是全局 GOP_MUX，而非窗口级 mux；`GOP_MuxConfig` 的 13 字节尺寸与
+    `napoli/apiGOP.h` 一致。
+
+与两个实测快照的对应：
+
+- mboot 的 env `GOP_SET_MUX=2:0:1:3` 由 `MsDrvGOP_Init` 调同一
+  `MApi_GOP_GWIN_SetMux`（见 `MstarCore/src/drivers/gop/MsDrvGop.c:431-448`），
+  产生 mboot 的 GOP_MUX=0x42。
+- Android normal 快照 GOP_MUX=0x81 = mux0→gop1、mux1→gop0、mux2→gop2；若上述
+  helper 从 BSS+0x50 读到的表为 `[1,0,2]`（max GOP=3），正好组装出 0x81。
+  但 **BSS+0x50 表项的初始化点尚未定位**，因此这是强静态链与数值吻合，动态确认待板子恢复。
+
+结论：
+
+1. 全局 GOP_MUX 写者已定位到 **MI_OSD/fbdev 层的 SetGopMux helper**；xcker 不是
+   写者，旧说“mik 的 SetMux 只在 `MI_OSD_WindowDisableScroll`，可能是窗口级”
+   **作废**（§89 的对应 bullet 已改为更正说明）。
+2. 该链的候选执行阶段是 Android boot / first layer / DisableBootLogo；它解释了 Android
+   normal 与 mboot/recovery 的 GOP_MUX 差异，也解释了为什么 §94 的 app 切换/ftrace
+   过滤不到 `MDrv_GOP_GWIN_SetMux`（当时层已建好、未再走 LayerCreate）。
+3. 由于此前实测把 0x42 与 0x81 互换屏幕无可见变化，本条目前更应归类为
+   “Android 启动动作对齐/缺失”，而不是下半屏唯一根因。
+4. 当前板子正处于 boot ftrace hook 事故后的恢复等待期；本节全部为静态结果，
+   尚未做运行时确认。恢复后可专门抓 helper（0x174e80）、`MI_OSD_LayerCreate`、
+   `MI_OSD_DisableBootLogo` 来闭环。

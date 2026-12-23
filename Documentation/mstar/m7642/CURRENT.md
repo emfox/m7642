@@ -110,8 +110,13 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   已解属性跳表（0x35c080→.rodata+0x2469c）确认 property 0x25 → 0x35bcac，
   因此静态链已确认：SetConfigEx(type9)→cmd4/prop0x25/w4=4→
   Ioctl_GOP_SetProperty→MDrv_GOP_VOP_Path_Sel→0x1F26216C。
-  `MApi_GOP_GWIN_SetMux` 在 mik 的调用点是 `MI_OSD_WindowDisableScroll`
-  （w1=0x0D），可能是窗口级 mux 而非全局 GOP_MUX 0x1F2405F8。
+  `MApi_GOP_GWIN_SetMux` 的 mik 调用点实际在无名 helper 0x174e80（不在
+  `MI_OSD_WindowDisableScroll`；该函数结束于 0x174e30），由
+  `MI_OSD_LayerCreate`/`_MI_OSD_DisableBootLogo` 等调用（fbdev/dtv 的
+  `mstar_FB_LayerCreate`/`mstar_FB_DisalbeBootlogo`/`MTGOSD_PLA_*`/
+  `MTGOSD_BASE_DisableLoaderLogo` 上游调用它们）；第二参数 0xD 是
+  `sizeof(GOP_MuxConfig)`。已定位其为全局 GOP_MUX 0x1F2405F8 的 Android
+  写者链（note §95），数值与 0x81 吻合；动态闭环待板子恢复。
 - Android ftrace 可用（note §90）：debugfs/tracing 存在，
   `available_filter_functions`（73947 条）含 built-in `MHal_GRAPHIC_InitGopPart`
   以及 `MApi_XC_Set_New_Setting`/`SetIPMux*`/`Hal_SC_mux_set_mainwin_ip_mux`/
@@ -193,7 +198,7 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    SC mux 路径已由运行时 ftrace 抓到（§91：mi_disp_SetFreeze/MI_DISP_ApplySetting
    → xcker SetConnect_EX→Mux_CreatePath_U2→Hal_SC_mux_set_mainwin_ip_mux）。
    下一步：按 §92 的 ApplySetting/SetFreeze 调用清单在 Linux 侧复现这条“动作”
-   （或等价序列），而不是只写最终寄存器；VOP path/窗口使能/GOP mux 在普通 app 切换/wm size/force-stop 均未触发（§94），需要 boot-time hook 或特殊 video/3D 模式；全局 GOP_MUX 写者仍未定位；
+   （或等价序列），而不是只写最终寄存器；VOP path/窗口使能/GOP mux 在普通 app 切换/wm size/force-stop 均未触发（§94），需要 boot-time trace 或特殊 video/3D 模式；全局 GOP_MUX 写者已静态定位到 MI_OSD/fbdev 的 SetGopMux helper（§95；动态确认待板子恢复）；
    对同路径差异（正常 p8 或 Android recovery）复核。`0x1F262148` 继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
