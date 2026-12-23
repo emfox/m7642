@@ -3785,6 +3785,8 @@ Android 操作，或设计一个可回滚的开机 hook。
 
 ## 91. 运行时 ftrace：SC mux 实际由 xcker SetConnect_EX/Mux_CreatePath 写入（2026-12-23 10:2x）
 
+**（2026-12-23 12:3x 更正：下方栈中的 `MDrv_XC_Mux_GetPort` 行实际是无符号 helper 0x1c5628 的符号解析结果；真正的 `MDrv_XC_Mux_GetPort` 由该 helper 调用。见 §103。）**
+
 在 stock Android 上做了无眼运行时 ftrace：
 
 - 用 `tvroot` 脚本配置 `function` tracer + `options/func_stack_trace`，过滤
@@ -4351,6 +4353,9 @@ MHal_PNL_Haps_Patch (0x32c020, size 0x4bc)
 §91 的运行时链路进入 `MDrv_XC_Mux_GetPort`（0x1c5550）后，最终才到
 `MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch` → SC mux 寄存器。继续解析
 `MDrv_XC_Mux_GetPort` 发现 SC mux 的端口映射不是 UTPA2k 里的固定常量。
+（2026-12-23 12:3x 更正见 §103：`MDrv_XC_Mux_GetPort` 0x1c5550 本身不调用
+`MDrv_XC_mux_dispatch`；中间有无符号 helper 0x1c5628。此处“port 索引”应读作
+source id；表项首字段是 count，后两 u32 是 dispatch source id。）
 
 ### 101.1 GetPort 的 12 字节记录
 
@@ -4464,3 +4469,68 @@ input-source 侧的 port/route 枚举，不能直接解释 §87 的 `0x1F201754=
   2. callback 的 4 个 port 枚举 (0x50/0x64/0x65/0x6e) 如何转成
      `0x1F201754` 的 mux 3 以及 SC window=3。
   这些都需要继续静态追 xcker/Mux 路径或等板子恢复后抓 XC Init 的实际参数。
+
+
+## 103. 更正运行时栈：`MDrv_XC_Mux_GetPort` 行其实是无名 helper 0x1c5628（2026-12-23 12:3x）
+
+§91 的 ftrace 栈把 SC mux 调用链写成：
+
+```text
+MApi_XC_Mux_CreatePath_U2
+  -> MDrv_XC_Mux_GetPort
+  -> MDrv_XC_mux_dispatch
+  -> Hal_SC_mux_dispatch
+  -> Hal_SC_mux_set_mainwin_ip_mux
+```
+
+但静态反汇编表明 **`MDrv_XC_Mux_GetPort`（0x1c5550，size 0xc8）并不调用
+`MDrv_XC_mux_dispatch`**；它只读取表项并写三个输出（一个计数/字节、两个 u32），
+然后返回（0x1c5550..0x1c5618）。真正位于两者之间的是一个**没有 FUNC 符号的
+helper**：
+
+- 0x1c5628 处是它的函数入口；`readelf -sW utpa2k.ko` 在该地址没有 FUNC 符号，
+  前一个 FUNC 是 `MDrv_XC_Mux_GetPort`（0x1c5550），所以 ftrace 的 kallsyms
+  符号解析把 helper 的帧显示成了 `MDrv_XC_Mux_GetPort`。
+- helper 的真实流程（0x1c5628..0x1c5854）：
+  1. 0x1c56b4：调真正的 `MDrv_XC_Mux_GetPort(x0, w1=source_id,
+     out2=&count/IDs, out3=&count)`，得到 `out3` 计数和 `out2[0..1]` 两个 u32；
+  2. 对每个 `i<count`，0x1c5720 调 `MDrv_XC_mux_dispatch(handle,
+     w1=out2[i], w2=原 w2)`；
+  3. 0x1c5770/0x1c5828 还会按 source 类型调
+     `MDrv_XC_MUX_MapInputSourceToVDYMuxPORT` /
+     `MDrv_XC_mux_set_sync_port_by_dataport`。
+- helper 的直接调用者：
+  - 0x1d8310（在 `MApi_XC_Mux_CreatePath_U2` 内）直接 `bl 0x1c5628`；
+  - 0x1e0f98（另一个调用者）。
+  因此真实链应为：
+
+```text
+MApi_XC_Mux_CreatePath_U2
+  -> unnamed helper 0x1c5628
+       (内部先调 MDrv_XC_Mux_GetPort)
+  -> MDrv_XC_mux_dispatch
+  -> Hal_SC_mux_dispatch
+  -> Hal_SC_mux_set_mainwin_ip_mux
+```
+
+### 103.1 表项语义的修正
+
+`MDrv_XC_Mux_GetPort(handle, w1, out2, out3)` 中：
+
+- `w1` 是 **source id**（helper 传入的 w22，按 source 范围分支判断），不是
+  “SC mux 的 port/3”；
+- `out3`（表项首字段低字节）被 helper 当作 **count**；
+- `out2[0]`、`out2[1]`（表项 +4/+8）被 helper 当作最多两项的 **dispatch
+  source id 列表**；这些 ID 再经 `MDrv_XC_mux_dispatch`/`Hal_SC_mux_dispatch`
+  映射成最终的 SC mux/window 字段。
+- 所以最终 `0x1F201754`/`0x1F205C04` 的字段（实测 3/3）**不是表项里的 port 索引**，
+  而是 `Hal_SC_mux_dispatch` 根据 source id 和第二个目的参数生成的。之前把
+  “port 3”直接对到 table index/字段的表述作废。
+
+### 103.2 影响
+
+- §101 的 0x361c 表应按“source id → 1~2 条 dispatch source id + count”理解；
+  §102 的 xcker 回调（输出 0x50/0x64/0x65/0x6e）与这张表的使用关系仍需继续
+  分层确认，不能把它们直接等同。
+- 运行时 ftrace 的 `MDrv_XC_Mux_GetPort` 行是缺失符号造成的**帧名伪影**，不是
+  “GetPort 调用 Mux_dispatch”。CURRENT 和后续分析改用 helper 0x1c5628 的真实链。

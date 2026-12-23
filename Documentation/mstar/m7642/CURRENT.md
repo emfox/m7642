@@ -75,10 +75,12 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   0x205C04/0x205D84 窗口 RMW 记入 OP-TEE 命令块（§99）。flags 只在
   `MDrv_XC_OPTEE_Control` 置位，xcker/mik 均无 OPTEE 符号，常规显示链不会设置；
   Android normal 是否 active 仍需动态读 +0x5176/+0x52da 确认。
-- 运行时 SC mux 路由前还有 XC 端口映射表：`MDrv_XC_Mux_GetPort`（0x1c5550）
-  按 port 索引读 private+0x361c 的 12 B/项记录；该表不是 UTPA2k 常量，
-  `MApi_XC_Mux_GetPortMappingMatrix_U2` 用 memcpy 将调用方数据写入该表（§101）。
-  Linux 没有这层 port matrix/XC dispatch；最终 0x0C/0x0630 不能静态映射到 GOP。
+- 运行时 SC mux 路由前是 source-id 索引的派发表：无符号 helper 0x1c5628 调
+  `MDrv_XC_Mux_GetPort`（0x1c5550）读 private+0x361c 的 12 B/项记录（首字段低字节
+  =count，后两 u32=dispatch source id），再调 `MDrv_XC_mux_dispatch`（§101/§103；
+  ftrace 栈中的 `MDrv_XC_Mux_GetPort` 行其实是 helper 的符号解析结果）。该表不是
+  UTPA2k 常量，`MApi_XC_Mux_GetPortMappingMatrix_U2` 会写入调用方数据（§101）。
+  Linux 没有这层 XC dispatch；最终 0x0C/0x0630 不能静态映射到 GOP。
 - xcker 启动时在 `MI_DISP_IMPL_XC_Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`
   （回调 `_msAPI_XC_InputSource_InputPort_Mapping`，source 0x17/0x1c/0x25/0x28
   → port 0x50/0x64/0x65/0x6e），并经 helper 0x18fe8 调用
@@ -101,8 +103,9 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `0x1F260018` 由 vendor `MHal_GRAPHIC_InitGopPart` 按每个 GOP 实例置
   bit(15−opMux)；`0x1F201754`/`0x1F205C04` 有两个写者：`HAL_SC_ip_set_ipmux`
   和 `Hal_SC_mux_set_mainwin_ip_mux`；运行时 ftrace（§91）实测正常 UI 切换走
-  后者（xcker SetConnect_EX→Mux_CreatePath_U2→MDrv_XC_Mux_GetPort→
-  Hal_SC_mux_dispatch）。xcker 没有直接 import GOP GWIN/MIXER SetMux
+  后者（xcker SetConnect_EX→Mux_CreatePath_U2→无符号 helper 0x1c5628→
+  MDrv_XC_mux_dispatch→Hal_SC_mux_dispatch；helper 内先调真实
+  `MDrv_XC_Mux_GetPort`，见 §103）。xcker 没有直接 import GOP GWIN/MIXER SetMux
   （mik.ko 有）。
   包装 API 的 UtopiaIoctl 命令号已抽出：EnableWindow=0xBC、Main=0xEE、Sub=0xEF、
   Mux_Init=0x57、CreatePath=0x59、DeletePath=0x5A、EnablePath=0x5B、
@@ -110,7 +113,8 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   GOP_GWIN_SetMux=0x8、GOP_SetConfigEx=0x2/0x4。`_XCIoctl`（0x145748）通过
   16 位相对跳表 + XC private 函数指针表分发；按 slot 与静态 U2 指针表顺序对齐：
   Mux 组（0x57/0x59/0x5a/0x5b/0x5f）→ Mux_*_U2；但 CreatePath_U2 会经
-  MDrv_XC_Mux_GetPort 等写 SC mux（§91 实测），只是不走 HAL_SC_ip_set_ipmux；
+  无符号 helper 0x1c5628（内部调 `MDrv_XC_Mux_GetPort`）→ `MDrv_XC_mux_dispatch`
+  → `Hal_SC_mux_dispatch` 写 SC mux（§91/§103 实测），只是不走 HAL_SC_ip_set_ipmux；
   0x89 → SetIPMux_U2 → HAL_SC_ip_set_ipmux；0xbc/0xee/0xef → EnableWindow/
   Main/SubWindow_U2 → MDrv_XC_EnableWindow → Hal_SC_enable_window；
   0xe1 → SetOSDLayer_U2；0x11e → OSDC_Control_U2。窗口组相对 Mux 组表基址差
@@ -149,7 +153,9 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `compat_SyS_ioctl` → `MI_DEV_UserCopyIoctl` → `MI_DISP_ApplySetting` →
   `mi_disp_SetFreeze` → `MI_DISP_IMPL_XC_SetConnect_EX` →
   `MApi_XC_EX_Mux_CreatePath` → `MApi_XC_Mux_CreatePath_U2` →
-  `MDrv_XC_Mux_GetPort` → `MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch`。
+  无符号 helper 0x1c5628（内部先调 `MDrv_XC_Mux_GetPort`）→
+  `MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch`。
+  （旧栈里显示的 `MDrv_XC_Mux_GetPort` 帧是无符号 helper 的符号解析结果，§103。）
   即 Android 的“设置冻结/应用切换”动作通过 xcker SetConnect 路径写 SC1 mux/window；
   这是单独写最终寄存器不能等效的“动作”之一。raw:
   [notes/static/android-ftrace-runtime-2026-12-23.txt](notes/static/android-ftrace-runtime-2026-12-23.txt)。
