@@ -4287,3 +4287,60 @@ MI_OSD BSS+0x50 → helper → SetMux → GOP_MUX。
 UI 的下半屏问题基本无关。要最终确认普通 UI 是否 accidentally 置位，仍需板子恢复后
 读 `[private+0x5000+0x176]` / `+0x2da`（或抓 `MDrv_XC_OPTEE_IsAnyPipe_Active`
 返回值）。
+
+
+## 100. 0x1F2064B0 的第五个写点与 PNL 内部 panel 字段（2026-12-23 12:1x）
+
+§96 枚举了 `MHal_PNL_Init_MOD` 内的四个 0x1F2064B0 写点。对整个 utpa2k 的
+direct `strh [reg, #0x4b0]` 再扫后，另有一个同地址写点：
+
+```text
+MHal_PNL_Haps_Patch (0x32c020, size 0x4bc)
+  0x32c378: strh w2, [x0, #0x4b0]，w2=0x20
+```
+
+连同原来的四个：
+
+```text
+0x3388f0  MHal_PNL_Init_MOD 动态除法
+0x33897c  MHal_PNL_Init_MOD 0x10 (link-ext 0x3a/0x3b, [+0xc]==0xf00)
+0x3392f8  MHal_PNL_Init_MOD 0x22 (link-ext 0x33/0x34, [+0xc]==0xf00)
+0x339328  MHal_PNL_Init_MOD 0x45 (link-ext 0x2e/0x31, [+0xc]==0x780)
+0x32c378  MHal_PNL_Haps_Patch 0x20
+```
+
+扫描没有找到直接向该地址写常数 `0x0D` 的指令；`str`/`strb` 的其它 `#0x4b0`
+命中属于非 PNL 结构。因此实测 `0x0D` 只能来自动态写点、未建模的外部/固件写入
+或该寄存器未被本次初始化改写（保留默认/power-on 值）。
+
+### 100.1 PNL 内部 panel 结构的字段
+
+`MDrv_PNL_SetPanelType`（0x3221d0）传给 `MHal_PNL_Init_MOD` 的 x20 是
+`PnlResourcePrivate + 0x2eaa`。这不是公开 PanelType 的原始布局；helper
+0x320570 的读法给出了关键字段：
+
+```text
+[x21+0x8], [x21+0xc] -> w23 = [0x8] + [0xc] - 1
+[x21+0xa], [x21+0xe] -> w22 = [0xa] + [0xe] - 1
+```
+
+这与 DE timing 的 `HStart + Width - 1`、`VStart + Height - 1` 完全对应，
+可判断该结构的四个连续 u16 是：
+
+```text
++0x8  HStart   +0xa VStart   +0xc Width   +0xe Height
+```
+
+其中 `[x20+0xc]` 正是 MHal_PNL_Init_MOD 里与 0xf00/0x780 比较的字段（Width）；
+`[x20+0x22]` 是送入 helper 0x327ab0 的 link-ext 类值，同时用于 0x2d..0x3b
+跳表。按 TV 规格 Width=3840(0xF00)、link-ext=51(0x33) 时，若
+`MHal_PNL_Init_MOD` 正常执行，应走 0x3392d4 分支并写 0x22；实测 0x0D 说明：
+
+1. 该 init/分支在实测的启动状态下没有执行（0x0D 是默认/上次 boot 或其它写入），或
+2. 调用时内部 Width/link-ext 字段并非 0xf00/0x33（不同 timing/编码），或
+3. 之后被其它路径/固件覆盖。
+
+静态上不存在直接写 0x0D 的 PNL 代码，不能再把“应写 0x22”当作已证实矛盾；
+需要恢复后抓 `MDrv_PNL_SetPanelType`/`MHal_PNL_Init_MOD` 是否被调用以及当时
+`[private+0x2eaa+0xc]/[+0x22]` 的值。该项不是下半屏的首要嫌疑（PNL 19 项基准
+两边一致），但可避免后续误判。
