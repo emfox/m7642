@@ -8,6 +8,8 @@
 > **2026-12-23：显示模块机理总览与移植蓝图见 [DISPLAY-MECHANISM-MAP.md](notes/DISPLAY-MECHANISM-MAP.md)。**
 > **2026-12-23 全流程确认（在板二进制/内存/寄存器）：[notes/confirm/00-FULL-FLOW-CONFIRMATION.md](notes/confirm/00-FULL-FLOW-CONFIRMATION.md)；独立审计：[notes/confirm/07-audit.md](notes/confirm/07-audit.md)；寄存器/内存 CSV：[05-register-inventory.csv](notes/confirm/05-register-inventory.csv)、[05-memory-map.csv](notes/confirm/05-memory-map.csv)。**
 > **2026-12-23 19:xx 板卡恢复后的动态验证：[09-DYNAMIC-VERIFY-2026-12-23.md](notes/confirm/09-DYNAMIC-VERIFY-2026-12-23.md)；移植准备：[10-PORT-PREP-2026-12-23.md](notes/confirm/10-PORT-PREP-2026-12-23.md)；HWC/MI_OSD 静态底稿：[11-HWC-MI_OSD-STATIC-2026-12-23.md](notes/confirm/11-HWC-MI_OSD-STATIC-2026-12-23.md)；移植详细底稿：[12-PORT-PREP-DETAIL-2026-12-23.md](notes/confirm/12-PORT-PREP-DETAIL-2026-12-23.md)。关键更新：可见 GOP0 window 的每帧写者是 MI_OSD（`graphic_mi_work`），GFLIP 仅做 GetVsync；`HWC_GWIN_IN_HWWINDOW0` 未被 HWC 读取；Mode1 的 0xC0 由 HWC 启动写入（低 2 位来源未闭合）；CSC 0x30 写者仍待闭合。**
+> **2026-12-23 22:xx 首轮 GOP0 window-only 测试：[13-GOP0-WINDOW-ONLY-TEST-2026-12-23.md](notes/confirm/13-GOP0-WINDOW-ONLY-TEST-2026-12-23.md)。BCB recovery 路读回窗口属性与预期一致，但屏幕仍为 recovery bootlogo/雪花，不显示预置测试图；Mode1/GOP_MUX/OSD 运行期写入未出图。板子测试后已冷启回 stock Android。**
+> **2026-12-23 22:5x 显示线修复（已上板验证）：** `W_RBLK` 是 **MIU 总线地址**（第 1 DRAM 窗口 `bus = CPU物理 − 0x20000000`），`C_CSC=0x0D` 才给出正确 RGB/灰度。提交 `d3e3832285be`；新镜像 `out/m7642-disp-gop0win.img` md5 `b66a6b1d4f3d96b76ba81b9437b2c09c`（7.4.0+ #4）已通过 BCB 启动、加载新模块；1920×1080 四象限/彩色测试图全屏正确显示，`flips_per_sec=0` 下 `/dev/fb0` 更新实时上屏。详见 [14-DISPLAY-MIU-FIX-2026-12-23.md](notes/confirm/14-DISPLAY-MIU-FIX-2026-12-23.md)。**
 > 事故记录：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)；
 > 恢复过程/事故前进度：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
 
