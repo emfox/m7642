@@ -250,7 +250,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   约 8 次写；需要把 `(reg,mask,value)` 展开成 RIU 地址表才能得到与在板
   M7642 等价的 GOP init。§117 已把 `HAL_GOP_Init` 的 21 个写展开为物理地址
   （per-GOP global bank、`0x1F0017xx` 固定组、`0x1F06457C`/`0x1F067A34`
-  两个高地址参数），下一步还需合并 `MDrv_GOP_Init` 的额外 17 个写。
+  两个高地址参数）。§118 已展开 `MDrv_GOP_Init` 额外 17 个写：其中包含
+  GOP0 专用的 `0x11f1c/0x11f5c` 清零循环（两轮、每轮两次 `HAL_GOP_SetDram_Addr`）
+  以及若干条件写（bank+0x1f66/1f6a/1f76/0x21f60 等），同样不只是旧 GPL
+  `_HAL_GOP_Init` 的等价实现。
 - **通用 mboot 源码仅作行为模式参考**（最终判据 = 在板 `mboot.bin` + Android
   二进制）：mboot 参考源码 `MsDrvGop.c` 的流程可参考，但**在板 `mboot.bin`
   的签名/参数来源不同（§115）**：`MsDrvGOP_Init`（0x2744f350）入口 `mov r6,r0`，

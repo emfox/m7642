@@ -5628,3 +5628,54 @@ ID 在 Linux 驱动里目前没有对应写入；至少需要完成 ID→RIU 地
   合并成最终寄存器序列并与 Linux `mstar-gflip_init()` 逐项对比。
 
 板子仍不可达；以上来自在板 utpa2k.ko 的反汇编及 HAL_GOP_Write16Reg 的分支。
+
+
+## 118. 在板 `MDrv_GOP_Init` 的 17 个额外写（2026-12-23 14:3x）
+
+§116 统计的“17 个 `HAL_GOP_Write16Reg`”是在 `MDrv_GOP_Init`（0x37e758）
+自身、除 `HAL_GOP_Init` 之外的额外写。逐条展开如下（`bank` 为
+`_GetBnkOfstByGop` 返回值：GOP0=0、GOP1=0x30000、GOP2=0x60000）：
+
+| # | 调用点 | 寄存器参数 | value | mask | 说明 |
+|---:|---|---|---|---|---|
+| 1 | 37e804 | bank+0x1f00 | 1 | 1 | 置 CTRL0 bit0（reset） |
+| 2 | 37e820 | bank+0x1f00 | 0 | 7 | 清 CTRL0 bits[2:0] |
+| 3 | 37e83c | bank+0x1f02 | 0x4100 | 0xff00 | CTRL1 / mask 0xff00 |
+| 4 | 37e858 | bank+0x1f6a | 0x1000 | 0xffff | 全字写 |
+| 5 | 37e874 | bank+0x1f6c | 0x1000 | 0xffff | 全字写 |
+| 6 | 37e890 | bank+0x1f66 | 0 | 0xffff | 全字清 |
+| 7 | 37e8ac | bank+0x1f00 | 0x4000 | 0x4000 | CTRL0 bit14 |
+| 8 | 37e8c8 | bank+0x1f04 | 0x18 | 0xffff | RATE 等 |
+| 9 | 37e8e4 | bank+0x1f00 | 0 | 0x400 | CTRL0 bit10 |
+| 10 | 37e900 | bank+0x1f32 | 0x1f00 | 0x1f00 | BW 高位 |
+| 11 | 37e91c | bank+0x1f32 | 0xd0 | 0x00ff | BW 低位 |
+| 12 | 37e938 | bank+0x1f38 | 0x8000 | 0x8000 | bit15 |
+| 13 | 37e964 | bank+0x1f76 | 0 | 3 | 条件分支 |
+| 14 | 37e980 | bank+0x21f60 | 0 | 1 | 条件分支；高 16 位参数 |
+| 15 | 37e9ec | 0x11f1c（随后 +0x40） | 0 | 0xffff | 动态循环，仅 GOP0 执行两次 |
+| 16 | 37ea74 | bank+0x1fa0 | 0x80 | 0x80 | 条件分支 |
+| 17 | 37ea94 | bank+0x1f00 | 4 | 4 | 条件分支 |
+
+另有两处 `HAL_GOP_SetDram_Addr` 调用点（37e9d4、37ea04），位于
+37e9c0..37ea10 的循环中；`w23` 先 0 后 1，因此当 `w21==0`（GOP0）时循环
+执行两轮，每轮调用两次（region 参数 w4=1/3），实际最多 4 次 DRAM 地址设置。
+静态“2 次”是调用点数，不是运行时次数。
+
+### 118.1 与旧 GPL 实现的对照
+
+- 第 1–12 项与 GPL `_HAL_GOP_Init` 的 CTRL0/CTRL1/RATE/BW/SRAM 操作大体对应，
+  但多出：
+  - `bank+0x1f66/1f6a/1f6c` 三个 full-word 写（0x1000/0x1000/0）；
+  - `bank+0x1f38` bit15；
+  - `bank+0x1f76`/`0x21f60`/`0x1fa0` 等条件写；
+  - GOP0 专用的 `0x11f1c`/`0x11f5c` 清零循环；
+  - 两处 `HAL_GOP_SetDram_Addr` 的 2×2 次调用。
+- 上述 per-GOP 寄存器在 RIU 的物理地址为：
+  `0x1F240400 + 0x600*gop`（GOP0/1/2 分别为 `0x1F240400/0x1F240A00/0x1F241000`），
+  再加 `2*low(寄存器参数)`；`0x11f1c` 等固定参数另按高 16 位展开（GOP0 侧
+  约为 `0x1F240638`/`0x1F2406B8` 一带，仍需按 `HAL_GOP_Write16Reg` 分支确认）。
+- 结论：`MDrv_GOP_Init` 不是旧 GPL `_HAL_GOP_Init` 的等价改写，而是包含
+  GOP0 特化窗口/Dram 初始化。Linux `mstar-gflip_init()` 现状只覆盖了其中
+  一部分，不能把 GPL 版本当作在板 M7642 的最终实现。
+
+板子仍不可达；以上为在板 utpa2k.ko 的静态结果。
