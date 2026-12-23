@@ -6320,6 +6320,11 @@ x21 = layer config 指针（第一参数）
 都用 w26 作为 GOP index。
 ```
 
+`MApi_GOP_GWIN_SwitchGOP` 的语义也确认了：wrapper 发 GOPIoctl cmd `0xC03`，
+handler 到 `Ioctl_GOP_Select`（0x360b68）；其中 w1=0 的路径把 w2 与 GOP 数比较，
+再调用 `MDrv_GOP_Sel(..., w2)`（0x360c8c..0x360ca0）。所以传入的 w26 就是
+GOP index，而不是普通 layer 序号。
+
 所以：
 
 - `MI_OSD_LayerCreate` 不会从 OsdConfig 的 zorder/GOP_MUX 表反推该 layer 的

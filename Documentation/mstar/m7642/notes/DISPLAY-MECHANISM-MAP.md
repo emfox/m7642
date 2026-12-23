@@ -217,8 +217,10 @@ Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
 `MI_OSD_LayerCreate` 的第一参数 `layer config` 的 `config[0]` 就是 GOP index；
 函数在 0x17f3f8 读取它，检查 5 项 0x68 步长表，0x17fab4 直接调用
 `MApi_GOP_GWIN_SwitchGOP(w26)`，后续所有 GOP 操作也使用同一个 `w26`。
-因此 GOP 选择不是由 OsdConfig 的 zorder/GOP_MUX 表反推，而是调用方提供的
-layer config 决定。OsdConfig 的 `[1,0,2]` 表只决定全局 `GOP_MUX`（mux→GOP）。
+`SwitchGOP` 经 GOPIoctl cmd 0xC03 → `Ioctl_GOP_Select` → `MDrv_GOP_Sel(w2)`
+确认该参数就是 GOP index。GOP 选择不是由 OsdConfig 的 zorder/GOP_MUX 表反推，
+而是调用方提供的 layer config 决定；OsdConfig 的 `[1,0,2]` 表只决定全局
+`GOP_MUX`（mux→GOP）。
 
 ### 3.6 MI_OSD_Init 的 GOP_InitInfo
 
