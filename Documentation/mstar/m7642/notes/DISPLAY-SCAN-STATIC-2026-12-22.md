@@ -4962,6 +4962,13 @@ Android 正常态只读快照中 GOP0 `HS_PIPE=0x011C`（非零）。这只是�
 `0x1F260018=0xF800` 简单归因于“fb probe 调用了 InitGopPart(0) 给多个 GOP 置
 OSD 位”，这条归因需要板子恢复后动态核实（§88 的该处推断先降级）。
 
+另一条独立证据：`MHal_GRAPHIC_InitGopPart` 会写目标实例 `CTRL0 bit15`；Android
+正常态快照中 GOP0 全局 `CTRL0=0x4018`（bit15=0），GOP2 全局 `CTRL0=0xC018`
+（bit15=1）。已知 fb probe 序列后面的 OutputColor/DstPlane/TransClr/Blending
+都不会清 bit15；因此 GOP0 的 0x4018 与“GOP0 没执行 InitGopPart”一致。Linux
+实验里补的 CTRL0 bit15 / MULTI_ALPHA bit10 / BANK_FWR bit7 / clock 四项因此不是
+Android 正常 GOP0 的等价初始化。
+
 `MHal_GRAPHIC_InitGopPart(gop)` 的实际二进制行为：
 
 ```text

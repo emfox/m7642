@@ -35,8 +35,9 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   → 仅当 `MDrv_GRAPHIC_IsInit(0)` 为假时才 `InitGopPart(0)`（§109）。因此 Android
   正常态同时有 bootloader 的 GOP2（bootlogo）和内核的 GOP0（真实 UI）；Linux 只有
   一个可切换的 `gop_instance`，默认还驱动 GOP2。`IsInit` 读 GOP0 HS_PIPE；运行态
-  非零，但该值可能由 bootloader 留下，不能据此断定 probe 时是否跳过 InitGopPart
-  （§88 的归因需动态核实/降级）。
+  非零，且 Android 运行态 GOP0 全局 CTRL0=0x4018（无 InitGopPart 必写的 bit15），
+  与 GOP0 没执行 InitGopPart 一致；该值可能由 bootloader 留下，不能据此断定 probe
+  时状态（§88 的归因需动态核实/降级）。
 - 每条 GOP 初始化路径只初始化一个实例（`MsDrvGOP_Init` 内只有一处
   `MApi_GOP_InitByGOP` 调用，无 GOP0/1/2 循环）；Linux 若使用 GOP0/GOP1 必须自己补
   实例初始化，不能只写 window 寄存器。
