@@ -4002,8 +4002,8 @@ VOP/window/GOP mux 路径。
     （mask `7<<(3*idx)`、value `<<(3*idx)`），以 `HAL_GOP_Write16Reg(reg=0x1ffc,...)`
     写入。
   - `HAL_GOP_Write16Reg`（0x385598）对 `w1=0x1ffc` 走 0x1f00 bank 分支，算出
-    offset `(0x120000 + (0x1ffc&0xff) + 0x200)*2 = 0x2405F8`。当 GOP instance
-    的 RIU base 为 0x1F000000 时就是实测的 **0x1F2405F8 GOP_MUX**。
+    `((0x120000 + (0x1ffc&0xff) + 0x200) & 0xfffff) * 2 = 0x405f8`；RIU base
+    为 0x1F200000 时就是实测的 **0x1F2405F8 GOP_MUX**。
   - 这正是全局 GOP_MUX，而非窗口级 mux；`GOP_MuxConfig` 的 13 字节尺寸与
     `napoli/apiGOP.h` 一致。
 
@@ -5583,9 +5583,9 @@ ID 在 Linux 驱动里目前没有对应写入；至少需要完成 ID→RIU 地
 
 - `_GetBnkOfstByGop` 返回值：GOP0 = 0, GOP1 = 0x30000, GOP2 = 0x60000
   （0x384e9c）；
-- `HAL_GOP_Write16Reg` 的 base 为 0x1F000000；对 `0x1fxx` 参数，地址为
+- `HAL_GOP_Write16Reg` 的 base 为 0x1F200000（RIU base）；对 `0x1fxx` 参数，地址为
   `0x1F240400 + 0x600*gop + 2*(reg&0xff)`（GOP0/1/2 的 global bank）；
-  对 `0xbxx` 参数，走直接半字索引分支 `0x1F000000 + 2*reg`；
+  对 `0xbxx` 参数，走直接半字索引分支 `0x1F200000 + 2*reg`；
 - 两个高 16 位参数（0x22fbe、0x3d2f1a）按 `0x2f00` 分支和该全局配置字节
   为 1 计算（在 `.data+0xdb000+15` 读到 1）。
 
@@ -5596,22 +5596,22 @@ ID 在 Linux 驱动里目前没有对应写入；至少需要完成 ID→RIU 地
 | 3 | 385ca0 | bank+0x1f38 | 同上 +0x70 | 0x4000 | 0x4000 |
 | 4 | 385cbc | bank+0x1f38 | 同上 +0x70 | 0x1000 | 0x3000 |
 | 5 | 385cd8 | bank+0x1f80 | 同上 +0x100 | 0 | 0x0001 |
-| 6 | 385cf4 | 0x0b86 | 0x1F00170C | 0 | 0x0101 |
-| 7 | 385d08 | 0x0b8a | 0x1F001714 | 0 | 0x00ff |
-| 8 | 385d1c | 0x0b82 | 0x1F001704 | 0 | 0x0001 |
+| 6 | 385cf4 | 0x0b86 | 0x1F20170C | 0 | 0x0101 |
+| 7 | 385d08 | 0x0b8a | 0x1F201714 | 0 | 0x00ff |
+| 8 | 385d1c | 0x0b82 | 0x1F201704 | 0 | 0x0001 |
 | 9 | 385d4c | bank+0x1f78 | 同上 +0xF0 | 0x0400 | 0x0400 |
-| 10 | 385d64 | 0x22fbe | 0x1F06457C | 0x0009 | 0x001f |
-| 11 | 385dfc | 0x0bac | 0x1F001758 | 0 | 0x1000 |
-| 12 | 385e10 | 0x0bac | 0x1F001758 | 0 | 0xc000 |
+| 10 | 385d64 | 0x22fbe | 0x1F26057C | 0x0009 | 0x001f |
+| 11 | 385dfc | 0x0bac | 0x1F201758 | 0 | 0x1000 |
+| 12 | 385e10 | 0x0bac | 0x1F201758 | 0 | 0xc000 |
 | 13 | 385e28 | 0x1f52 | 0x1F2404A4 | 0x8000 | 0x8000 |
 | 14 | 385e48 | bank+0x1f78 | 同上 +0xF0 | 0x1000 | 0x1000 |
-| 15 | 385e5c | 0x0b88 | 0x1F001710 | 0x000c | 0xffff |
-| 16 | 385e70 | 0x0bfe | 0x1F0017FC | 0 | 0x0004 |
-| 17 | 385e88 | 0x3d2f1a | 0x1F067A34 | 0x1500 | 0x3f00 |
-| 18 | 385e9c | 0x0b86 | 0x1F00170C | 0 | 0x0101 |
-| 19 | 385eb0 | 0x0b8a | 0x1F001714 | 0 | 0x00ff |
-| 20 | 385ecc | 0x0b80 | 0x1F001700 | 0 | 0x0001 |
-| 21 | 385ee4 | 0x0b80 | 0x1F001700 | 0 | 0x0100 |
+| 15 | 385e5c | 0x0b88 | 0x1F201710 | 0x000c | 0xffff |
+| 16 | 385e70 | 0x0bfe | 0x1F2017FC | 0 | 0x0004 |
+| 17 | 385e88 | 0x3d2f1a | 0x1F267A34 | 0x1500 | 0x3f00 |
+| 18 | 385e9c | 0x0b86 | 0x1F20170C | 0 | 0x0101 |
+| 19 | 385eb0 | 0x0b8a | 0x1F201714 | 0 | 0x00ff |
+| 20 | 385ecc | 0x0b80 | 0x1F201700 | 0 | 0x0001 |
+| 21 | 385ee4 | 0x0b80 | 0x1F201700 | 0 | 0x0100 |
 
 说明：
 
@@ -5710,8 +5710,8 @@ mux0->GOP0, mux1->GOP1, mux2->GOP2, mux3->GOP3, mux4->GOP4
 `Ioctl_GOP_Init` 还调用 `MDrv_GOP_SetIPSel2SC`，参数 `w1=3`（0x35aabc）。
 底层 `HAL_GOP_SetIPSel2SC`（0x387c30）：
 
-- 先读寄存器参数 `0x1fee`；按 HAL 公式落到 `0x1F000000 + 2*(0xee+0x120200)`
-  = **0x1F2405DC**；
+- 先读寄存器参数 `0x1fee`；按 HAL 公式
+  `0x1F200000 + 2*((0xee+0x120200)&0xfffff)` = **0x1F2405DC**；
 - 按 GOP index（0..6 分支）与读回值的 &0x7，写寄存器参数 `0x2f0a`；
   `0x2f0a` 落到 **0x1F260014**；
 - 有 4 个 `HAL_GOP_Write16Reg` 调用点（按分支/掩码）。
@@ -5723,7 +5723,7 @@ mux0->GOP0, mux1->GOP1, mux2->GOP2, mux3->GOP3, mux4->GOP4
 ### 119.3 GOP 时钟控制
 
 `MDrv_GOP_SetGOPClk`（0x3767ec）→ `HAL_GOP_SetGOPClk`（0x3870e8），HAL 使用
-寄存器参数 `0xb80`（物理 `0x1F001700`）和 `0xb82`（`0x1F001704`），并按
+寄存器参数 `0xb80`（物理 `0x1F201700`）和 `0xb82`（`0x1F201704`），并按
 `gop=0/1/2` 分支读写（12 个 `HAL_GOP_Write16Reg` 调用点、2 个
 `HAL_GOP_Read16Reg`）。这是实际 GOP clock gate 路径，Linux `mstar-gflip`
 目前没有调用/复刻它。
@@ -5790,8 +5790,8 @@ HAL_GOP_Write16Reg(reg=0x0f_2f56, value=0x40, mask=0x40)
 按 `HAL_GOP_Write16Reg` 的 0x2f00 分支、全局配置字节为 1：
 
 ```text
-0x10_2f46 -> 0x1F000000 + 2*(0x46 + 0x130000 + 0x1000) = 0x1F26208C
-0x0f_2f56 -> 0x1F000000 + 2*(0x56 + 0x130000 + 0x0f00) = 0x1F261EAC
+0x10_2f46 -> 0x1F200000 + 2*((0x46 + 0x130000 + 0x1000) & 0xfffff) = 0x1F26208C
+0x0f_2f56 -> 0x1F200000 + 2*((0x56 + 0x130000 + 0x0f00) & 0xfffff) = 0x1F261EAC
 ```
 
 即它清 `0x1F26208C` bit5、置 `0x1F261EAC` bit6。后续若需要复现 GOP init，
@@ -5897,3 +5897,92 @@ insmod 写在 early-boot”。不要把 `start surfaceflinger` 误读成“此�
 `insmod`/`start` 的触发点为准，而不是只按模块加载到内核的先后猜测。
 
 板子仍不可达。
+
+
+## 122. RIU base 校正与 0x1F26216C 的两层写入者（2026-12-23 15:0x）
+
+本轮复核 `HAL_GOP_Write16Reg` 的地址计算时发现，前几节把 RIU base 误记成了
+`0x1F000000`，且部分算式漏了 `& 0xfffff`。在板 HAL 的实际规则是：
+
+```text
+RIU base = 0x1F200000
+0x2f00 分支：off = (low + 0x130000 + ((w1&0xff0000)>>8)) & 0xfffff
+0x1f00 分支：off = (low + 0x120000 + 0x200 + ((w1&0xff0000)>>8)) & 0xfffff
+地址 = base + off*2
+```
+
+因此：
+
+- §117 中 `0xbxx` 固定寄存器组应落在 `0x1F2017xx`，不是 `0x1F0017xx`；
+- `0x22fbe` → `0x1F26057C`（不是 `0x1F06457C`）；
+- `0x3d2f1a` → `0x1F267A34`（不是 `0x1F067A34`）；
+- per-GOP global bank（`0x1F240400/0x1F240A00/0x1F241000`）、`0x2f0a`
+  （`0x1F260014`）、`0x2f0c`（`0x1F260018`）、`0x1fee`（`0x1F2405DC`）
+  等结论不变。上述已同步到 §117/§119/§120。
+
+### 122.1 VOP path 只占 bits[1:0]
+
+按校正后的公式：
+
+```text
+MHal_GOP_VOP_Path_Sel(reg 0x102fb6, mask=3, value 0..3)
+  -> 0x1F26216C bits[1:0]
+```
+
+所以在板运行时：
+
+```text
+Android: 0x1F26216C = 0x00C2   (bits[1:0]=2)
+Linux:   0x1F26216C = 0x0002   (bits[1:0]=2)
+```
+
+两者的 VOP path 低两位其实相同，都是 2。`MHal_GOP_VOP_Path_Sel` 不能解释
+0xC2−0x02 的 bits[6:7]。
+
+### 122.2 bits[6:7] 来自 `HAL_GOP_SetGOPEnable2Mode1`
+
+同一寄存器 `0x102fb6` → 0x1F26216C 还被 `HAL_GOP_SetGOPEnable2Mode1`
+（0x386c70）写入，掩码包括：
+
+```text
+mask 0x0030  (bits[4:5])
+mask 0x00c0  (bits[6:7])   <-- 0xC2 与 0x02 的差异
+mask 0x0300  (bits[8:9])
+mask 0x3000  (bits[12:13])
+mask 0xc000  (bits[14:15])
+```
+
+它的调用链是：
+
+```text
+Ioctl_GOP_SetProperty (属性跳表 index 0x0A -> 0x35ba18)
+  -> MDrv_GOP_SetGOPEnable2Mode1 (0x3769d0)
+  -> HAL_GOP_SetGOPEnable2Mode1 (0x386c70)
+  -> 0x1F26216C bits[...]
+```
+
+因此对 0x1F26216C 需要区分两层：
+
+| 位 | 静写者 | 语义 |
+|---|---|---|
+| bits[1:0] | `MHal_GOP_VOP_Path_Sel`（prop 0x25/w4=4，type 9 链） | VOP path 选择 |
+| bits[4:5] / [6:7] / [8:9] / [12:13] / [14:15] | `HAL_GOP_SetGOPEnable2Mode1`（prop 0x0A 分支） | Mode1 enable 类状态 |
+
+`MApi_GOP_SetConfigEx` 的 type 映射中未见 property 0x0A（已知 type 2→0xE、
+3→0xF、8→0x24、9→0x25、0x200→0x21、0x201→0x22），因此 property 0x0A 的
+调用者仍未定位；但 bits[6:7] 的差异**不可能**由 VOP path 分支单独产生。
+在运行时，它也可能来自 bootloader 正常/恢复路径遗留，而不能仅凭静态链断定
+是 Android 用户态写入。
+
+### 122.3 结论修正
+
+- 之前“`0x1F26216C` 由 VOP path 写入”只对 bits[1:0] 成立；
+- Android 0x00C2 与 Linux 0x0002 的差异主体是 bits[6:7]，写者属于
+  `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A 这一层；
+- “把 0xC2 整体写到 Linux 仍画面不变”只排除了这整组位的组合效果，
+  不能单独否定 VOP path 或 Mode1 enable 在移植中的必要性；
+- 后续若要把完整 GOP enable 状态补齐，应同时考虑这两层，而不是只写
+  `MHal_GOP_VOP_Path_Sel`。
+
+运行数据来自 `analysis/p262lo.txt`（Android 0x00C2）和
+`analysis/page262-old.txt`（Linux/recovery 0x0002）。板子仍不可达。

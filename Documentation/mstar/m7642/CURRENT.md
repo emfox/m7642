@@ -82,7 +82,7 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 - 同一轮 SC/TG 对照（Android normal ↔ Linux recovery、无模块）：PNL 全同，但
   SC1 mux `0x1F201754=0x0C→0`、SC1 window `0x1F205C04=0x0630→0`、
   SC window `0x1F264040=0x2C01→0x2001`、OSD `0x1F260018=0xF800→0xD800`、
-  GOP_MUX `0x1F2405F8=0x81→0x42`、VOP path `0x1F26216C=0xC2→0x02`；
+  GOP_MUX `0x1F2405F8=0x81→0x42`、`0x1F26216C=0xC2→0x02`（低 2 位 VOP path 相同=2，差异 bits[6:7] 见 §122）；
   SC2 mux `0x1F201594=0x21` 两侧相同。差别集中在 Android xcker 的输出路由层，
   但本次 Linux 是 recovery，Android 是 normal，需同路径对照才能定因。
   raw: [notes/static/display-android-sctg-2026-12-23.txt](notes/static/display-android-sctg-2026-12-23.txt)、
@@ -137,7 +137,7 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   Create/EnablePath；`Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`；
   `Init_OSDC` 调 `MApi_XC_OSDC_Control`。
 - 目标寄存器归属：`0x1F264040` 直接由 `Hal_SC_enable_window`（`MDrv_XC_EnableWindow`
-  调用）；`0x1F26216C` 由 `MDrv_GOP_VOP_Path_Sel`（`Ioctl_GOP_SetProperty` 调用）；
+  调用）；`0x1F26216C` 的 bits[1:0] 由 `MDrv_GOP_VOP_Path_Sel`（`Ioctl_GOP_SetProperty` 调用），bits[6:7] 等由 `MDrv_GOP_SetGOPEnable2Mode1`（property 0x0A）写（§122）；
   `0x1F2405F8` 由 GOP GWIN/MIXER 的 SetMux API（xcker 未直接 import）；
   `0x1F260018` 由 vendor `MHal_GRAPHIC_InitGopPart` 按每个 GOP 实例置
   bit(15−opMux)；`0x1F201754`/`0x1F205C04` 有两个写者：`HAL_SC_ip_set_ipmux`
@@ -166,7 +166,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   （property 0x25、w4=4）出现在 `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize`。
   已解属性跳表（0x35c080→.rodata+0x2469c）确认 property 0x25 → 0x35bcac，
   因此静态链已确认：SetConfigEx(type9)→cmd4/prop0x25/w4=4→
-  Ioctl_GOP_SetProperty→MDrv_GOP_VOP_Path_Sel→0x1F26216C。
+  Ioctl_GOP_SetProperty→MDrv_GOP_VOP_Path_Sel→0x1F26216C bits[1:0]。
+  补充修正（§122）：RIU base 实际为 0x1F200000；Android 0xC2/Linux 0x02 的
+  差异 bits[6:7] 来自 `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A，而非 VOP path
+  低 2 位；property 0x0A 的调用者尚未定位。
   `MApi_GOP_GWIN_SetMux` 的 mik 调用点实际在无名 helper 0x174e80（不在
   `MI_OSD_WindowDisableScroll`；该函数结束于 0x174e30），由
   `MI_OSD_LayerCreate`/`_MI_OSD_DisableBootLogo` 等调用（fbdev/dtv 的
@@ -255,7 +258,7 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   调用点（另有 2 次 `HAL_GOP_SetDram_Addr`），远超 GPL `_HAL_GOP_Init` 的
   约 8 次写；需要把 `(reg,mask,value)` 展开成 RIU 地址表才能得到与在板
   M7642 等价的 GOP init。§117 已把 `HAL_GOP_Init` 的 21 个写展开为物理地址
-  （per-GOP global bank、`0x1F0017xx` 固定组、`0x1F06457C`/`0x1F067A34`
+  （per-GOP global bank、`0x1F2017xx` 固定组、`0x1F26057C`/`0x1F267A34`
   两个高地址参数）。§118 已展开 `MDrv_GOP_Init` 额外 17 个写：其中包含
   GOP0 专用的 `0x11f1c/0x11f5c` 清零循环（两轮、每轮两次 `HAL_GOP_SetDram_Addr`）
   以及若干条件写（bank+0x1f66/1f6a/1f76/0x21f60 等），同样不只是旧 GPL
@@ -263,7 +266,7 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   `HAL_GOP_InitMux`，把 GOP_MUX 写回 identity `0x4688`，因此完整 GOP init 之后
   必须重新写 OsdConfig 的 `0x81`；`SetIPSel2SC` 写 `0x1F260014`，与 OSD enable
   `0x1F260018` 是两个独立连接寄存器；GOP clock 实际走 `0xb80/0xb82`
-  （`0x1F001700/704`）。§120 补齐 `PerClientInit`（GFLIP_Init/RegDMA
+  （`0x1F201700/704`）。§120 补齐 `PerClientInit`（GFLIP_Init/RegDMA
   `bank+0x1f0c/1f0e/1f3e`）、`SetVOPNBL(0)` 的 `0x1F26208C bit5=0 / 0x1F261EAC
   bit6=1`，并给出完整 `Ioctl_GOP_Init` 顺序。
 - **通用 mboot 源码仅作行为模式参考**（最终判据 = 在板 `mboot.bin` + Android
