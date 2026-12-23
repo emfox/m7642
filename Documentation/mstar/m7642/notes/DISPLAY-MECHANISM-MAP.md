@@ -215,7 +215,10 @@ Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
 FBDEV0 MI layer (GOP1)** 不是同一条路径。注册顺序上，built-in `mstar_fb_init`
 在内核阶段先注册 fb 设备（fb0），`mstar_fbdev_mi` 在 early-boot 才 insmod 并
 随后 `register_framebuffer`（通常得到下一个空闲 fbN，通常 fb1）；`[FBDEV0]`
-是 vendor controller 编号，不等同于 Linux `/dev/fb0`。移植前要明确目标是哪一条。
+是 vendor controller 编号，不等同于 Linux `/dev/fb0`。built-in 参考源码
+（`mdrv_graphic_io.c`）的 `_fb_gwin_update()` 硬编码 GOP0/win0、
+`E_DRV_GOP_COLOR_ABGR8888`、32bpp；Android Image 有 `MStar FB`/`Mstar-fb`
+字符串，运行态 GOP0 win0 为 enabled/32bpp 类格式。移植前要明确目标是哪一条。
 
 ### 3.5.1 MI_OSD_LayerCreate 的 GOP 选择
 

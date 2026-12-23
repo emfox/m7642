@@ -6581,3 +6581,62 @@ vendor mstar_fbdev_mi 的 MI layer。
 - `/sys/class/graphics/fb*` 的注册顺序与名称；
 - vendor mstar_fbdev_mi 实际获得的 fbN；
 - 两条路径在当前 Android normal 下各是否被用户态打开/使用。
+
+
+## 131. built-in `mstar_fb` 源码级对照：系统 fb0 硬编码 GOP0/win0、32bpp（2026-12-23 16:3x）
+
+在 `kernel_mstar-main` 参考树中找到 built-in fbdev 的源码：
+
+```text
+m7642/tools/tv/kernel-lab/kernel_mstar-main/drivers/mstar2/drv/graphic/
+    mdrv_graphic_io.c
+```
+
+与在板 Android Image/runtime 对照的关键点：
+
+```c
+#define BPX   32
+#define XRES  1920
+#define YRES  1080
+static struct fb_fix_screeninfo mstar_fb_fix = {
+    .id = "MStar FB",
+    ...
+};
+```
+
+`_fb_gwin_update()` 写的是固定实例/窗口：
+
+```c
+_MDrv_GRAPHIC_MIUSel(GOP0, u8MiuSel);
+WinInfo.clrType = E_DRV_GOP_COLOR_ABGR8888;
+_MDrv_GOP_SetGwinInfo(GOP0, 0, WinInfo);
+_MDrv_GRAPHIC_UpdateReg(GOP0);
+```
+
+`mstar_fb_probe()`：
+
+- `framebuffer_alloc()` -> 设置 `mstar_fb_ops`；
+- `_fb_buf_init()` / `_fb_gwin_init()`；
+- 通过 `MDrv_GRAPHIC_IsInit(GOP0)` 判断是否跳过 initGopPart；
+- 最后 `register_framebuffer()`。
+
+`mstar_fb_init()` 的 platform device 名为 `Mstar-fb`，id=0；Android Image 中也能
+找到 `"MStar FB"`、`"Mstar-fb"` 字符串，说明这条 built-in path 确实随内核
+存在。同时 Android 运行态 GOP0 win0 的 `W_CTRL0=0x4051` 解码为 enabled、
+format5（32bpp RGBA 类，对应源码头文件里的 ABGR8888 颜色类型）和 blending。
+
+结合 §129/§130，可确定：
+
+```text
+系统 fb0（MStar FB，built-in mstar_fb）
+  -> GOP0 window0，32bpp RGBA，硬编码 GOP0
+vendor mstar_fbdev_mi [FBDEV0]
+  -> MI_OSD_LayerCreate config[0]=FB_LAYER_ID=1，很可能是 GOP1
+```
+
+这进一步支持当前 Linux `gflip` DT 的 `mstar,gop-instance=<0>` 是正确的主可见
+显示目标；vendor FB_LAYER_ID=1 不能作为把主 fb0 改到 GOP1 的依据。
+
+仍需板子恢复后确认 built-in `mstar_fb` 与 vendor mstar_fbdev_mi 在
+`/sys/class/graphics/fb*` 中的注册编号；源码名 `Mstar-fb` 的 platform device
+只说明 built-in 控制器名，不等于一定先拿到 fb0（但按内核 init 顺序通常如此）。
