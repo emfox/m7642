@@ -75,6 +75,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   0x205C04/0x205D84 窗口 RMW 记入 OP-TEE 命令块（§99）。flags 只在
   `MDrv_XC_OPTEE_Control` 置位，xcker/mik 均无 OPTEE 符号，常规显示链不会设置；
   Android normal 是否 active 仍需动态读 +0x5176/+0x52da 确认。
+- 运行时 SC mux 路由前还有 XC 端口映射表：`MDrv_XC_Mux_GetPort`（0x1c5550）
+  按 port 索引读 private+0x361c 的 12 B/项记录；该表不是 UTPA2k 常量，
+  `MApi_XC_Mux_GetPortMappingMatrix_U2` 用 memcpy 将调用方数据写入该表（§101）。
+  Linux 没有这层 port matrix/XC dispatch；最终 0x0C/0x0630 不能静态映射到 GOP。
 - DIP capture：`MSOS_Init -> UtopiaInit -> DIP init -> CapOneFrameFast=1`，但 probeRW
   读 `0x42300000`（uncached RAM 洞）、`0x54400000`、`0x54C00000` 均全 0；source/op/window
   循环无结果；`SC1_SCMI` HAL 是空桩。

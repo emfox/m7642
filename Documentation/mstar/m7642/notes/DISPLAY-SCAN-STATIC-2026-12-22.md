@@ -4344,3 +4344,53 @@ MHal_PNL_Haps_Patch (0x32c020, size 0x4bc)
 需要恢复后抓 `MDrv_PNL_SetPanelType`/`MHal_PNL_Init_MOD` 是否被调用以及当时
 `[private+0x2eaa+0xc]/[+0x22]` 的值。该项不是下半屏的首要嫌疑（PNL 19 项基准
 两边一致），但可避免后续误判。
+
+
+## 101. XC mux 端口查找是运行时表驱动（2026-12-23 12:2x）
+
+§91 的运行时链路进入 `MDrv_XC_Mux_GetPort`（0x1c5550）后，最终才到
+`MDrv_XC_mux_dispatch` → `Hal_SC_mux_dispatch` → SC mux 寄存器。继续解析
+`MDrv_XC_Mux_GetPort` 发现 SC mux 的端口映射不是 UTPA2k 里的固定常量。
+
+### 101.1 GetPort 的 12 字节记录
+
+`MDrv_XC_Mux_GetPort(handle, w1, out2, out3)`（w1 为端口索引）内部：
+
+```text
+private = UtopiaResourceGetPrivate(...)
+entry   = private + 0x3000 + 0x61c + 12*w1   // 即 private+0x361c，12 B/项
+w4      = *(u32 *)(entry+0)  -> *out3 (低字节)
+out2[0] = *(u32 *)(entry+4)
+out2[1] = *(u32 *)(entry+8)
+```
+
+即 port index 查的是一张 **3 个 u32/项的私有表**（0x361c）。该表不是
+`MApi_XC_Mux_Init_U2` 里写入的常量：
+
+- `MApi_XC_Mux_Init_U2`（0x1c5d40）只清零 8 条约 0x2d 字节的 path 记录
+  （private+0x3436 起）和 45 个 u16（private+0x359a 起），并把参数 x1 存到
+  private+0x342a；没有给 private+0x361c 表写常量。
+- `MApi_XC_Mux_GetPortMappingMatrix_U2`（0x1c5360）在 0x1c53dc..0x1c53ec 执行
+  `memcpy(dst=private+0x361c, src=arg1, n=arg2)`，随后把 arg2/3 存入
+  private+0x3874。**函数名虽是 Get，实际 memcpy 方向是把调用方数据写入
+  private 表**；其调用约定/语义需再和 xcker/ioctl 调用方核对，但至少这张表
+  会被运行时传入的数据覆盖，不是编译期常量。
+- `MApi_XC_Mux_GetPortMappingMatrix`（0x1c5480）客户端包装只带
+  `(handle, w1)` 并在栈上打包后发 UtopiaIoctl（cmd 0x64）；U2 侧缓冲参数由
+  分发层补入。因此端口表的最终值取决于运行时调用方提供的 matrix。
+
+### 101.2 对显示线的影响
+
+- 运行时 Android 正常路径的 `MApi_XC_Mux_CreatePath_U2` 会调用
+  `MDrv_XC_Mux_GetPort`，所以 `0x1F201754`/`0x1F205C04` 的最终字段（实测
+  3/3）是在查表之后由 dispatch 生成的；**仅从 UTPA2k 静态代码无法把 port
+  3 映射到某个 GOP**，必须知道运行时那张端口映射表的内容。
+- 这也说明 Android 的 SC mux 路由比“写两个最终寄存器”多了一层运行时
+  matrix；Linux 的 mstar-gflip/mstar-pnl 完全没有 XC port/matrix 与
+  Mux_CreatePath 这条层。之前把 0x0C/0x0630 直接写进 Linux 不生效，除了
+  缺少 xcker 动作外，还缺少这张端口映射表对应的输入配置。
+- 下一步静态方向：找 `MApi_XC_Mux_Init_U2` 的调用者以及
+  `GetPortMappingMatrix` 的客户端/配置来源（xcker/用户态），确认该 matrix
+  的值从哪里来，再考虑在 Linux 侧等价实现。
+
+板子仍不可达；本节全是静态结果。
