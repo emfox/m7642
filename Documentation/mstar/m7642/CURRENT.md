@@ -71,8 +71,9 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
 - MIU dual / dual framebuffer 在 utpa2k 中是空实现；DualAID 是 420/GE 路径。
 - SC1/SC2 的 mux/window 直接写 Android 值曾测试无可见变化。`Hal_SC_mux_*` 检查
   `MDrv_XC_OPTEE_IsAnyPipe_Active`：为假时仅直接写寄存器；为真时才把
-  0x205C04/0x205D84 窗口 RMW 记入 OP-TEE 命令块（§99）。因此“缺队列”不能单独
-  解释直写无效；Android normal 是否 active 需动态读 flags +0x5176/+0x52da。
+  0x205C04/0x205D84 窗口 RMW 记入 OP-TEE 命令块（§99）。flags 只在
+  `MDrv_XC_OPTEE_Control` 置位，xcker/mik 均无 OPTEE 符号，常规显示链不会设置；
+  Android normal 是否 active 仍需动态读 +0x5176/+0x52da 确认。
 - DIP capture：`MSOS_Init -> UtopiaInit -> DIP init -> CapOneFrameFast=1`，但 probeRW
   读 `0x42300000`（uncached RAM 洞）、`0x54400000`、`0x54C00000` 均全 0；source/op/window
   循环无结果；`SC1_SCMI` HAL 是空桩。

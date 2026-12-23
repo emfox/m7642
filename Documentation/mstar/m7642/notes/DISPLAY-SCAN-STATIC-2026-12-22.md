@@ -4261,3 +4261,29 @@ MI_OSD BSS+0x50 → helper → SetMux → GOP_MUX。
   或抓 `MDrv_XC_OPTEE_IsAnyPipe_Active` 返回值。
 - 之前 S1/S2 只写 `0x1F201754`/`0x1F205C04` 的实验未设置队列，但在无 active pipe
   时本来也不需要队列；实验失败不能给队列定罪。
+
+### 99.4 active 标志的置位来源与正常 UI 的关系（2026-12-23 12:1x 续）
+
+扫描 utpa2k 所有对 `+0x176` 的 store 后，确认 PC 增量为 0x164 的两个 pipe 标志
+都由 **`MDrv_XC_OPTEE_Control`（0x1d66d0，size 0x12e8）** 置位/清除；其余 `+0x176`
+写点属于 TMDS/HDMI/HVD 等其它结构（`_Hal_tmds_SetRSCCValue`、
+`Hal_HDMI_SCDCIsr`、`MDrv_HVD_EX_GetFrmInfo`）：
+
+- 置 1：`0x1d6ee4`、`0x1d6f10`、`0x1d6f94`（均先按 `w21[6]` pipe index 乘 0x164，
+  再写 `[private+0x5000+0x176]`）；
+- 清 0：`0x1d6e3c`、`0x1d70d4`（以及 0x1d6f… 分支中的清除路径）。
+
+而：
+
+- `xcker.ko` 的符号表里没有任何 `OPTEE` 符号；
+- `mik.ko` 的符号表里也没有任何 `OPTEE` 符号；
+- 该组 API 只由 utpa2k 导出，`libutopia.so` 中提供
+  `MApi_XC_OPTEE_Control/U2`、`MApi_XC_OPTEE_Mux/U2` 给用户态 OP-TEE/TEE client。
+
+结论：**常规 MI_DISP/GOP/PNL 显示链（xcker/mik）不会设置这两个 OP-TEE pipe active
+标志**；只有通过 OP-TEE control 接口启动 secure pipe 的客户端（典型是安全视频/DRM
+路径）才可能置位。因此普通 Android UI 上 `MDrv_XC_OPTEE_IsAnyPipe_Active` 静态上
+很可能为 0，SC mux/window 走的是“仅直接写两个寄存器”的分支，SC 私有队列与普通
+UI 的下半屏问题基本无关。要最终确认普通 UI 是否 accidentally 置位，仍需板子恢复后
+读 `[private+0x5000+0x176]` / `+0x2da`（或抓 `MDrv_XC_OPTEE_IsAnyPipe_Active`
+返回值）。
