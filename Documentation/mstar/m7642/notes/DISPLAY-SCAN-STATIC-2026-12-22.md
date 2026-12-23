@@ -4009,6 +4009,11 @@ VOP/window/GOP mux 路径。
 - Android normal 快照 GOP_MUX=0x81 = mux0→gop1、mux1→gop0、mux2→gop2；若上述
   helper 从 BSS+0x50 读到的表为 `[1,0,2]`（max GOP=3），正好组装出 0x81。
   但 **BSS+0x50 表项的初始化点尚未定位**，因此这是强静态链与数值吻合，动态确认待板子恢复。
+- 可能的上游影响：`MHal_GRAPHIC_InitGopPart` 会按 `GOP_MUX` 的 mux→GOP 映射置
+  OSD enable（0x1F260018 的 bit(15−mux)）。Android normal 的 0x81（mux2→GOP2）与
+  Linux recovery 基线的 0x42（mux1→GOP0）至少会把该位指向不同 mux；这与实测
+  Android 0xF800 vs Linux 0xD800 的 bit13 差异方向一致。但 OSD 的全部置位还取决于
+  实际初始化了哪些 GOP 实例，尚不能仅凭这条链解释全部差异。
 
 结论：
 
