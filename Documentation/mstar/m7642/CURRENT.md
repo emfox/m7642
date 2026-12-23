@@ -39,8 +39,9 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `Init_MISC(4K2K_60HZ)`，不检查 `m_bPanelDualPort`。但低层 `MApi_PNL_Init`
   会读该位：`MApi_PNL_Init_U2` -> helper 0x313c80 -> `_MAPI_PNL_SetMFTMode`，
   返回 mode（link-ext 51 时 dualport=1 -> 2、0 -> 5）并存入 private+0x2F6E。
-  link-ext 51 在 `MHal_PNL_Init_MOD` 的短跳表实际落到 0x3392d4（写
-  `0x1F2064B0=0x22`），不读该 mode；主路径不写 MOD_4A（`0x1F206494`）。
+  link-ext 51 在 `MHal_PNL_Init_MOD` 的短跳表实际落到 0x3392d4（条件写
+  `0x1F2064B0=0x22`；该函数另有 0x3388f0 动态写点和 0x10/0x45 分支，实测
+  0x0D 可能是动态写点，见 note §96），不读该 mode；主路径不写 MOD_4A（`0x1F206494`）。
   因此“缺 VOP_21/MOD_4A 双口位”目前不是已证实原因，MFT mode 最终写哪个硬件
   寄存器尚未确定。
 - Android stock 正常全屏实测（2026-12-23）：`0x1F206494=0x0000`（MOD_4A bit1=0）、

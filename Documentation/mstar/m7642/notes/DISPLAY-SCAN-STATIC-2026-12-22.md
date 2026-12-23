@@ -3297,7 +3297,9 @@ TCON 表里，而不是上述顶层 `MsDrv_PNL_Init()` 分支。
   “51 分支不写 MOD_4A[1]”的结论成立，但路径是 **0x3392d4**。
   注意：Android/Linux 实测 `0x1F2064B0` 都是 `0x000D`，不是该路径会写的
   `0x22`；说明 `panel[+12]==0xf00` 的条件在本机未成立（该字段不一定是
-  3840），或该值随后被覆盖。需要再核对 panel 结构 offset 12 的实际字段。
+  3840），或该值随后被覆盖。**2026-12-23 11:5x 更正**：该函数对 0x4B0 另有
+  0x10/0x45 两个分支和动态除法写点，见 §96；且 x20 是 pResPrivate+0x2eaa 的
+  内部资源结构，不能直接按公开 PanelType 的 +12 字段解释。
 
 另一个缺口：Linux 的 `mstar-pnl.c` 目前只回放 SC/TG（
 `Hal_SC_ip_Init_for_internal_timing`、`Hal_SC_sw_db`），没有实现
@@ -4059,3 +4061,62 @@ VOP/window/GOP mux 路径。
 4. 当前板子正处于 boot ftrace hook 事故后的恢复等待期；本节全部为静态结果，
    尚未做运行时确认。恢复后可专门抓 helper（0x174e80）、`MI_OSD_LayerCreate`、
    `MI_OSD_DisableBootLogo` 来闭环。
+
+
+## 96. 更正：`0x1F2064B0` 的四个写点与 0x0D 候选（2026-12-23 11:5x）
+
+§84 只记了 `MHal_PNL_Init_MOD` 的一个写点（`0x3392f8` 写 0x22），与实际
+反汇编不符。完整扫过 `MHal_PNL_Init_MOD`（utpa2k `0x338560`，size `0x1ec4`）
+后，0x4B0 至少有以下写点：
+
+| 写点 | 写入值 | 条件/路径 |
+|---|---|---|
+| `0x3388f0` | 动态计算 | 候选（有前置门）：`ldrh [base+0x262010]` 除以 helper `0x327ab0([x20+0x22]) & 0xfe`，再减 1；见下 |
+| `0x33897c` | `0x10` | 0x338958：`[x20#0xc]==0xf00`，由 link-ext **0x3a/0x3b** 跳入 |
+| `0x3392f8` | `0x22` | 0x3392d4：`[x20#0xc]==0xf00`，由 link-ext **0x33/0x34** 跳入（本机 51=0x33） |
+| `0x339328` | `0x45` | 0x339304：`[x20#0xc]==0x780`，由 link-ext **0x2e/0x31** 跳入 |
+
+link-ext 跳表 `.rodata+0x23f90`（base `0x33891c`）解码确认：
+
+```text
+0x2e/0x31 -> 0x339304   0x33/0x34 -> 0x3392d4
+0x3a/0x3b -> 0x338958   其余 -> 0x339334 或 0x338984（无立即 0x4B0 写入）
+```
+
+### 96.1 动态写点
+
+`0x3388a0` 处 `x0 = [x19] + 0x262000`、`ldrh w26,[x0,#0x10]` 读的是
+`0x1F262010`（运行时实测 0x00A8=168，TG HStart）。随后：
+
+```text
+w27 = [x20+0x22]                 ; link-ext type
+factor = 0x327ab0(w27) & 0xfe    ; helper 按 link-ext 返回 0x10/0x8/0x4/0x2/0x1
+w26 = w26 / factor - 1
+strh w26, [0x1F206400 + 0x4b0]
+```
+
+- helper 0x327ab0 对 link-ext `0x33/0x34` 返回 **8**；对 `0x3a/0x3b` 返回 16；
+  `0x2e/0x31` 返回 2；`0x2d/0x30/0x37/0x38` 返回 4；`0x2f/0x32` 返回 1。
+- 动态写点在 link-ext 跳表**之前**执行；随后 link-ext 对应的立即写点若条件成立，
+  会覆盖它。该动态写点前还有一道门：0x338890 取 `[x24+4]`，若 >0x10 则跳转
+  0x3390e0（跳过本段）；x24 指向的对象/字段尚未确认。
+- 若 `0x1F262010` 此时已是运行时的 168，且 link-ext=0x33/0x34，则动态结果是
+  `168/8 - 1 = 0x14`，不是实测的 0x0D。
+  要得到 0x0D，输入须为 `0x70`（112，factor=8）或当时选用的 factor 不同。这提示：
+  1. `MHal_PNL_Init_MOD` 调用时 0x1F262010 尚未变成最终的 0x00A8；或
+  2. 0x0D 是在 mboot/其它初始化阶段留下，而本路径没有执行/覆盖；或
+  3. x20 的内部结构字段与公开 PanelType 不是同一版本/布局。下面一条支持“内部结构”：
+- 调用点 `MDrv_PNL_SetPanelType`（0x3221d0）在 0x322450 传入的 x1 是
+  `UtopiaResourceGetPrivate(...) + 0x2eaa`，即资源私有区里的内部结构，不是公开
+  `PanelType*`。因此 `[x20+0xc]`、`[x20+0x22]` 的具体字段不能直接按公开
+  PanelType 头文件解释；§84 的“panel[+12] 大概不是 3840”判断缺少字段身份依据。
+
+结论：0x1F2064B0 的 0x22 写点是 **link-ext 0x33/0x34 条件下**才发生的，且同一
+函数另有 0x10/0x45 两个立即写点和一个除以 link-ext factor 的动态写点。实测
+0x0D 不能只拿 0x22 分支去对；它可能就是动态写点（在 0x1F262010 还是 0x70 时）
+留下的。要彻底闭环，需要确认：
+- `MDrv_PNL_SetPanelType` 填到 pResPrivate+0x2eaa 的字段值，特别是 +0xc 和 +0x22；
+- `MHal_PNL_Init_MOD` 调用时 0x1F262010 的值与调用先后；
+- 0x0D 最后写入来自 mboot 还是 utpa2k。
+
+板子仍在 boot ftrace hook 事故恢复等待期，本节全是静态结果。
