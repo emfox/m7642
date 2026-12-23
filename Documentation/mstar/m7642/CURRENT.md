@@ -62,7 +62,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   `mstar_gflip_show` 对所有实例都写 C_CSC=0x000D，DT 指向 GOP0 时会覆盖0x30。
   运行态 GOP0 window format5+CSC0x30，而 built-in `_fb_gwin_update` 用的是
   ABGR8888/format7并清 bit4，说明可见 window 更可能由 MI_OSD/HWC 设置；
-  该格式/CSC差异需动态确认，不一定与下半屏相关。
+  该格式/CSC差异需动态确认，不一定与下半屏相关；按 vendor “RGB 只清 bit4”的
+  语义，GOP0 候选值可测 0x20（GOP2 基值0x0D），而 Android 运行态为0x30。
+  另外源码 `gop_instance=2`/未使用 `#define GOP_INSTANCE 2` 与“Default 0”
+  注释不一致，DT 缺失时会回退到 GOP2，应清理。
 - §127：`MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32，
   它直接传给 `MApi_GOP_GWIN_SwitchGOP`（`MI_OSD_LayerCreate` 0x17f3f8/0x17fab4），
   不是从 OsdConfig zorder 反推。`mstar_fbdev_mi` 的 `FB_LAYER_ID=1` 很可能就是
@@ -353,9 +356,14 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
    - 显式清 CTRL0 bit12/13（H/V mirror）；当前 bootloader/runtime 值为 0，属健壮性；
    - `MDrv_GRAPHIC_InitGopPart(GOP0)` 的 `IsInit(0)`/HS_PIPE 条件分支（Android 正常态
      因 HS_PIPE 非零跳过，Linux 也要显式处理）；
-   - probe 阶段 EnableTransClr(false) 的时序更贴近 vendor（当前在 enable 时清）。
+   - probe 阶段 EnableTransClr(false) 的时序更贴近 vendor（当前在 enable 时清）；
+   - CSC 实例差异：当前 `mstar_gflip_show` 固定写 C_CSC=0x000D（GOP2 的值），
+     但 Android GOP0=0x30；按 vendor “RGB 只清 bit4”的语义候选值是0x20。
+     板恢复后应比较 0x000D/0x0020/0x0030；同时复核 Android GOP0 window 的
+     blending bit14=1、W_ALPHA=0x80FF 与当前驱动 blending off 的差异（§124/§134/§135）。
    当前 DT `mstar,gop-instance=<0>` 已是正确主可见目标；模块参数默认 2 与注释
-   “Default 0”不一致，但 probe 由 DT 覆盖，建议清理。对 built-in GOP0 主路径，
+   “Default 0”不一致、`#define GOP_INSTANCE 2` 未使用，但 probe 由 DT 覆盖，
+   建议清理。对 built-in GOP0 主路径，
    不需要把 vendor `Ioctl_GOP_Init` 的 21+17 次写全部加入。
    - **vendor MI_OSD 多 GOP/GOP1 路径独立**：`mstar_fbdev_mi` 的 FBDEV0
      （`FB_LAYER_ID=1`）很可能走 GOP1；`MI_OSD_Init` 对多 GOP 的循环初始化是

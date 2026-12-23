@@ -372,7 +372,10 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   写 C_CSC=0x000D，即使 DT 指向 GOP0 也会把 0x30 覆盖成 0x0D。挂出可见 GOP0
   window 的 `_fb_gwin_update`（built-in 源码）使用 ABGR8888/format7 并清 CSC
   bit4，运行态却是 format5+CSC0x30，提示可见 window 可能由 MI_OSD/HWC 设置。
-  这是需要动态确认的格式/CSC 差异（不一定与下半屏相关）；
+  这是需要动态确认的格式/CSC 差异（不一定与下半屏相关）。按 vendor 只清 bit4
+  的语义，GOP0 候选值是 0x20（从 0x30 清 bit4），当前驱动写的是 GOP2 的 0x0D；
+  板恢复后应比较 0x0D/0x20/0x30 三种值。模块参数默认 2/未使用的 `GOP_INSTANCE`
+  宏与注释“Default 0”不一致，也应清理，避免 DT 缺失时回退到 GOP2。
 - 对 built-in GOP0 主路径，**不需要**把 vendor `Ioctl_GOP_Init` 的 21+17 次写
   全部加入；这些属于 vendor MI_OSD path。
 

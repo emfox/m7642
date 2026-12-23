@@ -6844,3 +6844,57 @@ C_CSC = 0x000D  (mask 0xffff)
 
 该 CSC 差异尚未证明与下半屏条纹相关；它可能只影响颜色/格式，但属于静态上
 确定存在、必须在移植时对齐的寄存器差异。
+
+
+## 135. GOP0 目标下 Linux 驱动的 GOP2 遗留项审计（2026-12-23 16:7x）
+
+对当前 `mstar-gflip.c` 做一次“实例相关硬编码”审计：
+
+```text
+#define GOP_INSTANCE 2              # 未被使用
+static unsigned int gop_instance = 2
+mstar_gflip_show:
+    gop_set16(..., C_CSC, 0x000d, 0xffff)
+```
+
+源码注释也明确写的是 `Android's gop2 CSC control word is 0x0D`。
+在当前 DT `mstar,gop-instance=<0>` 下，**唯一真正实例相关的硬编码寄存器值**
+就是 `C_CSC=0x000D`；其余寄存器写都通过 `g->bank_*` 按实例计算。
+
+### 135.1 GOP0 的 CSC 候选值
+
+vendor 旧源码 `_HAL_GOP_SetGwinInfo()` 对 RGB 颜色格式只清 `CSC` bit4，其它位
+保留；实际 utpa2k `MHal_GOP_GWIN_SetColorMatrix` 中也能看到以 `mask=0x10`
+写颜色矩阵控制位的序列（是否就是 CSC bit4 仍需动态确认）。按这个语义，GOP0 的候选值是：
+
+```text
+Android runtime GOP0 CSC = 0x0030     # 最终/HWC 状态
+只清 bit4 保留其它位      = 0x0020
+当前驱动 GOP2-tuned 值    = 0x000D
+```
+
+即如果需要的是“RGB 源、清 YUV bit4”，按 vendor 语义更可能是 **0x0020**
+而不是 0x000D；0x000D 是 GOP2 的基值。另一方面 Android 运行态本身是 0x0030
+（bit4=1），这又指向“可见 GOP0 window 由 HWC/MI_OSD 设置、source 可能是
+YUV/其它”或实际硬件 bit 语义与旧源码不同。必须动态确认，不能只凭旧源码选择。
+
+### 135.2 其它 GOP2 遗留项
+
+- `gop_instance = 2` 与注释“Default 0”不一致；当前靠 DT 覆盖为 GOP0。若以后
+  省略 DT 属性或改回模块加载，默认会落到 GOP2（1 GWin）。
+- `GOP_INSTANCE` 宏仍为 2 且未使用，容易误导。
+- `mstar_gflip_show` 的 CSC 写入没有 instance 分支。
+- 对 GOP0 目标还需复核 blending bit14/alpha 高字节（§124）以及来自 vendor
+  MI_OSD 的 OSD bit12/11（§133）。
+
+### 135.3 建议
+
+在板子恢复后，GOP0 目标应至少做三种 CSC 值对比：
+
+```text
+0x000D（当前 GOP2-tuned）
+0x0020（清 bit4、保留 GOP0 基值）
+0x0030（Android runtime GOP0 原值）
+```
+
+同时记录窗口的几何/颜色/亮度变化，以确定 2G GOP0 的实际 CSC 语义。
