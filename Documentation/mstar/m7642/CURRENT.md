@@ -74,6 +74,19 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   循环无结果；`SC1_SCMI` HAL 是空桩。
 - 4.9 模块导入：可用二进制修补越过 vermagic/struct module/PLT/`__kflagstab`，但
   `kdrv_xc` 仍缺 39 个符号、`utpa2k` 缺 288 个，不能直接运行。
+- xcker 调用图（2026-12-23 静态，note §88）：`MI_DISP_IMPL_XC_InitPanel` 是
+  0xfee0 的 0x30 字节薄包装，真正 PNL init 在无符号 helper 0xeac8（`Init_EX`/
+  `Init2_EX` 也调用它）；`EnableOverDrive` 只做 PNL OutputConfig/ChannelOrder。
+  `SetWin_EX`/`EnableWindow_EX` 调窗口使能 EX API；`SetConnect_EX` 调 Mux
+  Create/EnablePath；`Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`；
+  `Init_OSDC` 调 `MApi_XC_OSDC_Control`。
+- 目标寄存器归属：`0x1F264040` 直接由 `Hal_SC_enable_window`（`MDrv_XC_EnableWindow`
+  调用）；`0x1F26216C` 由 `MDrv_GOP_VOP_Path_Sel`（`Ioctl_GOP_SetProperty` 调用）；
+  `0x1F2405F8` 由 GOP GWIN/MIXER 的 SetMux API（xcker 未直接 import）；
+  `0x1F260018` 由 vendor `MHal_GRAPHIC_InitGopPart` 按每个 GOP 实例置
+  bit(15−opMux)；`0x1F201754`/`0x1F205C04` 由 `HAL_SC_ip_set_ipmux` 写，但其直接
+  调用者 `MApi_XC_Set_New_Setting`/`MApi_XC_SetIPMux_U2` 不在 xcker import 中，
+  来源仍未定位。xcker 也没有直接 import GOP GWIN/MIXER SetMux。
 - `probeRW` 已验证可在 stock Android 读物理内存（`insmod ... addr=... op=r`，`rmmod` 触发），
   是 Android 侧物理读回的可靠工具。
 
@@ -105,10 +118,12 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
 3. 面板 PNL/MFT 层：Android/Linux（无模块）19 项 PNL/TCON 寄存器全同，基线差异
    已排除；`m_bPanelDualPort` 的 MFT mode 去向（`MHal_Output_Channel_Order` 的
    USER/实参路径）可以继续静态追，但不再是下半屏首要嫌疑。
-4. 重点转 GOP/SC/TG 输出路由：已拿到 Android normal ↔ Linux recovery 的差异组
-   （SC1 mux/window、SC window、OSD、GOP_MUX、VOP path）；先追 xcker
-   `MI_DISP_IMPL_XC_InitPanel`/`EnableOverDrive` 对这些寄存器的完整写序，并补同路径
-   （正常 p8 或 Android recovery）对照，分离“xcker 配置”与“recovery 路径默认值”。
+4. GOP/SC/TG 输出路由：Android normal ↔ Linux recovery 差异组已拿到（§87），
+   xcker 静态调用图已整理（§88）。下一步：把 `MApi_XC_EX_Mux_Init`/CreatePath/
+   EnablePath 的 ioctl handler 与 `HAL_SC_ip_set_ipmux` 对齐；追
+   `MApi_XC_Set_New_Setting`、`MApi_GOP_SetConfigEx` 命令号以及
+   `MHal_GRAPHIC_InitGopPart`/GOP0-2 初始化；对同路径差异（正常 p8 或 Android
+   recovery）复核。`0x1F262148`（STGEN 周期变化）继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；

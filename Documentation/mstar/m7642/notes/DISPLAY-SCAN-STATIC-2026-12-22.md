@@ -3491,3 +3491,109 @@ notes/static/display-linux-scmux-2026-12-23.txt
 `0x1F201754`、`0x1F205C04`、`0x1F264040`、`0x1F260018`、`0x1F2405F8`、
 `0x1F26216C` 这组寄存器的完整写序，区分哪些是 normal 必设、哪些只是恢复路径
 默认值。
+
+
+## 88. xcker 输出路由/PNL 调用图与目标寄存器归属（2026-12-23 10:0x）
+
+为了继续解释 §87 的差异，对 `xcker.ko` 做了一次静态调用图（`nm` + `.rela.text`
+重定位偏移按函数区间归类）。结论如下。
+
+### 88.1 `MI_DISP_IMPL_XC_InitPanel` 是薄包装，PNL 初始化在隐藏 helper
+
+- `MI_DISP_IMPL_XC_InitPanel`（`0xfee0`，仅 `0x30` 字节）在 `0xfefc` 直接
+  `bl 0xeac8`。
+- `0xeac8` 没有符号（objdump 标为 `EnableOverDrive+0x560`），还被：
+  - `MI_DISP_IMPL_XC_Init_EX`（`0x2a2b8`）在 `0x2a738` 调用；
+  - `MI_DISP_IMPL_XC_Init2_EX`（`0x24740`）在 `0x2497c` 调用。
+
+  即它是 `InitPanel` / `Init_EX` / `Init2_EX` 共用的 PNL init helper。
+- 这个 helper 的 PNL API 调用序列（按地址）：
+
+```text
+MApi_PNL_SetSTRInfo
+MApi_PNL_EX_SetDbgLevel
+MApi_PNL_EX_SkipTimingChange
+MApi_XC_GetPanelSpec + MApi_PNL_EX_Init_Ex
+MApi_PNL_EX_ForceSetPanelHStart / DCLK（多处）
+MApi_PNL_IOMapBaseInit
+MApi_PNL_SetFilePath
+MApi_PNL_TCONMAP_DumpTable
+MApi_PNL_Init_MISC
+MApi_PNL_SkipTimingChange
+MApi_PNL_ForceSetPanelDCLK
+MApi_PNL_Init_Ex
+MApi_PNL_SetLPLLTypeExt
+MApi_BD_LVDS_Output_Type
+MApi_PNL_Setting
+MApi_PNL_SetSSC_En
+MApi_XC_HDR_Control
+MApi_PNL_OverDriver_Setting
+MApi_PNL_TCONMAP_DumpTable
+MApi_PNL_OverDriver_Enable
+MApi_PNL_SetSSC_Fmodulation / Rdeviation / En
+```
+
+- `MI_DISP_IMPL_XC_EnableOverDrive`（`0xe568`..`0xeac8`）在调用上面的 helper 前
+  走 PNL 输出配置：`MApi_PNL_OverDriver_Enable` +
+  `MApi_PNL_MOD_OutputConfig_User`（多处）+
+  `MApi_PNL_MOD_OutputChannelOrder`（两处）。这正对应 §85/§86 的 PNL 输出配置和
+  通道顺序寄存器；Android 与 Linux 基线已经相同，所以这条路径不是当前差异来源。
+
+### 88.2 xcker 的窗口/OSDC/GOP 路由函数
+
+由重定位直接可见：
+
+| xcker 函数 | 调用 |
+|---|---|
+| `MI_DISP_IMPL_XC_Init_EX`（0x2a2b8） | `MApi_XC_EX_Mux_Init`（0x2a82c）及 PCMonitor/BW/HDCP 等 |
+| `MI_DISP_IMPL_XC_Init2_EX`（0x24740） | `MApi_XC_EX_Mux_Init`（0x249cc）及同样的子系统 init |
+| `MI_DISP_IMPL_XC_SetConnect_EX`（0x2af40） | `Mux_GetPathInfo` / `DeletePath` / `CreatePath` / `EnablePath`（0x2b070..0x2b1b4） |
+| `MI_DISP_IMPL_XC_SetWin_EX`（0x32f60） | `MApi_XC_EX_EnableWindow`（0x330e4/0x335e4）、`MApi_XC_EX_EnableSubWindow`（0x33628） |
+| `MI_DISP_IMPL_XC_EnableWindow_EX`（0x12998） | `MApi_XC_EX_EnableSubWindow`（0x12a0c/0x12a90）、`MApi_XC_EX_EnableMainWindow`（0x12a5c） |
+| `MI_DISP_IMPL_XC_Init_OSDC`（0x16ee8） | `MApi_XC_OSDC_Control`（0x16efc）；同组还调用 Mux periodic handler |
+| `MI_DISP_IMPL_XC_SetOSDLayer_EX`（0x2d6b0） | `MApi_XC_EX_SetOSDLayer`（0x2d718） |
+| `MI_DISP_IMPL_XC_InitDisplayOut`（0x34918） | `MI_DISP_IMPL_XC_Init_DAC_Panel_EX`、`MI_DISP_IMPL_XC_SetWin_EX`（参数 0）、`MApi_XC_SetScaling` 等 |
+
+注意：这些 `MApi_*` 很多本身是 `UtopiaIoctl` 包装，要把 xcker 调用的 API 号映射到
+utpa2k 的实际 HAL 才能完全闭环。
+
+### 88.3 §87 各差异寄存器对应的写者链
+
+| 寄存器 | utpa2k 内的直接写者 | 上游/说明 |
+|---|---|---|
+| `0x1F201754` / `0x1F205C04` | `HAL_SC_ip_set_ipmux`（0x2b2820）、`Hal_SC_mux_set_mainwin_ip_mux` | `HAL_SC_ip_set_ipmux` 的直接调用者是 `MApi_XC_Set_New_Setting`（0x1adc38）和 `MApi_XC_SetIPMux_U2`（0x1b36f8）。`xcker.ko` **没有 import** `MApi_XC_SetIPMux*` 或 `MApi_XC_Set_New_Setting`；它只 import `MApi_XC_EX_Mux_*`。所以 0x0C/0x0630 不是 xcker 直接 SetIPMux 写的（可能来自别的内核模块/用户态，或 Mux 路径的间接 handler，仍需追）。 |
+| `0x1F264040` | `Hal_SC_enable_window`（0x260da0）/ burst（0x2335b0） | `MDrv_XC_EnableWindow`（0x1fc448）调用；直调者为 `MApi_XC_EnableWindow_U2`（0x1fc598）、`EnableMainWindow_U2`（0x1fc728）、`EnableSubWindow_U2`（0x1fc8b0）。xcker 的 `SetWin_EX`/`EnableWindow_EX` 正是这些窗口使能的语义层（经 EX API）。0x2C01 vs 0x2001 对应 xcker 多开了窗口/窗口号。 |
+| `0x1F26216C` | `MHal_GOP_VOP_Path_Sel`（0x389d88） | `MDrv_GOP_VOP_Path_Sel`（0x382278）→ 由 `Ioctl_GOP_SetProperty`（0x35b718，调用点 0x35bcd0）调用；`GOPIoctl` 会调到 `Ioctl_GOP_SetProperty`。xcker 只 import `MApi_GOP_SetConfigEx`（内部走 UtopiaIoctl），是否落到此 ioctl 还需命令号对照。 |
+| `0x1F2405F8` | `MDrv_GOP_GWIN_SetMux` → `HAL_GOP_GWIN_SetMUX`；`MDrv_GOP_MIXER_SetMux` → `HAL_GOP_MIXER_SetMux` | xcker **没有 import** `MApi_GOP_GWIN_SetMux`/`MApi_GOP_MIXER_SetMux` 等直接 mux API。GOP 实例初始化层（`libimgdisp`/vendor GOP）或其它模块负责。 |
+| `0x1F260018` | `MHal_GRAPHIC_InitGopPart`（vendor 源码/旧反汇编的 `0x88f4778`） | 对每个已初始化 GOP 实例按 `GOP_MUX` 映射置 `bit(15−mux)`。Android 0xF800 比 Linux recovery 基线 0xD800 多 bit13，和“少初始化 GOP 实例”一致；这是多 GOP init 缺口的一个直接寄存器表现。 |
+| `0x1F262148` STGEN | （状态位，非目标写者） | Android 正常态已被注入探针验证会周期变化；Linux 无模块基线 bootloader 已让 STGEN 跑、加载 `mstar-pnl` 后需 `0x1F262094 bit7` 重启 TG。它是目前已验证的 no-eye 判据。 |
+
+### 88.4 结论
+
+§87 的差异至少横跨三层，不能用一个写口解释：
+
+1. **xcker 的 PNL 输出配置**：`EnableOverDrive` + 隐藏 helper；
+   状态已与 Linux 基线相同；
+2. **xcker 的窗口/OSDC/Mux 路由**：`Init_EX`/`SetConnect_EX`/`SetWin_EX`/
+   `EnableWindow_EX`/`Init_OSDC`，其中 `0x1F264040` 直接归到窗口使能；
+3. **GOP 实例初始化/mux 映射层**：`GOP_MUX`、`OSD 0x1F260018`、VOP path
+   （`Ioctl_GOP_SetProperty`）以及 `libimgdisp` 的 `MApi_GOP_InitByGOP` 不在
+   xcker 的直接 import 里；这一层与当前“只初始化一个 GOP”的静态结论一致，
+   要继续在 `libimgdisp`/vendor GOP init 中找 `InitGopPart` 和 `SetOSDEnable` 的完整序列；
+4. **SC IP mux/window 的 0x0C/0x0630**：直接写者 `HAL_SC_ip_set_ipmux` 的上游
+   (`MApi_XC_Set_New_Setting`/`SetIPMux`) 不在 xcker import 里，需继续在其它模块或
+   Android 用户态 HAL 中定位。
+
+下一步静态工作（按优先级）：
+
+1. 解 `MApi_XC_EX_Mux_Init`/`EnablePath`/`Mux_CreatePath` 的 ioctl handler，确认它们是否
+   间接调用 `HAL_SC_ip_set_ipmux`，以及是否覆盖 0x1F201754/0x1F205C04；
+2. 对照 `MApi_GOP_SetConfigEx` 的 UtopiaIoctl 命令号与 `Ioctl_GOP_SetProperty`/
+   `MDrv_GOP_VOP_Path_Sel`，确认 VOP path 是否属于 xcker 的 GOP config；
+3. 在 Android 用户态或 `libimgdisp`/`mstar` 内核代码中找 `MApi_XC_Set_New_Setting`/
+   `MApi_XC_SetIPMux` 与 `MHal_GRAPHIC_InitGopPart` 的调用点，补全
+   `GOP_MUX`/OSD/GOP0-2 初始化；
+4. 在 Linux 中把 `0x1F262148` 的周期变化作为每次改动的 no-eye 判据；
+   仅当画面内容验证仍不足时，才再回到输出路由寄存器。
+
+板子仍为 stock Android。
