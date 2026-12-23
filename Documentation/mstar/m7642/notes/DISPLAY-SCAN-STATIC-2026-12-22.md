@@ -3698,4 +3698,71 @@ utpa2k 的实际 HAL 才能完全闭环。
 `m7642-build/analysis/android-libs/`；它们没有直接引用上述 API 名，符合
 “经 libmi3/libutopia 的高层接口转发”的结构，但高层调用点仍需继续追。
 
+## 89. GOPIoctl cmd 4 / VOP path 与 mik.ko 的 OSD 分工（2026-12-23 10:1x）
+
+继续追 `0x1F26216C`（VOP path，Android 0x00C2 vs Linux 0x0002）：
+
+- `GOPIoctl`（0x361fd8）cmd 4 分支（0x362474）调用 `Ioctl_GOP_SetProperty`
+  （0x35b718）；参数依次为 `w1=[pkt+4]`、`w2=[pkt+8]`、`x3=[pkt+12]`、
+  `w4=[pkt+20]`。
+- `Ioctl_GOP_SetProperty` 入口把 w4 保存到 w19（0x35b740）；VOP path 分支
+  （0x35bcac）先检查 **w4(w19)==4**，然后才 `bl MDrv_GOP_VOP_Path_Sel`
+  （0x382278）→ `MHal_GOP_VOP_Path_Sel`（0x389d88）→ `0x1F26216C`。
+  该分支由哪个 property id（函数入口的 w1/w22）选中，尚未从 jump table 完全解出。
+- xcker 里唯一的 `MApi_GOP_SetConfigEx` 调用在 `MI_DISP_IMPL_XC_Get_CFD_Control`
+  0x1d078：`w0=1, w1=2`。`MApi_GOP_SetConfigEx` 的 type 2 分支生成
+  cmd=4、packet property id `0xE`、**w4=1**；因此它不可能进入 w4==4 的
+  VOP path 分支。**xcker 不是 0x1F26216C 的写者。**
+- `mik.ko` 同时 import `MApi_GOP_GWIN_SetMux` 和 `MApi_GOP_SetConfigEx`
+  （xcker 只 import SetConfigEx）。mik 的 SetConfigEx 调用点分布在
+  `MI_OSD_GetLayerHandle`、`MI_OSD_LayerSetCustomSize`、`MI_OSD_LayerDestroy`、
+  `_MI_OSD_SurfaceReSize`、`_MI_OSD_WindowReSize`、`MI_OSD_LayerCreate`；
+  参数类型包含 2、9、0x401。其中 **type 9** 在 `MApi_GOP_SetConfigEx` 里生成
+  cmd=4、property id `0x25`、**w4=4**，是进入 VOP path 分支的最强静态候选；
+  type 9 调用实际出现在 `MI_OSD_LayerDestroy`（0x172938）和
+  `_MI_OSD_WindowReSize`（0x17cc70/0x17cc94）。仍需把 property 0x25 的分支
+  与 0x35bcac 对上，才能最终确认。
+- `mik.ko` 的 `MApi_GOP_GWIN_SetMux` 调用只在 `MI_OSD_WindowDisableScroll`
+  （0x174ef0/0x174f3c），且传 `w1=0x0D`；它可能是**窗口 mux 属性**而非全局
+  `0x1F2405F8` 的 GOP_MUX 写者。`GOP_MUX` 的全局写者仍未定位；注意
+  `MHal_GRAPHIC_InitGopPart` 是 built-in 内核符号（`/proc/kallsyms` 可见），
+  不在 vendor `.ko` 里。
+
+当前分工候选：
+
+```text
+0x1F264040  SC window enable  <- xcker 窗口使能路径
+0x1F26216C  VOP path         <- mik OSD type 9 (候选) / Ioctl_GOP_SetProperty w4=4
+0x1F2405F8  GOP_MUX          <- 未定位（mik SetMux 是窗口级；built-in GOP init 也要查）
+0x1F260018  OSD enable       <- MHal_GRAPHIC_InitGopPart（built-in，按 GOP 实例置位）
+0x1F201754/0x1F205C04 SC mux <- MApi_XC_SetIPMux/Set_New_Setting，调用者仍未定位
+```
+
+## 90. Android ftrace 可用性（2026-12-23 10:1x）
+
+在 stock Android 上只读检查（经 `tvroot`）：
+
+- `/proc/sys/kernel/kptr_restrict = 2`，所以 `/proc/kallsyms` 中地址均为
+  `0000000000000000`，但符号名仍可见；`/sys/kernel/debug` 已 mount，
+  `/sys/kernel/debug/tracing` 存在。
+- `/proc/kallsyms` 中有 `MHal_GRAPHIC_InitGopPart`（built-in）以及
+  `MApi_XC_Set_New_Setting`、`MApi_XC_SetIPMux`、`MApi_XC_SetIPMux_U2`、
+  `MApi_XC_Rerout_for_Capture_VOP_Data`、`Hal_SC_mux_set_mainwin_ip_mux`
+  （utpa2k）。
+- `/sys/kernel/debug/tracing/available_filter_functions` 有 73,947 条，包含
+  `MHal_GRAPHIC_InitGopPart`、`MApi_XC_Set_New_Setting [utpa2k]`、
+  `MApi_XC_SetIPMux*`、`Hal_SC_mux_set_mainwin_ip_mux`、
+  `Hal_SC_enable_window*` 等，说明可用 ftrace 按函数名做无眼动态追踪
+  （不需要 kallsyms 地址）。
+- 当前 `tvroot` init 服务每 2 秒轮询 `/data/local/tmp/tvroot.cmd`，执行后
+  `rm -f` 该文件。为了捕获开机初始化顺序，需要在启动期留下 hook（尚未改
+  init/env/系统文件）；否则只能对运行时可重新触发的操作（OSD layer/window
+  创建/修改、显示模式切换等）用 ftrace 抓调用栈。本轮没有做持久 hook，板子
+  保持 stock Android。
+
+下一步可用 ftrace + `options/func_stack_trace`（或 function_graph）抓
+`MApi_GOP_SetConfigEx` / `MDrv_GOP_VOP_Path_Sel` / `MApi_XC_SetIPMux` /
+`Hal_SC_enable_window` 在运行时触发时的调用者；需先找到能重新触发对应路径的
+Android 操作，或设计一个可回滚的开机 hook。
+
 板子仍为 stock Android。

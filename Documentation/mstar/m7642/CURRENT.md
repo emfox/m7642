@@ -97,6 +97,21 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   Main/SubWindow_U2 → MDrv_XC_EnableWindow → Hal_SC_enable_window；
   0xe1 → SetOSDLayer_U2；0x11e → OSDC_Control_U2。窗口组相对 Mux 组表基址差
   0x10，但组内顺序/相对偏移完全对齐。
+- VOP path 归属（note §89）：GOPIoctl cmd 4 → Ioctl_GOP_SetProperty；该函数入口
+  把 w4 存 w19，VOP path 分支（0x35bcac）要求 w4==4 才调 `MDrv_GOP_VOP_Path_Sel`。
+  xcker 只在 `MI_DISP_IMPL_XC_Get_CFD_Control` 0x1d078 调一次 SetConfigEx(type 2)，
+  生成 property 0xE、w4=1，故不是 VOP path 写者。mik.ko 还 import
+  `MApi_GOP_GWIN_SetMux` 和 `MApi_GOP_SetConfigEx`；mik 的 SetConfigEx type 9
+  （property 0x25、w4=4）出现在 `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize`，
+  是 VOP path 最强候选，仍需把 property 0x25 分支与 0x35bcac 对上。
+  `MApi_GOP_GWIN_SetMux` 在 mik 的调用点是 `MI_OSD_WindowDisableScroll`
+  （w1=0x0D），可能是窗口级 mux 而非全局 GOP_MUX 0x1F2405F8。
+- Android ftrace 可用（note §90）：debugfs/tracing 存在，
+  `available_filter_functions`（73947 条）含 built-in `MHal_GRAPHIC_InitGopPart`
+  以及 `MApi_XC_Set_New_Setting`/`SetIPMux*`/`Hal_SC_mux_set_mainwin_ip_mux`/
+  `Hal_SC_enable_window*`。`kptr_restrict=2` 使 kallsyms 地址全 0，但 ftrace 可按名
+  过滤；尚未改 boot hook。当前启动期 hook 需设计可回滚方案，运行时可用
+  func_stack_trace/function_graph 抓可重新触发的 OSD/window 操作。
 - libutopia 用户态初查：`MApi_XC_SetIPMux`（0x48dd50）就是 `UtopiaIoctl(cmd=0x89)`；
   `MApi_XC_Set_New_Setting`（0x488234）在 libutopia 内只被
   `MApi_XC_Rerout_for_Capture_VOP_Data`（0x488490）调用，后者只被
@@ -135,15 +150,19 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    已排除；`m_bPanelDualPort` 的 MFT mode 去向（`MHal_Output_Channel_Order` 的
    USER/实参路径）可以继续静态追，但不再是下半屏首要嫌疑。
 4. GOP/SC/TG 输出路由：Android normal ↔ Linux recovery 差异组已拿到（§87），
-   xcker 静态调用图已整理（§88）。下一步：把 `MApi_XC_EX_Mux_Init`/CreatePath/
-   EnablePath 的 ioctl handler 与 `HAL_SC_ip_set_ipmux` 对齐；追
-   `MApi_XC_Set_New_Setting`、`MApi_GOP_SetConfigEx` 命令号以及
-   `MHal_GRAPHIC_InitGopPart`/GOP0-2 初始化；对同路径差异（正常 p8 或 Android
-   recovery）复核。`0x1F262148`（STGEN 周期变化）继续作为 no-eye 判据。
+   xcker 调用图和 ioctl→U2 映射已整理（§88）。下一步：验证 SetConfigEx type 9
+   → property 0x25 → `Ioctl_GOP_SetProperty` w4==4 → VOP path；查 mik 的
+   `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize` 何时执行；继续定位
+   `MApi_XC_Set_New_Setting`/`SetIPMux` cmd 0x89 的 Android normal 调用者以及
+   全局 GOP_MUX 写者；对同路径差异（正常 p8 或 Android recovery）复核。
+   `0x1F262148`（STGEN 周期变化）继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
 7. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
+8. 动态验证备选：Android ftrace（func_stack_trace/function_graph）可用，目标函数名在
+   available_filter_functions 中；先用可重新触发的 OSD/window 操作抓调用栈，若必须
+   抓启动期顺序再设计可回滚 boot hook。
 
 详细证据链：[notes/DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)；
 其它阶段文档：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、
