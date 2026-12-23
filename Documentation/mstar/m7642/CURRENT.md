@@ -374,6 +374,9 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
      但 Android GOP0=0x30；按 vendor “RGB 只清 bit4”的语义候选值是0x20。
      板恢复后应比较 0x000D/0x0020/0x0030；同时复核 Android GOP0 window 的
      blending bit14=1、W_ALPHA=0x80FF 与当前驱动 blending off 的差异（§124/§134/§135）。
+     §139：utpa2k SetColorMatrix 的完整 CSC 表控制字只有 0x001D / 0xE010，
+     bit4-only 路径从0x30只能得到0x20；已知路径均不产生0x30，运行态0x30更可能
+     是 bootloader 保留或跳过 SetColorMatrix 的路径，优先考虑保留/测试而非硬写0x0D。
    当前 DT `mstar,gop-instance=<0>` 已是正确主可见目标；模块参数默认 2 与注释
    “Default 0”不一致、`#define GOP_INSTANCE 2` 未使用，但 probe 由 DT 覆盖，
    建议清理。对 built-in GOP0 主路径，

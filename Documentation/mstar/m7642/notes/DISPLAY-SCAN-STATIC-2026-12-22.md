@@ -7152,3 +7152,55 @@ mboot 中确实存在 `MDrv_GOP_SetGOPEnable2Mode1` / `HAL_GOP_SetGOPEnable2Mode
 的名称字符串（0x27650814 / 0x27650328），但没有发现对这些名字字符串的直接
 指针引用；函数实体/调用关系尚未闭合。该问题仍需在板 ftrace 或 mboot 更深
 调用链确认。
+
+
+## 139. utpa2k `MHal_GOP_GWIN_SetColorMatrix` 的 CSC 路径与表值（2026-12-23 17:3x）
+
+为解释运行态 GOP0/GOP1 CSC=0x30，进一步拆了 utpa2k 的
+`MHal_GOP_GWIN_SetColorMatrix`（0x38a928）：
+
+### 139.1 三条路径
+
+- 某组条件下写 **完整 CSC 表 A**：控制字取自 `.data+0xdb000 + 0x170`，
+  静态值为 **0x001D**（后跟系数）；
+- 另一组条件下写 **完整 CSC 表 B**：控制字取自同一表基址 `+0x188`，
+  静态值为 **0xE010**；
+- 其余路径只以 `mask=0x10` 写 0，即只清 CSC bit4，保留其它位。
+
+该函数由 `MDrv_GOP_GWIN_SetGwinInfo` 在输入字段有效时调用（代码中可见
+`w2 == -1` 时跳过 SetColorMatrix 的分支）。因此 HWC/MI_OSD 的某些窗口创建/
+更新路径可能根本不触碰 CSC，保留 bootloader 留下的值。
+
+### 139.2 与运行态的关系
+
+已知的完整表控制字是：
+
+```text
+表 A control = 0x001D
+表 B control = 0xE010
+```
+
+没有一条已知路径直接写出运行态的 **0x30**。如果调用的是 bit4-only 路径，
+从 0x30 出发只会得到 0x20（清 bit4），也得不到 0x30。
+
+所以运行态 GOP0/GOP1 的 CSC=0x30 更可能是：
+
+- bootloader 留下的初值；或者
+- 某个未取得/未识别路径（例如跳过 SetColorMatrix 的 32FB 路径，或其它
+  user-space raw ioctl）写入；
+- 而不是当前已识别 `MHal_GOP_GWIN_SetColorMatrix` 两条完整表路径的结果。
+
+这不改变“GOP2=0x0D、GOP0/1=0x30 是运行态事实”，但意味着当前 Linux 驱动
+固定写 `C_CSC=0x000D` 的依据更弱：若要复现 Android 运行态，优先应考虑
+**保留 bootloader 的 0x30**，或显式写 0x30/清 bit4 后的 0x20，并做动态验证。
+
+### 139.3 待动态确认
+
+需要在 Android normal 下 ftrace：
+
+```text
+MHal_GOP_GWIN_SetColorMatrix / MDrv_GOP_GWIN_SetGwinInfo
+```
+
+并记录传入的 color type / 是否跳过调用，才能确定 0x30 是 bootloader
+遗留还是某个上层调用所写。

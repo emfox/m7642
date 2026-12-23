@@ -377,10 +377,14 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   没有 `_fb_gwin_update`，probe 只做 GOP0 全局 init/注册 fb0。
   这是需要动态确认的格式/CSC 差异（不一定与下半屏相关）。按 vendor 只清 bit4
   的语义，GOP0 候选值是 0x20（从 0x30 清 bit4），当前驱动写的是 GOP2 的 0x0D；
-  板恢复后应比较 0x0D/0x20/0x30 三种值。GOP 全局 OutputColor bit10（RGB/YUV
-  输出）是另一条路径，当前 `mstar_gflip_init` 已清 bit10；不要与 window 输入
-  CSC 混淆（§135.4）。模块参数默认 2/未使用的 `GOP_INSTANCE` 宏与注释“Default 0”
-  不一致，也应清理，避免 DT 缺失时回退到 GOP2。
+  板恢复后应比较 0x0D/0x20/0x30 三种值。§139 进一步确认 utpa2k
+  `MHal_GOP_GWIN_SetColorMatrix` 的两条完整表路径控制字为 0x001D / 0xE010，
+  bit4-only 路径从 0x30 只会得到 0x20；已知路径都不产生 0x30，运行态 0x30 更
+  可能是 bootloader 保留或跳过 SetColorMatrix 的路径，优先考虑保留而不是硬写
+  0x0D。GOP 全局 OutputColor bit10（RGB/YUV 输出）是另一条路径，当前
+  `mstar_gflip_init` 已清 bit10；不要与 window 输入 CSC 混淆（§135.4）。
+  模块参数默认 2/未使用的 `GOP_INSTANCE` 宏与注释“Default 0”不一致，也应清理，
+  避免 DT 缺失时回退到 GOP2。
 - 对 built-in GOP0 主路径，**不需要**把 vendor `Ioctl_GOP_Init` 的 21+17 次写
   全部加入；这些属于 vendor MI_OSD path。
 - 但需区分两个窗口目标（§137）：(A) Android normal 可见 UI 窗口
@@ -484,4 +488,5 @@ layer/HWC 多层输出时才需要补齐：
   - §129-§132：built-in mstar_fb（GOP0）与 vendor mstar_fbdev_mi（GOP1）双路径
   - §133-§136：InitGopPart/HS_PIPE、CSC 与 OutputColor、channel-order USER 路径
   - §137：在板二进制确认 built-in fb pan_display 仅 recovery、窗口目标 A/B
+  - §138-§139：Mode1 调用点收敛、SetColorMatrix 的 CSC 表路径/控制字
 - 运行速查与下一步：`CURRENT.md`
