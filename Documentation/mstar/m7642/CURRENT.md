@@ -97,6 +97,12 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   Main/SubWindow_U2 → MDrv_XC_EnableWindow → Hal_SC_enable_window；
   0xe1 → SetOSDLayer_U2；0x11e → OSDC_Control_U2。窗口组相对 Mux 组表基址差
   0x10，但组内顺序/相对偏移完全对齐。
+- libutopia 用户态初查：`MApi_XC_SetIPMux`（0x48dd50）就是 `UtopiaIoctl(cmd=0x89)`；
+  `MApi_XC_Set_New_Setting`（0x488234）在 libutopia 内只被
+  `MApi_XC_Rerout_for_Capture_VOP_Data`（0x488490）调用，后者只被
+  `MApi_XC_ReadVOPData` 调用，是 capture/reroute 路径。`/vendor/lib`、
+  `/system/lib` 中未发现其它库引用 SetIPMux/Set_New_Setting 字样；Android normal
+  的 SC1 mux 0x0C/0x0630 真正调用者仍未定位（可能经通用 ioctl/其它服务）。
 - `probeRW` 已验证可在 stock Android 读物理内存（`insmod ... addr=... op=r`，`rmmod` 触发），
   是 Android 侧物理读回的可靠工具。
 
