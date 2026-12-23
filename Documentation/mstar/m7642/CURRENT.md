@@ -19,7 +19,8 @@
 显示：仍未全屏打通。正常路径 GOP2 window0 -> 0x2D100000 只出上半屏；下半屏仍条纹。
 无可用硬件显示输出 capture。DIP OP_CAPTURE 能返回成功但不写目标 buffer。
 无一套已证实能解释下半屏的显示线。
-GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -> GOP0；每条初始化路径只初始化一个 GOP。
+GOP 选择：mboot 正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -> GOP0；每条 mboot 初始化路径只初始化一个 GOP。
+Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109）；Android 最终 UI 是 GOP0 window0，GOP2 window 在运行态被禁用。
 ```
 
 ### 已确认 / 已排除
@@ -29,6 +30,12 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
 - 正常/recovery 的 GOP 基线差已解释：正常 p8（bootargs 含 `delaylogo=true`）按
   env `bootlogo_gopidx=2` 选 GOP2；recovery 的 `showLogo` 由 `isBootToRecovery()`
   强制 gopidx=0，选 GOP0。两种路径不能互相推断。
+- Android 内置 fbdev 的 `mstar_fb_probe`（built-in）固定以 **GOP0** 做初始化并注册
+  fb0：`_HAL_GOP_Init(0)` → mirror/OutputColor → SetDstPlane → TransClr → Blending
+  → 仅当 `MDrv_GRAPHIC_IsInit(0)` 为假时才 `InitGopPart(0)`（§109）。因此 Android
+  正常态同时有 bootloader 的 GOP2（bootlogo）和内核的 GOP0（真实 UI）；Linux 只有
+  一个可切换的 `gop_instance`，默认还驱动 GOP2。`IsInit` 读 GOP0 HS_PIPE，正常态
+  该值非零，所以 InitGopPart 的四项在 Android 很可能根本不执行（§88 的归因降级）。
 - 每条 GOP 初始化路径只初始化一个实例（`MsDrvGOP_Init` 内只有一处
   `MApi_GOP_InitByGOP` 调用，无 GOP0/1/2 循环）；Linux 若使用 GOP0/GOP1 必须自己补
   实例初始化，不能只写 window 寄存器。
@@ -225,10 +232,13 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
 
 ### 下一步优先级
 
-1. 在 Linux 侧补“多 GOP 实例初始化”：mboot 正常只初始化 GOP2（recovery 只 GOP0）。
-   `mstar-gflip` 现有代码只对所选实例写 window/全局寄存器，需补上对 GOP0/GOP1 的
-   `MsDrvGOP_Init` 等价初始化（含 clock、InitGopPart、SC 使能）后再测下半屏；
-   注意正常路径的 GOP2 是已初始化实例，所以这只能作为下半屏候选，不是已证实原因。
+1. 对齐“两个 GOP 实例”：Android 正常 = bootloader GOP2（bootlogo）+ built-in
+   fbdev 的 GOP0（fb0/UI，§109）。`mstar-gflip` 当前只有一个可切换实例、默认驱动
+   GOP2；需补 GOP0 的完整 `_HAL_GOP_Init(0)` → OutputColor → DstPlane → TransClr
+   → Blending 序列（照 `mstar_fb_probe`），再测下半屏。注意 `IsInit(0)` 读 HS_PIPE，
+   HS_PIPE 非零时 Android 本身会跳过 InitGopPart，因此四项不是唯一缺口；正常 p8 的
+   GOP2 logo 是 bootloader 遗留，Android 最终 UI 在 GOP0。此项仍是下半屏候选，
+   不是已证实结论。
 2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
    不要再从 recovery 结果推断正常路径。
 3. 面板 PNL/MFT 层：Android/Linux（无模块）19 项 PNL/TCON 寄存器全同，基线差异

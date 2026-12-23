@@ -4917,3 +4917,100 @@ JPEG 这类视频/媒体源，不是 OSDC/GOP 的图形 layer。因此：
   但它不是 §91 运行时链路上的 0x64 来源；两者不要再混在一起。
 
 板子仍不可用；本节全是静态结果（包括 tvconfig 备份文件内的 board.ini）。
+
+
+## 109. Android 内核 fbdev（mstar_fb_probe）固定初始化 GOP0（2026-12-23 13:2x）
+
+为给“多 GOP 实例初始化”补一份真实的厂方顺序，重新从 Android `vendor-boot.img`
+解出了 ARM64 Image（Image 基址按 `_stext` 对到 `0xffffff8008080000`），并核对了
+built-in 的 `mstar_fb_probe`、`MDrv_GRAPHIC_*` 和 `MHal_*` 实现。结论是：Android
+内核的 fbdev probe 固定以 **GOP0（fb0）** 执行初始化；正常启动所需的第二个实例来自
+bootloader，而不是 Android 内核对其它 GOP 的初始化。
+
+### 109.1 `mstar_fb_probe` 实际调用序列
+
+`mstar_fb_init`（0x90deda0）注册 platform driver + platform device；其 probe
+`mstar_fb_probe`（0x90dea00）的调用顺序为：
+
+```text
+_MDrv_GRAPHIC_GetXCTiming(&w, &h, dst)
+    -> 0x1F262xxx 时序（dst != 9）或 0x1F266xxx（dst == 9）
+_MDrv_GRAPHIC_Init(0)                    -> _HAL_GOP_Init(0)（无条件）
+_MDrv_GRAPHIC_SetHMirror(0, cfg)
+_MDrv_GRAPHIC_SetVMirror(0, cfg)
+_MDrv_GRAPHIC_OutputColor_EX(0, 0)       -> CTRL0 bit10 = 0
+_MDrv_GRAPHIC_SetGOPDst(0, dst, 0)       -> _HAL_GOP_GWIN_SetDstPlane
+_MDrv_GRAPHIC_EnableTransClr_EX(0,0,0)   -> 清透明色使能
+_MDrv_GRAPHIC_SetBlending(0,0,0,0xff)    -> window0 blending off, alpha=0xff
+if (!MDrv_GRAPHIC_IsInit(0))
+        MDrv_GRAPHIC_InitGopPart(0)
+register_framebuffer(fb0)
+```
+
+对应 built-in Image 内只有一处对 `MDrv_GRAPHIC_InitGopPart` 的直接调用
+（0x90dec14 → 0x88f2dd0 → 0x88f4614）；没有看到内核对 GOP1/GOP2 的 fbdev init。
+
+### 109.2 `IsInit(0)` 的门槛：HS_PIPE 非零就跳过 InitGopPart
+
+`MHal_GRAPHIC_IsInit(gop)`（0x88f4440）读该实例的 `GOP_4G_HS_PIPE`（0x0F），
+值非零即返回 TRUE。`mstar_fb_probe` 在 `IsInit(0)` 为真时直接跳到
+`register_framebuffer`，**不会调用 `MDrv_GRAPHIC_InitGopPart(0)`**。
+
+现有 Android 正常态只读快照中 GOP0 `HS_PIPE=0x011C`（非零），因此 Android
+正常启动的 `mstar_fb_probe` 很可能跳过 InitGopPart。不能把 Android 的
+`0x1F260018=0xF800` 简单归因于“fb probe 调用了 InitGopPart(0) 给多个 GOP 置
+OSD 位”，这条归因需要板子恢复后动态核实（§88 的该处推断先降级）。
+
+`MHal_GRAPHIC_InitGopPart(gop)` 的实际二进制行为：
+
+```text
+写目标实例 CTRL0 bit15
+写目标实例 MULTI_ALPHA bit10
+写目标实例 BANK_FWR bit7
+按实例清时钟门控：GOP0->GOP0CLK bit0；GOP1->GOP0CLK bit8；GOP2->GOP2CLK bit0
+调 MHal_GOP_SetPipeDelay(gop)
+for mux=0..2（MAX_GOP_MUX=3）：
+    if (GOP_MUX[mux] == gop)
+        MHal_GOP_SetOSDBEnable(mux)
+```
+
+`MHal_GOP_SetOSDBEnable(mux)` 的 bit 映射在二进制中确认是
+`0x1F260018 |= 1 << (15 - mux)`（mux=0..4 分别是 bit15..bit11）。
+但 `InitGopPart` 自身的循环只到 mux2，因此它最多能动 bit15..bit13；Android
+实测的 bit12/bit11 不是这条 built-in 路径能单独产生的，来源仍需另查（bootloader
+基线或 vendor OSDC/XC 路径）。
+
+### 109.3 Android 正常态的“两实例”事实
+
+- bootloader 正常路径（`bootlogo_gopidx=2`）初始化 **GOP2** 作为 bootlogo；
+- Android 内核的 fbdev driver `mstar_fb_probe` 固定用 **GOP0** 做初始化，并把它作为
+  `fb0`；这是 built-in Image 中唯一的 fbdev GOP init；
+- Android 运行态旧快照：GOP0 window0 `W_CTRL0=0x4051`、32bpp、VEND=1080
+  （真实 UI），GOP2 window0 `W_CTRL0=0x0060`（禁用），GOP_MUX=0x81
+  （mux1→GOP0，mux2→GOP2），OSD=0xF800；
+- 因此正常 Android 系统至少存在两个被初始化过的实例：bootloader 的 GOP2 和
+  内核 fbdev 的 GOP0；最终 UI 在 GOP0，GOP2 是 boot logo 的遗留路径。
+
+### 109.4 对移植的直接影响
+
+Linux 当前 `mstar-gflip` 只有**一个** `gop_instance`（默认 2），只对所选实例写
+window/全局寄存器，没有 Android `mstar_fb_probe` 那样为 GOP0 做完整的
+`_HAL_GOP_Init(0) -> OutputColor -> DstPlane -> TransClr -> Blending` 序列。
+这在机制上解释了为什么仅把 GOP2 window0 写好不能得到 Android 的最终画面：
+
+1. 正常路径的 GOP2 是 bootloader 的 logo 实例，Android 最终会禁用它；
+2. Android 最终显示的 GOP0 需要被初始化成 fb0 路径（32bpp/0x30240000 等），
+   而不只是写 window 寄存器；
+3. InitGopPart 这四项是否执行要由 `IsInit` 的 HS_PIPE 门槛决定；在本机
+   HS_PIPE 非零的实测下，Android 很可能根本不执行这四项。移植时不应把这四项
+   当作唯一缺口，也不应无条件覆盖 HS_PIPE。
+
+移植模板（静态）：对 GOP0 先照 `mstar_fb_probe` 的完整顺序做一遍，再按
+`mstar-gflip` 现有方式打开 window0；若还要保留 bootlogo GOP2，则 GOP2 只保留
+bootloader 的初始化结果并在 Android 接管后禁用它，而不是把它当作 UI 实例。
+`mstar-gflip` 需要能表达“GOP0 fb0 实例 + bootloader GOP2 遗留实例”两个状态，
+而不是一个可切换的 `gop_instance`。
+
+注意：vendor 的 `utpa2k`/xcker 另有一套 GOP/OSD HAL，可能还初始化/配置其它
+OSD 层；本节的“唯一 GOP init”限定在 built-in fbdev 路径。板子仍不可达，以上
+全部是静态结果。
