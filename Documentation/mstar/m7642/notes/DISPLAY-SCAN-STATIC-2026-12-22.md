@@ -5524,3 +5524,53 @@ mux4 -> GOP0
   0x27426220 两处字符串引用附近继续静态追（或待板子恢复后动态读 env）；
 - 所有最终结论以在板 mboot.bin 的上述地址和实际调用行为为准；通用源码仅作
   流程参照。
+
+
+## 116. 在板 UTPA2k 的 `MDrv_GOP_Init` / `HAL_GOP_Init` 远多于 GPL 版 `_HAL_GOP_Init`（2026-12-23 14:1x）
+
+按“在板二进制为准”，对在板 UTPA2k 的 GOP 初始化底层再次做了调用点盘点：
+
+```text
+MDrv_GOP_Init (0x37e758, size 0x348)
+  -> _GetBnkOfstByGop
+  -> HAL_GOP_Init (0x385c08, size 0x304)
+  -> HAL_GOP_SetDram_Addr × 2
+  -> HAL_GOP_Write16Reg × 17
+  -> GOP_GWIN_UpdateReg
+  -> _GOP_Get/Release_XCSemaphore
+
+HAL_GOP_Init 自身
+  -> HAL_GOP_Write16Reg × 21 个调用点
+```
+
+即一次 `MDrv_GOP_Init` 在静态上包含最多 38 个 `HAL_GOP_Write16Reg`
+调用点（部分可能受分支控制）。这比 GPL `mhal_graphic.c` 的 `_HAL_GOP_Init`
+（约 8 次写）多出一个数量级；先前 Linux `mstar-gflip_init()` 正是按 GPL
+版本重写的，不能认为它等价于在板 M7642 的 `MDrv_GOP_Init`。
+
+从 `HAL_GOP_Init` 的调用参数还能看到若干固定寄存器 ID（非单实例 bank 计算）：
+
+```text
+0xb86, 0xb8a, 0xb82, 0xbac, 0x1f52, 0xb88, 0xbfe, 0x3d2f1a ...
+```
+
+以及一组带 `_GetBnkOfstByGop` 银行偏移的 per-GOP 寄存器（`+0xf00`、`+0xf32`、
+`+0xf38`、`+0xf78`、`+0xf80` 等）和 2 次 `HAL_GOP_SetDram_Addr`。这些固定
+ID 在 Linux 驱动里目前没有对应写入；至少需要完成 ID→RIU 地址、mask/value
+的逐条映射，才能判断哪些是真正的硬件必需项，哪些只是重复/保留写。
+
+### 116.1 对移植的影响
+
+1. 仅按 GPL `_HAL_GOP_Init` 写的 `mstar_gflip_init()` 不足以匹配在板
+   UTPA2k 的实际 GOP init；缺少的不仅是 `MHal_GRAPHIC_InitGopPart` 的四个
+   bit，还包括在板 `HAL_GOP_Init` 的 per-GOP/固定寄存器写和
+   `MDrv_GOP_Init` 的 DRAM 地址/额外 17 次写。
+2. 因为 `HAL_GOP_Init` 中固定 ID 的地址变换可能还受全局配置标志影响（同一
+   `HAL_GOP_Write16Reg` 在 `0x1f00/0x2f00/...` 分支会落到不同 bank），
+   静态映射必须用 `HAL_GOP_Write16Reg` 的实际分支表，不可按源码行号猜。
+3. 下一步优先级：把 `HAL_GOP_Init` 的 21 个调用点 + `MDrv_GOP_Init` 的
+   17 个额外调用点的 `(reg, mask, value)` 展开成 RIU 地址表；这会给出 Linux
+   侧“等价于在板 M7642 的 GOP init”的最小寄存器序列，而不是当前基于旧 GPL
+   源码的近似实现。
+
+板子仍不可达；以上均为在板 utpa2k.ko 的反汇编统计。
