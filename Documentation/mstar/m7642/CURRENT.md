@@ -55,7 +55,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   这个 GOP index，因此 **fb0 路径可能是 GOP1，而 Android 运行态可见的 GOP0 win0
   可能是 HWC/SF 的另一条 layer 路径**。移植前须明确目标是“Linux fbdev 显示
   （可能走 GOP1）”还是“Android HWC UI 等价显示（GOP0 + 多 layer）”；当前默认
-  GOP2 应排除。
+  GOP2 应排除。§128 进一步对齐了 fbdev 表项偏移：`+4` 为 `FB_LAYER_ID`，
+  `+20/+24` 为 `FB_WINDOW_WIDTH/HEIGHT`，`+28/+32` 在 layer create 前被当前
+  timing width/height 覆盖；`MI_OSD_LayerCreate` config 的 `+0` 正是 `+4` 的
+  GOP index，`+16/+20` 与 `+24/+28` 分别对应这两组宽高。
 - §126：MI_OSD_Init 构造的 GOP_InitInfo 在栈上是 packed 布局：+0 PanelWidth、
   +2 PanelHeight、+4 HStr、+6 EnableVsyncFlip=1、+7 RBAdr（layout 0x16c 的
   field8+field16）、+15 RBLen（layout 0x16c 的 field24）。0x16c=364 与

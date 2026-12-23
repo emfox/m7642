@@ -293,6 +293,10 @@ FB_DFB_RESERVED = 1
 - `FB_MMAP_ID=364=0x16C` 与 `MI_OSD_Init` 的 `MI_SYS_GetMmapLayout(0x16C)`
   相同，关联 GOP_InitInfo 的 RBAdr/RBLen；
 - `1280x720/format 8` 是 fbdev 初始窗口配置。
+- `_fb_miosd_init` 会在 layer create 前把当前 timing 的 width/height 写到该
+  fbdev 对象偏移 `+28/+32`，然后把对象 `+4`（`FB_LAYER_ID`）传给
+  `MI_OSD_LayerCreate`；后者 config 的 `+0` 就是 GOP index。字段偏移对齐见
+  DISPLAY-SCAN-STATIC §128。
 
 ---
 

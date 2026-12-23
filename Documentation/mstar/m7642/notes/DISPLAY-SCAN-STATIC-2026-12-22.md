@@ -6377,3 +6377,68 @@ GOP index，而不是普通 layer 序号。
   (`MI_OSD_LayerCreate`) 的创建语义；
 - GOP2 是 1G/1 GWin 的 bootlogo 实例，不适合作为 Linux 主显示的默认实例，
   但这一点仍需动态验证。
+
+
+## 128. fbdev 层配置与 MI_OSD_LayerCreate 输入结构的偏移对齐（2026-12-23 16:0x）
+
+为确认 `FB_LAYER_ID=1` 确实进入 `MI_OSD_LayerCreate` 的 GOP index 字段，对齐了
+`mstar_fbdev_mi` 中同一个对象的字段偏移。
+
+`_fb_ParseOsdcINI` 把 `[FBDEV0]` 解析到一个 0x178 字节的 fbdev controller 表项
+（`.bss+8` 的数组）：
+
+| entry 偏移 | 写入内容 |
+|---:|---|
+| `+0x04` | `FB_LAYER_ID` |
+| `+0x14` (20) | `FB_WINDOW_WIDTH` |
+| `+0x18` (24) | `FB_WINDOW_HEIGHT` |
+| `+0x1c` (28) | `FB_WINDOW_WIDTH` 副本 |
+| `+0x20` (32) | `FB_WINDOW_HEIGHT` 副本 |
+
+另外 `_fb_miosd_init`（mstar_fbdev_mi 0x2348）从
+`[parent+0x880]` 取得该对象指针 `x22`，调用 `mstar_FB_getCurTiming()` 后把
+当前 timing 的 width/height 写到：
+
+```text
+[x22 + 28] = current timing width
+[x22 + 32] = current timing height
+```
+
+然后把 `x22 + 4` 作为 layer config 传给 `mstar_FB_LayerCreate` →
+`MI_OSD_LayerCreate`。
+
+因此 `MI_OSD_LayerCreate` 看到的 config 字段对应为：
+
+```text
+config+0x00 = [x22+4]  = FB_LAYER_ID
+config+0x08 = [x22+12]
+config+0x0c = [x22+16]
+config+0x10 = [x22+20] = OsdDefine FB_WINDOW_WIDTH
+config+0x14 = [x22+24] = OsdDefine FB_WINDOW_HEIGHT
+config+0x18 = [x22+28] = current timing width  (被覆盖前为 FB_WINDOW_WIDTH)
+config+0x1c = [x22+32] = current timing height (被覆盖前为 FB_WINDOW_HEIGHT)
+```
+
+这解释了为什么：
+
+- `MI_OSD_LayerCreate` 的 `config[0]`（即 `FB_LAYER_ID`）被直接用于
+  `MApi_GOP_GWIN_SwitchGOP`；本板 `FB_LAYER_ID=1` 因此指向 GOP1；
+- 通过 `[FBDEV0]` 设置的 1280x720 仍保留在 `config+0x10/0x14` 这一对字段中；
+- 另一对 `config+0x18/0x1c` 在 layer create 前被当前 timing（`mstar_FB_getCurTiming`）
+  覆盖，作为输出/目标尺寸候选；
+- `_fb_miosd_init` 的日志字符串也明确是
+  `_fb_miosd_init curTimingWidth=%d,curTimingHeight=%d`，与上述覆盖相符。
+
+仍未直接找到的是：解析表项（`.bss+8` 的 0x178 数组）到
+`[parent+0x880]` 指针的赋值点。这是一个重要但尚未闭合的指针链；不过
+字段偏移、`FB_LAYER_ID` 写入点、`BOOTLOGO_GOPINDEX` 比较和
+`MI_OSD_LayerCreate` 的 config[0] 语义四者一致，当前证据强烈支持
+**fb0 的 layer create 走 GOP1**。
+
+### 128.1 对移植的补充
+
+- 如果 Linux 仅实现 fbdev，需要对上的是 Android `mstar_fbdev_mi` 这条路径：
+  GOP1 + `FB_LAYER_ID=1` + `FB_MMAP_ID=0x16C` + FB_WINDOW/current timing 尺寸；
+- 如果 Linux 要实现 Android 可见 UI，则应对上 GOP0 的 HWC/SF layer 路径；
+- 这两条路径使用不同的 GOP index，不能简单用“Android 最终画面在 GOP0”推导
+  fbdev 应使用 GOP0。
