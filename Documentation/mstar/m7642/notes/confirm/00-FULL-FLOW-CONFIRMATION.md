@@ -8,14 +8,21 @@
 
 > **2026-12-23 19:xx 动态复核补记（本报告的静态结论由此更新）**：板卡已恢复 stock
 > Android normal。新增 [09-DYNAMIC-VERIFY-2026-12-23.md](09-DYNAMIC-VERIFY-2026-12-23.md)
-> 与 [10-PORT-PREP-2026-12-23.md](10-PORT-PREP-2026-12-23.md)。主要覆盖：
-> HWC 实现已取得，HWC 进程加载 `hwcomposer.m7642.so` + `libmi3` + `libutopia`，
-> `/vendor/etc/hwcomposer13.ini` 设定 `HWC_GOP_IN_HWWINDOW0=0`；
+> 与 [10-PORT-PREP-2026-12-23.md](10-PORT-PREP-2026-12-23.md)；静态底稿
+> [11-HWC-MI_OSD-STATIC-2026-12-23.md](11-HWC-MI_OSD-STATIC-2026-12-23.md)
+> 与 [12-PORT-PREP-DETAIL-2026-12-23.md](12-PORT-PREP-DETAIL-2026-12-23.md)。
+> 主要覆盖：HWC 实现已取得，HWC 进程加载 `hwcomposer.m7642.so` + `libmi3` +
+> `libutopia`，`/vendor/etc/hwcomposer13.ini` 设定 `HWC_GOP_IN_HWWINDOW0=0`；
+> 静态确认 top-level class 是 `HWComposerOSD`（内含 `HWComposerDisplayHalMiOsd`
+> 与 `HWComposerMiWrapper`），`HWC_GWIN_IN_HWWINDOW0` 字符串不存在因而该 ini
+> 行无效；
 > visible window 每帧由 MI_OSD worker 的 `DLC_adp_Init → MDrv_GOP_GWIN_SetGwinInfo`
 > 与 `WindowReSize → MApi_GOP_SetConfigEx` 更新；GFLIP 只用于 GetVsync，不是
 > visible W_RBLK writer；Mode1 bits `0xC0` 由 HWC 启动写入（冷启动 final
-> `0xC2`，低 2 位来源未闭合）；CSC `0x30` 的写者仍未闭合；fbN 已实测为
-> fb0=built-in MStar FB、fb1=vendor MStar FB0。**§8 动态 P0 项中，fbN、可见
+> `0xC2`，低 2 位来源未闭合）；CSC `0x30` 的写者仍未闭合，HWC 启动/per-frame
+> 的 `MDrv_GOP_SetCSCCtrl`/`MHal_GOP_GWIN_SetColorMatrix` 均为 0 次；
+> 可见 W_RBLK 落在 FBDEV GOP pool（0x2F100000..0x30F00000），不是 HWC_GOP
+> pool；fbN 已实测为 fb0=built-in MStar FB、fb1=vendor MStar FB0。**§8 动态 P0 项中，fbN、可见
 > 窗口写者、GFLIP 角色、Mode1 启动路径、SC/PNL 基线已部分/大量闭合；Mode1
 > 低 2 位与 CSC 0x30 写者仍待。** 下文保留静态时的原始判断，遇到冲突以 09 为准。
 

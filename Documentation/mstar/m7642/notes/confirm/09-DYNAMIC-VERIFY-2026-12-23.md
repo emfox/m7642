@@ -4,6 +4,10 @@
 > `192.168.10.61:5555`、串口 `/dev/ttyUSB1`（115200 8N1）均可用。  
 > 本轮只做运行时读取、运行时 ftrace 和临时模块读取，不改 `/vendor`、`/boot`、`/data`，
 > 不整盘写 eMMC。ftrace 已关闭、filter 已清空。
+>
+> 配套静态证据：[11-HWC-MI_OSD-STATIC-2026-12-23.md](11-HWC-MI_OSD-STATIC-2026-12-23.md)
+> （HWC/MI_OSD 反汇编）与 [12-PORT-PREP-DETAIL-2026-12-23.md](12-PORT-PREP-DETAIL-2026-12-23.md)
+> （移植准备详细稿）。
 
 ## 0. 方法
 
@@ -96,7 +100,21 @@ HWC_GWIN_IN_HWWINDOW0 = 0;
 
 - HWC 动态导入 `MI_OSD_LayerCreate`、`MI_OSD_WindowCreate`、
   `MI_OSD_LayerSetAttr`、`MI_OSD_WindowSetRect`、`MI_OSD_WindowFlipByExternSurface`
-  等 libmi3 接口；静态更细的 class 选择和 config 读取见后续 HWC/MI_OSD 静态分析。
+  等 libmi3 接口。
+- HWC 静态调用图（细则见 [11](11-HWC-MI_OSD-STATIC-2026-12-23.md)）：主显示构造
+  **`HWComposerOSD`**（`HWCDisplayDevicePrimary::loadHardWareModules` 0x255c0），
+  其 `+4` 为 **`HWComposerDisplayHalMiOsd`**，后者 `+4` 内嵌
+  **`HWComposerMiWrapper`**，再由 wrapper 调 libmi3/MI_OSD。三者是同一路径的
+  层次，不是可选替代类。
+- `hwcomposer:HWC_GOP_IN_HWWINDOW%d` 被
+  `HWComposerDisplayHalMiOsd::init` 读取（0x3ad3c–0x3ad48，默认 255 为
+  sentinel；`HWC_GOP_IN_HWWINDOW0=0` 被接受并转换到
+  `HWCMIWinInfo.eLayerId`）。`HWC_GWIN_IN_HWWINDOW` 字符串在
+  `hwcomposer.m7642.so` 中**完全不存在**，所以 ini 的 GWIN 行对本 HWC 无效，
+  GWin0 是从“单 primary 窗口 + 运行态 GOP0/win0”推断的。
+- HWC 的 `/dev/gflip` 打开/调用点在 `HWComposerDevice::eventWorkThread`
+  （`__open_2("/dev/gflip"); ioctl(fd, 0xC0043214, ...)`），
+  `0xC0043214` 即 GetVsync；HWC 二进制没有 SetFlip/SetTLB/SetGwin 的 GFLIP 导入。
 
 ### 1.4 可见窗口的实际写入路径：MI_OSD，不是 GFLIP（P0.2/P0.3，重要修正）
 
@@ -157,9 +175,25 @@ boot 路径。
 
 W_RBLK 明显变化，而同一时期 GFLIP 的 SetFlipToGop/SetTLB/SetGwinInfo 为 0；
 这与“**W_RBLK 由 MI_OSD 每帧的 DLC_adp_Init→MDrv_GOP_GWIN_SetGwinInfo 更新**”
-一致。`MDrv_GOP_GWIN_SetGwinInfo` 内部具体怎样写 W_RBLK、以及是否只在某一边
-分支写，是下一步静态核对 `utpa2k.ko` 的内容；动态已经排除 GFLIP 的 normal
-写者身份。
+一致。后续静态分析（[11](11-HWC-MI_OSD-STATIC-2026-12-23.md)）确认：
+
+- `MApi_GOP_GWIN_SwitchGOP` → GOPIoctl `0xc03` → `Ioctl_GOP_Select` →
+  `DLC_adp_Init`；`DLC_adp_Init` 内 5 处调用 `MDrv_GOP_GWIN_SetGwinInfo`。
+- `MDrv_GOP_GWIN_SetGwinInfo`（0x37898c）内 **10 处 `HAL_GOP_SetDram_Addr`**
+  （W_RBLK 的静态写入口候选）与 5 处 `HAL_GOP_Write16Reg`（format/alpha/
+  geometry 等逐窗口字段候选）；`MApi_GOP_SetConfigEx` 走 `GOPIoctl cmd 2`，
+  不直接写 DRAM base。
+- HWC 的 `doMiOsdWindowFlip` 确实直接调用
+  `MI_OSD_WindowFlipByExternSurface`（Thumb→ARM veneer 0x4a8e8 → PLT 0x1e6e4；
+  不是间接函数指针）。
+- 可见 W_RBLK 值（0x30244000/0x2f9a2000/0x2f100000）落在
+  **`MI_AN_FBDEV_GOP_BUF` 池 `0x2F100000..0x30F00000`**，不在 HWC 自己的
+  `MI_AN_HWC_GOP_BUF` 池 `0x28F3A000..0x2A73A000` 内；HWC 代码对
+  `MI_SYS_GetMmapLayout` 使用的 ID 是 `0x15b`(FBDEV) 与 `0x15c`(HWC)，
+  `directfb_frame1` 是 DTB heap 名而不是 HWC 字符串。**可见 buffer 的确切
+  供给者（HWC 的 `getFramebufferMemoryInfo`、vendor fbdev 还是别的 MI_SYS
+  客户）仍未动态确认**，但“可见 buffer 属于 FBDEV_GOP_BUF 池”这一地址事实
+  已足以影响 Linux 内存/缓冲规划。
 
 ### 1.5 当前 Android normal 的 GOP/SC/PNL 关键寄存器（P0.5/P0.6）
 
@@ -242,8 +276,16 @@ offline，重启完成后自动恢复。**没有整机重启**（uptime 连续�
 - 同一次 HWC 重启 trace 中 `MHal_GOP_GWIN_SetColorMatrix` 为 **0 次**；
   `MDrv_GOP_GWIN_SetGwinInfo <-DLC_adp_Init` 为 75 次。重启前/后
   `0x1F240880` 都是 `0x30`，没有被清除或重写（至少没有经过该 ColorMatrix
-  API）。因此 **CSC 0x30 的写者仍不能归到 HWC 启动的 ColorMatrix 路径**；
-  它可能在更早 boot 阶段写入，或走未命名的低层路径。保留为未闭合项。
+  API）。
+- 补做第二轮 HWC 重启（PID 2794 → 9742），并在 filter 中显式加入
+  `MDrv_GOP_SetCSCCtrl` / `MHal_GOP_SetCSCCtrl`：
+  - `Ioctl_GOP_SetProperty <-GOPIoctl` 16 次；
+  - `MDrv_GOP_SetGOPEnable2Mode1 <-Ioctl_GOP_SetProperty` 3 次；
+  - **`MDrv_GOP_SetCSCCtrl` = 0、`MHal_GOP_SetCSCCtrl` = 0、
+    `MHal_GOP_GWIN_SetColorMatrix` = 0**（`m7642-build/logs/hwc_restart_csc.out`）。
+  - 因而 **CSC 0x30 也不是 HWC/ MI_OSD 启动经这些 GOP/CSC API 写的**；它的
+    候选进一步收窄到 bootloader/更早的一次性初始化或不在这些命名函数里的
+    低层路径。精确写者仍未闭合。
 - HWC 重启后屏幕仍正常：`screencap` 成功取得完整 1920×1080 图像（TCL 首页、
   各栏目封面和文字均正常；见 `m7642-build/logs/after-hwc-restart-thumb.png`）。
   `/sys/class/graphics` 与隐藏 UI 层未在这一步重新验证。
@@ -256,21 +298,35 @@ init respawn**。这不会出串口、不必重启整机，但会导致短暂 ad
 uptime 归零、HWC 2794/SF 2795 重新启动、`sys.boot_completed=1`，Mode1 恢复
 `0xC2`、CSC 保持 `0x30`、GOP_MUX `0x81`、GOP enable `0xF800`，W_RBLK 为新的
 动态值（`0x2f9a2000`）；tracefs 保持 `nop` / `tracing_on=0`。说明 HWC 重启
-造成的 `0xC0` 是运行态覆盖，冷启动仍恢复 stock 基线；板子最终留在 stock normal。
+造成的 `0xC0` 是运行态覆盖，冷启动仍恢复 stock 基线。
+
+第二轮 HWC 重启（CSC 控制函数补 trace）后再次冷 powercycle：HWC 2794 /
+SF 2797，`sys.boot_completed=1`，Mode1 `0xC2`、CSC `0x30`、W_RBLK `0x2f9a2000`
+再次复现；板卡最终留在 stock Android normal。以上两次冷启动都未见显示/启动
+回归，说明 run-time trace + HWC 重启没有留下持久改变。
 
 ## 2. 仍未闭合（不要写成结论）
 
-1. **Mode1：** HWC 启动已确认会写 bits `0xC0`；fresh-boot 的
+1. **Mode1：** HWC 进程启动已确认会写 bits `0xC0`；fresh-boot 的
    `0x1F26216C=0xC2` 中低 2 位（VOP path=2）由哪条更早/一次性路径补上，
-   仍未闭合。**CSC `0x30`：** 每帧、HWC 重启都没有经过
-   `MHal_GOP_GWIN_SetColorMatrix`；写者仍可能是 bootloader 或未命名的低层
-   路径，需要 mboot/低层静态分析或更早 boot 阶段 trace。
-2. **HWC 具体 active class**（`HWComposerDisplayHalMiOsd` vs `HWComposerOSD`）
-   及 `HWC_GOP_IN_HWWINDOW0/HWC_GWIN_IN_HWWINDOW0` 的精确代码读取路径。
-3. **W_RBLK 在 `MDrv_GOP_GWIN_SetGwinInfo` 内的具体写入指令/条件**；需要
-   `utpa2k.ko` 静态确认。
-4. **HWC 启动时 MI_OSD_LayerCreate/WindowCreate 的 GOP/window 参数**；
-   当前只从配置和运行态（GOP0 win0 active）推断，尚未抓启动参数。
+   仍未闭合。**CSC `0x30`：** HWC 启动、每帧、HWC 重启都没有调用
+   `MDrv_GOP_SetCSCCtrl` / `MHal_GOP_SetCSCCtrl` /
+   `MHal_GOP_GWIN_SetColorMatrix`；写者更可能是 bootloader/更早一次性初始化
+   或未命名低层路径，需要 mboot/更早 boot 阶段 trace。
+2. **HWC 类已闭合，剩余的是 MI_OSD 内部映射：** top-level 为
+   `HWComposerOSD`，下含 `HWComposerDisplayHalMiOsd` 和
+   `HWComposerMiWrapper`；`HWC_GOP_IN_HWWINDOW0=0` 被读并映射到称为
+   `HWCMIWinInfo.eLayerId`，`HWC_GWIN_IN_HWWINDOW0` 未被读。**GWin0 与
+   `eLayerId→GOP/GWin` 的 MI_OSD 内部字段映射**仍只有运行态/单窗口推断，
+   未动态闭合。
+3. **W_RBLK 的静态路径已到函数级：** `Ioctl_GOP_Select → DLC_adp_Init →
+   MDrv_GOP_GWIN_SetGwinInfo`，其中 10 处 `HAL_GOP_SetDram_Addr`；具体
+   哪一个/哪些调用在所有帧写 W_RBLK、以及每条分支条件仍未逐指令解码。
+4. **可见 buffer 的供给组件：** 可见 W_RBLK 地址落在 FBDEV GOP pool
+   `0x2F100000..0x30F00000`，不在 HWC_GOP pool `0x28F3A000..0x2A73A000`；
+   HWC 使用了 `MI_SYS_GetMmapLayout` ID 0x15b/0x15c。HWC 的
+   `getFramebufferMemoryInfo`/vendor fbdev/其他 MI_SYS 客户中，究竟谁提供可见
+   地址，尚未动态确认。
 5. **fb1 `yres_virtual=2160` 是否就是 3 个 720 行 buffer**；需 var/fix 或
    vendor 驱动源码确认。
 6. **下半屏条纹根因**：本轮的写者/每帧路径修正没有直接证明条纹来源；
