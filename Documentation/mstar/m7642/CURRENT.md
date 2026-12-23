@@ -81,26 +81,26 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   ftrace 栈中的 `MDrv_XC_Mux_GetPort` 行其实是 helper 的符号解析结果）。该表不是
   UTPA2k 常量，`MApi_XC_Mux_GetPortMappingMatrix_U2` 会写入调用方数据（§101）。
   §106 证实 cmd0x64 经 XCIoctl 分发到该 U2 handler，方向是 memcpy 源缓冲→表
-  （名字虽为 Get 实为写表）；cmd0x63→MapInputSource 的槽位表顺序与命令顺序在
-  0x63/0x64 处显式换位。Linux 没有这层 XC dispatch；最终 0x0C/0x0630 不能静态
-  映射到 GOP。
+  （名字虽为 Get 实为写表）。§108 已把真实填充链闭合：xcker 的 Init helper
+  0x18fe8 先经注册回调查询 config id 0x11（`BOARD_INPUT_MUX_NUM`），再查询
+  config id 0 取回整张 12 B/项矩阵，最后用 `MApi_XC_Mux_GetPortMappingMatrix`
+  写入；数据来自 `/vendor/tvconfig/config/board.ini [BOARD_INPUT_MUX_TABLE]`。
+  Linux 没有这层 XC dispatch；该 3/3 是 source→port 100（MVOP）的**主视频
+  mainwin** 路由，不是 GOP/OSD overlay（§108）。
 - SC1 mainwin 实测字段 3/3 在 `Hal_SC_mux_dispatch` 中只匹配 0x22365c 一个调用点，
-  其条件为 **source id w1=0x64、目的 w2=1**（§104）。但 xcker 的 input-source
-  回调虽把 0x1c→0x64，UTPA2k 对保存该回调的 private+0x342a 没有直接读取；xcker
-  唯一的 GetPortMappingMatrix 调用又使用清零缓冲（§105）。所以 callback→source
-  0x64 未证实；运行时非零 source 表的真实填充者待查（可能是用户态 cmd 0x64）。
-- 内核真正的 source→port 规则在 `MDrv_XC_MUX_MapInputSourceToVDYMuxPORT`
-  （0x175d80）：source 0x22/0x24/0x26 硬编码返回 **0x64**；0x02..0x13/0x17..0x1b
-  取 GetPort 表项 out2[0] 低字节；0/0x14..0x16/0x29..0x2a 取 out2[1] 低字节；其余 0。
-  它不调用 xcker 回调（§107），所以 dispatch 的 source 0x64 可能来自 0x22/0x24/0x26
-  的硬编码映射或表项，而不是 callback。
+  其条件为 **source id w1=0x64、目的 w2=1**（§104）。§108 已闭合：board.ini 中
+  source 0x1c/0x22/0x23/0x24（DTV/Storage/KTV/JPEG）的 `PORT0=100=0x64`，表项
+  经 `MDrv_XC_Mux_GetPort` 变为 dispatch 的 source 0x64，随后写出 mainwin 3/3。
+  xcker 保存到 private+0x342a 的 input-source 回调仍无直接读者，但已不影响此链。
+- `MDrv_XC_MUX_MapInputSourceToVDYMuxPORT`（0x175d80，§107 的硬编码 0x64）
+  属于另一条 API/ADC 判定路径，**不是** `MDrv_XC_mux_dispatch` 的 w1 来源；
+  dispatch 的 source 来自 `MDrv_XC_Mux_GetPort` 的表项 out2[0]/out2[1]（§103/§108）。
 - xcker 启动时在 `MI_DISP_IMPL_XC_Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`
   （回调 `_msAPI_XC_InputSource_InputPort_Mapping`，source 0x17/0x1c/0x25/0x28
   → port 0x50/0x64/0x65/0x6e），并经 helper 0x18fe8 调用
-  `MApi_XC_Mux_GetPortMappingMatrix`（12 字节/项；xcker 唯一调用点，§102）。
-  但该调用的缓冲经 memset 0（§106 确认 cmd0x64 进入写表 setter，即清零表），
-  且 callback 在 UTPA2k 中无直接读者（§105）；真实 source 表填充者未定位，
-  port 枚举如何变成 SC mux/window 字段 3/3 仍未解。
+  `MApi_XC_Mux_GetPortMappingMatrix`（12 字节/项）。该 helper 的清零缓冲会在调用前
+  由 config id 0 的回调填满（count=0x11=`BOARD_INPUT_MUX_NUM`）；此前“清零表/
+  填充者未定位”的结论作废。回调值与 board.ini 的 PORT0 恰好一致。
 - DIP capture：`MSOS_Init -> UtopiaInit -> DIP init -> CapOneFrameFast=1`，但 probeRW
   读 `0x42300000`（uncached RAM 洞）、`0x54400000`、`0x54C00000` 均全 0；source/op/window
   循环无结果；`SC1_SCMI` HAL 是空桩。
@@ -238,10 +238,17 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    xcker 调用图和 ioctl→U2 映射已整理（§88），VOP path 链已确认是
    mik `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize` 的 SetConfigEx(type 9)，
    SC mux 路径已由运行时 ftrace 抓到（§91：mi_disp_SetFreeze/MI_DISP_ApplySetting
-   → xcker SetConnect_EX→Mux_CreatePath_U2→Hal_SC_mux_set_mainwin_ip_mux）。
-   下一步：按 §92 的 ApplySetting/SetFreeze 调用清单在 Linux 侧复现这条“动作”
-   （或等价序列），而不是只写最终寄存器；VOP path/窗口使能/GOP mux 在普通 app 切换/wm size/force-stop 均未触发（§94），需要 boot-time trace 或特殊 video/3D 模式；全局 GOP_MUX 写者已静态定位到 MI_OSD/fbdev 的 SetGopMux helper（§95；动态确认待板子恢复）；
-   对同路径差异（正常 p8 或 Android recovery）复核。`0x1F262148` 继续作为 no-eye 判据。
+   → xcker SetConnect_EX→Mux_CreatePath_U2→Hal_SC_mux_set_mainwin_ip_mux），但 §108
+   已闭合为 board.ini `[BOARD_INPUT_MUX_TABLE]` 的 DTV/Storage/KTV/JPEG→MVOP
+   主视频 mainwin 路由（0x1c/0x22/0x23/0x24 → PORT0 100 → 3/3），**不是 GOP/OSD
+   overlay**；不要再把该 SC mainwin 值当 GOP 下半屏候选，也解释了直接写
+   0x1F201754/0x1F205C04 为 Android 值为何没有可见变化（它选的是主视频输入）。
+   下一步：按 §92 的 ApplySetting/SetFreeze 调用清单在 Linux 侧复现 OSD/GOP
+   overlay 的“动作”（或等价序列），而不是只写最终寄存器；VOP path/窗口使能/GOP mux
+   在普通 app 切换/wm size/force-stop 均未触发（§94），需要 boot-time trace 或特殊
+   video/3D 模式；全局 GOP_MUX 写者已静态定位到 MI_OSD/fbdev 的 SetGopMux helper
+   （§95；动态确认待板子恢复）；对同路径差异（正常 p8 或 Android recovery）复核。
+   `0x1F262148` 继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；

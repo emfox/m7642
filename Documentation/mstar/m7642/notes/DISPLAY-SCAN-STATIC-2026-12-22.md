@@ -4794,3 +4794,126 @@ source 0x22, 0x24, 0x26            -> 硬编码 0x64
 - 运行时 0x1F201754/0x1F205C04 的 3/3 分支仍要求 dispatch source=0x64、
   destination=1（§104）；0x64 可能来自 0x22/0x24/0x26 的硬编码映射，也可能来自
   private+0x361c 表的内容，尚不能区分。
+
+
+## 108. 端口矩阵填充链闭合：board.ini `[BOARD_INPUT_MUX_TABLE]`（2026-12-23 12:5x）
+
+§105/§106 曾认为 xcker 的 `MApi_XC_Mux_GetPortMappingMatrix` 调用传入的是
+memset 0 的缓冲，因此可能只是清表，真实 source 表填充者未知。复核 xcker
+helper 0x18fe8 的完整流程后，这个结论需要更正：传入的缓冲在调用前会被一个
+注册的配置回调填满，数据来源是 `/vendor/tvconfig/config/board.ini` 的
+`[BOARD_INPUT_MUX_TABLE]`。
+
+### 108.1 xcker 在调用 GetPortMappingMatrix 前先取回整张表
+
+`MI_DISP_IMPL_XC_Init_EX` / `Init2_EX` → 无名 helper 0x18fe8：
+
+1. helper 先构造 `{config_id=0x11, out=&count}`，经 **0x6b28** 的索引回调表
+   调用注册的 provider，取回 u16 `count`。
+   - provider 是 mik `.text+0xd9218`（无 FUNC 符号；objdump 显示为
+     `mi_disp_SetVRRHighFrameRateMode+0x38`），由 `MI_DISP_Init` 在 0xc847c
+     以 type 0、mask 0x977 注册。
+   - 该 provider 对 mask bit0 的处理（0xd94fc）就是
+     `mi_sys_GetConfigData([x22], [x22+8])`。
+2. 按 `count*12` 分配缓冲并 `memset 0`；随后把结构改为 `{config_id=0,
+   out=buffer}`，再次走同一个 provider，取回 `count*12` 字节。
+3. 把缓冲整理成 12 B/项的栈副本，再调用
+   `MApi_XC_Mux_GetPortMappingMatrix(x8, count*12)`。
+
+所以 `cmd0x64` 的 U2 写表方向没有错，但它的**输入在正常启动路径并不是零**：
+上面第 2 步已经把 board.ini 的表填进缓冲。`memset 0` 只是分配后的清零。
+
+### 108.2 两个 config id 在 mik 中的实际含义
+
+`mi_sys_GetConfigData`（0x214bf4）用全局上下文指针
+`*(void **)(mik.bss+0xc4bef8)`；其 jump table 解出：
+
+```text
+config id 0x11 -> 0x2156a4: 取 u16  [ctx + 3108]  (ctx+0xc24)
+config id 0x00 -> 0x214ff4: memcpy(dst, ctx+0xc28, *(u16 *)(ctx+3108) * 12)
+```
+
+即 0x11 是 `BOARD_INPUT_MUX_NUM`，0x00 是表本身的 12 B/项数组：
+每项 `{ENABLE_PORT, PORT0, PORT1}`。
+
+写这两个字段的解析代码在 0x20ce04 起（mik 的无符号函数）：
+
+```text
+snprintf("BOARD_INPUT_%d_ENABLE_PORT"); iniparser_getint
+  -> entry+0
+snprintf("BOARD_INPUT_%d_PORT0");       -> entry+4
+snprintf("BOARD_INPUT_%d_PORT1");       -> entry+8
+strh count -> ctx+0xc24
+```
+
+mik 的字符串表同时有 `/vendor/tvconfig/config/board.ini` 与
+`BOARD_INPUT_MUX_TABLE:BOARD_INPUT_MUX_NUM` / `..._%d_ENABLE_PORT` /
+`..._%d_PORT0` / `..._%d_PORT1`。因此表项不是编译器常量，而是 tvconfig 的
+board.ini。
+
+### 108.3 本机 board.ini 的实际值
+
+`backups/tvconfig.img` 的 `/config/board.ini`（以及 `/config/customer/board.ini`、
+`/config/board_tconless.ini`、根 `/board.ini`，四份此段相同）有：
+
+```text
+[BOARD_INPUT_MUX_TABLE]
+BOARD_INPUT_MUX_NUM = 42;
+
+BOARD_INPUT_16_ENABLE_PORT = 1; #Component 1  PORT0=1
+BOARD_INPUT_23_ENABLE_PORT = 1; #HDMI 1       PORT0=80  (0x50, DVI0)
+BOARD_INPUT_24_ENABLE_PORT = 1; #HDMI 2       PORT0=81
+BOARD_INPUT_25_ENABLE_PORT = 1; #HDMI 3       PORT0=82
+BOARD_INPUT_28_ENABLE_PORT = 1; #DTV          PORT0=100 (0x64, MVOP)
+BOARD_INPUT_34_ENABLE_PORT = 1; #Storage      PORT0=100 (0x64, MVOP)
+BOARD_INPUT_35_ENABLE_PORT = 1; #KTV          PORT0=100 (0x64, MVOP)
+BOARD_INPUT_36_ENABLE_PORT = 1; #JPEG         PORT0=100 (0x64, MVOP)
+BOARD_INPUT_37_ENABLE_PORT = 1; #DTV 2 input  PORT0=101 (0x65, MVOP2)
+BOARD_INPUT_38_ENABLE_PORT = 1; #Storage 2    PORT0=101 (0x65, MVOP2)
+BOARD_INPUT_39_ENABLE_PORT = 1; #DTV 3 input  PORT0=102
+BOARD_INPUT_40_ENABLE_PORT = 1; #SCALER_OP    PORT0=110 (0x6e)
+```
+
+这里 source index 就是 `MDrv_XC_Mux_GetPort` 的表索引；对应：
+
+```text
+source 0x1c = 28 (DTV)     -> ENABLE_PORT=1, out2[0]=100=0x64
+source 0x22 = 34 (Storage) -> ENABLE_PORT=1, out2[0]=100=0x64
+source 0x23 = 35 (KTV)     -> ENABLE_PORT=1, out2[0]=100=0x64
+source 0x24 = 36 (JPEG)    -> ENABLE_PORT=1, out2[0]=100=0x64
+```
+
+### 108.4 对 §104/§107 的闭合
+
+- helper 0x1c5628 的 `MDrv_XC_mux_dispatch` 参数 `w1` 来自
+  `MDrv_XC_Mux_GetPort` 的 `out2[0]/out2[1]`（§103），不是来自
+  `MDrv_XC_MUX_MapInputSourceToVDYMuxPORT` 的硬编码分支。§107 的硬编码 0x64
+  属于另一条 API/ADC 判定路径；它不再是 runtime dispatch source 的候选解释。
+- `private+0x361c` 在启动时由 board.ini 的表覆盖，前面的清表仅存在于
+  “未知填充者”假设中；§105/§106.3 的“填充者未知/可能用户态 cmd0x64”不再成立。
+- 由此数值闭合：
+
+```text
+board.ini source 0x1c/0x22/0x23/0x24
+  -> GetPort: count=1, out2[0]=0x64
+  -> helper dispatch(0x64, w2=1)
+  -> Hal_SC_mux_dispatch 的 0x22365c 分支
+  -> Hal_SC_mux_set_mainwin_ip_mux(3,3)
+  -> 0x1F201754=0x0C / 0x1F205C04=0x0630
+```
+
+### 108.5 对显示线的影响（重要）
+
+至少在静态上，0x64 是 **INPUT_PORT_MVOP**（主视频输入端口），上述 3/3 是
+SC mainwin 的**主视频输入**路由；能产生它的 source 全是 DTV / Storage / KTV /
+JPEG 这类视频/媒体源，不是 OSDC/GOP 的图形 layer。因此：
+
+- SC1 mainwin 的 3/3 不是 GOP/OSD overlay 的配置，Linux 直接写
+  `0x1F201754=0x0C` / `0x1F205C04=0x0630` 没有可见变化与这条路径的语义一致：
+  它选中的是主视频输入 MVOP，不是 GOP 图层。
+- 下半屏/GOP 问题不应再归因于这个 SC mainwin mux；应转向 OSDC/GOP 的
+  overlay 使能、GOP_MUX、VOP path 与 SC overlay window 的初始化动作。
+- §107 的 0x22/0x24/0x26 硬编码分支仍可能服务于 ADC/offline 或其它 API 调用，
+  但它不是 §91 运行时链路上的 0x64 来源；两者不要再混在一起。
+
+板子仍不可用；本节全是静态结果（包括 tvconfig 备份文件内的 board.ini）。
