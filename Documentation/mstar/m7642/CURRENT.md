@@ -356,6 +356,8 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 
 ### 下一步优先级
 
+**移植前先看 [DISPLAY-MECHANISM-MAP.md §7.0](notes/DISPLAY-MECHANISM-MAP.md) 的 A/B 差异矩阵**：当前 `mstar-gflip` 是 target A/B 的混合状态（format5/geometry 像 A，blending off 像 B，CSC 用 GOP2 的 0x0D）。先选定目标，再按对应列补齐。
+
 1. 主可见路径优先对齐 **built-in `mstar_fb`/GOP0**（§131/§132）：`_MDrv_GRAPHIC_Init(GOP0)`
    只是 `_HAL_GOP_Init`，随后 `_fb_gwin_init` 做 mirror off、OutputColor RGB、
    SetGOPDst OP0、EnableTransClr(false)、SetBlending off；`_fb_gwin_update` 固定

@@ -415,6 +415,27 @@ layer/HWC 多层输出时才需要补齐：
 
 ## 7. 移植路线建议
 
+### 7.0 目标 A/B 与当前驱动差异矩阵
+
+> A = Android normal 可见 GOP0 window（由 MI_OSD/HWC 更新）
+> B = built-in `mstar_fb` 自身 GOP0 window（`_fb_gwin_update`，仅 recovery pan_display）
+
+| 项目 | 目标 A：Android normal 可见 | 目标 B：built-in `mstar_fb` | 当前 Linux `mstar-gflip`（DT gop0） | 结论 |
+|---|---|---|---|---|
+| GOP0 全局 init | built-in `_HAL_GOP_Init`；InitGopPart 因 HS_PIPE=0x11C 非零跳过 | 同 A 的 `_fb_gwin_init` | `mstar_gflip_init` + dst/blending；未显式 mirror/InitGopPart | 基本对齐；补 mirror off 与 IsInit 判断 |
+| window format | `W_CTRL0` format=5（ARGB8888） | `_fb_gwin_update` 置 `w3=7`（ABGR8888，format7） | 32bpp 写 format5 | 当前更接近 A；若走 B 要改 format7 |
+| window blending | bit14=1 | `_fb_gwin_init` blending off（bit14=0） | `blending_off` bit14=0 | 当前更像 B，不是 A |
+| W_ALPHA | 0x80FF | 初始 alpha 由 `_fb_gwin_init` 写低字节 0xFF | 只写低字节 0xFF，高字节依赖 bootloader | A 目标需明确高字节/全字 |
+| window CSC | GOP0=0x30 | RGB 路径通常只清 bit4（可能 0x20 或需保留） | 固定写 `0x000D`（GOP2 值） | A/B 都需复核；不要直接沿用 GOP2 值 |
+| 分辨率/地址 | 1920x1080；buffer 0x30244000 | fbvar 1920x1080；fb 地址 | simplefb/DT 的 1920x1080 buffer | 尺寸/缩放可对齐；地址由 Linux framebuffer 决定 |
+| scaler | STRCH_HSZ=0x3C0、VSZ=0x438、H/VSTRCH=0x800 | 同一套 `_fb_strewin_update` | `mstar_gflip_scaler` 计算 960/1080/0x800 | 已对齐 |
+| GOP_MUX | 0x81 | bootloader env `GOP_SET_MUX=2:0:1:3` → 0x42 | 不写 GOP_MUX，继承 bootloader（约0x42） | A 目标需写入 0x81 |
+| OSD enable | `0x1F260018=0xF800` | built-in InitGopPart 跳过时由 boot/外部提供 | `osd_mux_enable` 只置当前实例 mux0..2 对应位（GOP0 只 bit14） | A 目标缺 bit12/11/其它实例位 |
+| VOP/Mode1 `0x1F26216C` | 0xC2（VOP=2，Mode1 bit0xC0） | bootloader/未明 | 不写；Linux recovery 快照 0x02 | A 目标需确认 0xC0 来源 |
+| 更新机制 | MI_OSD/HWC per-frame | `mstar_fb_pan_display` 仅 comm=recovery | 自行 flip timer/commit/show | 与 A/B 都不同，但 Linux 可接受 |
+
+结论：当前驱动是 **A 的 window format/geometry/scaler + built-in 的全局 init + B 的 blending off + GOP2 的 CSC**，是混合状态。下一步移植必须先选定 A 或 B，再按对应列补齐；不能把两列的值混用。
+
 ### 阶段 A：主可见 GOP0 全局初始化与窗口目标
 
 1. 保持 DT `mstar,gop-instance=<0>`；GOP0 全局初始化对齐 built-in
