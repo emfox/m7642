@@ -5378,6 +5378,13 @@ for (i = 0; i < max_gop; i++) {
 bootlogo 正在使用的那一个（若命中），其余全部初始化**。这与 Linux
 `mstar-gflip` 只能选一个 `gop_instance` 形成直接差别。
 
+`mi_hwcaps_GetOsdCaps` 选中的 13 字节 capability 项在实际启动时由运行期
+hwcaps 索引决定（`mik` 的 `.data+0x157b8` 初始值不能直接当最终值，
+`MI_HWCAPS_Init` 会设置）；静态表 0..25 项的 byte7 多数为 3，少数为 0 或 2。
+因此**不能仅靠静态表断言本板一定跳过哪一个 GOP**：若运行期选中 byte7=2 的
+entries（20..25 等），则跳过 GOP2；若选中 byte7=3 的项，则 0..2 全部初始化。
+但循环范围 0..2 和“除命中项外全部初始化”的代码行为确定。
+
 ### 114.2 `MApi_GOP_InitByGOP` 的 UTPA2k 展开会写 OSD enable 的 5 位
 
 `mik.ko` 在 0x1807f8 直接调用 `MApi_GOP_InitByGOP`（另外
