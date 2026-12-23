@@ -1,0 +1,73 @@
+# Android stock function_graph capture for mi_disp_SetFreeze, 2026-12-23
+# root=set_graph_function: mi_disp_SetFreeze; max_graph_depth=1
+# triggers: HOME -> com.tcl.tvsmartalbum -> HOME -> com.kookong.tvplus -> HOME
+# --- raw trace ---
+# tracer: function_graph
+#
+# CPU  DURATION                  FUNCTION CALLS
+# |     |   |                     |   |   |   |
+ 2)               |  /* GRAPH_START */
+ 1)               |  /* ipelUpdate ipel _uxexpress_release :5675 */
+ 1)               |  /* ipelUpdate ipel uxexpress_set :12765 */
+ 1)               |  /* ipelUpdate setux pid:12765 */
+ 1)               |  /* ipelUpdate ipel _uxexpress_release :5763 */
+ 1)               |  /* ipelUpdate ipel uxexpress_set :12847 */
+ 1)               |  /* ipelUpdate setux pid:12847 */
+ 3)               |  /* ipelUpdate ipel _uxexpress_release :12765 */
+ 3)               |  /* ipelUpdate ipel uxexpress_set :5675 */
+ 3)               |  /* ipelUpdate setux pid:5675 */
+ 3)               |  /* ipelUpdate ipel _uxexpress_release :12847 */
+ 3)               |  /* ipelUpdate ipel uxexpress_set :5763 */
+ 3)               |  /* ipelUpdate setux pid:5763 */
+ 1)               |  /* ipelUpdate ipel _uxexpress_release :5675 */
+ 1)               |  /* ipelUpdate ipel uxexpress_set :7030 */
+ 1)               |  /* ipelUpdate setux pid:7030 */
+ 1)               |  /* ipelUpdate ipel _uxexpress_release :5763 */
+ 1)               |  /* ipelUpdate ipel uxexpress_set :13111 */
+ 1)               |  /* ipelUpdate setux pid:13111 */
+ 0)               |  mi_disp_SetFreeze [mik]() {
+ ------------------------------------------
+ 3)  vendor.-3093  => binder_-13150 
+ ------------------------------------------
+
+ 3) # 9601.000 us |  } /* mi_disp_SetFreeze [mik] */
+ ------------------------------------------
+ 1)  vendor.-3093  =>  HDMI Rx-3651 
+ ------------------------------------------
+
+ 1)               |  mi_disp_SetFreeze [mik]() {
+ ------------------------------------------
+ 3) binder_-13150  =>  HDMI Rx-3651 
+ ------------------------------------------
+
+ 3) @ 282222.0 us |  } /* mi_disp_SetFreeze [mik] */
+ ------------------------------------------
+ 0) binder_-13150  =>  tvhmgr_-3746 
+ ------------------------------------------
+
+ 0)               |  mi_disp_SetFreeze [mik]() {
+ ------------------------------------------
+ 2)    sh-15258    =>  tvhmgr_-3746 
+ ------------------------------------------
+
+ 2) @ 133914.5 us |  } /* mi_disp_SetFreeze [mik] */
+ 0) # 3340.833 us |  mi_disp_SetFreeze [mik]();
+ ------------------------------------------
+ 0)  tvhmgr_-3746  =>  vendor.-3093 
+ ------------------------------------------
+
+ 0)               |  /* ipelUpdate ipel _uxexpress_release :7030 */
+ ------------------------------------------
+ 1)  HDMI Rx-3651  =>  vendor.-3093 
+ ------------------------------------------
+
+ 1)               |  /* ipelUpdate ipel uxexpress_set :5675 */
+ 1)               |  /* ipelUpdate setux pid:5675 */
+ 1)               |  /* ipelUpdate ipel _uxexpress_release :13111 */
+ 1)               |  /* ipelUpdate ipel uxexpress_set :5763 */
+ 1)               |  /* ipelUpdate setux pid:5763 */
+ ------------------------------------------
+ 3)  HDMI Rx-3651  =>    sh-15258   
+ ------------------------------------------
+
+ 3)               |  /* GRAPH_END */

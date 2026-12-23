@@ -3880,3 +3880,20 @@ game mode 等，SC mux 的 `Hal_SC_mux_set_mainwin_ip_mux` 只是其中一个可
 这条关系由 mik.ko 的 `nm -u` 和直接调用点（0xd4900 等）独立确认。
 
 板子仍为 stock Android。
+
+
+## 93. function_graph 观测 `mi_disp_SetFreeze`（2026-12-23 10:2x）
+
+在同一轮启动/应用切换窗口内又用 function_graph 把 `mi_disp_SetFreeze` 设为
+graph root（`max_graph_depth=1`）并抓了一次。trace 中出现 4 次 root 调用，
+耗时分别约 `#9601 us`、`@282222 us`、`@133914.5 us`、`#3340.833 us`，并伴随
+`vendor.-3093`、`binder_-13150`、`HDMI Rx-3651`、`tvhmgr-3746`、`sh-15258`
+之间的任务切换注释。max_graph_depth=1 这次没有列出子调用，子调用清单以上述
+§92 静态反汇编为准；原始 trace：
+
+`notes/static/android-ftrace-applygraph-2026-12-23.txt`
+
+这说明 `mi_disp_SetFreeze` 不是一次轻量的单寄存器写，而是会阻塞/切换的
+高成本 ApplySetting 动作；在正常应用切换/服务活动期间会被多次调用。
+
+板子仍为 stock Android。
