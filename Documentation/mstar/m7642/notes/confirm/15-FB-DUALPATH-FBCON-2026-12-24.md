@@ -21,11 +21,20 @@ GOP 全局状态打回 `0x4009` / `GOP_MUX=0x88` / `OSD=0` / `MODE1=0`，与正�
 setenv bootcmd 'mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 boot 0x02000000; bootm 0x25000000'; saveenv; mmc erase.p misc; mmc rescan; ext4load mmc 0:26 0x45000000 /local/root/boot/our.img; run stagecmd; bootm 0x45000000
 ```
 
-- 这段 bootcmd 在 U-Boot 中执行时先把**原厂 bootcmd 写回 Env**，再加载测试镜像；
-  因此测试镜像下一次冷启仍会正常回到 Android（已验证多次）。
+- 这段 bootcmd 会在 U-Boot 中把原厂 bootcmd 写回并 `saveenv`；**但不能把它当成可靠的双份
+  Env 恢复**：实测出现过 `saveenv` 后下一次冷启恢复 Android，再经过一次 BCB recovery
+  启动后，下一次冷启又回到测试镜像（备用 Env 拷贝仍是测试命令）。
+- **可靠的恢复方法**（2026-12-24 实测成功）：
+  1. 串口 CR spam 进入 U-Boot，手动运行原厂 boot 命令进 Android：
+     `mmc read.p 0x23000000 dtb 0x00100000; mmc read.p 0x25000000 boot 0x02000000; bootm 0x25000000`
+  2. Android 起来后用 `tvroot` 把原厂 Env 写入 **两份** MPOOL 拷贝：
+     `dd ... of=/dev/block/by-name/MPOOL bs=4096 seek=736 count=16 conv=notrunc`
+     和 `seek=752`；原厂文件 md5 `6ea165f94c46f1849206f24dcad2e63e`。
+  3. 冷启验证 Android 正常。之后再做 normal 测试，每次结束都要重复此恢复。
 - 使用的 Env 块备份/制作文件：
   `m7642-build/logs/normalpath-env/candidate.bin`；
-  原厂 Env 备份：`primary.bin`、`backup.bin`（同一目录）。
+  原厂 Env 备份：`primary.bin`、`backup.bin`（同一目录，md5 都应为
+  `6ea165f94c46f1849206f24dcad2e63e`）。
 - 不能把“手工进 U-Boot 后运行某命令”的真实显示状态与它混用。
 
 正常路径（bootcmd/GOP2）加载驱动前实测：
