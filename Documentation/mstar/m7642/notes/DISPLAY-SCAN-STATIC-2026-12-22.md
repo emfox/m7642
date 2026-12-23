@@ -4990,8 +4990,9 @@ GPL 源码版本的 `MHal_GRAPHIC_InitGopPart` 还会在时钟门控后调用
 `MHal_GOP_SetOSDBEnable(mux)` 的 bit 映射在二进制中确认是
 `0x1F260018 |= 1 << (15 - mux)`（mux=0..4 分别是 bit15..bit11）。
 但 `InitGopPart` 自身的循环只到 mux2，因此它最多能动 bit15..bit13；Android
-实测的 bit12/bit11 不是这条 built-in 路径能单独产生的，来源仍需另查（bootloader
-基线或 vendor OSDC/XC 路径）。
+实测的 bit12/bit11 不是这条 built-in 路径能单独产生的。此问题在 §114 闭合：
+Android vendor 的 `MApi_GOP_InitByGOP → Ioctl_GOP_Init → HAL_GOP_SetGOPEnable2SC`
+会检查 GOP_MUX 的全部 5 个 3-bit 字段，并写 `0x1F260018` 的 bit15..bit11。
 
 ### 109.3 Android 正常态的“两实例”事实
 
@@ -5001,8 +5002,10 @@ GPL 源码版本的 `MHal_GRAPHIC_InitGopPart` 还会在时钟门控后调用
 - Android 运行态旧快照：GOP0 window0 `W_CTRL0=0x4051`、32bpp、VEND=1080
   （真实 UI），GOP2 window0 `W_CTRL0=0x0060`（禁用），GOP_MUX=0x81
   （mux1→GOP0，mux2→GOP2），OSD=0xF800；
-- 因此正常 Android 系统至少存在两个被初始化过的实例：bootloader 的 GOP2 和
-  内核 fbdev 的 GOP0；最终 UI 在 GOP0，GOP2 是 boot logo 的遗留路径。
+- 因此正常 Android 系统至少有 bootloader 的 GOP2 和内核 fbdev 的 GOP0 两个实例；
+  §114 进一步显示 vendor `MI_OSD_Init` 会把非 bootlogo GOP 全部通过
+  `MApi_GOP_InitByGOP` 初始化，所以最终 Android 实际还会初始化 GOP1，并在
+  bootlogo 退出后处理 GOP2；最终 UI 在 GOP0，GOP2 是 boot logo 的遗留路径。
 
 ### 109.4 对移植的直接影响
 
@@ -5051,9 +5054,12 @@ _MI_OSD_InitColorMatrix
 ```
 
 `mi_osd_InitHW` 的入口在 0x1812a8，检查 `bss+0xc440b8+0x1f2` 后调用上面的
-0x180338；这说明 `MI_OSD_Init` 做的是 OSD 管理器的**软件上下文、OSD 显存与
-GOP/XC 回调注册**，而不是最终 GOP/OSD enable 寄存器本身。`MApi_GFX_Init`
-（utpa2k 0x393680）只是 `UtopiaOpen(6)` + ioctl cmd 0，不在这里初始化 GOP0/2。
+0x180338。0x180338 **不只**建软件上下文：它还读取
+`MI_DISP_IMPL_XC_GetBootLogoFlag()` 和 `MApi_GOP_GWIN_GetMaxGOPNum()`，随后遍历
+所有 GOP，并对每个不是 bootlogo GOP 的实例调用 `MApi_GOP_InitByGOP()`（§114）。
+因此 `MI_OSD_Init` 是 Android 侧多 GOP 初始化的实际入口之一，并非仅做软件簿记。
+`MApi_GFX_Init`（utpa2k 0x393680）本身只是 `UtopiaOpen(6)` + ioctl cmd 0，
+但 0x180338 同一次执行还包含 GOP init / OSD enable 路径。
 
 ### 110.1 配置 ID 的语义（重要澄清）
 
@@ -5080,9 +5086,11 @@ GOP/XC 回调注册**，而不是最终 GOP/OSD enable 寄存器本身。`MApi_G
 
 ### 110.2 对调试与移植的意义
 
-1. 不要把“MI_OSD_Init 没设某个 GOP/OSD 寄存器”当作缺失初始化：它的职责是
-   建软件上下文/显存和注册回调；真正的 GOP 实例初始化仍由 `mstar_fb_probe`
-   （§109）和 bootloader 完成。
+1. `MI_OSD_Init` 的硬件初始化 helper（0x180338）会遍历 GOP 并调用
+   `MApi_GOP_InitByGOP()`：它不是只建软件上下文。真正的多 GOP 初始化至少有
+   三个来源：bootloader 的 logo GOP、`mstar_fb_probe` 的 GOP0，以及
+   `MI_OSD_Init` 对非 bootlogo GOP 的批量 init（§114）。不要把其中任一条
+   当成全部。
 2. `OsdDefine.ini` 的 `UI_HD/UI_SD/...` 在本机（mik.ko）里对 capture 路径有意
    义，不能仅凭这些值推导 UI 层在 GOP0 还是其它实例；需要看 `MI_OSD_LayerCreate`
    的入参和后续 HAL 调用。
@@ -5157,7 +5165,7 @@ Android 的 UI 输出不是“一个 GOP 窗口寄存器组”，而是：
 ```text
 bootloader 初始化 GOP（正常路径 GOP2）
 + mstar_fb_probe 初始化 GOP0/fb0
-+ MI_OSD_Init（软件上下文 + 回调）
++ MI_OSD_Init（软件上下文 + 遍历所有非 bootlogo GOP 调 MApi_GOP_InitByGOP）
 + MI_OSD_LayerCreate（GOP/MIXER/GWIN/scaler/stretch/output color 属性）
 + MI_OSD_WindowCreate（32FB 映射 + blending + queue）
 + GOP_MUX（§95）与 OSD enable（§109）等路由位
@@ -5214,6 +5222,11 @@ MApi_GOP_GWIN_CreateWin_Assign_32FB (0x36d040)
 
 
 ## 113. mboot 源码与 UTPA2k `Ioctl_GOP_Init`：GOP 初始化其实有两层（2026-12-23 13:4x）
+
+> **判据边界（按用户 2026-12-23 明确要求）：最终结论以在板 Android 二进制行为为准。
+> 本节中的 mboot 源码只作行为模式参考；mboot 的版本/匹配硬件可能不同，不能据此
+> 定最终寄存器行为。真正的 Android 二进制证据见 §109（built-in Image）、§114
+> （mik/utpa2k）等。**
 
 本轮找到 mboot 侧 GOP 驱动源码：
 
@@ -5315,3 +5328,126 @@ MDrv_GOP_InitMux
    清单为模板，而不是仅照 `_HAL_GOP_Init` 或 `MHal_GRAPHIC_InitGopPart` 抄几项。
 
 板子仍不可达；本节同时使用 mboot 参考源码与 utpa2k 二进制，已分别标明来源。
+
+
+## 114. Android 真实的多 GOP 初始化：`MI_OSD_Init` 遍历所有非 bootlogo GOP（2026-12-23 13:5x）
+
+**判据来源：在板 Android 的 `mik.ko` / `utpa2k.ko` 二进制 + 运行时快照。**
+mboot 源码只作为行为模式参考，不作为本节的最终判据。
+
+### 114.1 `MI_OSD_Init` 的硬件 init helper 会遍历 GOP
+
+`mik.ko` 的 `MI_OSD_Init` → 0x181330 → `mi_osd_InitHW`（0x1812a8）→
+首次进入 0x180338 的无名 init helper。该 helper 先：
+
+```text
+MI_DISP_IMPL_XC_GetBootLogoFlag() -> [x21+72]   # bootlogo 标志
+MApi_GOP_GWIN_GetMaxGOPNum()       -> [x22+8]   # GOP 总数
+mi_hwcaps_GetOsdCaps()             -> OSD caps 结构（byte7 后面参与判断）
+```
+
+然后在 0x1807a4 进入循环（伪代码）：
+
+```text
+max_gop = *(u8 *)(x22+8)
+w25     = osd_caps.byte7
+for (i = 0; i < max_gop; i++) {
+    if (i == w25 && bootlogo_flag == 1)
+        continue;
+    if (i == 0xff)
+        continue;
+    ret = MApi_GOP_InitByGOP(&gop_init_info, i);
+    if (ret != 1) { ... error path ... }
+    MApi_GOP_GWIN_EnableMultiAlpha(i, 1);
+    MApi_GOP_MIUSel(i, miu);
+    if (some_flag == 1)
+        MApi_GOP_GWIN_SetGOPDst(i, 9);
+}
+```
+
+即 Android 启动时不是初始化一个 GOP，而是**遍历所有 GOP，跳过
+bootlogo 正在使用的那一个，其余全部初始化**。这与 Linux `mstar-gflip`
+只能选一个 `gop_instance` 形成直接差别。
+
+### 114.2 `MApi_GOP_InitByGOP` 的 UTPA2k 展开会写 OSD enable 的 5 位
+
+`mik.ko` 在 0x1807f8 直接调用 `MApi_GOP_InitByGOP`（另外
+`_MI_OSD_DisableBootLogo` 中 0x180d7c / 0x180f38 / 0x180f60 / 0x180fbc 也有调用）。
+UTPA2k 中：
+
+```text
+MApi_GOP_InitByGOP (0x36b380)
+  -> UtopiaIoctl
+  -> Ioctl_GOP_Init (0x35a238)
+  -> MDrv_GOP_SetGOPEnable2SC
+  -> HAL_GOP_SetGOPEnable2SC (0x387918)
+```
+
+`HAL_GOP_SetGOPEnable2SC` 的实际行为（0x387918..0x387c14）：
+
+- 读 `HAL_GOP_Read16Reg(..., 0x1ffc, ...)`；该值按 5 个 3-bit field 检查
+  一个 mux 属于哪个 GOP（字段 0..4，每个 `& 7`）。
+- 对匹配的 mux，写 `HAL_GOP_Write16Reg(..., 0x2f0c, ...)`：
+  - mux 0 -> bit15
+  - mux 1 -> bit14
+  - mux 2 -> bit13
+  - mux 3 -> bit12
+  - mux 4 -> bit11
+  - enable=1 置位，enable=0 清位。
+- 该 `0x2f0c` 经 `HAL_GOP_Write16Reg` 的 `0x2f00` 分支（正常配置标志走
+  `base + 0x26018`）落到物理寄存器 **`0x1F260018`**（也就是前面运行时看到
+  Android 0xF800 的 OSD enable 寄存器）。
+- 另外它还会根据 `HAL_GOP_GetGOPDst` / `0x1ffa` 写一组 `0x402f4x` 关联寄存器
+  （§61 那组）；这部分与 `0x1F260018` 的 5 位 OSD enable 是两件事。
+
+因此 **`0x1F260018` 的 5 个 OSD mux 位不是 `MHal_GRAPHIC_InitGopPart` 单独
+产生的，而是 Android UTPA2k 的 GOP init 路径按 GOP_MUX 每初始化一个 GOP 就
+置上它对应的 mux 位**。`MHal_GRAPHIC_InitGopPart`（built-in image）只对 mux
+0..2 做了一部分，不能解释全部 5 位。
+
+### 114.3 与 Android 运行时快照的闭合
+
+Android normal 运行时实测：
+
+```text
+0x1F2405F8 (GOP_MUX)   = 0x81
+0x1F260018 (OSD enable) = 0xF800
+```
+
+`GOP_MUX=0x81` 的五字段为：
+
+```text
+mux0 -> GOP1
+mux1 -> GOP0
+mux2 -> GOP2
+mux3 -> GOP0
+mux4 -> GOP0
+```
+
+按 `HAL_GOP_SetGOPEnable2SC` 的映射：
+
+- 初始化 GOP0 -> mux1/3/4 -> bit14/12/11 = 0x5800
+- 初始化 GOP1 -> mux0 -> bit15 = 0x8000
+- 初始化 GOP2 -> mux2 -> bit13 = 0x2000
+- 三者合起来正好 = **0xF800**
+
+`MI_OSD_Init` 的循环（跳过 bootlogo GOP，其余全部初始化）加上 bootloader 已经
+初始化的 bootlogo GOP，正好得到这个三实例状态。Linux 只初始化一个 GOP，因此
+拿不到 Android 的 0xF800 状态，也拿不到 GOP0/GOP1 的真实窗口/连接初始化。
+
+### 114.4 移植结论（基于 Android 二进制）
+
+1. 要贴近 Android 正常态，Linux 必须实现**所有非 bootlogo GOP 的初始化循环**，
+   而不只是补所选 GOP 的 window 寄存器；
+2. 每个 GOP 的初始化必须走到 `MApi_GOP_InitByGOP` 的实际语义链
+   （UTPA2k `Ioctl_GOP_Init` → `MDrv_GOP_Init` + `SetGOPEnable2SC` + `SetIPSel2SC`
+   + `SetGOPClk` + `InitMux` 等），因为 `0x1F260018` 的 mux 位就是其中
+   `HAL_GOP_SetGOPEnable2SC` 根据 GOP_MUX 生成的；
+3. `mstar-gflip` 只有一个 `gop_instance` 与固定 window0 的模型，与 Android 的
+   “多 GOP + per-GOP window 分配 + OSD enable 位”模型不一致；这是比单窗口
+   几何/格式更上游的缺口；
+4. `MI_OSD_Init` 的 0x900/0x902 配置（§110）和 `OsdDefine` 0x901 的 capture 路径
+   都不是这条多 GOP 初始化链本身；应以在板 `mik.ko`/`utpa2k.ko` 的上述调用
+   为准。
+
+板子仍不可达；本节引用的指令/地址全部来自在板 Android 二进制。

@@ -20,7 +20,7 @@
 无可用硬件显示输出 capture。DIP OP_CAPTURE 能返回成功但不写目标 buffer。
 无一套已证实能解释下半屏的显示线。
 GOP 选择：mboot 正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -> GOP0；每条 mboot 初始化路径只初始化一个 GOP。
-Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109）；Android 最终 UI 是 GOP0 window0，GOP2 window 在运行态被禁用。
+Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109）；MI_OSD_Init 的 helper 还会遍历所有非 bootlogo GOP 调 MApi_GOP_InitByGOP（§114）。Android 最终 UI 是 GOP0 window0，GOP2 window 在运行态被禁用。
 ```
 
 ### 已确认 / 已排除
@@ -32,15 +32,24 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   强制 gopidx=0，选 GOP0。两种路径不能互相推断。
 - Android 内置 fbdev 的 `mstar_fb_probe`（built-in）固定以 **GOP0** 做初始化并注册
   fb0：`_HAL_GOP_Init(0)` → mirror/OutputColor → SetDstPlane → TransClr → Blending
-  → 仅当 `MDrv_GRAPHIC_IsInit(0)` 为假时才 `InitGopPart(0)`（§109）。因此 Android
-  正常态同时有 bootloader 的 GOP2（bootlogo）和内核的 GOP0（真实 UI）；Linux 只有
-  一个可切换的 `gop_instance`，默认还驱动 GOP2。`IsInit` 读 GOP0 HS_PIPE；运行态
-  非零，且 Android 运行态 GOP0 全局 CTRL0=0x4018（无 InitGopPart 必写的 bit15），
-  与 GOP0 没执行 InitGopPart 一致；该值可能由 bootloader 留下，不能据此断定 probe
-  时状态（§88 的归因需动态核实/降级）。
-- 每条 GOP 初始化路径只初始化一个实例（`MsDrvGOP_Init` 内只有一处
-  `MApi_GOP_InitByGOP` 调用，无 GOP0/1/2 循环）；Linux 若使用 GOP0/GOP1 必须自己补
-  实例初始化，不能只写 window 寄存器。
+  → 仅当 `MDrv_GRAPHIC_IsInit(0)` 为假时才 `InitGopPart(0)`（§109）。`IsInit` 读
+  GOP0 HS_PIPE；运行态非零，且运行态 GOP0 全局 CTRL0=0x4018（无 InitGopPart 必写
+  的 bit15），与 GOP0 没执行 InitGopPart 一致；该值可能由 bootloader 留下，不能
+  据此断定 probe 时状态（§88 的归因需动态核实/降级）。
+- **Android 实际是多 GOP 初始化（在板二进制，§114）**：`MI_OSD_Init` 的硬件 init
+  helper（mik 0x180338）按 `MApi_GOP_GWIN_GetMaxGOPNum()` 遍历全部 GOP，跳过
+  bootlogo GOP 后对每个实例调用 `MApi_GOP_InitByGOP()`，并再
+  `EnableMultiAlpha`/`MIUSel`。UTPA2k 的 `Ioctl_GOP_Init` 会调
+  `HAL_GOP_SetGOPEnable2SC`，它读 GOP_MUX 的 5 个 3-bit 字段并按每个匹配字段写
+  0x1F260018 的 bit(15−mux)。GOP_MUX=0x81 时 GOP0→bit14/12/11、GOP1→bit15、
+  GOP2→bit13，合起来正好是实测 **0xF800**。所以 Android 正常最终状态 = bootloader
+  bootlogo GOP + `MI_OSD_Init` 对非 bootlogo GOP 的循环初始化，并不只是 GOP0/GOP2
+  两个实例。Linux `mstar-gflip` 只有一个 `gop_instance`（默认 GOP2），缺少这一整层。
+- mboot 的每条 logo 初始化路径只处理一个 GOP（`MsDrvGOP_Init` 内只有一处
+  `MApi_GOP_InitByGOP` 调用，无 GOP0/1/2 循环；该条来自 mboot 参考源码，最终以
+  bootloader/Android 二进制为准）；Android 侧的多 GOP 循环在 `MI_OSD_Init`
+  的 helper（§114），Linux 若使用 GOP0/GOP1 必须自己补实例初始化，不能只写
+  window 寄存器。
 - `m_u8LogoGopIdx` 只是 env 缺失时的 fallback：来源是 E_DB_MISC（dbtable index 10），
   不是 Android misc；本机 env 已有 `bootlogo_gopidx=2`，所以当前 GOP2 基线不读它。
 - 面板是 `LINK_EXT` + link-ext 51（`LINK_VBY1_10BIT_8LANE`）；mboot 顶层
@@ -168,8 +177,8 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   动态闭环待板子恢复。§110 补充：MI_OSD_Init 的 0x902 是
   `ModelConfig_%d:MMAP_PATH` 字符串（16×256 槽），不是 OSD 寄存器表；0x901
   （OsdDefine 的 UI_HD/UI_SD/...）在本模块只被 `MI_CAP_Open` capture 路径读取，
-  不能当作主显示初始化的 layer→GOP 映射。`MI_OSD_Init` 本身主要建软件上下文/
-  显存并注册 GOP/XC 回调，不直接初始化 GOP 实例（§110）。§111 列出真正创建
+  不能当作主显示初始化的 layer→GOP 映射。`MI_OSD_Init` 本身不只建软件上下文/
+  显存/回调：其 0x180338 helper 会遍历 GOP 并调 `MApi_GOP_InitByGOP`（§110/§114）。§111 列出真正创建
   UI layer/window 的 `MI_OSD_LayerCreate` / `MI_OSD_WindowCreate` HAL 顺序：
   LayerCreate 不初始化 GOP、不写 VOP path；`MIXER_SetOutputTiming` 在该芯片是
   stub；`CreateWin_Assign_32FB` 会先 SwitchGOP/GetFreeWinID/Map32FB2Win，因此
@@ -236,7 +245,8 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   + 17 个 HAL 写 + UpdateReg）、`SetIPSel2SC(3)`、`SetGOPEnable2SC`、
   `SetGOPClk`、逐窗口 `EnableGwin`、`InitMux` 等（§113）。Linux `mstar-gflip`
   只实现了其中 `_HAL_GOP_Init` 的子集。
-- mboot 参考源码 `~/coding/rastack/web/mboot/MstarCore/src/drivers/gop/MsDrvGop.c`
+- **仅作行为模式参考、不作最终判据**：mboot 参考源码
+  `~/coding/rastack/web/mboot/MstarCore/src/drivers/gop/MsDrvGop.c`
   显示 `MsDrvGOP_Init` 调 `MApi_GOP_InitByGOP(..., g_logoGopIdx)` 和
   `MApi_GOP_GWIN_SetMux`（env `GOP_SET_MUX`），`MsDrvGOP_Show` 走
   `GetFreeFBID/GetFreeWinID` → `CreateFBbyStaticAddr(YUV422)` → `MapFB2Win` →
@@ -255,13 +265,15 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 
 ### 下一步优先级
 
-1. 对齐“两个 GOP 实例”：Android 正常 = bootloader GOP2（bootlogo）+ built-in
-   fbdev 的 GOP0（fb0/UI，§109）。`mstar-gflip` 当前只有一个可切换实例、默认驱动
-   GOP2；需补 GOP0 的完整 `_HAL_GOP_Init(0)` → OutputColor → DstPlane → TransClr
-   → Blending 序列（照 `mstar_fb_probe`），再测下半屏。注意 `IsInit(0)` 读 HS_PIPE，
-   HS_PIPE 非零时 Android 本身会跳过 InitGopPart，因此四项不是唯一缺口；正常 p8 的
-   GOP2 logo 是 bootloader 遗留，Android 最终 UI 在 GOP0。此项仍是下半屏候选，
-   不是已证实结论。
+1. 对齐 Android 的**多 GOP 初始化模型**：bootloader 的 bootlogo GOP + built-in
+   fbdev 的 GOP0（§109）+ `MI_OSD_Init` 对非 bootlogo GOP 的循环
+   `MApi_GOP_InitByGOP`（§114）。每个 GOP 的 UTPA2k `Ioctl_GOP_Init` 都包含
+   `MDrv_GOP_Init`、`SetIPSel2SC`、`SetGOPEnable2SC`、`SetGOPClk`、`InitMux` 等，
+   并在 `HAL_GOP_SetGOPEnable2SC` 里按 GOP_MUX 写 `0x1F260018` 的 mux 位。
+   `mstar-gflip` 当前只有一个可切换实例、默认 GOP2、固定 window0；需先把这个
+   多实例初始化循环和 GOP0 的 fbdev 初始化补上，再测下半屏。注意 `IsInit(0)` 的
+   HS_PIPE 门槛会让 Android 跳过 built-in InitGopPart，四项不是唯一缺口；这项仍是
+   候选，不是已证实根因。
 2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
    不要再从 recovery 结果推断正常路径。
 3. 面板 PNL/MFT 层：Android/Linux（无模块）19 项 PNL/TCON 寄存器全同，基线差异
