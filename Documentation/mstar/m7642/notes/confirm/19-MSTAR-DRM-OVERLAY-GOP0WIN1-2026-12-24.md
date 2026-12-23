@@ -2,8 +2,8 @@
 
 > 状态：**GOP0 window1 作为 DRM overlay plane 已在板上通过 KMS SETPLANE 验证。**
 > primary=window0，overlay=window1；全屏 opaque overlay、关闭恢复 primary 均正常。
-> 非全屏/缩放 overlay 和像素 alpha/全局 alpha 尚未实现；alpha=0x80 仍显示为不透明。
-> 测试期间米家 IR 曾两次失效，电视一度停在待机；06:25 已由用户恢复到 Android 在线，见 §5。
+> 已启用 GOP new-alpha-mode（W_ALPHA bit15）：alpha=0 overlay 会透明；中间 alpha 仍需量化，DRM plane alpha 属性未实现。
+> 测试期间米家 IR 曾两次失效；06:32 标准 powercycle 已回到 Android 在线，见 §5。
 
 ## 1. 硬件事实（vendor HAL + 在板验证）
 
@@ -101,20 +101,27 @@ mstar-drm ...: GOP0 win1 initial frame: CPU 0x9c100000 bus 0x7c100000
 > overlay（这解释了早期只看到 id38）；设置 capability 后同时看到 primary id35 和
 > overlay id38。primary 本身一直存在并由 fbdev 使用。
 
-## 4. alpha 边界
+## 4. 像素 alpha / new-alpha-mode
 
-- overlay ARGB buffer 的 alpha 设 0x80（`0x80ff0000`）时，仍显示为整屏不透明红；
-- 手工把 window1 `W_ALPHA` 从 `0x00ff` 改为 target Android 的 `0x80ff`，仍然不透明；
-- 目前驱动里 window1 的 `W_CTRL0=0x4051`（blending bit14）和
-  `W_ALPHA=0x00ff` 只验证了“顶层不透明”；**像素 alpha / 全局 alpha 的控制语义尚未闭合**。
-- 待解码/测试方向：`GOP_GWIN_SetNewAlphaMode` → `MDrv_GOP_GWIN_SetNewAlphaMode`
-  （utpa2k 0x381c3c）以及 OSD/mixer 相关 alpha 设置；成功前不要把 alpha 作为
-  HWC/Android UI 的已支持能力。
+- vendor `HAL_GOP_GWIN_SetNewAlphaMode` 写每个 window 的 `W_ALPHA`
+  **bit15**；target Android 的 `W_ALPHA=0x80ff` 同时带该 bit。
+- 驱动提交 `252665c6cae0` 把 overlay 的 `blending_on` 从写 `0x00ff`
+  改为写 `0x80ff`，使 GOP 的 new-alpha-mode 打开；W_ALPHA 随后在同一个
+  plane update 中 commit。
+- 镜像 `5db30ad7fca0cd683feb904b877fe97e` 上板测试：
+  - overlay ARGB alpha=0x00 时 primary 的 fbcon 重新可见，overlay 变透明。
+    证据：`logs/kms-overlay-alpha0-newalpha.log`、
+    `logs/camera/kms-overlay-alpha0-newalpha-20261224-0632.jpg`。
+  - overlay ARGB alpha=0x80 时画面仍偏不透明/粉色，中间 alpha 的量化
+    还没有完成。证据：`logs/kms-overlay-alpha80-newalpha.log`、
+    `logs/camera/kms-overlay-alpha80-newalpha-20261224-0630.jpg`。
+  - alpha=0xff 的 opaque 对照和 W_ALPHA 对全局 alpha 的语义仍需补测。
+- DRM plane alpha property、全局 alpha 和 OSD/mixer 级 alpha 尚未接入。
 
 ## 5. 板卡/测试入口状态（重要）
 
-- p26 `/data/local/root/boot/our.img` 当前是已测 overlay 镜像 md5
-  `9e09223ecf964acc10dd463c92c6228c`（`out/m7642-disp-overlay.img`）。
+- p26 `/data/local/root/boot/our.img` 当前是已测 alpha 镜像 md5
+  `5db30ad7fca0cd683feb904b877fe97e`（`out/m7642-disp-overlay-alpha.img`）。
 - 进入测试镜像的可重复方式（无需动电源）：Android 下写完 p26 后执行
   `adb reboot recovery`，bootloader recoverycmd 会启动该镜像并擦掉 BCB。
 - **不要从测试镜像执行 `busybox reboot -f` 回 Android**：2026-12-24 实测它会让
@@ -125,6 +132,8 @@ mstar-drm ...: GOP0 win1 initial frame: CPU 0x9c100000 bus 0x7c100000
   `mihome-ctl ir` 的本地只读错误不是授权。重置小爱音箱/遥控后 IR 可短暂工作，
   几分钟后复现；用户又重置过一次电视遥控。
 - **06:25 更新：** 用户已把电视恢复为 stock Android 在线（ADB 可读、插座约79W）。
-  当前 p26 仍为 `9e09223ecf964acc10dd463c92c6228c`，Env 原厂。
+- **06:32 更新：** 刷新米家遥控后，标准 powercycle 已把电视切回 stock Android
+  在线（ADB 可读）。当前 p26 为 `5db30ad7fca0cd683feb904b877fe97e`，
+  kernel HEAD `252665c6cae0`，Env 原厂。
 - 下一次继续时应先确认电视已物理开机/Android 可达，再跑
   `kms-overlay` alpha/几何测试；不要在 IR 不可靠时反复 powercycle。
