@@ -3368,9 +3368,17 @@ Linux 下半屏原因；Android 也不是靠这一位实现双口。另：旧 §
   `[private+0x2EC8]==0x33`，dualport=1 返回 mode 2，dualport=0 返回 mode 5。
   该模式值存在 private+0x2F6E；51 的主路径（0x3392d4）不读它。
 
+- 另一读取点是 `MHal_Output_Channel_Order`（0x327d70，0x327ec8 / 0x328014）：
+  它按 MFT mode 2..5 跳转，写 `0x1F206420/424/428/42C`（通道顺序）。
+  解出的 mode 2 常量路径写 `0x6420/0x7531/...`，mode 5 路径写
+  `0x3210/0x7654/...`；但 Android 实测 `0x1F206420..42C` 为
+  `0x89ab/0x4567/0x0123/0x00dc`，与常量路径都不符（疑似 USER/其它入口或
+  后续被覆盖）。这需要继续追 xcker 的 `MApi_PNL_MOD_OutputChannelOrder`
+  实参（panel 结构 offset 154/156/158/160）与该 mode 路径的关系。
+
 因此目前只能说：`m_bPanelDualPort` 会被低层 PNL 初始化读取并算出 MFT mode，
-但它在 link-ext 51 主路径中最终驱动哪个硬件寄存器仍未定位，且 MOD_4A 实测为 0。
-下一份静态工作应找 private+0x2F6E 在其它 PNL 函数/分支里的读取点。
+它在 `MHal_Output_Channel_Order` 中影响通道顺序选择，但在 link-ext 51 主路径
+中最终驱动哪个硬件寄存器仍未完全定位，且 MOD_4A 实测为 0。
 
 附加探测：尝试把 `0x1F206000` 低字节从 7 写 0x10 以切换 TCON sub-bank，
 读回变成 0；恢复成 7 后读回 7，且 `0x1F206400` 页内容与之前相同。

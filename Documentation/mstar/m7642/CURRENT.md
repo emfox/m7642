@@ -88,10 +88,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    注意正常路径的 GOP2 是已初始化实例，所以这只能作为下半屏候选，不是已证实原因。
 2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
    不要再从 recovery 结果推断正常路径。
-3. 面板 PNL/MFT 层：Android 已实测 `0x1F206494=0`；继续解码
-   `MHal_PNL_Init_MOD` 0x3391cc 的 MFT mode jump table，确认 dual-port mode
-   最终写哪个硬件寄存器（候选 VOP_21）；读 Linux 的同一寄存器作对照，并确认
-   `ForceSetPanelDCLK(2x)`、`Init_MISC(4K2K_60HZ)`、`OutputConfig` 状态。
+3. 面板 PNL/MFT 层：Android 已实测 `0x1F206494=0`；`m_bPanelDualPort` 算出的
+   MFT mode 被 `MHal_Output_Channel_Order` 用于选择 `0x1F206420..42C` 的通道顺序
+   （实测值与常量路径不符，疑似 USER 路径）；继续追 xcker 的
+   `MApi_PNL_MOD_OutputChannelOrder` 实参，并读 Linux 同一组寄存器对照。
 4. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 5. 若 GOP/PNL 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
