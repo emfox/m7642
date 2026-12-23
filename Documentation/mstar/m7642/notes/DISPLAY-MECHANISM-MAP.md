@@ -197,20 +197,22 @@ Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
 
 - multi-GOP init 只是把 GOP0/1/2 都初始化并各自置 OSD enable 位；
 - 实际可见 UI 在 GOP0 win0，不是 GOP1/GOP2；
-- Linux 当前默认 `gop_instance=2` 使用的是 **1 GWin 的 GOP2**，而
-  运行态可见的 Android UI 在 **2 GWin 的 GOP0**；在移植时应把对应的显示路径对齐到正确的 GOP。
-  `2G/2GX/1G` 与 GWin 数 2/2/1 对齐，当前不能把它当作已证明的带宽标签。
+- Linux 驱动源码把 `gop_instance` 模块参数默认写成 2，但当前 DT 的
+  `gflip` 节点设置了 `mstar,gop-instance = <0>`，probe 中 DT 属性覆盖模块参数，
+  所以当前 Linux 可见显示路径实际是 **2 GWin 的 GOP0**；`2G/2GX/1G` 与 GWin 数
+  2/2/1 对齐，当前不能把它当作已证明的带宽标签。若 DT 缺省，模块参数 2 会落到
+  1 GWin 的 GOP2/bootlogo 实例，代码注释与变量初值不一致需要清理。
 
 但还需要区分两条 Android 层创建路径：
 
-- `mstar_fbdev_mi` 的 `[FBDEV0] FB_LAYER_ID=1` 很可能作为 GOP index 传入
-  `MI_OSD_LayerCreate`（feed layer 在 GOP1）；
-- Android 运行态可见的 GOP0 win0 可能来自 HWC/SF 的另一条 layer 创建路径，
-  不是 fb0。
+- built-in `mstar_fb` 初始化 GOP0 并注册系统 fb0；Android 运行态可见的
+  GOP0 win0（ARGB8888）与这条路径相符；
+- vendor `mstar_fbdev_mi` 的 `[FBDEV0] FB_LAYER_ID=1` 很可能作为 GOP index 传入
+  `MI_OSD_LayerCreate`（vendor MI layer 在 GOP1）；运行态 GOP1 win0 是 disabled，
+  说明它不是该快照中的可见 UI 层。
 
-也就是说，`mstar_fbdev_mi` 的 fb0（GOP1）与运行态可见的 UI layer（GOP0）可能
-不是同一条路径。移植前要明确目标是“Linux fbdev 显示”还是“Android HWC UI 的
-等价显示”。
+也就是说，**系统 fb0/built-in mstar_fb (GOP0)** 与 **vendor mstar_fbdev_mi 的
+FBDEV0 MI layer (GOP1)** 不是同一条路径。移植前要明确目标是哪一条。
 
 ### 3.5.1 MI_OSD_LayerCreate 的 GOP 选择
 
@@ -264,8 +266,8 @@ GOP window 由 `GOP_GWIN_GetFreeWinID` 按实例从运行时表（bss+0x436fd0�
 
 `MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32（config[0]）；
 OsdConfig 的 zorder/GOP_MUX 只负责 mux→GOP 映射。mstar_fbdev_mi 的
-`FB_LAYER_ID=1` 很可能就是该 GOP index，意味着 fb0 路径使用 GOP1，而运行态
-可见的 GOP0 win0 可能属于另一条 HWC layer 路径。
+`FB_LAYER_ID=1` 很可能就是该 GOP index，意味着 vendor FBDEV0 MI layer 使用
+GOP1；系统 built-in `mstar_fb` 的 fb0/运行态可见 GOP0 win0 是另一条路径。
 
 MI_OSD 的 `0x900` 配置为 OsdConfig（zorder/DST/VQ），`0x902` 为
 `ModelConfig_%d:MMAP_PATH` 字符串；`0x901`（OsdDefine `[MI]` 的 UI_HD/UI_SD）
@@ -289,7 +291,7 @@ FB_DFB_RESERVED = 1
 
 - `BOOTLOGO_GOPINDEX=2` 被 fbdev 模块用于识别 bootlogo GOP（与 bootloader
   env `bootlogo_gopidx=2` 一致）；
-- `FB_LAYER_ID=1` 是 fb0 的 OSD layer 1；
+- `FB_LAYER_ID=1` 是 vendor `mstar_fbdev_mi` FBDEV0 的 OSD layer 1；
 - `FB_MMAP_ID=364=0x16C` 与 `MI_OSD_Init` 的 `MI_SYS_GetMmapLayout(0x16C)`
   相同，关联 GOP_InitInfo 的 RBAdr/RBLen；
 - `1280x720/format 8` 是 fbdev 初始窗口配置。
@@ -345,9 +347,9 @@ PNL/TCON 与面板输出路径相同的结论较稳。
 | 无动态 window 分配 | GetFreeWinID / Map32FB2Win | 固定 window0 与 Android 不符 |
 | 无 MI_OSD Layer/Window 模型 | MI_OSD_LayerCreate / WindowCreate | 只有裸 GOP 窗口，没有 OSD 层语义 |
 | 无 SC/xcker 路由 | SC1 mux/window、0x1F264040、0x1F260018 | Android 的多层输出路由缺失 |
-| 默认实例为 GOP2（1 GWin） | Android 运行态可见 UI 在 GOP0（2 GWin）；fb0 配置的 FB_LAYER_ID=1 指向 GOP1 | 先明确目标是 fbdev（可能 GOP1）还是 HWC UI（GOP0）；GOP2 是 bootlogo 实例 |
+| 驱动模块参数默认 GOP2，但 DT 覆盖为 GOP0 | built-in `mstar_fb`/系统 fb0 可见层在 GOP0；vendor `mstar_fbdev_mi` FBDEV0 配置指向 GOP1 | 先分清要模拟 built-in fb0/GOP0 还是 vendor MI layer/GOP1；GOP2 是 bootlogo 实例 |
 | 无 HWC/SF 用户态 | hwcomposer + SurfaceFlinger + MI_OSD | fbdev 简单显示与 Android UI 合成不同 |
-| 不读取 OsdDefine 非 `[MI]` 段 | `mstar_fbdev_mi` 读取 BOOTLOGO_GOPINDEX/FB_LAYER_ID/FB_MMAP_ID/1280x720/format8 | fb0 与 bootlogo GOP 的配置关联缺失 |
+| 不读取 OsdDefine 非 `[MI]` 段 | `mstar_fbdev_mi` 读取 BOOTLOGO_GOPINDEX/FB_LAYER_ID/FB_MMAP_ID/1280x720/format8 | vendor MI layer 与 bootlogo GOP 的配置关联缺失 |
 
 ---
 

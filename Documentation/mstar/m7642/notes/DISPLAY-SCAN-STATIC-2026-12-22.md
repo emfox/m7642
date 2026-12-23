@@ -6359,24 +6359,24 @@ GOP index，而不是普通 layer 序号。
 
 这并不能直接证明 Android 运行态只有 GOP0 win0 的成因，但说明：
 
-- **`FB_LAYER_ID=1` 很可能是 fbdev 层的 GOP index，fbdev/fb0 走 GOP1，
-  而不是 GOP0**；
-- Android 运行态唯一 active 的 GOP0 win0 可能是 HWC/SF 的另一条 layer 创建
-  路径（runtime 中 GOP1 window0 是 disabled）。
+- **`FB_LAYER_ID=1` 很可能是 vendor `mstar_fbdev_mi` 的 FBDEV0 层的 GOP index，
+  即这条 MI layer 走 GOP1，而不是 GOP0**；
+- Android 运行态唯一 active 的 GOP0 win0 更可能属于 built-in `mstar_fb` 或
+  HWC/SF 的另一条 layer 路径（runtime 中 GOP1 window0 是 disabled）。
 - 该结论仍有一个未闭合点：fbdev parser 的表项与 `[parent+0x880]` 指向的
   layer 对象之间的指针赋值链尚未直接抓到；需要用运行时 ftrace 确认
   `MApi_GOP_GWIN_SwitchGOP` 的实参。
 
 ### 127.2 对移植路线的修正
 
-如果目标是“在 Linux 上用 fbdev 显示”：
+需要先把“哪个 fbdev”分清（§129）：
 
-- 应优先对齐 Android 的 fbdev 路径：GOP1 + FB_LAYER_ID=1，而不是当前
-  `gop_instance=2`；
-- 若要模拟 Android 可见 UI（HWC/SF 路径），应另行对齐 GOP0 + 多 layer
-  (`MI_OSD_LayerCreate`) 的创建语义；
-- GOP2 是 1G/1 GWin 的 bootlogo 实例，不适合作为 Linux 主显示的默认实例，
-  但这一点仍需动态验证。
+- **built-in `mstar_fb` / 系统 fb0 / Android 可见 GOP0**：当前 Linux
+  `mstar-gflip` DT 使用 `mstar,gop-instance=<0>`，应保持对齐 GOP0；
+- **vendor `mstar_fbdev_mi` 的 FBDEV0 MI layer**：很可能使用
+  GOP1 + `FB_LAYER_ID=1` + `FB_MMAP_ID=0x16C`，是另一条 fbdev/MI OSD layer
+  路径，不应直接当成系统 fb0；
+- GOP2 是 1G/1 GWin 的 bootlogo 实例，不适合作为 Linux 主显示默认实例。
 
 
 ## 128. fbdev 层配置与 MI_OSD_LayerCreate 输入结构的偏移对齐（2026-12-23 16:0x）
@@ -6433,12 +6433,91 @@ config+0x1c = [x22+32] = current timing height (被覆盖前为 FB_WINDOW_HEIGHT
 `[parent+0x880]` 指针的赋值点。这是一个重要但尚未闭合的指针链；不过
 字段偏移、`FB_LAYER_ID` 写入点、`BOOTLOGO_GOPINDEX` 比较和
 `MI_OSD_LayerCreate` 的 config[0] 语义四者一致，当前证据强烈支持
-**fb0 的 layer create 走 GOP1**。
+**vendor `mstar_fbdev_mi` 的 FBDEV0 layer create 走 GOP1**。这不等于 built-in
+`mstar_fb` 的系统 fb0 走 GOP1；系统 fb0 是另一条路径（§129）。
 
 ### 128.1 对移植的补充
 
-- 如果 Linux 仅实现 fbdev，需要对上的是 Android `mstar_fbdev_mi` 这条路径：
+- 如果 Linux 要实现 vendor `mstar_fbdev_mi` 的 FBDEV0 MI layer，需要对上
   GOP1 + `FB_LAYER_ID=1` + `FB_MMAP_ID=0x16C` + FB_WINDOW/current timing 尺寸；
-- 如果 Linux 要实现 Android 可见 UI，则应对上 GOP0 的 HWC/SF layer 路径；
+- 当前 Linux `mstar-gflip` 的主可见 fbdev 路径走 GOP0（DT
+  `mstar,gop-instance=<0>`），对应 built-in `mstar_fb` / Android 可见 GOP0；
 - 这两条路径使用不同的 GOP index，不能简单用“Android 最终画面在 GOP0”推导
-  fbdev 应使用 GOP0。
+  vendor FBDEV0 应使用 GOP0，也不能仅凭 FBDEV0 的 `FB_LAYER_ID=1` 把主可见
+  fbdev 改到 GOP1。
+
+
+## 129. 系统 fb0（built-in mstar_fb）与 vendor mstar_fbdev_mi 的 FBDEV0 需要分开（2026-12-23 16:1x）
+
+在继续追问“fb0 走 GOP1 还是 GOP0”时发现，**Android 内有两个不同的 fbdev
+路径**，之前把它们混在一起了：
+
+1. **built-in `mstar_fb`**：Android Image 内含的 `mstar_fb_probe`，固定初始化
+   GOP0 并在内核中注册 framebuffer（§109）；
+2. **vendor `mstar_fbdev_mi.ko`**：解析 tvconfig 的 `[FBDEV0]`，通过
+   `MI_OSD_Init` / `MI_OSD_LayerCreate` 建 MI OSD layer，并同样调用
+   `register_framebuffer`。
+
+### 129.1 两个路径的配置差异
+
+`mstar_fbdev_mi` 的 FBDEV0 配置是：
+
+```text
+FB_LAYER_ID=1, FB_WINDOW_FORMAT=8, FB_WINDOW_WIDTH/HEIGHT=1280x720,
+FB_MMAP_ID=0x16C
+```
+
+而 Android 运行态 GOP0 window0 为：
+
+```text
+W_CTRL0 = 0x4051
+  bit0=1（enabled）
+  bits[7:4] = 5 -> ARGB8888
+  bit14=1（blending）
+```
+
+按 SDK 的 window 格式枚举，format 5 是 ARGB8888，而 FBDEV0 配的是 format 8
+（RGB555）。两者不是同一个 layer 配置。GOP1 win0 和 GOP2 win0 均为
+`W_CTRL0=0x0060`（disabled，format=6）。
+
+因此更合理的解释是：
+
+- GOP0 win0（ARGB8888，enabled）是 built-in `mstar_fb` 或 Android HWC/SF 的
+  可见层；
+- vendor `mstar_fbdev_mi` 的 FBDEV0/MI layer（FB_LAYER_ID=1、format 8）
+  走 GOP1，但运行态 GOP1 window0 是 disabled——它是另一条 fbdev/MI layer 路径，
+  很可能是次级 fb 设备（例如注册顺序在 built-in fb0 之后的 fb1），不是可见的
+  Android UI。
+
+### 129.2 对 §127/§128 的限缩
+
+`FB_LAYER_ID=1` 作为 GOP index 的结论仍成立，但它针对的是
+`mstar_fbdev_mi` 的 **FBDEV0 controller**，不能推广成“Android 系统 fb0 走
+GOP1”。built-in `mstar_fb`（GOP0/fb0）与 vendor mstar_fbdev_mi（GOP1）
+必须分开看。
+
+在 Linux 侧当前 DT 也明确把 gflip 显示的实例指向 GOP0：
+
+```dts
+gflip: display@1f200000 {
+        compatible = "mstar,m7642-gflip";
+        mstar,gop-instance = <0>;
+        mstar,gop-window = <0>;
+};
+```
+
+driver source 的 `static unsigned int gop_instance = 2;` 虽与旁边“Default 0”
+注释不一致，但 DT 的 `mstar,gop-instance=<0>` 在 probe 中覆盖模块参数，因此
+**当前 Linux 可见显示路径实际是 GOP0**。这条路径与 built-in mstar_fb/可见
+GOP0 一致，不应因 FBDEV0/FB_LAYER_ID=1 而改成 GOP1。
+
+### 129.3 移植原则
+
+- 若要复用 Linux 的 `mstar-gflip` 作为**主可见 fbdev**：继续对齐 GOP0
+  （built-in mstar_fb/Android visible layer），DT 的 gop-instance=0 是正确方向；
+- 若要实现 **vendor mstar_fbdev_mi 的 FBDEV0 MI layer**：它走 GOP1 与
+  FB_MMAP_ID=0x16C，是另一条 fbdev/MI OSD layer 路径，不能与主可见 GOP0
+  混为一谈；
+- GOP2 是 bootloader logo/1G 实例，不能作为主显示默认实例；
+- 需动态确认 built-in `mstar_fb` 的 fbN 编号与 mstar_fbdev_mi 注册的 fbN
+  编号，以及二者的注册顺序。

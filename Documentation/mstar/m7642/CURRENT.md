@@ -52,13 +52,19 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 - §127：`MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32，
   它直接传给 `MApi_GOP_GWIN_SwitchGOP`（`MI_OSD_LayerCreate` 0x17f3f8/0x17fab4），
   不是从 OsdConfig zorder 反推。`mstar_fbdev_mi` 的 `FB_LAYER_ID=1` 很可能就是
-  这个 GOP index，因此 **fb0 路径可能是 GOP1，而 Android 运行态可见的 GOP0 win0
-  可能是 HWC/SF 的另一条 layer 路径**。移植前须明确目标是“Linux fbdev 显示
-  （可能走 GOP1）”还是“Android HWC UI 等价显示（GOP0 + 多 layer）”；当前默认
-  GOP2 应排除。§128 进一步对齐了 fbdev 表项偏移：`+4` 为 `FB_LAYER_ID`，
-  `+20/+24` 为 `FB_WINDOW_WIDTH/HEIGHT`，`+28/+32` 在 layer create 前被当前
-  timing width/height 覆盖；`MI_OSD_LayerCreate` config 的 `+0` 正是 `+4` 的
-  GOP index，`+16/+20` 与 `+24/+28` 分别对应这两组宽高。
+  这个 GOP index，因此 **vendor mstar_fbdev_mi 的 FBDEV0 MI layer 很可能走 GOP1**。
+  §128 对齐了表项偏移：`+4` 为 `FB_LAYER_ID`，`+20/+24` 为
+  `FB_WINDOW_WIDTH/HEIGHT`，`+28/+32` 在 layer create 前被当前 timing 覆盖；
+  `MI_OSD_LayerCreate` config 的 `+0` 正是 `+4` 的 GOP index。
+- §129：**必须区分两个 fbdev 路径**：
+  - built-in `mstar_fb`：初始化 GOP0 并注册系统 fb0；Android runtime 唯一 active
+    的 GOP0 win0（`W_CTRL0=0x4051`，format5=ARGB8888，blending）与这条路径相符；
+  - vendor `mstar_fbdev_mi`：`[FBDEV0] FB_LAYER_ID=1`、format8；其 MI layer 很可能
+    走 GOP1，但 runtime GOP1 win0 是 disabled，不是可见 UI。
+  - 当前 Linux DT `gflip` 节点设 `mstar,gop-instance = <0>`，probe 中覆盖模块参数
+    （source 变量仍为 2、旁边注释写 default0，需清理），**当前可见显示路径实际仍是
+    GOP0**。不要仅凭 FBDEV0/FB_LAYER_ID=1 把主可见 fbdev 改成 GOP1；GOP1 仅用于
+    明确模拟 vendor mstar_fbdev_mi 的 MI layer 时。
 - §126：MI_OSD_Init 构造的 GOP_InitInfo 在栈上是 packed 布局：+0 PanelWidth、
   +2 PanelHeight、+4 HStr、+6 EnableVsyncFlip=1、+7 RBAdr（layout 0x16c 的
   field8+field16）、+15 RBLen（layout 0x16c 的 field24）。0x16c=364 与
