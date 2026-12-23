@@ -1,0 +1,321 @@
+# M7642 显示模块机理与移植蓝图
+
+日期：2026-12-23。基于在板 Android 二进制（built-in Android 内核、mik.ko、
+utpa2k.ko、xcker.ko）、在板 mboot.bin、在板 `init.fusion.rc.orig` 以及已有的
+android/Linux 寄存器快照整理。通用 rastack mboot 源码只作行为模式参考，不作
+最终判据。
+
+详细证据和逐条反汇编见
+[DISPLAY-SCAN-STATIC-2026-12-22.md](DISPLAY-SCAN-STATIC-2026-12-22.md)，
+本文只做结构化的机理/移植总览。
+
+---
+
+## 1. 层次与主要控制点
+
+M7642 的可见显示输出可拆为四层：
+
+```text
+DRAM 中的 frame buffer / OSD surface
+        |
+        v
+GOP 实例 (GOP0..GOP2) 的 window / scaler / CSC / alpha
+        |  GOP_MUX + GOP->SC 连接
+        v
+SC / OSDC / 主窗口选择
+        |  SC mainwin mux / SC window enable
+        v
+TCON/TG -> PNL (VBY1 等)
+```
+
+已定位的关键控制点：
+
+| 控制点 | 寄存器/入口 | 已验证含义 |
+|---|---|---|
+| GOP 实例数 | `MDrv_GOP_GetMaxGOPNum` 返回 3 | GOP0/1/2 |
+| GOP 全局实例寄存器 | GOP0 `0x1F240400`、GOP1 `0x1F240A00`、GOP2 `0x1F241000` | per-GOP global bank（+0x600/实例） |
+| GOP_MUX | `0x1F2405F8` | 5 个 3-bit field，把 mux0..4 绑到 GOP0..4 |
+| OSD enable | `0x1F260018` | mux0..4 的 `bit(15-mux)`；Android normal `0xF800` |
+| GOP→SC 输入选择 | `0x1F260014` | `HAL_GOP_SetIPSel2SC` 写入；与 0x1F260018 独立 |
+| VOP path / Mode1 | `0x1F26216C` | bits[1:0] VOP path；bits[4..9,12..15] Mode1 enable 类状态 |
+| GOP window bank | SDK 驱动 `gop_write16` 的 bank 模型 3×instance+1 | window 为每实例独立 bank |
+| window 分配 | `MApi_GOP_GWIN_CreateWin_Assign_32FB` → `GetFreeWinID` → `Map32FB2Win` | 运行时动态分配，不固定 window0 |
+| SC1 mainwin mux | `0x1F201754` | DTV/xcker 输出路由；正常 Android `0x0C` |
+| SC1 window | `0x1F205C04` | 正常 Android `0x0630` |
+| SC window enable | `0x1F264040` | 正常 Android `0x2C01`；recovery 基线 `0x2001` |
+
+PNL/TCON 时序/通道相关寄存器在 Android normal 与 Linux recovery 无模块快照中
+相同，下半屏差异不在 PNL/TCON 基线，而在 SC/GOP/OSD 的运行时路由配置。
+
+---
+
+## 2. 启动顺序
+
+依据在板 `/vendor/etc/init/init.fusion.rc.orig`
+（备份 md5 `8e6eaea0a31e2509227591dbcaa60880`）：
+
+```text
+bootloader (mboot)
+  -> 初始化一个 bootlogo GOP：正常路径 GOP2；recovery 路径 GOP0
+Android built-in fbdev
+  -> mstar_fb_probe 固定初始化 GOP0（fb0）
+early-init
+  -> insmod kdrv_platform / kdrv_xc / ... / utpa2k / xcker / mik
+pre-bspko
+  -> start hwcomposer-2-3 / surfaceflinger / bootvideo
+early-boot
+  -> insmod mstar_fbdev_mi.ko
+  -> insmod dtv_driver.ko
+  -> mstar_fbdev_mi probe -> mstar_FB_InitContext -> MI_OSD_Init
+       -> mi_osd_InitHW -> 遍历 GOP0..2，跳过 bootlogo GOP
+       -> 对每个非 bootlogo GOP 调 MApi_GOP_InitByGOP
+  -> HWC/SF 通过 MI_OSD_LayerCreate/WindowCreate 建立层
+```
+
+注意：`init.fusion.rc.orig` 只证明了 `start hwcomposer/surfaceflinger` 放在
+`on pre-bspko`、`insmod mstar_fbdev_mi.ko/dtv_driver.ko` 放在 `on early-boot`；
+`pre-bspko` 与 `early-boot` 这两个自定义/标准 trigger 的精确先后还需其它
+init 脚本确认。不能据此断言 HWC 一定在 MI_OSD_Init 之前或之后完成初始化。
+
+mi_osd_InitHW 的 GOP 循环读取 `MApi_GOP_GWIN_GetMaxGOPNum()`（在板返回 3），
+`MI_DISP_IMPL_XC_GetBootLogoFlag()`，以及 `mi_hwcaps_GetOsdCaps()` 的 13 字节
+capability（byte7 用于某个配置下的 bootlogo GOP 跳过判断）。详见
+DISPLAY-SCAN-STATIC §114、§121。
+
+---
+
+## 3. GOP 初始化机制
+
+### 3.1 API 层
+
+在板 utpa2k：
+
+```text
+MApi_GOP_InitByGOP
+  -> UtopiaOpen(5) + GOP ioctl
+  -> Ioctl_GOP_Init
+```
+
+`Ioctl_GOP_Init`（0x35a238）不是只写窗口；其静态调用序列至少包含：
+
+```text
+SetIOMapBase
+PerClientInit:
+    GFLIP_Init        (GOP 中断)
+    SetRegDMA         (bank+0x1f0c/1f0e/1f3e)
+    GWIN_UpdateReg
+SetForceWrite / SetBnkForceWrite
+SetVOPNBL(0)          -> 0x1F26208C bit5=0, 0x1F261EAC bit6=1
+palette options
+MDrv_GOP_Init:
+    HAL_GOP_Init      (21 个 HAL_GOP_Write16Reg 调用点)
+    HAL_GOP_SetDram_Addr × 2
+    17 个额外 HAL_GOP_Write16Reg 调用点
+    GWIN_UpdateReg
+SetStretchWin         -> 0x1F2404C0/C4/C8/CC/D0/D4/D8 等
+SetIPSel2SC(3)        -> 0x1F260014
+EnableTransClr
+SetGOPEnable2SC       -> 0x1F260018 中当前 GOP 的 mux 位
+EnableProgressive / AlphaInverse / SetDstPlane
+SetGOPClk             -> 0x1F201700/0x1F201704
+逐窗口 EnableGwin / SetBlending
+InitMux(条件)         -> 可能写 GOP_MUX=0x4688
+```
+
+细节见 §113、§117、§118、§119、§120。
+
+### 3.2 HAL/MDrv 初始化寄存器
+
+`HAL_GOP_Write16Reg` 的 RIU base 为 `0x1F200000`。关键地址/位：
+
+- `_GetBnkOfstByGop`：GOP0=0，GOP1=0x30000，GOP2=0x60000；
+- GOP global bank：`0x1F240400 + 0x600*gop`；
+- 0xbxx 固定组：`0x1F201700/704/70C/710/714/758/7FC`；
+- 高参数 `0x22fbe` → `0x1F26057C`，`0x3d2f1a` → `0x1F267A34`；
+- `HAL_GOP_Init` 写 per-GOP CTRL0/RATE/BW 及多个固定寄存器；
+- `MDrv_GOP_Init` 另有 GOP0 专用的 `0x11f1c/0x11f5c` 清零循环和两轮
+  `HAL_GOP_SetDram_Addr`（实际最多 4 次）；
+- `MDrv_GOP_SetGOPEnable2SC` 根据 GOP_MUX 写 0x1F260018 的 OSD 位；
+- `HAL_GOP_SetGOPEnable2Mode1` 根据 GOP_MUX field 写 0x1F26216C 的 Mode1 组。
+
+### 3.3 OSD enable 与 GOP_MUX
+
+Android normal `GOP_MUX=0x81`，5 个 field = [1,0,2,0,0]：
+
+```text
+GOP0 -> mux1, mux3, mux4
+GOP1 -> mux0
+GOP2 -> mux2
+```
+
+`HAL_GOP_SetGOPEnable2SC` 对每个已初始化 GOP 把匹配 mux 的 `0x1F260018`
+bit(15-mux) 置位：
+
+```text
+GOP0 -> bits 14/12/11
+GOP1 -> bit 15
+GOP2 -> bit 13
+合计 -> 0xF800
+```
+
+`HAL_GOP_InitMux` 还会把 GOP_MUX 写成 identity `0x4688`；所以完整 GOP 初始化
+有可能先留下 0x4688，之后必须由 MI_OSD 的 SetMux 路径重新写回 OsdConfig 的
+0x81。移植时顺序不能反。
+
+### 3.4 VOP path / Mode1 的两层位
+
+`0x1F26216C` 被多个层写：
+
+- bits[1:0]：`MHal_GOP_VOP_Path_Sel`（property 0x25 / type9 链）；
+  Android 和 Linux 都是 2，解释为同一 VOP path。
+- bits[4:5]/[6:7]/[8:9]/[12:13]/[14:15]：
+  `HAL_GOP_SetGOPEnable2Mode1`，按 GOP_MUX field 扫描、只改第一个命中 field。
+  对 GOP_MUX=0x81，0xC0 是 GOP0 的 mux1 Mode1 enable 位；bit4 对应 GOP1，
+  bit8 对应 GOP2。
+- `HAL_GOP_PowerState` 可整字 save/restore 0x1F26216C，但 mode1=save（读入
+  buffer）、mode2=restore（写回旧值），不能凭空制造 0xC0。
+
+因此 Android 0xC2 / Linux 0x02 的差异主体是 Mode1 enable 类位，不是 VOP path
+低 2 位；其最初来源仍可能是 property 0x0A 或 bootloader，运行时需确认。
+
+---
+
+## 4. OSD 层与 window 模型
+
+MI_OSD 的软件/硬件流程：
+
+```text
+MI_OSD_Init
+  -> MI_SYS_GetConfigData(0x900, 0x902)
+  -> mi_osd_InitHW
+       -> 遍历 GOP0..2
+       -> 非 bootlogo GOP 调 MApi_GOP_InitByGOP
+       -> EnableMultiAlpha / MIUSel / 条件 SetGOPDst(9)
+  -> MI_OSD_LayerCreate / WindowCreate
+       -> CreateWin_Assign_32FB
+       -> SwitchGOP / GetFreeWinID / Map32FB2Win
+       -> Set_STRETCHWIN / SetBlending / EnableGwin
+```
+
+GOP window 由 `GOP_GWIN_GetFreeWinID` 按实例从运行时表（bss+0x436fd0）动态
+分配；不是固定 window0。Linux `mstar-gflip` 的 `GOP_WINDOW=0` 是简化模型。
+
+MI_OSD 的 `0x900` 配置为 OsdConfig（zorder/DST/VQ），`0x902` 为
+`ModelConfig_%d:MMAP_PATH` 字符串；`0x901`（OsdDefine UI_HD/UI_SD）当前只
+出现在 `MI_CAP_Open` capture 路径，不是主 OSD Init 的 layer→GOP 映射。
+
+---
+
+## 5. 运行态对照（Android normal vs Linux recovery/无模块）
+
+已有快照：
+
+| 寄存器 | Android normal | Linux recovery |
+|---|---:|---:|
+| `0x1F2405F8` GOP_MUX | `0x81` | `0x42` |
+| `0x1F260018` OSD enable | `0xF800` | `0xD800` |
+| `0x1F260014` IPSel2SC | `0x0808` | `0x0808`（同一值） |
+| `0x1F26216C` VOP/Mode1 | `0x00C2` | `0x0002` |
+| `0x1F201754` SC1 mainwin mux | `0x000C` | `0x0000` |
+| `0x1F205C04` SC1 window | `0x0630` | `0x0000` |
+| `0x1F264040` SC window enable | `0x2C01` | `0x2001` |
+| `0x1F223C00/04` PNL 0x5555/0x55 | 相同 | 相同 |
+| PNL/TCON 主要基线 | 相同 | 相同 |
+
+注意：该 Linux 快照是 recovery（GOP0 基线），Android 是 normal（GOP2 基线），
+所以 GOP_MUX/OSD 的部分差异也可能是 boot 路径差异，不应全部归因于 xcker。
+PNL/TCON 与面板输出路径相同的结论较稳。
+
+---
+
+## 6. Linux `mstar-gflip` 当前覆盖与缺口
+
+当前驱动（`mstar-gflip.c`）具备：
+
+- 单实例 `gop_instance`（默认 2）；
+- `mstar_gflip_init`：GPL `_HAL_GOP_Init` 子集；
+- `set_dst_op0`、`blending_off`、`enable`、`show`、`scaler`；
+- `osd_mux_enable`：只按当前实例和 GOP_MUX 设置 OSD 位；
+- 固定 `GOP_WINDOW=0`、直接写窗口寄存器；
+- fire/commit 和 flip timer。
+
+缺口：
+
+| 缺口 | Android/在板等价物 | 影响 |
+|---|---|---|
+| 只初始化一个 GOP | MI_OSD_Init 循环 GOP0..2 调 MApi_GOP_InitByGOP | GOP0/1 初始化缺失 |
+| GOP 初始化序列不完整 | 在板 HAL_GOP_Init 21 写 + MDrv 17 额外写 + DRAM/clock 等 | 不能保证实例处于 Android 状态 |
+| 无 GOP clock | 0x1F201700/704（GOP0/1/2 分支） | 仅 bootloader 遗留实例可用 |
+| OSD enable 只设当前实例 | 每个 GOP 的 SetGOPEnable2SC 按 GOP_MUX 置 5 位 | 0x1F260018 不能达到 0xF800 |
+| 无 IPSel2SC | 0x1F260014 | GOP→SC 输入选择不完整 |
+| 无动态 window 分配 | GetFreeWinID / Map32FB2Win | 固定 window0 与 Android 不符 |
+| 无 MI_OSD Layer/Window 模型 | MI_OSD_LayerCreate / WindowCreate | 只有裸 GOP 窗口，没有 OSD 层语义 |
+| 无 SC/xcker 路由 | SC1 mux/window、0x1F264040、0x1F260018 | Android 的多层输出路由缺失 |
+| 无 HWC/SF 用户态 | hwcomposer + SurfaceFlinger + MI_OSD | fbdev 简单显示与 Android UI 合成不同 |
+
+---
+
+## 7. 移植路线建议
+
+### 阶段 A：最小 GOP 等价初始化
+
+1. 保留当前 fbdev/GOP 驱动路径；
+2. 增加对 GOP0/1/2 的初始化循环，按在板 `Ioctl_GOP_Init` 语义初始化每个
+   非 bootlogo 实例；
+3. 补齐 `HAL_GOP_Init`/`MDrv_GOP_Init` 的寄存器写，至少覆盖 per-GOP 全局
+   寄存器、GOP clock、DRAM/RegDMA、SetStretchWin；
+4. 按 `GOP_MUX` 重新计算并写 OSD enable 位；
+5. 初始化后重新写入 OsdConfig 的最终 GOP_MUX（本机 Android 0x81），不要
+   停留 0x4688；
+6. 先验证 GOP0/1/2 的 window/全局 CTRL/OSD bits，再验证可见画面。
+
+### 阶段 B：OSD 层/window 模型
+
+1. 采用 `GetFreeWinID` 动态分配 window；
+2. 实现 `Map32FB2Win`/32FB 的 GOP window 绑定；
+3. 按 `MI_OSD_LayerCreate`/`WindowCreate` 的调用序设置
+   SetStretchWin/SetBlending/EnableGwin；
+4. 记录并对照 `MI_OSD_LayerCreate` 的 `SetConfigEx` 参数。
+
+### 阶段 C：SC/xcker 路由
+
+1. 补齐 SC1 mainwin mux / SC1 window / SC window enable；
+2. 如需 Android UI 混合，接入 xcker 的 OSDC/窗口 API 或兼容层；
+3. 最终以 Android normal 与 Linux normal **同路径**快照对照，而不是
+   Android normal vs Linux recovery。
+
+### 阶段 D：验证
+
+- 板子恢复后首先读取 0x1F240400..、0x1F260000..、0x1F262000.. 和 SC1 页；
+- 先对无模块/GOP 小修改做 diff，再逐项写；
+- 每次修改保留可以回滚的寄存器快照。
+
+---
+
+## 8. 尚需运行时确认的开放问题
+
+1. `0x1F26216C` 的 0xC0 位由 property 0x0A/Mode1 路径、bootloader，还是
+   STR save/restore 留下；需要 ftrace 或上电寄存器时标；
+2. `MI_OSD_Init` 中 `w25` 对应的 OsdCaps 选中项在本板的实际值，以及
+   bootlogo GOP 的跳过索引；
+3. 下半屏条纹的最终归因：是 GOP 实例初始化、SC 路由、OSD window 分配，
+   还是用户态 layer 配置；目前是候选而不是结论；
+4. `mik` 的 `MI_OSD_LayerCreate` 的 0x900/0x902 配置和 mmap layout 到
+   GOP_InitInfo 字段的精确对应；
+5. HWC/SF 实际创建的 layer 到 GOP index/window 的映射；
+6. 在板 mboot 选择 `bootlogo_gopidx`/recovery 的上游函数（0x274028c4、
+   0x27426220 字符串引用附近）；
+7. Android `MI_OSD_Init` 的 GOP 初始化与 `InitMux` 0x4688 的确切时序。
+
+---
+
+## 9. 证据索引
+
+- 完整静态分析：[DISPLAY-SCAN-STATIC-2026-12-22.md](DISPLAY-SCAN-STATIC-2026-12-22.md)
+  - §88/§91/§103：SC/xcker 输出路由与运行时 ftrace
+  - §109：Android built-in fbdev GOP0 init
+  - §110/§111/§112：MI_OSD Init/LayerCreate/WindowCreate 与动态 window
+  - §113-§120：在板 GOP init 完整 API/寄存器序列
+  - §121：Android 模块加载顺序
+  - §122：RIU base 校正与 VOP/Mode1 两层写入者
+- 运行速查与下一步：`CURRENT.md`

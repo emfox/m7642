@@ -5,6 +5,7 @@
 > **2026-12-23 显示线阶段交接见下一节；2026-12-21 总纲保留为历史。**
 > **第一要务：`RULES.md` 文首「绝不整盘裸写 eMMC」。**
 > **2026-12-22：display/TCON 已升为第一优先级；phase-0 静态分析见 [DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)。**
+> **2026-12-23：显示模块机理总览与移植蓝图见 [DISPLAY-MECHANISM-MAP.md](notes/DISPLAY-MECHANISM-MAP.md)。**
 > 事故记录：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)；
 > 恢复过程/事故前进度：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
 
