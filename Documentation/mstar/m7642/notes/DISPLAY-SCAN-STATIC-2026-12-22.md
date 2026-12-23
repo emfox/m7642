@@ -3130,3 +3130,114 @@ Android 的 `misc` 只有 boot-adb 标志，没有看到 MStar `misc_data` 字�
    时只有部分路径工作。
 
 板子保持 stock Android。
+
+
+## 81. `bootlogo_gopidx` env 优先于 `m_u8LogoGopIdx`；recovery 强制 GOP0（2026-12-23 10:2x）
+
+继续从 `do_create_osdlayer` / `showLogo` 追 gopidx 的来源，确认实际优先级是
+**env `bootlogo_gopidx` 优先，`m_u8LogoGopIdx` 只是 fallback**：
+
+- `do_create_osdlayer`（0x27425f7c；该函数内含字符串 "do_create_osdlayer"）：
+  - 0x27426228 `getenv("bootlogo_gopidx")`；
+  - 有 env → `simple_strtoul` 得到 r4；
+  - 无 env → 0x27426238 `Read_MiscSetting_ToFlash(sp)`，0x2742623c
+    `ldrb r4,[sp,#4]`（= `m_u8LogoGopIdx`）；
+  - 0x27426284 用 r4 调 0x2744235c；后者 0x2744237c 调
+    `MsDrvGOP_Init`（0x2744f350）。
+- `showLogo`（"showLogo" 字符串被引用于该函数）：
+  - 0x274028cc `getenv("bootlogo_gopidx")`；
+  - 无 env → 0x274028dc `Read_MiscSetting_ToFlash(sp+0x1c)`，取 `[sp+0x20]`；
+  - 0x274028fc 调 0x2741c470（`isBootToRecovery`，函数内字符串见
+    0x2741c4a4/0x2741c4dc）；
+  - 0x27402908 `movne r5,#0`：**recovery 时强制 gopidx=0**；正常时 r5 继续
+    传给 `MsApiDisplay_Logo`（0x27441184）；`MsApiDisplay_Logo` 在 0x2744123c
+    再调 `MsDrvGOP_Init`。
+
+因此实际规则：
+
+```text
+正常启动（delaylogo=true、非 recovery）:  bootlogo_gopidx env -> m_u8LogoGopIdx -> ...
+recovery:                                  isBootToRecovery() 为真 -> showLogo 强制 GOP0
+```
+
+本机 mboot env dump（`~/coding/m7642-build/logs/boot-file/readback.bin` 等）：
+`bootlogo_gopidx=2`、`db_table=1`；`bootargs` 含 `delaylogo=true`。
+正常 p8 启动因为 `delaylogo=true` 且不是 recovery，使用 **GOP2**；recovery 的
+`showLogo` 被强制为 **GOP0**。这正好解释 §20 观察到的 normal=GOP2 / recovery=GOP0 基线差，
+不是硬件或两个版本 mboot 的差异。
+
+同代源码也支持这一点（`~/coding/rastack/web/mboot/`）：
+
+- `MstarCore/src/drivers/gop/MsDrvGop.c:368` 的 `MsDrvGOP_Init`：
+  `g_logoGopIdx` 默认 0（:103），只有 `bDelayLogo` 为真时才从
+  `getenv("bootlogo_gopidx")` 设置（:387-393），然后只对 `g_logoGopIdx`
+  调 `MApi_GOP_InitByGOP`（:401）；
+- `MstarApp/src/bootlogo/MsBootLogo.c:635`：`bDelayLogo = TRUE` 的条件是
+  `bootargs` 含 `delaylogo=true` 且 `!isBootToRecovery()`；
+- `MstarApp/src/MsBoot.c:534`：`isBootToRecovery()` 按 `stBootMode` 判断。
+
+注意：如果以后启动时不带 `delaylogo=true`（或走 recovery），`g_logoGopIdx`
+会落回 0，GOP 基线也会随之改变；测试记录必须带启动路径与 bootargs。
+
+板子保持 stock Android。
+
+
+## 82. mboot 每次只初始化一个 GOP（2026-12-23 10:3x）
+
+`MsDrvGOP_Init`（0x2744f350）对 API wrapper 0x274fb974
+（→ `MApi_GOP_InitByGOP`）只有 **0x2744f440 一处**调用；
+`MsDrvGOP_Init` 的调用点也只有：
+
+```text
+0x2744123c  MsApiDisplay_Logo
+0x2744237c  do_create_osdlayer 使用的 wrapper
+```
+
+同代源码同样只做一次 `MApi_GOP_InitByGOP(&pGopInit, g_logoGopIdx)`（:401）；
+第二实例（`g_logoGopIdx_SC`）只在 `ENABLE_MSTAR_KAISER` 条件编译下（:469），
+不适用于 m7642 当前配置。
+
+结论：
+
+- 正常 logo 路径只初始化 **GOP2**；recovery 的 `showLogo` 只初始化 **GOP0**；
+- 没有遍历 GOP0/1/2 的初始化循环，未选中的 GOP 实例没有经过 mboot 的
+  `MsDrvGOP_Init`；
+- Linux 若使用 GOP0/GOP1，需要自己补上实例初始化，不能只写 window 寄存器；
+  但注意正常路径的 GOP2 是 mboot 已初始化的，所以“GOP2 下半屏缺失”不能仅由
+  “缺其它 GOP 初始化”直接解释，仍需和 SC/TCON 双口路径一起看。
+
+板子保持 stock Android。
+
+
+## 83. `m_u8LogoGopIdx` 的存储：E_DB_MISC（dbtable idx 10），不是 Android misc（2026-12-23 10:4x）
+
+`Read_MiscSetting_ToFlash`（0x2740f658）的开头是：
+
+```text
+0x2740f664  mov r2, #0xb4
+0x2740f668  bl  memset
+0x2740f674  mov r1, #0xa
+0x2740f678  bl  0x2740bc70   ; Read_FlashDataToAddr
+```
+
+0x2740bc70 的日志函数名是 `Read_FlashDataToAddr`；它用 12 字节记录索引
+`gstDbtable.dbdata[idx]`：
+
+```text
+0x2740bce4  mov r2, #0xc
+0x2740bd04  ldr r2, [r6, r2]       ; offset
+0x2740bd08  ldr r3, [r3, #4]       ; size
+0x2740bd28  bl  低层 flash read
+```
+
+名称表（VA 0x276b3b20，文件 0x2b5f20）第 10 项是 `E_DB_MISC`。因此：
+
+- `m_u8LogoGopIdx` 来自 E_DB_MISC 这个 DB 记录（由 mboot 的
+  dbtable/raw_io 配置解析），**不是 Android 的 misc 分区**；
+- 读取前先 `memset 0xb4`，所以记录缺失或 size=0 时字段就是 0；
+- 本机 env 已有 `bootlogo_gopidx=2`，正常路径与 recovery（强制 0）都不会
+  读这个字段；所以“读 m_u8LogoGopIdx 的数值”不是当前显示线的阻塞项；
+- 仍没解出 E_DB_MISC 在 flash 中的具体偏移（运行期 `gstDbtable` 由
+  dbtable/raw_io 初始化）；只有在确实要读/改 `m_u8LogoGopIdx` 时才需要继续。
+
+板子保持 stock Android。

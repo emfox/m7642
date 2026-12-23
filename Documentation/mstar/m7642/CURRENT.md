@@ -18,12 +18,21 @@
 显示：仍未全屏打通。正常路径 GOP2 window0 -> 0x2D100000 只出上半屏；下半屏仍条纹。
 无可用硬件显示输出 capture。DIP OP_CAPTURE 能返回成功但不写目标 buffer。
 无一套已证实能解释下半屏的显示线。
+GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -> GOP0；每条初始化路径只初始化一个 GOP。
 ```
 
 ### 已确认 / 已排除
 
 - GOP2 window0 -> `0x2D100000`：上半屏白，下半屏斜/竖条纹；GOP0/GOP1/GOP2 其它窗口、
   OSD、alpha、buffer 地址等已多次排除。
+- 正常/recovery 的 GOP 基线差已解释：正常 p8（bootargs 含 `delaylogo=true`）按
+  env `bootlogo_gopidx=2` 选 GOP2；recovery 的 `showLogo` 由 `isBootToRecovery()`
+  强制 gopidx=0，选 GOP0。两种路径不能互相推断。
+- 每条 GOP 初始化路径只初始化一个实例（`MsDrvGOP_Init` 内只有一处
+  `MApi_GOP_InitByGOP` 调用，无 GOP0/1/2 循环）；Linux 若使用 GOP0/GOP1 必须自己补
+  实例初始化，不能只写 window 寄存器。
+- `m_u8LogoGopIdx` 只是 env 缺失时的 fallback：来源是 E_DB_MISC（dbtable index 10），
+  不是 Android misc；本机 env 已有 `bootlogo_gopidx=2`，所以当前 GOP2 基线不读它。
 - Android/Linux 的 panel output config 相同：
   `0x1F223C00=0x5555`、`0x1F223C04=0x55`；mboot 的 `MsDrv_PNL_Init` 也写相同
   `0x5555/0x555`。因此“Linux 漏设 PNL 双口/0x5555”不是已证实原因。
@@ -49,15 +58,20 @@
 - `0x27474b28 = MsDrv_PNL_Init`，内部写 `0x5555/0x555`；`panel_init` 的 helper
   `0x2743f698`（检查 3840×2160，调用 `MsDrv_PNL_Init`）是 `Init_TCON_Panel` 强候选；
   `panel_pre_init` 的 helper 是 `0x2743f8ac`。
-- GOP 实例参数来自 `Read_MiscSetting_ToFlash` 的 `m_u8LogoGopIdx`（`sp+4`）；
-  Android `misc` 前 64KB 只有 `boot-adb`，没有 MStar misc_data，所以该字段真实存储位置仍待查
-  （MBOOT/env/nvram/私有分区）。
+- GOP 实例选择：优先 env `bootlogo_gopidx`（本机各 env dump 均为 2）；env 缺失时才用
+  `Read_MiscSetting_ToFlash` 的 `m_u8LogoGopIdx`（`sp+4`）；recovery 路径由
+  `isBootToRecovery()` 强制为 0。`m_u8LogoGopIdx` 存在 E_DB_MISC（dbtable index 10），
+  不是 Android misc（misc 前 64KB 只有 `boot-adb`）。
 - `libimgdisp` 仅 import `MApi_GOP_InitByGOP`，未见直接调用，不能据此断言它是 GOP init 入口。
 
 ### 下一步优先级
 
-1. 继续从 `Read_MiscSetting_ToFlash` 找 `m_u8LogoGopIdx` 的真实存储位置并读取数值；
-2. 确认 bootloader 是否只初始化了 `m_u8LogoGopIdx` 指定的一个 GOP；若是，Linux 需补其它 GOP 实例；
+1. 在 Linux 侧补“多 GOP 实例初始化”：mboot 正常只初始化 GOP2（recovery 只 GOP0）。
+   `mstar-gflip` 现有代码只对所选实例写 window/全局寄存器，需补上对 GOP0/GOP1 的
+   `MsDrvGOP_Init` 等价初始化（含 clock、InitGopPart、SC 使能）后再测下半屏；
+   注意正常路径的 GOP2 是已初始化实例，所以这只能作为下半屏候选，不是已证实原因。
+2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
+   不要再从 recovery 结果推断正常路径。
 3. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 4. 若 GOP 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
