@@ -5961,6 +5961,29 @@ Ioctl_GOP_SetProperty (属性跳表 index 0x0A -> 0x35ba18)
   -> 0x1F26216C bits[...]
 ```
 
+该 HAL 函数按 GOP_MUX 的 5 个 3-bit field 逐个比较传入的 GOP index
+（字段顺序 0..4），命中第一个字段后写对应的 2-bit Mode1 enable 组：
+
+| GOP_MUX field | 对应掩码 | enable 置位 | disable 清零 |
+|---|---|---|---|
+| field0 (bits0..2) | 0x0030 (bits4..5) | bit4 | bit4 |
+| field1 (bits3..5) | 0x00C0 (bits6..7) | bit6 | bit6 |
+| field2 (bits6..8) | 0x0300 (bits8..9) | bit8 | bit8 |
+| field3 (bits9..11) | 0x3000 (bits12..13) | bit12 | bit12 |
+| field4 (bits12..14) | 0xC000 (bits14..15) | bit14 | bit14 |
+
+它只改“第一个值等于当前 GOP index 的 field”，不会把该 GOP 的所有 mux field
+都置位。对实测 GOP_MUX=0x81（field 值依次为 1,0,2,0,0）：
+
+- GOP0 的第一个命中是 field1 -> 写 mask 0xC0（bit6）；
+- GOP1 的第一个命中是 field0 -> 写 mask 0x30（bit4）；
+- GOP2 的第一个命中是 field2 -> 写 mask 0x300（bit8）；
+- GOP3/GOP4 无命中。
+
+因此 Android 的 `0xC2` 中 0xC0 这一组，按 GOP_MUX=0x81 解释，是
+**GOP0 的 mux1 对应 Mode1 enable 位**，不是“GOP1 的 enable”。这是
+`HAL_GOP_SetGOPEnable2Mode1` 的字段匹配语义，而不是 3-bit GOP_MUX 的直接值。
+
 但这不是唯一候选：`HAL_GOP_PowerState`（0x3889c0）在 power/Str 模式切换时会把
 保存表中的完整 16-bit 值写回 `0x102fb6`（mask=0xffff，值来自调用上下文
 [x20+2408]，见 0x388b04..0x388b18）。它的上游是：

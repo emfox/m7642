@@ -169,7 +169,7 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   Ioctl_GOP_SetProperty→MDrv_GOP_VOP_Path_Sel→0x1F26216C bits[1:0]。
   补充修正（§122）：RIU base 实际为 0x1F200000；Android 0xC2/Linux 0x02 的
   差异 bits[6:7] 的候选写者是 `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A 或
-  `HAL_GOP_PowerState` 整字 restore（仅搬运旧值，不能产生新值）；原始 0xC0 只能来自 Mode1 property 0x0A 或 bootloader，运行时谁设置尚未定位。
+  `HAL_GOP_PowerState` 整字 restore（仅搬运旧值，不能产生新值）；原始 0xC0 只能来自 Mode1 property 0x0A 或 bootloader，运行时谁设置尚未定位。按 GOP_MUX=0x81 的 field 扫描，0xC0 是 GOP0→mux1 对应的 Mode1 enable 位（§122.2）。
   `MApi_GOP_GWIN_SetMux` 的 mik 调用点实际在无名 helper 0x174e80（不在
   `MI_OSD_WindowDisableScroll`；该函数结束于 0x174e30），由
   `MI_OSD_LayerCreate`/`_MI_OSD_DisableBootLogo` 等调用（fbdev/dtv 的
