@@ -1,6 +1,7 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
 > **2026-12-23 更新。本文是唯一交接入口。**
+> **⚠ 2026-12-23 11:1x 紧急状态：当前板子不是 stock Android，Android 无法启动（为上电期 ftrace 修改了 `/vendor/etc/init/init.fusion.rc`）。** 原始文件备份在 `/data/local/root/init.fusion.rc.orig`；恢复需要串口或物理按键/U盘。详见 [INCIDENT-2026-12-23-vendor-init-hook.md](notes/INCIDENT-2026-12-23-vendor-init-hook.md)。
 > **2026-12-23 显示线阶段交接见下一节；2026-12-21 总纲保留为历史。**
 > **第一要务：`RULES.md` 文首「绝不整盘裸写 eMMC」。**
 > **2026-12-22：display/TCON 已升为第一优先级；phase-0 静态分析见 [DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)。**
@@ -10,7 +11,7 @@
 ## 2026-12-23 显示线阶段交接（最新）
 
 > 本节是 2026-12-23 显示线阶段的交接；下面的 2026-12-21 总纲保留为历史。
-> 当前板子：**stock Android；p8 为 stock**。本阶段没有整盘写 eMMC。
+> 当前板子：**因 /vendor init 的 boot-time ftrace hook 无法启动，待恢复；p8 为 stock**。本阶段没有整盘写 eMMC。
 
 ### 结论与状态
 
