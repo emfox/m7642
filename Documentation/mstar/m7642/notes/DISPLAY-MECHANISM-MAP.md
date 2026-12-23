@@ -369,9 +369,11 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   目前依赖 bootloader 遗留，驱动只写低字节 0xFF。这是显式状态差异，但早先
   “开 blending + alpha=0x80”测试未修复下半屏，不是已证实根因；
 - Android GOP0/1 的 CSC=0x30，GOP2=0x0D；当前 `mstar_gflip_show` 对任何实例都
-  写 C_CSC=0x000D，即使 DT 指向 GOP0 也会把 0x30 覆盖成 0x0D。挂出可见 GOP0
-  window 的 `_fb_gwin_update`（built-in 源码）使用 ABGR8888/format7 并清 CSC
-  bit4，运行态却是 format5+CSC0x30，提示可见 window 可能由 MI_OSD/HWC 设置。
+  写 C_CSC=0x000D，即使 DT 指向 GOP0 也会把 0x30 覆盖成 0x0D。built-in
+  `_fb_gwin_update` 使用 ABGR8888/format7 并清 CSC bit4，运行态却是
+  format5+CSC0x30；§137 在板二进制又确认 `_fb_gwin_update` 用 format7 且
+  `mstar_fb_pan_display` 只在 comm=="recovery" 时调用，因此 normal 可见
+  window 必由 MI_OSD/HWC 设置。
   这是需要动态确认的格式/CSC 差异（不一定与下半屏相关）。按 vendor 只清 bit4
   的语义，GOP0 候选值是 0x20（从 0x30 清 bit4），当前驱动写的是 GOP2 的 0x0D；
   板恢复后应比较 0x0D/0x20/0x30 三种值。GOP 全局 OutputColor bit10（RGB/YUV
@@ -380,6 +382,11 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   不一致，也应清理，避免 DT 缺失时回退到 GOP2。
 - 对 built-in GOP0 主路径，**不需要**把 vendor `Ioctl_GOP_Init` 的 21+17 次写
   全部加入；这些属于 vendor MI_OSD path。
+- 但需区分两个窗口目标（§137）：(A) Android normal 可见 UI 窗口
+  = HWC/MI_OSD 设置的 format5/CSC0x30/blending；(B) built-in `mstar_fb` 自身
+  `_fb_gwin_update` 窗口 = format7/ABGR，且仅 recovery 进程名会更新。当前
+  `mstar-gflip` 写 format5，属于 A 的窗口格式，但 GOP0 全局初始化沿用
+  built-in；若走 A，CSC/alpha/blending 要按 A 对齐；若走 B，需改为 format7。
 
 ### 6.2 vendor MI_OSD/HWC 多层路径（可选）
 
@@ -403,14 +410,21 @@ layer/HWC 多层输出时才需要补齐：
 
 ## 7. 移植路线建议
 
-### 阶段 A：主可见 built-in GOP0/fb0 路径
+### 阶段 A：主可见 GOP0 全局初始化与窗口目标
 
-1. 保持 DT `mstar,gop-instance=<0>`；驱动当前主路径对齐 GOP0；
-2. 对照 vendor `_fb_gwin_init`/`_fb_gwin_update`，补显式 mirror off、
-   `InitGopPart(GOP0)` 的 IsInit/HS_PIPE 条件分支、EnableTransClr(false)
-   初始化时序；
-3. 先验证 GOP0 全局 CTRL / window0 / scaler / 32bpp format5 与运行态一致；
-4. `gop_instance` 源码默认 2 / 注释 default0 的不一致要清理，防止 DT 缺失时退回 GOP2。
+1. 保持 DT `mstar,gop-instance=<0>`；GOP0 全局初始化对齐 built-in
+   `_HAL_GOP_Init`/`_fb_gwin_init`；
+2. **先明确窗口目标 A/B（§137）**：
+   - A = Android normal 可见 GOP0 window：MI_OSD/HWC 设置，format5、
+     CSC0x30、blending1、alpha0x80FF；当前驱动 format5 更接近 A，但 CSC 写
+     0x000D、blending 被清，需对齐/验证；
+   - B = built-in `mstar_fb` 自身 window：format7/ABGR8888，且只有
+     `mstar_fb_pan_display` 在 comm=="recovery" 时更新；若选 B 需把驱动改为
+     format7并实现自己的更新路径；
+3. 对照 vendor `_fb_gwin_init`，补显式 mirror off、`InitGopPart(GOP0)` 的
+   IsInit/HS_PIPE 条件分支、EnableTransClr(false) 初始化时序；
+4. 先验证 GOP0 全局 CTRL / window0 / scaler / 目标 format 与运行态一致；
+5. `gop_instance` 源码默认 2 / 注释 default0 的不一致要清理，防止 DT 缺失时退回 GOP2。
 
 ### 阶段 B：vendor MI_OSD/GOP1 与 HWC 多层路径（按需）
 
@@ -468,4 +482,5 @@ layer/HWC 多层输出时才需要补齐：
   - §125-§128：OsdDefine FBDEV 配置、GOP_InitInfo/0x16C、LayerCreate GOP 选择
   - §129-§132：built-in mstar_fb（GOP0）与 vendor mstar_fbdev_mi（GOP1）双路径
   - §133-§136：InitGopPart/HS_PIPE、CSC 与 OutputColor、channel-order USER 路径
+  - §137：在板二进制确认 built-in fb pan_display 仅 recovery、窗口目标 A/B
 - 运行速查与下一步：`CURRENT.md`

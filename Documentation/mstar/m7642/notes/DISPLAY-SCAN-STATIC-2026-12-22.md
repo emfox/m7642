@@ -6822,10 +6822,12 @@ C_CSC = 0x000D  (mask 0xffff)
 
 同时，built-in `mstar_fb` 的 `_fb_gwin_update()` 使用的源格式是
 `E_DRV_GOP_COLOR_ABGR8888`（枚举7），而 Android 运行态 GOP0 window0 的
-`W_CTRL0` format 字段是5（ARGB8888）。这意味着：
+`W_CTRL0` format 字段是5（ARGB8888）。§137 已在在板 Android Image 中确认：
+`_fb_gwin_update` 在 0x88f281c 置 `w3=7`，且 `mstar_fb_pan_display` 只在
+current->comm=="recovery" 时调用它。因此：
 
-- Android 可见的 GOP0 window0 很可能不是由 built-in `mstar_fb` 的
-  `_fb_gwin_update()` 最近写入的；built-in fb0 只初始化 GOP0 全局寄存器，
+- Android 可见的 GOP0 window0 不是由 built-in `mstar_fb` 的
+  `_fb_gwin_update()` 在 normal 下最近写入的；built-in fb0 只初始化 GOP0 全局寄存器，
   可见 window 的格式/参数可能由 vendor MI_OSD/HWC 设置；
 - 因此：`W_CTRL0` format5 + CSC0x30 是 Android 最终可见状态，而
   built-in fb 自身路径的 `_fb_gwin_update` 会是 format7 + 清 bit4；
@@ -7004,3 +7006,73 @@ xcker 在 0xF8D4..0xF938 从源结构 `x24` 拷贝到 `x28`（`.bss+0x5650`）�
 - 只有未来某条 Linux boot/配置路径把该四值改掉，或者启动流程没有保留
   bootloader 状态时，xcker 的 USER channel-order 路径才需要由 Linux 显式
   复现。当前结论是：**机制链已闭合，但不是下半屏差异候选**。
+
+
+## 137. 在板二进制确认：built-in fb 的 window 更新只在 recovery 生效（2026-12-23 17:1x）
+
+前面的“可见 GOP0 window 由 HWC/MI_OSD 而不是 built-in fb 更新”现在有在板
+Android Image 的直接证据：
+
+### 137.1 `_fb_gwin_update` 实际使用 format7
+
+符号：
+
+```text
+_fb_gwin_update (0xffffff80088f27a8)
+_MDrv_GOP_SetGwinInfo (0xffffff80088f2b68)
+```
+
+`_fb_gwin_update` 在 0xffffff80088f281c 执行：
+
+```text
+mov w3, #0x7
+...
+bl _MDrv_GOP_SetGwinInfo
+```
+
+即 WinInfo.clrType = 7（E_DRV_GOP_COLOR_ABGR8888），不是运行态可见
+GOP0 window0 的 format5。如果这条路径最近写过 window0，`W_CTRL0` 的 format
+字段应为7，而不是 Android 运行态的5。
+
+### 137.2 `mstar_fb_pan_display` 的 "recovery" 条件
+
+`mstar_fb_pan_display`（0xffffff80088f2868）在更新前做了进程名比较，字符串
+位于 0xffffff8008efbfb0：
+
+```text
+"recovery"
+```
+
+只有当前进程 comm 匹配 "recovery" 时才调用 `_fb_gwin_update`/启用 window。
+Android 正常启动的进程是 `surfaceflinger`/`hwcomposer` 等，不匹配
+"recovery"，因此 built-in mstar_fb 的 pan_display 不会在正常 Android 更新
+窗口。
+
+### 137.3 结论
+
+```text
+built-in mstar_fb probe:
+    _fb_gwin_init -> 初始化 GOP0 全局寄存器
+    _fb_gwin_update -> 仅在 recovery 进程名时更新 window0（format7/ABGR8888）
+Android normal visible GOP0 window0:
+    format5, CSC=0x30
+    -> 由 vendor MI_OSD/HWC 路径设置/更新
+```
+
+所以 Android normal 的可见 window 不是 built-in fb0 的 `_fb_gwin_update`
+留下的；它必然经过另一条用户态/vendor 路径覆盖。这也解释了：
+
+- 为什么 built-in 源码/二进制使用 ABGR8888(7)，运行态却是 format5；
+- 为什么 `mstar_fb_pan_display` 在 normal Android 不工作；
+- 为什么 Linux 若只复刻 built-in fb0 的 `_HAL_GOP_Init`/`_fb_gwin_init` 并不能
+  自动得到 Android normal 的 window 属性（CSC/format/blending 等）。
+
+移植上必须二选一：
+
+1. 对齐 built-in fb0 自身路径：window 用 format7/ABGR8888，并实现 recovery
+   式更新；或
+2. 对齐 Android normal 可见 UI：逆向/复刻 MI_OSD/HWC 的 window 设置
+   （format5、CSC0x30 等）。
+
+当前 Linux `mstar-gflip` 写 format5（接近选项2）但 CSC 写 0x000D（GOP2 值），
+实际上混合了两条路径，是后续需要明确的地方。

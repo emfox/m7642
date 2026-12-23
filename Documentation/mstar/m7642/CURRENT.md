@@ -61,9 +61,11 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 - §134：Android CSC 是 per-instance：GOP0/GOP1=0x30，GOP2=0x0D；当前驱动
   `mstar_gflip_show` 对所有实例都写 C_CSC=0x000D，DT 指向 GOP0 时会覆盖0x30。
   运行态 GOP0 window format5+CSC0x30，而 built-in `_fb_gwin_update` 用的是
-  ABGR8888/format7并清 bit4，说明可见 window 更可能由 MI_OSD/HWC 设置；
-  该格式/CSC差异需动态确认，不一定与下半屏相关；按 vendor “RGB 只清 bit4”的
-  语义，GOP0 候选值可测 0x20（GOP2 基值0x0D），而 Android 运行态为0x30。
+  ABGR8888/format7；§137 在板二进制确认 `_fb_gwin_update` 置 w3=7，且
+  `mstar_fb_pan_display` 只在 current->comm=="recovery" 时调用它，因此 normal
+  可见 window 必由 MI_OSD/HWC 设置。该格式/CSC差异需动态确认，不一定与下半屏
+  相关；按 vendor “RGB 只清 bit4”的语义，GOP0 候选值可测 0x20（GOP2 基值0x0D），
+  而 Android 运行态为0x30。
   另外源码 `gop_instance=2`/未使用 `#define GOP_INSTANCE 2` 与“Default 0”
   注释不一致，DT 缺失时会回退到 GOP2，应清理。注意 GOP 全局 OutputColor
   bit10 是另一条颜色路径，驱动已清 bit10；不要把 window CSC 混同于它（§135.4）。
@@ -355,8 +357,13 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 1. 主可见路径优先对齐 **built-in `mstar_fb`/GOP0**（§131/§132）：`_MDrv_GRAPHIC_Init(GOP0)`
    只是 `_HAL_GOP_Init`，随后 `_fb_gwin_init` 做 mirror off、OutputColor RGB、
    SetGOPDst OP0、EnableTransClr(false)、SetBlending off；`_fb_gwin_update` 固定
-   GOP0 win0/32bpp。当前 `mstar-gflip` 已覆盖主要寄存器写（init/dst/blending/scaler），
-   但还需补/确认：
+   GOP0 win0/32bpp。但 §137 在板二进制确认：normal Android 可见 GOP0 window0
+   是 MI_OSD/HWC 设置的 format5+CSC0x30（不是 built-in `_fb_gwin_update` 的
+   format7），built-in `mstar_fb_pan_display` 只在 comm=="recovery" 时更新。
+   当前驱动写 format5 属于 normal 可见窗口路径，GOP0 全局初始化沿用 built-in；
+   需明确目标 A（normal HWC/MI_OSD 可见窗口：format5/CSC0x30）还是目标 B
+   （built-in fb 自身：format7/ABGR，recovery 更新）。当前 `mstar-gflip` 已覆盖
+   主要寄存器写（init/dst/blending/scaler），但还需补/确认：
    - 显式清 CTRL0 bit12/13（H/V mirror）；当前 bootloader/runtime 值为 0，属健壮性；
    - `MDrv_GRAPHIC_InitGopPart(GOP0)` 的 `IsInit(0)`/HS_PIPE 条件分支（Android 正常态
      因 HS_PIPE 非零跳过，Linux 也要显式处理）；
