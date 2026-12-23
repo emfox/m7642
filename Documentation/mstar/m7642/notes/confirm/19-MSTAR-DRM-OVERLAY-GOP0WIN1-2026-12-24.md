@@ -2,7 +2,7 @@
 
 > 状态：**GOP0 window1 作为 DRM overlay plane 已在板上通过 KMS SETPLANE 验证。**
 > primary=window0，overlay=window1；全屏 opaque overlay、关闭恢复 primary 均正常。
-> 已启用 GOP new-alpha-mode（W_ALPHA bit15）：alpha=0 overlay 会透明；中间 alpha 仍需量化，DRM plane alpha 属性未实现。
+> 已启用 GOP new-alpha-mode（W_ALPHA bit15）：alpha=0 overlay 会透明；中间 alpha 已由 [21-MSTAR-DRM-PLANE-ALPHA-2026-12-24.md](21-MSTAR-DRM-PLANE-ALPHA-2026-12-24.md) 的 plane alpha/pixel alpha 扫描量化，DRM plane alpha 属性已实现。
 > 测试期间米家 IR 曾两次失效；06:32 标准 powercycle 已回到 Android 在线，见 §5。
 
 ## 1. 硬件事实（vendor HAL + 在板验证）
