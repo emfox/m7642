@@ -4028,9 +4028,9 @@ VOP/window/GOP mux 路径。
   共 11 个整数 = **44 字节**，正好等于 `mi_sys_GetConfigData(0x900)` 的 0x2C 字节。
   `mik.ko` 同时含 `LAYER_ZORDER:LAYER_ZORDER%d`、`LAYER_DST:LAYER%d_DESTINATION`、
   `VQ:BUFFER_SIZE`、`sys_config:gOSDConfigINI` 等键/文件字符串。
-  若该 44 字节块按“5 项 zorder + 5 项 dst + 1 项 VQ”排列，前 3 项 `[1,0,2]` 经
-  helper（MaxGOP=3）正好得到实测 `GOP_MUX=0x81`。**这基本把配置值闭合到 OsdConfig.ini**；
-  块内字段顺序仍待配置解析代码确认。
+  该 44 字节块按“5 项 zorder + 5 项 dst + 1 项 VQ”排列已由 §97 的冷解析函数确认；
+  前 3 项 `[1,0,2]` 经 helper（MaxGOP=3）正好得到实测 `GOP_MUX=0x81`。
+  **配置值来源闭合到 OsdConfig.ini。**
 - 相关配置见同一备份：
   - `config/OSD/OsdDefine.ini` 的 `[MI]`：`UI_HD=3, UI_SD=2, SUBTITLE=0,
     STILLIMAGE_HD=3, STILLIMAGE_SD=4, CAP_HD=2, CAP_SD=3`，`BOOTLOGO_GOPINDEX=2`；
@@ -4120,3 +4120,47 @@ strh w26, [0x1F206400 + 0x4b0]
 - 0x0D 最后写入来自 mboot 还是 utpa2k。
 
 板子仍在 boot ftrace hook 事故恢复等待期，本节全是静态结果。
+
+
+## 97. 确认 OSD 配置 0x900 的 44 字节块布局（2026-12-23 12:0x）
+
+§95/§96 的“字段顺序待确认”现已闭环。`.text.unlikely` 的无符号冷函数
+**0x186c8** 通过 iniparser 读取 OsdConfig 键，并把 11 个 u32（44 字节）从栈上
+复制到系统配置对象 `[.bss+c4bef8] + 0x16e94`，即 `mi_sys_GetConfigData(0x900)`
+返回的块。栈上布局为：
+
+```text
+local+0x00..0x13  LAYER_ZORDER0..4  ← "LAYER_ZORDER:LAYER_ZORDER%d"
+local+0x14..0x27  LAYER_DST0..4     ← "LAYER_DST:LAYER%d_DESTINATION"
+local+0x28..0x2b  VQ:BUFFER_SIZE    ← "VQ:BUFFER_SIZE"
+```
+
+代码证据：
+
+- 0x186ec..0x187a0 循环 i=0..4：`snprintf` 生成 key 后调用
+  `iniparser_getunsignedint(dict, key, 0)`，分别写入 `local+4*i` 与
+  `local+0x14+4*i`；循环后 0x187a4..0x187b4 读 `VQ:BUFFER_SIZE` 写
+  `local+0x28`。
+- 键格式串位于 `.text.unlikely` 0x18858/0x18868/0x18870（对应
+  `.rodata.str1.8` 的 `LAYER_ZORDER...`/`LAYER_DST...`/`VQ...`）。
+- 0x187b8 取 `[.bss+c4bef8]`（系统配置对象基址）；非空时 0x187f8..0x18820
+  将 0x2C 字节复制到 `syscfg+0x16e94`。字典指针为全局+0x38（0x18748/0x18780）。
+- `.text` 0x2113d8 的 CALL26 目标正是 `.text.unlikely + 0x186c8`；其所在
+  0x20fb28 函数同时引用 `sys_config:gOSDConfigINI`/`gOSDDefineConfigINI`。因此
+  0x900 块就是 OSD 配置 INI 解析结果，没有第二套布局。
+
+带入 tvconfig 备份的 OsdConfig.ini：
+
+```text
+LAYER_ZORDER0..4 = [1,0,2,3,4]
+LAYER_DST0..4    = [0,0,0,0,16]
+VQ:BUFFER_SIZE   = 0
+```
+
+前 3 项 `[1,0,2]` 被 `MI_OSD` 的 MaxGOP=3 helper 当作 GOP 索引，得到
+`GOP_MUX=0x81`，与 Android 实测完全一致。至此 **GOP_MUX=0x81 的输入来源与
+字段顺序都已确认**：OsdConfig.ini → syscfg+0x16e94 → config 0x900 →
+MI_OSD BSS+0x50 → helper → SetMux → GOP_MUX。
+
+仍待后续核查：dfbrc.ini 的 GOP 映射与 OsdConfig.ini z-order 不一致（§95），
+以及 Linux/Android 在 `MHal_GRAPHIC_InitGopPart` 之后对 OSD enable 位的实际使用。
