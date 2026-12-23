@@ -50,8 +50,12 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   Android runtime 实际只有 **GOP0 win0 EN=1**，GOP0 win1/GOP1/GOP2 window 都
   disabled。窗口寄存器步长是 **0x80 B**（0x20 个 16-bit 寄存器）：GOP0 win1 基址
   是 `0x1F240680`（CTRL0=0x0060），而 `0x1F240640/644` 是 GOP0 win0 的
-  W_SIZE_L/H（`0x7E9000` = 1920x1080x4）。可见 UI 在 GOP0 win0，GOP2 是 1 GWin
-  实例（2G/1G 编号与 GWin 数 2/1 对齐，未证明是带宽含义）。
+  W_SIZE_L/H（`0x7E9000` = 1920x1080x4）。GOP0 win0 完整快照：W_CTRL0=0x4051
+  (format5/blending=1)、RBLK=0x30244000、HEND/VEND=0x780/0x438、
+  PITCH=0x780、ALPHA=0x80FF、SIZE=0x7E9000。当前驱动
+  `mstar_gflip_blending_off` 最终把 bit14 清 0，且只写 W_ALPHA 低字节；这是与
+  Android 最终态的显式差异，但早先开 blending/alpha 测试未修复下半屏。
+  可见 UI 在 GOP0 win0，GOP2 是 1 GWin 实例（2G/1G 编号与 GWin 数 2/1 对齐，未证明是带宽含义）。
   注意：这条多 GOP 初始化属于 **vendor MI_OSD 路径**；系统 built-in mstar_fb
   （fb0/可见 GOP0）只使用 `_HAL_GOP_Init`，不需要这 21+17 次额外写（§131/§132）。
 - §127：`MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32，

@@ -6164,6 +6164,26 @@ GOP2 = GFLIP_GOP_IDX_1G   (1 GWin)
 
 （GOP2 只有 1 个 GWin；更后面的 window 地址不参与。）
 
+GOP0 win0 完整寄存器快照（原始值）：
+
+```text
+W_CTRL0      0x4051   # enable=1, fmt=5, blending=1
+W_RBLK_L/H   0x4000 / 0x3024  -> 地址 0x30244000
+W_HEND       0x0780   # 1920
+W_VEND       0x0438   # 1080
+W_PITCH      0x0780   # 1920
+W_ALPHA      0x80FF
+W_SIZE_L/H   0x9000 / 0x007E  -> 0x7E9000 = 1920*1080*4
+```
+
+Linux `mstar_gflip_show` 对 32bpp 写 format5，`mstar_gflip_show` 的
+`pitch*height*bpp` 也得到 0x7E9000，和这个快照一致；不同的是当前驱动在
+`mstar_gflip_blending_off()` 把 window `W_CTRL0` bit14 清 0，而 Android
+最终态为 1，且 `W_ALPHA=0x80FF`。驱动只写 W_ALPHA 低字节 0xFF，高字节 0x80
+依赖 bootloader 遗留。若以后要严格贴 Android 最终态，这可能是一处显式差异；
+但早先测试“打开 blending + alpha=0x80”并没有修复下半屏，因此它不是已证实的
+下半屏根因。
+
 即在该 Android 快照中，**唯一有效的显示 window 是 GOP0 win0**；GOP0 的第
 2 个 window 和 GOP1/GOP2 的 window 处于 disabled。可是前面已经确认
 `0x1F260018` 的 OSD enable 五位都是 1（0xF800）、GOP1/GOP2 也做过

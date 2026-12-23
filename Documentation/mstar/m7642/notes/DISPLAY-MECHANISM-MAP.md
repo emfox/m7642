@@ -193,7 +193,18 @@ GOP2 -> 1 个 GWin   (GFLIP_GOP_IDX_1G)
 
 Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
 （`0x4051`）；GOP0 win1（`0x1F240680`）为 `0x0060`（disabled），GOP1/GOP2 window 均为
-`0x0060`（disabled）。因此：
+`0x0060`（disabled）。GOP0 win0 的完整快照：
+
+```text
+W_CTRL0=0x4051 (format5, blending=1)
+W_RBLK=0x30244000
+W_HEND/VEND=0x0780/0x0438 (1920x1080)
+W_PITCH=0x0780
+W_ALPHA=0x80FF
+W_SIZE=0x7E9000 (1920x1080x4)
+```
+
+因此：
 
 - multi-GOP init 只是把 GOP0/1/2 都初始化并各自置 OSD enable 位；
 - 实际可见 UI 在 GOP0 win0，不是 GOP1/GOP2；
@@ -352,6 +363,10 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   时才需实现该组初始化。
 - EnableTransClr(false) 在当前驱动是 enable 时清，vendor `_fb_gwin_init` 在 probe
   init 就清，时序不同但最终状态一致；
+- 当前驱动 `mstar_gflip_blending_off` 最终把 window `W_CTRL0` bit14 清 0，
+  而 Android 最终 GOP0 win0 为 bit14=1、`W_ALPHA=0x80FF`；W_ALPHA 高字节 0x80
+  目前依赖 bootloader 遗留，驱动只写低字节 0xFF。这是显式状态差异，但早先
+  “开 blending + alpha=0x80”测试未修复下半屏，不是已证实根因；
 - 对 built-in GOP0 主路径，**不需要**把 vendor `Ioctl_GOP_Init` 的 21+17 次写
   全部加入；这些属于 vendor MI_OSD path。
 
