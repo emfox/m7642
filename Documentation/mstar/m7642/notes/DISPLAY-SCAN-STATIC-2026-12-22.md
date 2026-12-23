@@ -3588,6 +3588,50 @@ utpa2k 的实际 HAL 才能完全闭环。
 `MApi_XC_SetIPMux_U2` 不是同一组命令；这也解释了为什么仅凭 xcker 调用图
 还不能把 0x0C/0x0630 归给它。
 
+#### 88.2.2 命令 → U2 handler（按跳表 slot 与静态函数指针表对照）
+
+`_XCIoctl`（0x145748）查 16 位表得到 thunk，thunk 的 `add x19,x19,#slot`
+就是 XC private 里函数指针表的下标。将它与 `utpa2k.ko` `.text` 内一组
+`R_AARCH64_ABS64` 函数指针表（各 `MApi_*_U2` 的地址）按顺序对齐，得到：
+
+| 命令 | slot | 对应 U2 handler（顺序匹配） |
+|---:|---:|---|
+| `0x57` | `0x2c4` | `MApi_XC_Mux_Init_U2`（0x1c5d40） |
+| `0x59` | `0x2d4` | `MApi_XC_Mux_CreatePath_U2`（0x1d7fb8） |
+| `0x5a` | `0x2dc` | `MApi_XC_Mux_DeletePath_U2`（0x1c6470） |
+| `0x5b` | `0x2e4` | `MApi_XC_Mux_EnablePath_U2`（0x1c6208） |
+| `0x5f` | `0x304` | `MApi_XC_Mux_GetPathInfo_U2`（0x1c7968） |
+| `0x89` | `0x464` | `MApi_XC_SetIPMux_U2`（0x1b36f8） |
+| `0xbc` | `0x624` | `MApi_XC_EnableWindow_U2`（0x1fc598） |
+| `0xee` | `0x7c4` | `MApi_XC_EnableMainWindow_U2`（0x1fc728） |
+| `0xef` | `0x7cc` | `MApi_XC_EnableSubWindow_U2`（0x1fc8b0） |
+| `0xe1` | `0x75c` | `MApi_XC_SetOSDLayer_U2`（0x1cc280） |
+| `0x11e` | `0x944` | `MApi_XC_OSDC_Control_U2`（0x1d14f8） |
+
+说明：0x57/0x59/0x5a/0x5b/0x5f 的 Mux 组和 0x89 与静态指针表完全按相同相对
+偏移对齐（base 0x144364）；窗口/OSD 组（0xbc/0xee/0xef/0xe1/0x11e）同样
+内部完全对齐，但整体相对 0x144364 偏移 0x10（base 0x144354）。这不影响命令
+到函数名的顺序匹配，但精确的表的复制/base 逻辑仍标记为“顺序强匹配，待直接
+验证”。
+
+由此可直接追出两条链：
+
+- `MApi_XC_EX_EnableWindow`（cmd 0xbc）→ `MApi_XC_EnableWindow_U2`
+  （0x1fc598，0x1fc610 调 `MDrv_XC_EnableWindow`）→ `Hal_SC_enable_window`
+  （0x260da0）→ `0x1F264040`；Main/SubWindow（0xee/0xef）同样落到
+  `MDrv_XC_EnableWindow`。所以 **§87 的 0x2C01 vs 0x2001 属于 xcker 窗口
+  使能路径**，不是未识别的写口。
+- `MApi_XC_SetIPMux`（cmd 0x89）→ `MApi_XC_SetIPMux_U2`（0x1b36f8，0x1b3780
+  调 `HAL_SC_ip_set_ipmux`）→ `0x1F201754` / `0x1F205C04`。而 xcker 的
+  SetConnect_EX 用的是 Mux 组 0x57/0x59/0x5a/0x5b/0x5f：
+  `MApi_XC_Mux_Init_U2`（只写 SC private 软件 mux 表，不写硬件）、
+  `MApi_XC_Mux_EnablePath_U2`（只做软件 path 状态）、`CreatePath_U2`
+  （只调 `MHal_XC_SetOfflineSource`/检查 FSS），均没有直接调用
+  `HAL_SC_ip_set_ipmux`。所以 **SC1 mux/window 0x0C/0x0630 不是 xcker 的
+  Mux 命令写的**，只能来自 cmd 0x89 `SetIPMux` 或直接
+  `MApi_XC_Set_New_Setting`；`xcker.ko` 不 import 它们。Android 侧必须由
+  其它内核模块或用户态 libutopia/HAL 发出，仍需继续定位。
+
 ### 88.3 §87 各差异寄存器对应的写者链
 
 | 寄存器 | utpa2k 内的直接写者 | 上游/说明 |

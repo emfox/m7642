@@ -91,7 +91,12 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   Mux_Init=0x57、CreatePath=0x59、DeletePath=0x5A、EnablePath=0x5B、
   GetPathInfo=0x5F、OSDC_Control=0x11E、SetOSDLayer=0xE1、SetIPMux=0x89、
   GOP_GWIN_SetMux=0x8、GOP_SetConfigEx=0x2/0x4。`_XCIoctl`（0x145748）通过
-  0x16 位相对跳表 + XC private 函数指针表分发，handler 还需继续解。
+  16 位相对跳表 + XC private 函数指针表分发；按 slot 与静态 U2 指针表顺序对齐：
+  Mux 组（0x57/0x59/0x5a/0x5b/0x5f）→ Mux_*_U2（软件状态/不写 SC ipmux）；
+  0x89 → SetIPMux_U2 → HAL_SC_ip_set_ipmux；0xbc/0xee/0xef → EnableWindow/
+  Main/SubWindow_U2 → MDrv_XC_EnableWindow → Hal_SC_enable_window；
+  0xe1 → SetOSDLayer_U2；0x11e → OSDC_Control_U2。窗口组相对 Mux 组表基址差
+  0x10，但组内顺序/相对偏移完全对齐。
 - `probeRW` 已验证可在 stock Android 读物理内存（`insmod ... addr=... op=r`，`rmmod` 触发），
   是 Android 侧物理读回的可靠工具。
 
