@@ -3292,9 +3292,12 @@ TCON 表里，而不是上述顶层 `MsDrv_PNL_Init()` 分支。
   这两处属于较深的其它分支，不能仅凭地址断定与哪个 link-ext 对应。
 - 重新解 `MHal_PNL_Init_MOD` 的 link-ext 0x2d..0x3b 短跳表
   （`0x338908` 引用的 `.rodata+0x23f90`）后：**0x33/0x34 实际跳到
-  0x3392d4，不是 0x33891c**。0x3392d4 检查 panel[+12]==0xf00（3840）后写
+  0x3392d4，不是 0x33891c**。0x3392d4 检查 panel[+12]==0xf00 后写
   `0x1F2064B0=0x22`，再回 0x338984；该路径不写 `0x1F206494`。所以
   “51 分支不写 MOD_4A[1]”的结论成立，但路径是 **0x3392d4**。
+  注意：Android/Linux 实测 `0x1F2064B0` 都是 `0x000D`，不是该路径会写的
+  `0x22`；说明 `panel[+12]==0xf00` 的条件在本机未成立（该字段不一定是
+  3840），或该值随后被覆盖。需要再核对 panel 结构 offset 12 的实际字段。
 
 另一个缺口：Linux 的 `mstar-pnl.c` 目前只回放 SC/TG（
 `Hal_SC_ip_Init_for_internal_timing`、`Hal_SC_sw_db`），没有实现
