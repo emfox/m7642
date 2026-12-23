@@ -373,7 +373,8 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   `_fb_gwin_update` 使用 ABGR8888/format7 并清 CSC bit4，运行态却是
   format5+CSC0x30；§137 在板二进制又确认 `_fb_gwin_update` 用 format7 且
   `mstar_fb_pan_display` 只在 comm=="recovery" 时调用，因此 normal 可见
-  window 必由 MI_OSD/HWC 设置。
+  window 必由 MI_OSD/HWC 设置。§137.4 进一步确认在板 `mstar_fb_probe` 调用图
+  没有 `_fb_gwin_update`，probe 只做 GOP0 全局 init/注册 fb0。
   这是需要动态确认的格式/CSC 差异（不一定与下半屏相关）。按 vendor 只清 bit4
   的语义，GOP0 候选值是 0x20（从 0x30 清 bit4），当前驱动写的是 GOP2 的 0x0D；
   板恢复后应比较 0x0D/0x20/0x30 三种值。GOP 全局 OutputColor bit10（RGB/YUV

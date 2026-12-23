@@ -7076,3 +7076,79 @@ Android normal visible GOP0 window0:
 
 当前 Linux `mstar-gflip` 写 format5（接近选项2）但 CSC 写 0x000D（GOP2 值），
 实际上混合了两条路径，是后续需要明确的地方。
+
+
+### 137.4 在板 `mstar_fb_probe` 调用图：probe 不调用 `_fb_gwin_update`
+
+对在板 `mstar_fb_probe`（0xffffff80090dea00..0x90deda0）的调用目标逐一映射：
+
+```text
+0x88f29a8 _MDrv_GRAPHIC_Init
+0x88f29d4 _MDrv_GRAPHIC_SetHMirror
+0x88f2a08 _MDrv_GRAPHIC_SetVMirror
+0x88f2a3c _MDrv_GRAPHIC_OutputColor_EX
+0x88f2aa4 _MDrv_GRAPHIC_SetGOPDst
+0x88f2ae0 _MDrv_GRAPHIC_EnableTransClr_EX
+0x88f2b1c _MDrv_GRAPHIC_SetBlending
+0x88f2c18 _MDrv_GRAPHIC_GetXCTiming
+0x88f2d88 MDrv_GRAPHIC_GetPixelModeSupport
+0x88f2da4 MDrv_GRAPHIC_IsInit
+0x88f2dd0 MDrv_GRAPHIC_InitGopPart
+```
+
+其中没有任何一次调用 `_fb_gwin_update`（0x88f27a8）。也就是说：
+
+- `mstar_fb_probe` 只初始化 GOP0 全局引擎、镜像/输出色/目标/透明色/blending
+  以及条件 InitGopPart，并注册 fb0；
+- window0 的地址、format、尺寸、使能是由 `_fb_gwin_update`/`_fb_gwin_enable`
+  在 `mstar_fb_pan_display` 路径写的；
+- 而 `mstar_fb_pan_display` 只在 `current->comm == "recovery"` 时走该更新。
+
+所以 normal Android 的可见 GOP0 window0 **完全不是** built-in `mstar_fb`
+probe 或 pan_display 建立的；它只能来自 vendor MI_OSD/HWC。这把 §137 的
+推论进一步固化为在板调用图事实。
+
+
+## 138. utpa2k 全量反汇编：Mode1 只有 property 0x0A 一个调用点（2026-12-23 17:2x）
+
+对 utpa2k 做完整 `objdump -d` 后搜索 `MDrv_GOP_SetGOPEnable2Mode1` /
+`HAL_GOP_SetGOPEnable2Mode1` 调用点，结果只有：
+
+```text
+0x35ba3c: bl 0x3769d0 <MDrv_GOP_SetGOPEnable2Mode1>   # Ioctl_GOP_SetProperty 的 property0x0A 分支
+0x376a78: bl 0x386c70 <HAL_GOP_SetGOPEnable2Mode1>    # MDrv 内部转发
+```
+
+在 utpa2k 的其它函数（`MI_OSD_Init`、各 Layer/Window API、GOP init 等）中
+没有第二个调用点。
+
+因此：
+
+- 在已取得的在板 kernel/vendor 模块中，没有 MI_OSD 或其它内核路径会写
+  `0x1F26216C` 的 Mode1 位；
+- 运行态 `0x1F26216C=0xC2` 的 0xC0 只能来自：
+  1. 某个未取得的用户态组件通过 GOPIoctl property0x0A 写入；
+  2. bootloader 遗留值；
+  3. 直接 raw register 写入（但现有用户态库中未发现）。
+- 进一步缩小了 §123 的范围，但仍未定论。
+
+### 138.1 正常 boot env 中的相关线索
+
+正常 p8 env（`env-20261204-233433-primary.bin`）中有：
+
+```text
+bootlogo_gopidx=2
+GOP_SET_MUX=2:0:1:3
+GOPDst=3
+MIRROR=0
+```
+
+在板 `MsDrvGOP_Init` 会解析 `GOP_SET_MUX` 并调用 SetMux 路径。若该字符串
+四个值按 GOP_MUX field0..3 解释，则 field1=0（GOP0）与运行态 Mode1 的
+field1→mask0xC0 对应；这是一个 bootloader 正常路径可能留下 0xC0 的线索，
+但尚未在 mboot 中追到“GOP_SET_MUX -> SetMux -> 0x1F26216C Mode1”的写入链。
+
+mboot 中确实存在 `MDrv_GOP_SetGOPEnable2Mode1` / `HAL_GOP_SetGOPEnable2Mode1`
+的名称字符串（0x27650814 / 0x27650328），但没有发现对这些名字字符串的直接
+指针引用；函数实体/调用关系尚未闭合。该问题仍需在板 ftrace 或 mboot 更深
+调用链确认。

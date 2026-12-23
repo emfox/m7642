@@ -62,8 +62,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   `mstar_gflip_show` 对所有实例都写 C_CSC=0x000D，DT 指向 GOP0 时会覆盖0x30。
   运行态 GOP0 window format5+CSC0x30，而 built-in `_fb_gwin_update` 用的是
   ABGR8888/format7；§137 在板二进制确认 `_fb_gwin_update` 置 w3=7，且
-  `mstar_fb_pan_display` 只在 current->comm=="recovery" 时调用它，因此 normal
-  可见 window 必由 MI_OSD/HWC 设置。该格式/CSC差异需动态确认，不一定与下半屏
+  `mstar_fb_pan_display` 只在 current->comm=="recovery" 时调用它；§137.4 还确认
+  在板 `mstar_fb_probe` 调用图中**没有** `_fb_gwin_update`，probe 只做全局
+  init/注册 fb0，因此 normal 可见 window 必由 MI_OSD/HWC 建立。该格式/CSC差异
+  需动态确认，不一定与下半屏
   相关；按 vendor “RGB 只清 bit4”的语义，GOP0 候选值可测 0x20（GOP2 基值0x0D），
   而 Android 运行态为0x30。
   另外源码 `gop_instance=2`/未使用 `#define GOP_INSTANCE 2` 与“Default 0”
