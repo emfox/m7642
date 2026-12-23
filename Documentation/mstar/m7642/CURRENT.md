@@ -80,7 +80,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   =count，后两 u32=dispatch source id），再调 `MDrv_XC_mux_dispatch`（§101/§103；
   ftrace 栈中的 `MDrv_XC_Mux_GetPort` 行其实是 helper 的符号解析结果）。该表不是
   UTPA2k 常量，`MApi_XC_Mux_GetPortMappingMatrix_U2` 会写入调用方数据（§101）。
-  Linux 没有这层 XC dispatch；最终 0x0C/0x0630 不能静态映射到 GOP。
+  §106 证实 cmd0x64 经 XCIoctl 分发到该 U2 handler，方向是 memcpy 源缓冲→表
+  （名字虽为 Get 实为写表）；cmd0x63→MapInputSource 的槽位表顺序与命令顺序在
+  0x63/0x64 处显式换位。Linux 没有这层 XC dispatch；最终 0x0C/0x0630 不能静态
+  映射到 GOP。
 - SC1 mainwin 实测字段 3/3 在 `Hal_SC_mux_dispatch` 中只匹配 0x22365c 一个调用点，
   其条件为 **source id w1=0x64、目的 w2=1**（§104）。但 xcker 的 input-source
   回调虽把 0x1c→0x64，UTPA2k 对保存该回调的 private+0x342a 没有直接读取；xcker
@@ -90,8 +93,9 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   （回调 `_msAPI_XC_InputSource_InputPort_Mapping`，source 0x17/0x1c/0x25/0x28
   → port 0x50/0x64/0x65/0x6e），并经 helper 0x18fe8 调用
   `MApi_XC_Mux_GetPortMappingMatrix`（12 字节/项；xcker 唯一调用点，§102）。
-  但该调用的缓冲经 memset 0，且 callback 在 UTPA2k 中无直接读者（§105）；真实
-  source 表填充者未定位，port 枚举如何变成 SC mux/window 字段 3/3 仍未解。
+  但该调用的缓冲经 memset 0（§106 确认 cmd0x64 进入写表 setter，即清零表），
+  且 callback 在 UTPA2k 中无直接读者（§105）；真实 source 表填充者未定位，
+  port 枚举如何变成 SC mux/window 字段 3/3 仍未解。
 - DIP capture：`MSOS_Init -> UtopiaInit -> DIP init -> CapOneFrameFast=1`，但 probeRW
   读 `0x42300000`（uncached RAM 洞）、`0x54400000`、`0x54C00000` 均全 0；source/op/window
   循环无结果；`SC1_SCMI` HAL 是空桩。

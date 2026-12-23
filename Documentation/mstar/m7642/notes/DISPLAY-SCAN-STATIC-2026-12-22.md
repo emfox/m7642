@@ -4647,6 +4647,8 @@ input source 0x1c
 - xcker 中 `MApi_XC_Mux_GetPortMappingMatrix` 的唯一调用点是 helper 0x18fe8 的
   0x192e0；该 helper 的 x28 在 0x191fc 被 `memset(0)`，代码顺序上没有显式填充，
   所以这次调用更像“清零/复位”或方向待确认，不是已证实的真实矩阵来源。
+  **（2026-12-23 12:3x 补：§106 已由 XCIoctl 命令分发证实 cmd0x64 进入
+  GetPortMappingMatrix_U2 的 memcpy 写表方向，故这里应读作“清零该表”。）**
 - 全模块扫描显示，只有 xcker.ko import 了 `MApi_XC_Mux_GetPortMappingMatrix`，
   其它内核模块（mik/xcker/...）没有直接引用；但该 API 的 U2 命令也可由用户态经
   libutopia/ioctl 调用，当前板子不可用、完整 /vendor/lib 也不在本机，因此还不能
@@ -4665,3 +4667,73 @@ input source 0x1c
 3. 后续唯一能闭合的方向是找到运行时调用 `MApi_XC_Mux_GetPortMappingMatrix`
    （cmd 0x64）或其它方式设置 private+0x361c 表的真实调用者（很可能是用户态
    服务/库，或尚未识别的内核初始化路径），或板子恢复后直接读取该表内容。
+
+
+## 106. XCIoctl 命令分发确认：cmd 0x63/0x64 换位，cmd 0x64 是写表 setter（2026-12-23 12:3x）
+
+§105 中“`MApi_XC_Mux_GetPortMappingMatrix_U2` 名字是 Get、memcpy 却把数据写进
+private 表”的语义疑问，现由 `_XCIoctl` 的命令分发表证实。
+
+### 106.1 命令 0x63/0x64 实际跳转
+
+`_XCIoctl`（0x145748）对命令 `w23-1` 使用 16 位相对跳表，表地址由
+0x1489a8 的 ABS64 指针给出（`.rodata+0x17178`）；跳表基准为 0x145810。
+0x63/0x64 的解码结果：
+
+```text
+cmd 0x63 -> entry 2357 (0x935) -> 0x147ce4
+  add x19,x19,#0x32c ; ldr w1,[x22] ; ldr x2,[x19] ; blr x2 ; strb w0,[x22+4]
+
+cmd 0x64 -> entry 2349 (0x92d) -> 0x147cc4
+  add x19,x19,#0x324 ; ldr w2,[x22+8] ; ldr x1,[x22] ; ldr x3,[x19] ; blr x3
+```
+
+静态 U2 函数指针表的 Mux 组基址为 0x144364（cmd0x57 槽 0x2c4 →
+0x144628 的 `MApi_XC_Mux_Init_U2`，已知对应）：
+
+```text
+0x144364 + 0x32c = 0x144690 -> MApi_XC_MUX_MapInputSourceToVDYMuxPORT_U2
+0x144364 + 0x324 = 0x144688 -> MApi_XC_Mux_GetPortMappingMatrix_U2
+```
+
+客户端命令号（从 client wrapper 中直接解出）：
+
+```text
+MApi_XC_MUX_MapInputSourceToVDYMuxPORT -> cmd 0x63
+MApi_XC_Mux_GetPortMappingMatrix       -> cmd 0x64
+MApi_XC_Set_NR                          -> cmd 0x65
+```
+
+因此分发代码是**显式换位**的：命令 0x63 走 MapInputSource handler，命令 0x64
+走 GetPortMappingMatrix handler；这不是客户端/服务端错位。U2 函数指针表本身的
+相邻顺序（GetPortMapping 在前、MapInputSource 在后）与命令号顺序不同，不能
+只按表顺序推断命令映射；§88 的“按 slot 顺序线性对齐”在 0x63/0x64 处不成立。
+
+### 106.2 写表方向被确认
+
+`MApi_XC_Mux_GetPortMappingMatrix_U2`（0x1c5360）在 0x1c53e8..0x1c53ec：
+
+```text
+x0 = private + 0x361c
+x1 = arg1 (cmd 数据里的第一个字段，xcker 传的是栈/矩阵地址)
+x2 = arg2 (cmd 数据里的第二个字段，xcker 传的是 count*12)
+memcpy(x0, x1, x2)
+```
+
+`_XCIoctl` 的 cmd0x64 stub 也恰好在 0x147cc4 取出 `x1=[x22]`、`w2=[x22+8]`，
+说明命令确实把 buffer/size 传给 `GetPortMappingMatrix_U2`。所以：
+
+- 该 API 虽然名字是 Get，但在 UTPA2k 内核实现中方向明确为**用调用方缓冲覆盖
+  private+0x361c 的 source→dispatch 表**（span 视为 setter）。
+- 结合 §105：xcker helper 0x18fe8 的唯一调用（cmd0x64）如果缓冲确为 memset 0，
+  则它会在 Boot 初始化时**清零**该表；运行时出现的非零表项只能来自之后另一个
+  cmd0x64 调用者（或未看到的另一条写入路径）。
+- 之前 Get/Set 方向的不确定性已消除。
+
+### 106.3 仍未解
+
+- 运行时是谁在 xcker 清零之后用真实数据调用 cmd0x64 / 写 private+0x361c？
+  可用模块中只有 xcker 有该调用点，而用户态可经 libutopia 发 cmd0x64；完整
+  Android vendor 库不在本机，仍需后续找用户态调用者，或恢复板子后直接读表。
+- xcker 保存到 private+0x342a 的 input-source→port 回调是否被其它（非
+  UTPA2k）路径消费，仍未找到直接读者。
