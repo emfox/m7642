@@ -224,8 +224,31 @@ GOP window 由 `GOP_GWIN_GetFreeWinID` 按实例从运行时表（bss+0x436fd0�
 分配；不是固定 window0。Linux `mstar-gflip` 的 `GOP_WINDOW=0` 是简化模型。
 
 MI_OSD 的 `0x900` 配置为 OsdConfig（zorder/DST/VQ），`0x902` 为
-`ModelConfig_%d:MMAP_PATH` 字符串；`0x901`（OsdDefine UI_HD/UI_SD）当前只
-出现在 `MI_CAP_Open` capture 路径，不是主 OSD Init 的 layer→GOP 映射。
+`ModelConfig_%d:MMAP_PATH` 字符串；`0x901`（OsdDefine `[MI]` 的 UI_HD/UI_SD）
+当前只出现在 `MI_CAP_Open` capture 路径，不是主 OSD Init 的 layer→GOP 映射。
+
+但 OsdDefine.ini 的非 `[MI]` 段仍属于主显示配置，由 `mstar_fbdev_mi` 直接读取：
+
+```ini
+[MBOOTLOGO]
+BOOTLOGO_GOPINDEX = 2
+[FBDEV0]
+FB_LAYER_ID = 1
+FB_WINDOW_WIDTH = 1280
+FB_WINDOW_HEIGHT = 720
+FB_WINDOW_FORMAT = 8
+FB_MMAP_ID = 364          # 0x16c
+FB_DFB_RESERVED = 1
+```
+
+对应关系：
+
+- `BOOTLOGO_GOPINDEX=2` 被 fbdev 模块用于识别 bootlogo GOP（与 bootloader
+  env `bootlogo_gopidx=2` 一致）；
+- `FB_LAYER_ID=1` 是 fb0 的 OSD layer 1；
+- `FB_MMAP_ID=364=0x16C` 与 `MI_OSD_Init` 的 `MI_SYS_GetMmapLayout(0x16C)`
+  相同，关联 GOP_InitInfo 的 RBAdr/RBLen；
+- `1280x720/format 8` 是 fbdev 初始窗口配置。
 
 ---
 
@@ -276,6 +299,7 @@ PNL/TCON 与面板输出路径相同的结论较稳。
 | 无 SC/xcker 路由 | SC1 mux/window、0x1F264040、0x1F260018 | Android 的多层输出路由缺失 |
 | 默认实例为 GOP2（1 GWin） | Android 主 UI 在 GOP0（2 GWin） | 主显示应先对齐 GOP0；2G/1G 当前只确认与 GWin 数对齐，未证明带宽含义 |
 | 无 HWC/SF 用户态 | hwcomposer + SurfaceFlinger + MI_OSD | fbdev 简单显示与 Android UI 合成不同 |
+| 不读取 OsdDefine 非 `[MI]` 段 | `mstar_fbdev_mi` 读取 BOOTLOGO_GOPINDEX/FB_LAYER_ID/FB_MMAP_ID/1280x720/format8 | fb0 与 bootlogo GOP 的配置关联缺失 |
 
 ---
 

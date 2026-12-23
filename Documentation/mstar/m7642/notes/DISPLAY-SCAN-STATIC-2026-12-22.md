@@ -6184,3 +6184,52 @@ GOP2 = GFLIP_GOP_IDX_1G   (1 GWin)
 
 另：GOP0 的 window1 `CTRL0=0x9000` 只是 enabled=0 的残留配置（第二窗口未被
 使用），不能把它的 `RBLK_H=0x7E` 当成活动扫描地址。
+
+
+## 125. OsdDefine.ini 的非 `[MI]` 段与 fbdev 配置链（2026-12-23 15:3x）
+
+之前只关注了 OsdDefine.ini 的 `[MI]` 段（0x901，供 capture 使用）。在板
+tvconfig 备份中，该文件还有 `[MBOOTLOGO]` 和 `[FBDEV0]` 段：
+
+```ini
+[MBOOTLOGO]
+BOOTLOGO_GOPINDEX = 2
+
+[FBDEV0]
+FB_LAYER_ID = 1
+FB_WINDOW_WIDTH = 1280
+FB_WINDOW_HEIGHT = 720
+FB_WINDOW_FORMAT = 8
+FB_MMAP_ID = 364
+FB_DFB_RESERVED = 1
+```
+
+`mstar_fbdev_mi.ko` 中存在对应字符串和解析路径：
+
+- 字符串 `MBOOTLOGO`、`BOOTLOGO_GOPINDEX`、`FB_LAYER_ID`、`FB_DFB_RESERVED`、
+  `FB_MMAP_ID`、`FB_WINDOW_FORMAT/WIDTH/HEIGHT`；
+- 代码在 0x920 附近按 section 名比较：
+  - 如果 section == `MBOOTLOGO`，则 `get_key_value("BOOTLOGO_GOPINDEX")`
+    -> `kstrtoint` -> 写入 `.data+0` 全局；
+  - 如果 section 以 `FBDEV` 开头（0x978 的 `strncmp(..., "FBDEV", 5)`），则读取
+    `FB_LAYER_ID`、`FB_DFB_RESERVED` 等并写入模块内 fbdev controller 表；
+- 后续代码（0x2688 等）把某个 per-display/GOP 值与该全局 `.data+0` 比较，
+  用于 bootlogo GOP 识别/处理，说明 `BOOTLOGO_GOPINDEX` 确实被 fbdev 模块
+  消费，而不只是 bootloader 用；
+- `FB_MMAP_ID=364=0x16C` 与 `MI_OSD_Init` 中
+  `MI_SYS_GetMmapLayout(0x16C)` 的编号一致，表明 GOP_InitInfo 的
+  RBAdr/RBLen 与这个 FBDEV mmap 配置相关；
+- `FB_LAYER_ID=1` 表示 fb0 使用 OSD layer 1；`FB_WINDOW_WIDTH/HEIGHT=1280x720`、
+  `FB_WINDOW_FORMAT=8` 是 fbdev 初始窗口配置（后续 HWC 可能改变窗口大小）。
+
+### 125.1 对之前结论的修正
+
+- `[MI]` 段（0x901 的 UI_HD/UI_SD/...）确实只被 `MI_CAP_Open` capture 路径读，
+  这点不变；
+- 但 **整个 OsdDefine.ini 并非只用于 capture**：`[MBOOTLOGO]`/`[FBDEV0]` 段
+  被 `mstar_fbdev_mi.ko` 直接读取，是主显示初始化配置的一部分；
+- 因此移植时需要对上 `BOOTLOGO_GOPINDEX`（本机 2）、`FB_LAYER_ID`（1）、
+  `FB_MMAP_ID`（0x16C）以及 FB 的初始尺寸/格式，而不是只处理 MI_OSD 的
+  0x900/0x902。
+
+板子仍不可达；本节依据在板 tvconfig 备份和 mstar_fbdev_mi.ko 反汇编。

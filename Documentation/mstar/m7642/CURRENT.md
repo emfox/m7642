@@ -190,8 +190,13 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   差异相关的 warning 已定位为能力告警而非实际比较（note §98），是否影响显示待查；
   动态闭环待板子恢复。§110 补充：MI_OSD_Init 的 0x902 是
   `ModelConfig_%d:MMAP_PATH` 字符串（16×256 槽），不是 OSD 寄存器表；0x901
-  （OsdDefine 的 UI_HD/UI_SD/...）在本模块只被 `MI_CAP_Open` capture 路径读取，
-  不能当作主显示初始化的 layer→GOP 映射。`MI_OSD_Init` 本身不只建软件上下文/
+  （OsdDefine 的 `[MI]` UI_HD/UI_SD/...）在本模块只被 `MI_CAP_Open` capture 路径读取，
+  不能当作主显示初始化的 layer→GOP 映射。但 OsdDefine 的 `[MBOOTLOGO]`/
+  `[FBDEV0]` 段由 `mstar_fbdev_mi.ko` 直接读取（§125）：`BOOTLOGO_GOPINDEX=2`、
+  `FB_LAYER_ID=1`、`FB_MMAP_ID=364(0x16C)`、`FB_WINDOW_*=1280x720/format8`；
+  其中 0x16C 正是 `MI_OSD_Init` 的 `MI_SYS_GetMmapLayout(0x16C)`，所以
+  “OsdDefine 只用于 capture”只适用于 `[MI]` 段，不适用于整个文件。
+  `MI_OSD_Init` 本身不只建软件上下文/
   显存/回调：其 0x180338 helper 会遍历 GOP 并调 `MApi_GOP_InitByGOP`（§110/§114）。§111 列出真正创建
   UI layer/window 的 `MI_OSD_LayerCreate` / `MI_OSD_WindowCreate` HAL 顺序：
   LayerCreate 不初始化 GOP、不写 VOP path；`MIXER_SetOutputTiming` 在该芯片是
