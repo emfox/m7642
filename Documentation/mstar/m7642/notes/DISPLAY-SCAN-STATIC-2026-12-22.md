@@ -6923,3 +6923,84 @@ window C_CSC bit4    -> window 输入颜色空间；Linux mstar_gflip_show 当�
 `_fb_gwin_init` 的 OutputColor_EX(RGB)）；未对齐的是 window 级 C_CSC 的
 per-instance 值（GOP0=0x30/GOP2=0x0D），不要把两者混为一谈。这也解释了为什么
 仅修改 window CSC 不会改变 GOP 输出颜色空间，反之亦然。
+
+
+## 136. Android channel-order 寄存器来自 xcker 的 USER 路径（2026-12-23 17:0x）
+
+Android 运行态：
+
+```text
+0x1F206420 = 0x89AB
+0x1F206424 = 0x4567
+0x1F206428 = 0x0123
+0x1F20642C = 0x00DC
+```
+
+### 136.1 MHal_Output_Channel_Order 的分支
+
+utpa2k `MHal_Output_Channel_Order`（0x327d70）：
+
+- 若首参数 `w20==1`，走 USER 分支，直接把传入的 w2..w5 写到
+  `0x1F206420/424/428/42C`（0x327fa8..0x328008）；
+- 其它 MFT mode/path 写的是常量组合，例如
+  `0x3210/0x7654/0xBA98/0x0000`、`0x6420/0x7531/0xBA98/0x0000`、
+  `0x6240/0x7351/0xBA98/0x0000` 等；
+- Android 运行态这组 `0x89AB/0x4567/0x0123/0x00DC` **不属于任何常量路径**，
+  只能是 USER 分支的实参。
+
+### 136.2 xcker 调用处
+
+xcker `MI_DISP_IMPL_XC_EnableOverDrive`（0xE90C）在
+`[panel_ctx+153] == 1` 时执行：
+
+```text
+w4 = [x19+154]
+w3 = [x19+156]
+w2 = [x19+158]
+w1 = [x19+160]
+w0 = 1
+call MApi_PNL_MOD_OutputChannelOrder
+```
+
+即它为 USER 分支提供四个值。
+
+xcker 在 0xF8D4..0xF938 从源结构 `x24` 拷贝到 `x28`（`.bss+0x5650`）：
+
+```text
+[x24+572] -> [x28+153]   (user flag)
+[x24+574] -> [x28+160]   -> w1 -> 0x1F206420
+[x24+576] -> [x28+158]   -> w2 -> 0x1F206424
+[x24+578] -> [x28+156]   -> w3 -> 0x1F206428
+[x24+580] -> [x28+154]   -> w4 -> 0x1F20642C
+```
+
+因此运行态四值对应源结构：
+
+```text
+[src+574] = 0x89AB
+[src+576] = 0x4567
+[src+578] = 0x0123
+[src+580] = 0x00DC
+[src+572] = 1
+```
+
+`MApi_PNL_MOD_OutputChannelOrder` 通过 ioctl 0x1A 发送；`_U2` 路径把四个 u16
+保存到 PNL private 的 `+0x2F09..+0x2F0F`（flag 在 +0x2F08）。
+
+### 136.3 与 Linux 的差异
+
+- 当前 Linux `mstar-pnl.c`/`mstar-pnl-tables.h` 没有写
+  `0x1F206420..0x1F20642C`，`mstar-gflip.c` 也没有；
+- Linux 侧目前没有复现 xcker 的 `MI_DISP_IMPL_XC_EnableOverDrive` -> USER
+  channel-order 路径；
+- 目标 panel ini（`ID108_UD_VB1_8LANE_CSOT_URSA.ini`）有
+  `m_bPanelDualPort=1`、`m_ucSwap=0x72` 等参数；用户态 channel-order 四值由
+  `src+574..580` 提供，但 src 结构的具体字段名/上游配置来源尚未定位；
+- **重要限制**：已记录的 Linux recovery/无显示模块基线也读到完全相同的
+  `0x1F206420..42C = 0x89AB/0x4567/0x0123/0x00DC`
+  （`notes/static/display-linux-pnl-2026-12-23.txt`）。因此这些值在 Linux
+  基线中已由 bootloader 留下，当前并不是“Linux 缺失 channel-order 写入”的
+  差异，不能直接列为下半屏已确认原因；
+- 只有未来某条 Linux boot/配置路径把该四值改掉，或者启动流程没有保留
+  bootloader 状态时，xcker 的 USER channel-order 路径才需要由 Linux 显式
+  复现。当前结论是：**机制链已闭合，但不是下半屏差异候选**。

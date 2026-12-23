@@ -443,7 +443,9 @@ layer/HWC 多层输出时才需要补齐：
 2. `MI_OSD_Init` 中 `w25` 对应的 OsdCaps 选中项在本板的实际值，以及
    bootlogo GOP 的跳过索引；
 3. 下半屏条纹的最终归因：是 GOP 实例初始化、SC 路由、OSD window 分配，
-   还是用户态 layer 配置；目前是候选而不是结论；
+   还是用户态 layer 配置；目前是候选而不是结论。已排除/降级候选：PNL/TCON
+   19 项基线（含 channel order 0x89AB/0x4567/0x0123/0x00DC）在 Linux 恢复/
+   无模块基线与 Android 相同（§136）；
 4. `mik` 的 `MI_OSD_LayerCreate` 的 0x900/0x902 配置和 mmap layout 到
    GOP_InitInfo 字段的精确对应；
 5. HWC/SF 实际创建的 layer 到 GOP index/window 的映射；
@@ -465,4 +467,5 @@ layer/HWC 多层输出时才需要补齐：
   - §123-§124：Mode1 调用者、GOP 能力/window 数
   - §125-§128：OsdDefine FBDEV 配置、GOP_InitInfo/0x16C、LayerCreate GOP 选择
   - §129-§132：built-in mstar_fb（GOP0）与 vendor mstar_fbdev_mi（GOP1）双路径
+  - §133-§136：InitGopPart/HS_PIPE、CSC 与 OutputColor、channel-order USER 路径
 - 运行速查与下一步：`CURRENT.md`

@@ -186,7 +186,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   `kdrv_xc` 仍缺 39 个符号、`utpa2k` 缺 288 个，不能直接运行。
 - xcker 调用图（2026-12-23 静态，note §88）：`MI_DISP_IMPL_XC_InitPanel` 是
   0xfee0 的 0x30 字节薄包装，真正 PNL init 在无符号 helper 0xeac8（`Init_EX`/
-  `Init2_EX` 也调用它）；`EnableOverDrive` 只做 PNL OutputConfig/ChannelOrder。
+  `Init2_EX` 也调用它）；`EnableOverDrive` 只做 PNL OutputConfig/ChannelOrder
+  （§136：ChannelOrder 的参数来自 xcker panel struct 572..580，走 USER 分支写
+  `0x1F206420..42C`；恢复/无模块 Linux 基线已经是同一组 0x89AB/0x4567/0x0123/0x00DC，
+  因此不是当前下半屏的缺失项）。
   `SetWin_EX`/`EnableWindow_EX` 调窗口使能 EX API；`SetConnect_EX` 调 Mux
   Create/EnablePath；`Init_EX`/`Init2_EX` 调 `MApi_XC_EX_Mux_Init`；
   `Init_OSDC` 调 `MApi_XC_OSDC_Control`。
