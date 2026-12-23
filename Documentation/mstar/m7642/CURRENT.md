@@ -230,8 +230,18 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 
 - 正确架构的参考库是 **celtics/clippers**（ARM）；k2/emerald 是 MIPS，不能直接对应 M7642。
   虽然 archive 的 `ar` 报 malformed，但可按 ELF magic 手工抽 object。M7642 utpa2k 更接近 celtics。
-- `MApi_GOP_InitByGOP`：`UtopiaOpen(5)` + `UtopiaIoctl`；
-  `Ioctl_GOP_Init` -> `MDrv_GOP_SetGOPEnable2SC` -> `HAL_GOP_SetGOPEnable2SC`。
+- `MApi_GOP_InitByGOP`：`UtopiaOpen(5)` + `UtopiaIoctl`。UTPA2k 的
+  `Ioctl_GOP_Init`（0x35a238）不是只调 `SetGOPEnable2SC`，而是完整 API 级初始化：
+  `PerClientInit`、`SetVOPNBL`、`MDrv_GOP_Init`（内部 `HAL_GOP_Init` + DRAM addr×2
+  + 17 个 HAL 写 + UpdateReg）、`SetIPSel2SC(3)`、`SetGOPEnable2SC`、
+  `SetGOPClk`、逐窗口 `EnableGwin`、`InitMux` 等（§113）。Linux `mstar-gflip`
+  只实现了其中 `_HAL_GOP_Init` 的子集。
+- mboot 参考源码 `~/coding/rastack/web/mboot/MstarCore/src/drivers/gop/MsDrvGop.c`
+  显示 `MsDrvGOP_Init` 调 `MApi_GOP_InitByGOP(..., g_logoGopIdx)` 和
+  `MApi_GOP_GWIN_SetMux`（env `GOP_SET_MUX`），`MsDrvGOP_Show` 走
+  `GetFreeFBID/GetFreeWinID` → `CreateFBbyStaticAddr(YUV422)` → `MapFB2Win` →
+  `SetBlending(...,0xFF)` → `Enable`。`bootlogo_gopidx` 只在 `bDelayLogo` 时读取；
+  否则 `g_logoGopIdx` 默认 0（§113）。
 - mboot `0x2744f350`（MsDrvGOP_Init 强候选）调用 `0x274fb974` -> `MApi_GOP_InitByGOP`，
   还调用 `MApi_GOP_GWIN_SetForceWrite` / `MApi_GOP_GWIN_SwitchGOP`。
 - `0x27474b28 = MsDrv_PNL_Init`，内部写 `0x5555/0x55`；`panel_init` 的 helper

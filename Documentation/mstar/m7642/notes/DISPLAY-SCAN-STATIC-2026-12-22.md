@@ -5211,3 +5211,107 @@ MApi_GOP_GWIN_CreateWin_Assign_32FB (0x36d040)
    per-GOP 起始 id + 占用扫描，而不是仅复制 window0 寄存器。
 
 板子仍不可达；以上是 utpa2k 0x357ea0 / 0x36d040 的静态结果。
+
+
+## 113. mboot 源码与 UTPA2k `Ioctl_GOP_Init`：GOP 初始化其实有两层（2026-12-23 13:4x）
+
+本轮找到 mboot 侧 GOP 驱动源码：
+
+```text
+~/coding/rastack/web/mboot/MstarCore/src/drivers/gop/MsDrvGop.c
+```
+
+`mboot.bin` 中仍有 `MsDrvGOP_Init`、`MsDrvGOP_Show`、`GOP_SET_MUX`、
+`bootlogo_gopidx`、`destroy_logo` 这些字符串，可用源码核对流程（具体 BSP/
+编译宏可能与 M7642 二进制略有出入，寄存器细节以二进制为准）。
+
+### 113.1 mboot 的 Init 与 Show 是两个阶段
+
+`MsDrvGOP_Init()`（源码）：
+
+```text
+注册 XC/OSD 回调（_sc_is_interlace / _sc_get_h_cap_start / _Sys_PQ_ReduceBW_ForOSD）
+填充 GOP_InitInfo（panel W/H/HStart；RB/Regdma 为 0；bEnableVsyncIntFlip=FALSE）
+if (bDelayLogo) g_logoGopIdx = getenv("bootlogo_gopidx") ?: 0
+MApi_GOP_GWIN_SetForceWrite(TRUE)
+MApi_GOP_InitByGOP(&pGopInit, g_logoGopIdx)      # 只初始化一个 GOP
+MApi_GOP_GWIN_SwitchGOP(g_logoGopIdx)
+if (bDelayLogo) MApi_GOP_MIUSel(g_logoGopIdx, g_logoMiuIdx)
+if (getenv("GOP_SET_MUX")) MApi_GOP_GWIN_SetMux(&stMuxCfg, sizeof(GOP_MuxConfig))
+MApi_GOP_GWIN_OutputColor(GOPOUT_RGB)
+MApi_GOP_GWIN_SetForceWrite(FALSE)
+```
+
+`MsDrvGOP_Show()`（源码）：
+
+```text
+SetForceWrite(TRUE)
+SwitchGOP(g_logoGopIdx)
+MsDrvGOP_SetStretch() -> GWIN_Set_HSCALE / Set_VSCALE / Set_STRETCHWIN
+GWIN_SetGOPDst(g_logoGopIdx, E_GOP_DST_OP0)
+fbId  = GWIN_GetFreeFBID()
+winId = GWIN_GetFreeWinID()
+GWIN_CreateFBbyStaticAddr(fbId, ..., E_MS_FMT_YUV422, dst_info->u32Addr)
+GWIN_MapFB2Win(fbId, winId)
+GWIN_SetBlending(winId, FALSE, 0xFF)
+SetForceWrite(FALSE)
+GWIN_Enable(winId, TRUE)
+```
+
+`do_destroy_logo` 则按 `winId/fbId` 执行 disable、DestroyWin、DestroyFB。
+
+这解释了此前实测的几件事：
+
+- `delaylogo=true` 时才会读取 `bootlogo_gopidx`；否则 `g_logoGopIdx` 保持默认
+  0。这正是正常 p8 用 GOP2、recovery 用 GOP0 的分叉点。
+- bootloader 的 logo 是 **dynamic free window id / free fb id** 创建后再 Enable
+  的，不是固定写 window0；这与 §112 的 `MI_OSD` 分配器一致。
+- mboot 不调用 `MHal_GRAPHIC_InitGopPart`，而是走 `MApi_GOP_InitByGOP`。
+
+### 113.2 Android 会话里的 `MApi_GOP_InitByGOP` 实际展开到 `Ioctl_GOP_Init`
+
+M7642 的 utpa2k 中 `Ioctl_GOP_Init`（0x35a238，size 0xb98）是 API 级 init，
+调用顺序（按地址，错误分支省略）为：
+
+```text
+MDrv_GOP_SetIOMapBase
+MDrv_GOP_GWIN_ForceWrite_Update
+MDrv_GOP_GetGwinNum / MDrv_GOP_Get_MIU_Sel
+_GOP_SelGwinId2
+MDrv_GOP_PerClientInit
+MDrv_GOP_GWIN_SetForceWrite / SetBnkForceWrite
+MDrv_GOP_SetIOMapBase
+MDrv_GOP_SetVOPNBL(0)
+MDrv_GOP_GWIN_SetPaletteOpt / 2GSetPaletteOpt
+MDrv_GOP_Init          # 内部: HAL_GOP_Init + HAL_GOP_SetDram_Addr×2
+                       #       + 17×HAL_GOP_Write16Reg + GWIN_UpdateReg
+MDrv_GOP_GWIN_SetStretchWin
+MDrv_GOP_SetIPSel2SC(3)
+MDrv_GOP_GWIN_EnableTransClr
+MDrv_GOP_SetGOPEnable2SC(...,1)
+MDrv_GOP_GWIN_EnableProgressive
+MDrv_GOP_GWIN_SetAlphaInverse
+MDrv_GOP_GWIN_SetDstPlane
+MDrv_GOP_SetGOPClk
+for each window:
+    MDrv_GOP_GWIN_IsGWINEnabled / SetBlending / ForceWrite_Update
+    MDrv_GOP_GWIN_EnableGwin
+    MDrv_GOP_GWIN_ForceWrite_Update
+MDrv_GOP_InitMux
+```
+
+结论：
+
+1. Linux `mstar-gflip` 的 `mstar_gflip_init()` 只实现了 `_HAL_GOP_Init` 级别的
+   一部分；它没有覆盖 `Ioctl_GOP_Init` 里的 `PerClientInit`、`SetVOPNBL`、
+   `SetIPSel2SC`、`SetGOPEnable2SC`、`SetGOPClk`、按窗 EnableGwin、`InitMux`
+   等 API 级动作。
+2. 特别地，Android/bootloader 的 GOP 初始化并不是“写 window + 几个 CTRL0 位”
+   就完成的；至少还有 SC 输入选择/使能、GOP clock、mux 初始化、每窗扩展配置。
+   这和 §61/§63 中尝试的 GOP→SC 寄存器不同层级：§61 的 `HAL_GOP_SetGOPEnable2SC`
+   只能解释其中一个动作，而且实测那组 `0x1F2680xx` 读回 0，说明它的寄存器
+   映射/执行条件仍需重新核对。
+3. 下一步在 Linux 侧做“可移植的最小 GOP init”时，应以 `Ioctl_GOP_Init` 的调用
+   清单为模板，而不是仅照 `_HAL_GOP_Init` 或 `MHal_GRAPHIC_InitGopPart` 抄几项。
+
+板子仍不可达；本节同时使用 mboot 参考源码与 utpa2k 二进制，已分别标明来源。
