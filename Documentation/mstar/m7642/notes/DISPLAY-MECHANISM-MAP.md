@@ -212,7 +212,10 @@ Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
   说明它不是该快照中的可见 UI 层。
 
 也就是说，**系统 fb0/built-in mstar_fb (GOP0)** 与 **vendor mstar_fbdev_mi 的
-FBDEV0 MI layer (GOP1)** 不是同一条路径。移植前要明确目标是哪一条。
+FBDEV0 MI layer (GOP1)** 不是同一条路径。注册顺序上，built-in `mstar_fb_init`
+在内核阶段先注册 fb 设备（fb0），`mstar_fbdev_mi` 在 early-boot 才 insmod 并
+随后 `register_framebuffer`（通常得到下一个空闲 fbN，通常 fb1）；`[FBDEV0]`
+是 vendor controller 编号，不等同于 Linux `/dev/fb0`。移植前要明确目标是哪一条。
 
 ### 3.5.1 MI_OSD_LayerCreate 的 GOP 选择
 
@@ -350,6 +353,7 @@ PNL/TCON 与面板输出路径相同的结论较稳。
 | 驱动模块参数默认 GOP2，但 DT 覆盖为 GOP0 | built-in `mstar_fb`/系统 fb0 可见层在 GOP0；vendor `mstar_fbdev_mi` FBDEV0 配置指向 GOP1 | 先分清要模拟 built-in fb0/GOP0 还是 vendor MI layer/GOP1；GOP2 是 bootlogo 实例 |
 | 无 HWC/SF 用户态 | hwcomposer + SurfaceFlinger + MI_OSD | fbdev 简单显示与 Android UI 合成不同 |
 | 不读取 OsdDefine 非 `[MI]` 段 | `mstar_fbdev_mi` 读取 BOOTLOGO_GOPINDEX/FB_LAYER_ID/FB_MMAP_ID/1280x720/format8 | vendor MI layer 与 bootlogo GOP 的配置关联缺失 |
+| 只跟随 built-in fb0 路径 | 未区分 built-in fb0 (GOP0) 与 vendor mstar_fbdev_mi 的后注册 fbN (GOP1) | 若目标是 vendor MI layer，需独立初始化/注册，不能复用 fb0 假设 |
 
 ---
 

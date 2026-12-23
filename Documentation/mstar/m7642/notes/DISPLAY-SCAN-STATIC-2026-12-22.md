@@ -6521,3 +6521,63 @@ GOP0 一致，不应因 FBDEV0/FB_LAYER_ID=1 而改成 GOP1。
 - GOP2 是 bootloader logo/1G 实例，不能作为主显示默认实例；
 - 需动态确认 built-in `mstar_fb` 的 fbN 编号与 mstar_fbdev_mi 注册的 fbN
   编号，以及二者的注册顺序。
+
+
+## 130. 两个 fbdev 的注册先后与可能的 fbN（2026-12-23 16:2x）
+
+进一步核对“系统 fb0”与“vendor FBDEV0”的注册顺序。
+
+### 130.1 built-in 先注册
+
+Android Image 中：
+
+```text
+mstar_fb_init (0xffffff80090deda0)
+  -> __platform_driver_register
+  -> platform_device_register
+  -> ... mstar_fb_probe (0xffffff80090dea00)
+       -> register_framebuffer
+```
+
+`mstar_fb_init` 是 built-in 代码，在内核初始化阶段执行；DTB 中也有
+`gflip { compatible = "mstar-gflip"; }` 节点，Android Image 内存在同名
+`mstar-gflip` 字符串。该 built-in path 在用户态 init 之前就已经完成
+platform driver/device 注册；按 §109，它注册的 framebuffer 是 fb0。
+
+### 130.2 vendor mstar_fbdev_mi 后注册
+
+`mstar_fbdev_mi.ko` 的 `init_module`（0x840）同样调用
+`__platform_driver_register` + `platform_device_register`；它在
+`init.fusion.rc.orig` 的 **early-boot** 阶段才被 `insmod`。模块中另有
+`register_framebuffer` 调用（由 probe/初始化路径执行）和
+`framebuffer_alloc`/`unregister_framebuffer` 导入。
+
+因此注册次序上：
+
+1. 内核 built-in mstar_fb -> 先注册（fb 设备 minor 0，通常 /dev/fb0）；
+2. early-boot 的 vendor mstar_fbdev_mi -> 后注册（下一个空闲 minor，通常
+   /dev/fb1；实际编号要由运行时 /sys/class/graphics 确认）。
+
+`[FBDEV0]` 这个 section 名是 vendor 模块自己的 controller 0 编号，不等同于
+Linux `/dev/fb0` 编号。其 `FB_LAYER_ID=1` 也很可能对应 GOP1，而不是系统
+fb0 的 GOP0。
+
+### 130.3 结论
+
+这解释了之前“FBDEV0/FB_LAYER_ID=1 但运行态可见 GOP0”的矛盾：
+
+```text
+系统可见 fb0（built-in mstar_fb）  -> GOP0，ARGB8888，enabled
+vendor mstar_fbdev_mi FBDEV0       -> GOP1，format8 配置，runtime disabled
+```
+
+当前 Linux `mstar-gflip` 的 DT `mstar,gop-instance=<0>`、以及 driver 注释
+“Android's visible layer is 0”对齐的是前者（built-in fb0/GOP0）；vendor
+FBDEV0/GOP1 是另一条独立路径。移植主显示应保持 GOP0，除非目标明确是模拟
+vendor mstar_fbdev_mi 的 MI layer。
+
+仍需板子恢复后确认：
+
+- `/sys/class/graphics/fb*` 的注册顺序与名称；
+- vendor mstar_fbdev_mi 实际获得的 fbN；
+- 两条路径在当前 Android normal 下各是否被用户态打开/使用。

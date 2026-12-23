@@ -65,6 +65,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
     （source 变量仍为 2、旁边注释写 default0，需清理），**当前可见显示路径实际仍是
     GOP0**。不要仅凭 FBDEV0/FB_LAYER_ID=1 把主可见 fbdev 改成 GOP1；GOP1 仅用于
     明确模拟 vendor mstar_fbdev_mi 的 MI layer 时。
+  - §130：built-in `mstar_fb_init` 在内核阶段先注册（fb0），vendor
+    `mstar_fbdev_mi` 在 early-boot 才 insmod 并注册自己的 framebuffer（通常得到
+    下一个空闲 fbN，通常 fb1）；`[FBDEV0]` 是 vendor controller 编号，不等于
+    Linux `/dev/fb0`。需在板子恢复后确认 `/sys/class/graphics/fb*` 的实际顺序。
 - §126：MI_OSD_Init 构造的 GOP_InitInfo 在栈上是 packed 布局：+0 PanelWidth、
   +2 PanelHeight、+4 HStr、+6 EnableVsyncFlip=1、+7 RBAdr（layout 0x16c 的
   field8+field16）、+15 RBLen（layout 0x16c 的 field24）。0x16c=364 与
