@@ -5617,6 +5617,19 @@ ID 在 Linux 驱动里目前没有对应写入；至少需要完成 ID→RIU 地
 
 - 表中 1/2/3/4/5/9/14 是 per-GOP global bank 的写，GOP0/1/2 各有自己的
   实例；其余为固定全局寄存器。
+- 固定寄存器 `0xBxx` 组可用 M7642 HAL 参考头文件的 ChipTop 时钟名解释
+  （`ref/m7642-hal/gflip/mhal_gflip_reg.h`；本机实际地址与该头文件一致）：
+  - `0xB80` = `GOP_GOPCLK`（GOP0/GOP1；bit0/bit8 为 clock disable，
+    bits[4:2]/[12:10] 为 clock source）；
+  - `0xB82` = `GOP_GOP2CLK`（GOP2/GOPD；bit0 disable）；
+  - `0xB86` = `GOP_SRAMCLK`；
+  - `0xB88` = `GOP_SCLCLK`；
+  - `0xB8A` = `GOP_LB_SRAMCLK`；
+  - `0xBAC`/`0xBFE` 在该头文件中没有同名常量，暂按寄存器 ID 保留。
+- 因此 `HAL_GOP_Init` 自身也包含时钟控制：#8（0xB82/mask1/value0）清 GOP2
+  disable bit；#20/#21（0xB80/mask1 + mask0x100/value0）清 GOP0/GOP1 的
+  disable bit；#6/#7/#18/#19 写 SRAM/SCL/LB_SRAM 时钟相关位。Linux
+  `mstar-gflip_init()` 没有这些写。
 - `HAL_GOP_Init` 自身已包含 per-GOP 的 `0x1F2404xx/4Axx/50xx` 组写，和
   §95/§116 中 `MDrv_GOP_Init` 另外的 17 个写是两层；Linux 现有的
   `mstar_gflip_init()`（按旧 GPL 源码）只覆盖其中少数。

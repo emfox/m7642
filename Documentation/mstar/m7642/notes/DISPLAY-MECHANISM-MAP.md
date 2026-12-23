@@ -130,7 +130,10 @@ InitMux(条件)         -> 可能写 GOP_MUX=0x4688
 
 - `_GetBnkOfstByGop`：GOP0=0，GOP1=0x30000，GOP2=0x60000；
 - GOP global bank：`0x1F240400 + 0x600*gop`；
-- 0xbxx 固定组：`0x1F201700/704/70C/710/714/758/7FC`；
+- 0xbxx 固定组：`0x1F201700/704/70C/710/714/758/7FC`；按 M7642 HAL 头，
+  0xB80=GOP_GOPCLK（GOP0/1）、0xB82=GOP_GOP2CLK、0xB86=GOP_SRAMCLK、
+  0xB88=GOP_SCLCLK、0xB8A=GOP_LB_SRAMCLK；`HAL_GOP_Init` 自身会清这些
+  时钟寄存器中的 disable bits（Linux 驱动目前没有这一组写）。
 - 高参数 `0x22fbe` → `0x1F26057C`，`0x3d2f1a` → `0x1F267A34`；
 - `HAL_GOP_Init` 写 per-GOP CTRL0/RATE/BW 及多个固定寄存器；
 - `MDrv_GOP_Init` 另有 GOP0 专用的 `0x11f1c/0x11f5c` 清零循环和两轮
