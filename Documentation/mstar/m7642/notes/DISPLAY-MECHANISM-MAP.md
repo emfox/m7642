@@ -332,61 +332,70 @@ PNL/TCON 与面板输出路径相同的结论较稳。
 
 ## 6. Linux `mstar-gflip` 当前覆盖与缺口
 
-当前驱动（`mstar-gflip.c`）具备：
+当前驱动（`mstar-gflip.c`）：单实例、固定 `GOP_WINDOW=0`、`mstar_gflip_init`
+/ `set_dst_op0` / `blending_off` / `enable` / `show` / `scaler` / flip timer；
+当前 DT `gflip` 节点设 `mstar,gop-instance=<0>`，probe 中 DT 属性覆盖模块参数
+（`gop_instance` 源码默认 2、旁边注释写 default0，需清理）。
 
-- 单实例 `gop_instance`（默认 2）；
-- `mstar_gflip_init`：GPL `_HAL_GOP_Init` 子集；
-- `set_dst_op0`、`blending_off`、`enable`、`show`、`scaler`；
-- `osd_mux_enable`：只按当前实例和 GOP_MUX 设置 OSD 位；
-- 固定 `GOP_WINDOW=0`、直接写窗口寄存器；
-- fire/commit 和 flip timer。
+### 6.1 built-in GOP0/fb0 主路径
 
-缺口：
+`mstar_gflip_init` 对 GPL `_HAL_GOP_Init` 的覆盖，与 vendor built-in
+`_MDrv_GRAPHIC_Init()` 等价；`set_dst_op0`、`blending_off`、`scaler`、
+32bpp/format5 与 `_fb_gwin_init`/`_fb_gwin_update` 对应（§131/§132）。明确缺口：
+
+- 未显式清 CTRL0 bit12/13（H/V mirror）；当前 bootloader/runtime 为 0，属健壮性；
+- 未实现 `MDrv_GRAPHIC_InitGopPart(GOP0)` 的 `IsInit(0)`/HS_PIPE 条件分支；
+  Android 正常态因 HS_PIPE 非零会跳过，Linux 侧需显式判断；
+- EnableTransClr(false) 在当前驱动是 enable 时清，vendor `_fb_gwin_init` 在 probe
+  init 就清，时序不同但最终状态一致；
+- 对 built-in GOP0 主路径，**不需要**把 vendor `Ioctl_GOP_Init` 的 21+17 次写
+  全部加入；这些属于 vendor MI_OSD path。
+
+### 6.2 vendor MI_OSD/HWC 多层路径（可选）
+
+以下缺口不是 built-in GOP0/fb0 主路径的前置条件；只有目标包含 vendor MI
+layer/HWC 多层输出时才需要补齐：
 
 | 缺口 | Android/在板等价物 | 影响 |
 |---|---|---|
-| 只初始化一个 GOP | MI_OSD_Init 循环 GOP0..2 调 MApi_GOP_InitByGOP | GOP0/1 初始化缺失 |
-| GOP 初始化序列不完整 | 在板 HAL_GOP_Init 21 写 + MDrv 17 额外写 + DRAM/clock 等 | 不能保证实例处于 Android 状态 |
+| 只初始化一个 GOP | (`MI_OSD_Init`) 循环 GOP0..2 调 `MApi_GOP_InitByGOP` | vendor MI layer 需要多实例 |
+| 不完整 `Ioctl_GOP_Init` | 在板 HAL_GOP_Init 21 写 + MDrv 17 额外写 + DRAM/clock 等 | vendor MI layer 状态不完整 |
 | 无 GOP clock | 0x1F201700/704（GOP0/1/2 分支） | 仅 bootloader 遗留实例可用 |
 | OSD enable 只设当前实例 | 每个 GOP 的 SetGOPEnable2SC 按 GOP_MUX 置 5 位 | 0x1F260018 不能达到 0xF800 |
 | 无 IPSel2SC | 0x1F260014 | GOP→SC 输入选择不完整 |
-| 无动态 window 分配 | GetFreeWinID / Map32FB2Win | 固定 window0 与 Android 不符 |
-| 无 MI_OSD Layer/Window 模型 | MI_OSD_LayerCreate / WindowCreate | 只有裸 GOP 窗口，没有 OSD 层语义 |
-| 无 SC/xcker 路由 | SC1 mux/window、0x1F264040、0x1F260018 | Android 的多层输出路由缺失 |
-| 驱动模块参数默认 GOP2，但 DT 覆盖为 GOP0 | built-in `mstar_fb`/系统 fb0 可见层在 GOP0；vendor `mstar_fbdev_mi` FBDEV0 配置指向 GOP1 | 先分清要模拟 built-in fb0/GOP0 还是 vendor MI layer/GOP1；GOP2 是 bootlogo 实例 |
+| 无动态 window 分配 | GetFreeWinID / Map32FB2Win | 固定 window0 与 vendor/Android 不符 |
+| 无 MI_OSD Layer/Window 模型 | MI_OSD_LayerCreate / WindowCreate | 无 OSD 层语义 |
+| 无 SC/xcker 路由 | SC1 mux/window、0x1F264040、0x1F260018 | 多层输出路由缺失 |
 | 无 HWC/SF 用户态 | hwcomposer + SurfaceFlinger + MI_OSD | fbdev 简单显示与 Android UI 合成不同 |
 | 不读取 OsdDefine 非 `[MI]` 段 | `mstar_fbdev_mi` 读取 BOOTLOGO_GOPINDEX/FB_LAYER_ID/FB_MMAP_ID/1280x720/format8 | vendor MI layer 与 bootlogo GOP 的配置关联缺失 |
-| 只跟随 built-in fb0 路径 | 未区分 built-in fb0 (GOP0) 与 vendor mstar_fbdev_mi 的后注册 fbN (GOP1) | 若目标是 vendor MI layer，需独立初始化/注册，不能复用 fb0 假设 |
 
 ---
 
 ## 7. 移植路线建议
 
-### 阶段 A：最小 GOP 等价初始化
+### 阶段 A：主可见 built-in GOP0/fb0 路径
 
-1. 保留当前 fbdev/GOP 驱动路径；
-2. 增加对 GOP0/1/2 的初始化循环，按在板 `Ioctl_GOP_Init` 语义初始化每个
-   非 bootlogo 实例；
-3. 补齐 `HAL_GOP_Init`/`MDrv_GOP_Init` 的寄存器写，至少覆盖 per-GOP 全局
-   寄存器、GOP clock、DRAM/RegDMA、SetStretchWin；
-4. 按 `GOP_MUX` 重新计算并写 OSD enable 位；
-5. 初始化后重新写入 OsdConfig 的最终 GOP_MUX（本机 Android 0x81），不要
-   停留 0x4688；
-6. 先验证 GOP0/1/2 的 window/全局 CTRL/OSD bits，再验证可见画面。
+1. 保持 DT `mstar,gop-instance=<0>`；驱动当前主路径对齐 GOP0；
+2. 对照 vendor `_fb_gwin_init`/`_fb_gwin_update`，补显式 mirror off、
+   `InitGopPart(GOP0)` 的 IsInit/HS_PIPE 条件分支、EnableTransClr(false)
+   初始化时序；
+3. 先验证 GOP0 全局 CTRL / window0 / scaler / 32bpp format5 与运行态一致；
+4. `gop_instance` 源码默认 2 / 注释 default0 的不一致要清理，防止 DT 缺失时退回 GOP2。
 
-### 阶段 B：OSD 层/window 模型
+### 阶段 B：vendor MI_OSD/GOP1 与 HWC 多层路径（按需）
+
+1. 只有当目标需要模拟 vendor `mstar_fbdev_mi`/HWC 多层时，才实现 GOP0..2 的
+   `MI_OSD_Init` 多实例初始化和 `FB_LAYER_ID=1`/GOP1 的 FBDEV0 layer；
+2. 补齐在板 `Ioctl_GOP_Init` 的 `HAL_GOP_Init` 21 写、MDrv 17 额外写、DRAM/clock；
+3. 按 `GOP_MUX` 写 OSD enable（0x1F260018）并在初始化后恢复 OsdConfig 的最终
+   GOP_MUX（本机 Android 0x81），不能停留 0x4688。
+
+### 阶段 C：OSD 层/window 与 SC/xcker
 
 1. 采用 `GetFreeWinID` 动态分配 window；
-2. 实现 `Map32FB2Win`/32FB 的 GOP window 绑定；
-3. 按 `MI_OSD_LayerCreate`/`WindowCreate` 的调用序设置
-   SetStretchWin/SetBlending/EnableGwin；
-4. 记录并对照 `MI_OSD_LayerCreate` 的 `SetConfigEx` 参数。
-
-### 阶段 C：SC/xcker 路由
-
-1. 补齐 SC1 mainwin mux / SC1 window / SC window enable；
-2. 如需 Android UI 混合，接入 xcker 的 OSDC/窗口 API 或兼容层；
-3. 最终以 Android normal 与 Linux normal **同路径**快照对照，而不是
+2. 实现 `Map32FB2Win`/32FB 绑定和 `MI_OSD_LayerCreate`/`WindowCreate` 语义；
+3. 补齐 SC1 mainwin mux / SC1 window / SC window enable（仅在需要多层路由时）；
+4. 最终以 Android normal 与 Linux normal **同路径**快照对照，而不是
    Android normal vs Linux recovery。
 
 ### 阶段 D：验证
@@ -423,4 +432,7 @@ PNL/TCON 与面板输出路径相同的结论较稳。
   - §113-§120：在板 GOP init 完整 API/寄存器序列
   - §121：Android 模块加载顺序
   - §122：RIU base 校正与 VOP/Mode1 两层写入者
+  - §123-§124：Mode1 调用者、GOP 能力/window 数
+  - §125-§128：OsdDefine FBDEV 配置、GOP_InitInfo/0x16C、LayerCreate GOP 选择
+  - §129-§132：built-in mstar_fb（GOP0）与 vendor mstar_fbdev_mi（GOP1）双路径
 - 运行速查与下一步：`CURRENT.md`

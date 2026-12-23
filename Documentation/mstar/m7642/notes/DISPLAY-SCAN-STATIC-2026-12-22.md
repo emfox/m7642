@@ -6640,3 +6640,64 @@ vendor mstar_fbdev_mi [FBDEV0]
 仍需板子恢复后确认 built-in `mstar_fb` 与 vendor mstar_fbdev_mi 在
 `/sys/class/graphics/fb*` 中的注册编号；源码名 `Mstar-fb` 的 platform device
 只说明 built-in 控制器名，不等于一定先拿到 fb0（但按内核 init 顺序通常如此）。
+
+
+## 132. built-in `mstar_fb` 主路径与当前 `mstar-gflip` 的覆盖对照（2026-12-23 16:4x）
+
+既然系统主可见 fb0 是 built-in `mstar_fb`（GOP0），把其 vendor 源码的实际
+初始化步骤与当前 Linux `mstar-gflip.c` 逐项对照。
+
+### 132.1 `_fb_gwin_init` 的步骤
+
+vendor `mdrv_graphic_io.c`：
+
+```text
+_MDrv_GRAPHIC_Init(GOP0)
+    -> _HAL_GOP_Init(GOP0)         # 不是 Ioctl_GOP_Init 的 21+17 次写
+SetHMirror(GOP0,FALSE) / SetVMirror(GOP0,FALSE)
+OutputColor_EX(GOP0, DRV_GOPOUT_RGB)
+SetGOPDst(GOP0, E_DRV_GOP_DST_OP0, FALSE)
+EnableTransClr_EX(GOP0, GOPTRANSCLR_FMT0, FALSE)
+SetBlending(GOP0, 0, FALSE, 0xFF)
+```
+
+`_MDrv_GRAPHIC_Init()` 的实现只是调用 `_HAL_GOP_Init()`（见
+`mdrv_graphic.c`）。
+
+### 132.2 当前 Linux 驱动覆盖情况
+
+| vendor built-in 步骤 | 当前 `mstar-gflip` | 结论 |
+|---|---|---|
+| `_HAL_GOP_Init(GOP0)` | `mstar_gflip_init` 的 CTRL0/CTRL1/RATE/BW/OLDADDR 写 | 覆盖 |
+| HMirror/VMirror false | 无显式写 CTRL0 bit12/13 | 缺失（若 bootloader 已清则为当前值；本机 GOP0 CTRL0=0x4018 的 bit12/13=0） |
+| OutputColor RGB（清 CTRL0 bit10） | `mstar_gflip_init` 清 `G_CTRL0_RGB_OUT` | 覆盖 |
+| SetGOPDst OP0 | `mstar_gflip_set_dst_op0` 写 SRAM_BORROW/CTRL1/CTRL0 | 覆盖 |
+| EnableTransClr false | `mstar_gflip_enable` 时清 `G_CTRL0_TRANSPARENT` | 功能覆盖，时序晚于 vendor init |
+| SetBlending off + alpha 0xff | `mstar_gflip_blending_off` | 覆盖 |
+| 条件 `MDrv_GRAPHIC_InitGopPart(GOP0)` | 无 | 缺失；Android 在 `IsInit(0)` 为真（HS_PIPE 非零）时也会跳过 |
+| `_fb_gwin_update`（GOP0 win0，ABGR8888） | `mstar_gflip_show` 以 bpp=32 写 format5 | 格式/实例一致 |
+| `_fb_strewin_update`（SetStretchWin + H/VScale） | `mstar_gflip_scaler` 写 STRCH_HSZ/VSZ/HSTR/VSTR/HSTRCH/VSTRCH | 寄存器等价 |
+
+`_fb_gwin_update` 中 GOP0 的 `WinInfo.clrType = E_DRV_GOP_COLOR_ABGR8888`；
+运行态 GOP0 win0 的 `W_CTRL0=0x4051` 的 format5 与 32bpp `mstar_gflip_show`
+一致。
+
+### 132.3 结论
+
+- 对 **built-in 主可见 GOP0/fb0** 路径，当前 Linux 驱动的主要寄存器写已经
+  与 `_fb_gwin_init` 对应；不需要把 vendor `Ioctl_GOP_Init` 的 21+17 次额外
+  写全部加到 GOP0 路径上才能解释 fb0 初始化；
+- 仍值得补的显式项：
+  1. `SetHMirror/SetVMirror` 清零 CTRL0 bit12/13；
+  2. `InitGopPart(GOP0)` 的 `IsInit(0)` 条件分支（在 Linux 上读取 HS_PIPE
+     或明确决定跳过）；
+  3. EnableTransClr(false) 可移到 probe 初始化阶段；
+- vendor `mstar_fbdev_mi`/`MI_OSD_Init` 的 **multi-GOP 初始化**、FB_LAYER_ID=1
+  的 GOP1 路径仍是另一条独立路径；把它当作 GOP0 主显示的前置条件是不正确的；
+- 下半屏条纹若要继续从驱动侧找，重点应回到 GOP0 window/scaler/SC 输出状态和
+  面板时序，而不是“缺少 GOP1 初始化”本身。
+
+另外：vendor `mstar_fb_pan_display` 中更新窗口的代码有
+`strncmp(current->comm,"recovery",...)` 的条件，意味着 built-in fb0 的
+pan_display 只在 recovery 进程名下更新；正常 Android 的持续帧更新更可能由
+HWC/SF 的 GOP/OSD 路径完成。Linux 驱动不能依赖该条件，需有自己的 flip/update。

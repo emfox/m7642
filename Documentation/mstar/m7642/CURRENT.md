@@ -49,6 +49,8 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   但 §124：在板 `HAL_GOP_GetMaxGwinNumByGOP` 给出 GOP0/1 各 2 win、GOP2 1 win；
   Android runtime 实际只有 **GOP0 win0 EN=1**，GOP0 win1/GOP1/GOP2 window 都
   disabled。可见 UI 在 GOP0 win0，GOP2 是 1 GWin 实例（2G/1G 编号与 GWin 数 2/1 对齐，未证明是带宽含义）。
+  注意：这条多 GOP 初始化属于 **vendor MI_OSD 路径**；系统 built-in mstar_fb
+  （fb0/可见 GOP0）只使用 `_HAL_GOP_Init`，不需要这 21+17 次额外写（§131/§132）。
 - §127：`MI_OSD_LayerCreate` 的 GOP 选择来自调用方 layer config 的第一个 u32，
   它直接传给 `MApi_GOP_GWIN_SwitchGOP`（`MI_OSD_LayerCreate` 0x17f3f8/0x17fab4），
   不是从 OsdConfig zorder 反推。`mstar_fbdev_mi` 的 `FB_LAYER_ID=1` 很可能就是
@@ -326,15 +328,22 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
 
 ### 下一步优先级
 
-1. 对齐 Android 的**多 GOP 初始化模型**：bootloader 的 bootlogo GOP + built-in
-   fbdev 的 GOP0（§109）+ `MI_OSD_Init` 对非 bootlogo GOP 的循环
-   `MApi_GOP_InitByGOP`（§114）。每个 GOP 的 UTPA2k `Ioctl_GOP_Init` 都包含
-   `MDrv_GOP_Init`、`SetIPSel2SC`、`SetGOPEnable2SC`、`SetGOPClk`、`InitMux` 等，
-   并在 `HAL_GOP_SetGOPEnable2SC` 里按 GOP_MUX 写 `0x1F260018` 的 mux 位。
-   `mstar-gflip` 当前只有一个可切换实例、默认 GOP2、固定 window0；需先把这个
-   多实例初始化循环和 GOP0 的 fbdev 初始化补上，再测下半屏。注意 `IsInit(0)` 的
-   HS_PIPE 门槛会让 Android 跳过 built-in InitGopPart，四项不是唯一缺口；这项仍是
-   候选，不是已证实根因。
+1. 主可见路径优先对齐 **built-in `mstar_fb`/GOP0**（§131/§132）：`_MDrv_GRAPHIC_Init(GOP0)`
+   只是 `_HAL_GOP_Init`，随后 `_fb_gwin_init` 做 mirror off、OutputColor RGB、
+   SetGOPDst OP0、EnableTransClr(false)、SetBlending off；`_fb_gwin_update` 固定
+   GOP0 win0/32bpp。当前 `mstar-gflip` 已覆盖主要寄存器写（init/dst/blending/scaler），
+   但还需补/确认：
+   - 显式清 CTRL0 bit12/13（H/V mirror）；当前 bootloader/runtime 值为 0，属健壮性；
+   - `MDrv_GRAPHIC_InitGopPart(GOP0)` 的 `IsInit(0)`/HS_PIPE 条件分支（Android 正常态
+     因 HS_PIPE 非零跳过，Linux 也要显式处理）；
+   - probe 阶段 EnableTransClr(false) 的时序更贴近 vendor（当前在 enable 时清）。
+   当前 DT `mstar,gop-instance=<0>` 已是正确主可见目标；模块参数默认 2 与注释
+   “Default 0”不一致，但 probe 由 DT 覆盖，建议清理。对 built-in GOP0 主路径，
+   不需要把 vendor `Ioctl_GOP_Init` 的 21+17 次写全部加入。
+   - **vendor MI_OSD 多 GOP/GOP1 路径独立**：`mstar_fbdev_mi` 的 FBDEV0
+     （`FB_LAYER_ID=1`）很可能走 GOP1；`MI_OSD_Init` 对多 GOP 的循环初始化是
+     另一条 MI layer/HWC overlay 路径。只有目标包含 vendor 多层/HWC 时才需补齐
+     （§114/§127-§131）。
 2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
    不要再从 recovery 结果推断正常路径。
 3. 面板 PNL/MFT 层：Android/Linux（无模块）19 项 PNL/TCON 寄存器全同，基线差异
