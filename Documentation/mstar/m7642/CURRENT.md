@@ -45,6 +45,12 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   GOP2→bit13，合起来正好是实测 **0xF800**。所以 Android 正常最终状态 = bootloader
   bootlogo GOP + `MI_OSD_Init` 对非 bootlogo GOP 的循环初始化，并不只是 GOP0/GOP2
   两个实例。Linux `mstar-gflip` 只有一个 `gop_instance`（默认 GOP2），缺少这一整层。
+- **Android 在板启动顺序（init.fusion.rc.orig，md5 8e6e…）**：early-init 加载
+  `utpa2k.ko`/`xcker.ko`/`mik.ko`；pre-bspko 写 `start hwcomposer/surfaceflinger`；
+  early-boot 才 insmod `mstar_fbdev_mi.ko`/`dtv_driver.ko`。`MI_OSD_Init` 由
+  `mstar_fbdev_mi` probe 的 `mstar_FB_InitContext` 触发（§121），不是在 mik 加载时。
+  因此 HWC/SF 可能先于 OSD 初始化启动，需用户态等待/重试；静态排查显示首次可见
+  状态时按这些 insmod/start 触发点判断。
 - mboot 的每条 logo 初始化路径只处理一个 GOP（`MsDrvGOP_Init` 内只有一处
   `MApi_GOP_InitByGOP` 调用，无 GOP0/1/2 循环；该条来自 mboot 参考源码，最终以
   bootloader/Android 二进制为准）；Android 侧的多 GOP 循环在 `MI_OSD_Init`

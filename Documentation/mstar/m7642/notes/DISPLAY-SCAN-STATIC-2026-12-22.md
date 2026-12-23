@@ -5829,3 +5829,71 @@ SC 输入/OSD mux 连接 → 窗口属性/使能 → 必要时恢复 GOP_MUX**�
 不能只看 window 寄存器，而要按此顺序实现最小子集。
 
 板子仍不可达；以上来自在板 utpa2k.ko 的静态反汇编。
+
+
+## 121. 在板 Android 的显示模块加载/启动顺序（`init.fusion.rc.orig`）
+
+平台上的原始 init 脚本备份可读：
+
+```text
+m7642-build/tmp/init.fusion.rc.orig
+md5 = 8e6eaea0a31e2509227591dbcaa60880   # 与事故记录中的原文件 md5 一致
+```
+
+其中与显示相关的部分：
+
+```text
+on early-init:
+    insmod kdrv_platform.ko
+    insmod kdrv_xc.ko
+    insmod kdrv_alg.ko
+    ...
+    insmod utpa2k.ko
+    insmod mdrv_ldm.ko
+    insmod iniparser.ko
+    ...
+    insmod xcker.ko
+    ...
+    insmod mik.ko
+    insmod mali_kbase.ko
+
+on pre-bspko:
+    start vendor.hwcomposer-2-3
+    start surfaceflinger
+    start bootvideo
+    ...
+
+on early-boot:
+    insmod mstar_fbdev_mi.ko
+    insmod dtv_driver.ko
+    insmod devnode.ko
+    ...
+```
+
+可确定的事实：
+
+- `utpa2k.ko`、`xcker.ko`、`mik.ko` 在 **early-init** 阶段加载；
+- `mstar_fbdev_mi.ko`、`dtv_driver.ko` 在 **early-boot** 阶段加载；
+- `mstar_fbdev_mi` 的 probe 路径通过 `mstar_FB_InitContext` 调用 `MI_OSD_Init`
+  （mik），而不是在 `mik.ko` 加载时就做 OSd 初始化；
+- 因此 Android 正常态的完整显示初始化顺序至少包括：
+
+```text
+bootloader 初始化一个 logo GOP（正常 GOP2）
+  -> Android built-in fbdev mstar_fb_probe 初始化 GOP0/fb0
+  -> early-init: utpa2k/xcker/mik 等模块加载
+  -> early-boot: mstar_fbdev_mi probe -> MI_OSD_Init
+       -> mi_osd_InitHW -> MApi_GOP_InitByGOP 遍历非 bootlogo GOP
+  -> 后续 MI_OSD_LayerCreate/WindowCreate + HWC/SF 层配置
+```
+
+注意：`pre-bspko` 事件在 rc 文件中位于 `early-boot` 之前/之后的具体触发时序依赖
+其它 init 脚本；本文件只证明“HWC/SF start 写在 pre-bspko，fbdev/dtv 模块
+insmod 写在 early-boot”。不要把 `start surfaceflinger` 误读成“此时 OSD 已
+初始化完成”；HWC 在模块加载前启动时必须在用户态等待/重试。
+
+这个在板 init 文件是 Android 用户态初始化顺序的直接依据，且独立于通用 mboot
+源码；后续静态定位 Android 显示首次可见状态的时机时，应以这几段
+`insmod`/`start` 的触发点为准，而不是只按模块加载到内核的先后猜测。
+
+板子仍不可达。
