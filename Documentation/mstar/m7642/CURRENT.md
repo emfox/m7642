@@ -6,6 +6,7 @@
 > **第一要务：`RULES.md` 文首「绝不整盘裸写 eMMC」。**
 > **2026-12-22：display/TCON 已升为第一优先级；phase-0 静态分析见 [DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)。**
 > **2026-12-23：显示模块机理总览与移植蓝图见 [DISPLAY-MECHANISM-MAP.md](notes/DISPLAY-MECHANISM-MAP.md)。**
+> **2026-12-23 全流程确认（在板二进制/内存/寄存器）：[notes/confirm/00-FULL-FLOW-CONFIRMATION.md](notes/confirm/00-FULL-FLOW-CONFIRMATION.md)；独立审计：[notes/confirm/07-audit.md](notes/confirm/07-audit.md)；寄存器/内存 CSV：[05-register-inventory.csv](notes/confirm/05-register-inventory.csv)、[05-memory-map.csv](notes/confirm/05-memory-map.csv)。**
 > 事故记录：[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)；
 > 恢复过程/事故前进度：[RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
 
@@ -99,10 +100,15 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
     没有 SetPipeDelay。运行态 GOP0 HS_PIPE=0x11c（非零）、CTRL0=0x4018
    （bit15=0），说明 Android 的 built-in fb 跳过了 InitGopPart；当前 Linux
     驱动不调用 InitGopPart 与此一致。仅当 HS_PIPE=0 时才需要补这组初始化。
+  - **GFLIP（confirm/08）**：Android Image 内置 `/dev/gflip`；`MHal_GFLIP_SetFlipToGop`
+    只写 `W_RBLK`/`SUB_RBLK`/TLB/bank，不写 format/CSC/几何/alpha/blending/GOP_MUX；
+    libutopia 有 mode=1 走 ioctl / mode!=1 直接 MMIO 的双路径；它是可见 GOP0 window
+    **W_RBLK 动态地址**的候选，不是 format/CSC 写者。实际调用进程/模式需动态确认。
 - §126：MI_OSD_Init 构造的 GOP_InitInfo 在栈上是 packed 布局：+0 PanelWidth、
   +2 PanelHeight、+4 HStr、+6 EnableVsyncFlip=1、+7 RBAdr（layout 0x16c 的
   field8+field16）、+15 RBLen（layout 0x16c 的 field24）。0x16c=364 与
-  `OsdDefine.ini [FBDEV0] FB_MMAP_ID=364` 相同。
+  `OsdDefine.ini [FBDEV0] FB_MMAP_ID=364` 相同；在板确认 layout 0x16C 名为
+  `directfb_frame1`（动态 heap，最大 `0x1200000`），不等于固定的 `MI_GOP_GWIN_RB`。
 - **Android 在板启动顺序（init.fusion.rc.orig，md5 8e6e…）**：early-init 加载
   `utpa2k.ko`/`xcker.ko`/`mik.ko`；pre-bspko 写 `start hwcomposer/surfaceflinger`；
   early-boot 才 insmod `mstar_fbdev_mi.ko`/`dtv_driver.ko`。`MI_OSD_Init` 由
@@ -648,7 +654,7 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin    # 必须 7e8ef7a725e163672af7fb82
 > 这里只保留仍然有效的寄存器语义，其余已合并过去。
 
 - **OSD 使能位 = `bit(15 − opMux)`**（mux0=bit15、mux1=bit14、mux2=bit13、mux3=bit12、mux4=bit11），逐位实测成立。
-- **mux→实例绑定在 `GOP_MUX`（`0x1F2405F8`）**，3 个 3-bit 字段，本机 `0x42` ⟹ **mux0→GOP2、mux1→GOP0、mux2→GOP1**。
+- **mux→实例绑定在 `GOP_MUX`（`0x1F2405F8`）**，5 个 3-bit 字段（bits 0/3/6/9/12）。本机 `0x42`：mux0→GOP2、mux1→GOP0、mux2→GOP1；env `GOP_SET_MUX=2:0:1:3` 的 5 字段理论值与 `0x42` 的关系仍未闭合（见 confirm/00、07/05）。
 - **`GOP` 地址字段是 MIU0 相对偏移**，`0x24E00000` 就是对的；`0x44E00000` 会**挂死整机**（越界总线错误）。
 - **格式**：12-06 那版"必须 ARGB8888 + CSC bit4=0"只是现象描述；12-07 查明 16bpp 走的是 **fmt 9 = YUV422**，
   把 RGB565 喂进去必然变色（见 §10.1 事实 2）。
@@ -684,7 +690,7 @@ GOP 实例布局：GOP_REG(off, bank) = RIU + (0x20200 + bank*0x100 + off*2)*2  
   0x0F HS_PIPE（= HStart + mux*6 + 0x7C）
   0x7F GOP_BAK_SEL（bit9=FWR、bit12..15/4 = 各实例提交位）
 OSD 使能：0x1F260018，**bit = 15 − opMux**（mux0=bit15 … mux4=bit11）
-GOP_MUX：0x1F2405F8，3 个 3-bit 字段，字段 i = "mux i 属于哪个 gop"（本机 0x42 → mux0=gop2, mux1=gop0, mux2=gop1）
+GOP_MUX：0x1F2405F8，5 个 3-bit 字段（bits 0/3/6/9/12），字段 i = "mux i 属于哪个 gop"（本机 0x42 → mux0=gop2, mux1=gop0, mux2=gop1；mux3/4=0）
 时钟：0x1F201700（gop0）、0x1F201704（gop2），bits4:2：0=ODCLK、1=IDCLK2、2=IDCLK1
 时序块：0x1F262000（+0x10 = HStart，实测 0xA8=168）
 MIU：总线地址 = 物理 + 0x40000000（`ARM_MIU0_BUS_BASE`），但 GOP 窗口用的是 MIU0 偏移

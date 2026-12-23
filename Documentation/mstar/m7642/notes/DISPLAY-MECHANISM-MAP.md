@@ -1,5 +1,7 @@
 # M7642 显示模块机理与移植蓝图
 
+> **2026-12-23 全流程确认报告：[confirm/00-FULL-FLOW-CONFIRMATION.md](confirm/00-FULL-FLOW-CONFIRMATION.md)；审计：[confirm/07-audit.md](confirm/07-audit.md)；寄存器/内存 CSV：[confirm/05-register-inventory.csv](confirm/05-register-inventory.csv)、[confirm/05-memory-map.csv](confirm/05-memory-map.csv)。**
+
 日期：2026-12-23。基于在板 Android 二进制（built-in Android 内核、mik.ko、
 utpa2k.ko、xcker.ko）、在板 mboot.bin、在板 `init.fusion.rc.orig` 以及已有的
 android/Linux 寄存器快照整理。通用 rastack mboot 源码只作行为模式参考，不作
@@ -436,6 +438,8 @@ layer/HWC 多层输出时才需要补齐：
 
 结论：当前驱动是 **A 的 window format/geometry/scaler + built-in 的全局 init + B 的 blending off + GOP2 的 CSC**，是混合状态。下一步移植必须先选定 A 或 B，再按对应列补齐；不能把两列的值混用。
 
+> 补充（confirm/08）：Android normal 可见 GOP0 win0 的 **W_RBLK 动态地址**还可由 Android 内置 GFLIP（`/dev/gflip`）写入；GFLIP 只写 `W_RBLK`/`SUB_RBLK`/TLB/bank，不写 `format`/`CSC`/几何/`alpha`/`blending`/`GOP_MUX`。实际是内核 GFLIP ioctl 还是 libutopia 直接 MMIO（mode!=1）仍未确认。
+
 ### 阶段 A：主可见 GOP0 全局初始化与窗口目标
 
 1. 保持 DT `mstar,gop-instance=<0>`；GOP0 全局初始化对齐 built-in
@@ -510,4 +514,8 @@ layer/HWC 多层输出时才需要补齐：
   - §133-§136：InitGopPart/HS_PIPE、CSC 与 OutputColor、channel-order USER 路径
   - §137：在板二进制确认 built-in fb pan_display 仅 recovery、窗口目标 A/B
   - §138-§139：Mode1 调用点收敛、SetColorMatrix 的 CSC 表路径/控制字
+- **2026-12-23 完整确认报告**：[notes/confirm/00-FULL-FLOW-CONFIRMATION.md](confirm/00-FULL-FLOW-CONFIRMATION.md)
+  - 独立审计：[07-audit.md](confirm/07-audit.md)（v2，已审 03/04/05/08）
+  - 寄存器/内存 CSV：[05-register-inventory.csv](confirm/05-register-inventory.csv)、[05-memory-map.csv](confirm/05-memory-map.csv)
+  - GFLIP 专报：[08-android-gflip-path.md](confirm/08-android-gflip-path.md)
 - 运行速查与下一步：`CURRENT.md`

@@ -1834,6 +1834,9 @@ MDrv_PNL_TCON_Set_PanelConig
 | `0x1F206588` | `0x8000` | `0x8000` |
 | `0x1F223D1C` | `0x0100` | `0x0900` |
 
+> 后续更正（§85、confirm/05）：`0x0FF0` 实际在 `0x1F206404`，`0x1F206400=0`；
+> 本表 `0x1F206400=0x0FF0` 是旧读取/地址记录错误。
+
 `0x1F206400` 在 Linux 上手工写 `0x0FF0` 后读回仍为 0，说明它不是可直接
 写的 lane mask；从 `MHal_PNL_VBY1_Hardware_TrainingMode_En` 的代码看，它在
 访问其它 PNL 寄存器前会先写这个地址作为间接访问/使能控制，因此 Android 的
@@ -6995,7 +6998,8 @@ xcker 在 0xF8D4..0xF938 从源结构 `x24` 拷贝到 `x28`（`.bss+0x5650`）�
   `0x1F206420..0x1F20642C`，`mstar-gflip.c` 也没有；
 - Linux 侧目前没有复现 xcker 的 `MI_DISP_IMPL_XC_EnableOverDrive` -> USER
   channel-order 路径；
-- 目标 panel ini（`ID108_UD_VB1_8LANE_CSOT_URSA.ini`）有
+- 实际目标 panel ini 是 `ID183_UD_VB1_8LANE_CSOT_URSA.ini`（TCON183；由
+  `Customer_183.ini` 选择；`ID108/TCON66` 是同 timing 的旧路径），有
   `m_bPanelDualPort=1`、`m_ucSwap=0x72` 等参数；用户态 channel-order 四值由
   `src+574..580` 提供，但 src 结构的具体字段名/上游配置来源尚未定位；
 - **重要限制**：已记录的 Linux recovery/无显示模块基线也读到完全相同的
