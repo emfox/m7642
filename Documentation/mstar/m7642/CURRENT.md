@@ -136,6 +136,18 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   SetHdrGRule 等；`MI_DISP_ApplySetting` 还调用 SetOutputTimingFrameRate、
   ForceSetPanelTiming、ChangeOutputResolution_EX、SetWin_EX 等。Linux 缺的是
   这整段 ApplySetting/SetFreeze 配置动作，不是单个 SC mux 值。
+- 运行时覆盖（note §94）：应用启动 + `wm size 1280x720/reset` 期间，
+  `MApi_GOP_SetConfigEx` 被 `_MI_OSD_WindowReSize` 调用 209 次（经
+  `MI_OSD_LayerSetAttr`/32-bit ioctl），但 `MDrv_GOP_VOP_Path_Sel` **0 次**；
+  `MI_DISP_IMPL_XC_SetConnect_EX` 26 次（多数来自 HDMI Rx 内核线程），
+  `Hal_SC_mux_set_mainwin_ip_mux` 1 次（§91 的 SetFreeze 路径再次复现）。
+  `MI_DISP_IMPL_XC_SetWin_EX`/`MDrv_XC_EnableWindow`/`Hal_SC_enable_window`/
+  `MDrv_GOP_GWIN_SetMux` 在该窗口均 0 次。force-stop 应用的 route3 中，
+  `MI_OSD_LayerDestroy/Create`、VOP path、窗口使能、GOP_GWIN_SetMux 也全部 0 次。
+  raw: [notes/static/android-ftrace-routing2-2026-12-23.txt](notes/static/android-ftrace-routing2-2026-12-23.txt)、
+  [notes/static/android-ftrace-routing3-2026-12-23.txt](notes/static/android-ftrace-routing3-2026-12-23.txt)。
+  即 VOP path/window enable/GOP_GWIN_SetMux 需开机初始化或特殊 video/3D/窗口模式，
+  不是普通 app 切换能触发。
 - libutopia 用户态初查：`MApi_XC_SetIPMux`（0x48dd50）就是 `UtopiaIoctl(cmd=0x89)`；
   `MApi_XC_Set_New_Setting`（0x488234）在 libutopia 内只被
   `MApi_XC_Rerout_for_Capture_VOP_Data`（0x488490）调用，后者只被
@@ -180,7 +192,7 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    SC mux 路径已由运行时 ftrace 抓到（§91：mi_disp_SetFreeze/MI_DISP_ApplySetting
    → xcker SetConnect_EX→Mux_CreatePath_U2→Hal_SC_mux_set_mainwin_ip_mux）。
    下一步：按 §92 的 ApplySetting/SetFreeze 调用清单在 Linux 侧复现这条“动作”
-   （或等价序列），而不是只写最终寄存器；查 VOP path 何时触发、全局 GOP_MUX 写者；
+   （或等价序列），而不是只写最终寄存器；VOP path/窗口使能/GOP mux 在普通 app 切换/wm size/force-stop 均未触发（§94），需要 boot-time hook 或特殊 video/3D 模式；全局 GOP_MUX 写者仍未定位；
    对同路径差异（正常 p8 或 Android recovery）复核。`0x1F262148` 继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
@@ -188,7 +200,7 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
 7. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
 8. 动态验证：Android ftrace（function+func_stack_trace）已验证可用，已抓到 SC mux
    运行时栈（§91）；需继续抓 VOP path/窗口使能/开机期调用时，可设计可回滚 boot
-   hook 或进一步找可重新触发的操作。
+   hook 或进一步找可重新触发的操作（§94 已确认普通 app/wm size/force-stop 不触发 VOP path/窗口使能/GOP mux）。
 
 详细证据链：[notes/DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)；
 其它阶段文档：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、
