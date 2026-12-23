@@ -127,6 +127,8 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   这是单独写最终寄存器不能等效的“动作”之一。raw:
   [notes/static/android-ftrace-runtime-2026-12-23.txt](notes/static/android-ftrace-runtime-2026-12-23.txt)。
   该 13 秒窗口未命中 VOP path/SetIPMux/窗口使能等其它过滤函数。
+  function_graph（§93）另见 4 次 `mi_disp_SetFreeze` 调用，耗时约 3.3–282 ms，
+  说明这是会阻塞/跨任务切换的完整 ApplySetting 动作，而非单寄存器写。
 - 沿栈追到 `MI_DISP_ApplySetting`/`mi_disp_SetFreeze`（mik.ko，note §92）：
   `mi_disp_SetFreeze` 还直接调用 SetConnect_EX、SetPanelTiming、SetWindowInfo、
   GetConnect_EX、SetVideoMute_EX、SetCommand、CFD_Control、SetPqBypass、
