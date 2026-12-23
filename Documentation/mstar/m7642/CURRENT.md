@@ -46,6 +46,12 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `0x1F223C00=0x5555`、`0x1F223C04=0x0055`、`0x1F206404=0x0FF0`。所以 Android
   全屏并不依赖 MOD_4A[1]。原始 dump：
   [notes/static/display-android-pnl-2026-12-23.txt](notes/static/display-android-pnl-2026-12-23.txt)。
+- Linux 实测（2026-12-23，recoverycmd 启动 `our.img` 7.4.0+ #20，**未加载显示
+  模块**）：同一组 19 个 PNL/TCON 寄存器与 Android 完全一致，包括 MOD_4A=0、
+  通道顺序 `0x89AB/0x4567/0x0123/0x00DC`、`0x1F206420..42C`、
+  `0x1F223C00/04=0x5555/0x55`。因此**下半屏不在 PNL/TCON 基线寄存器**。
+  raw: [notes/static/display-linux-pnl-2026-12-23.txt](notes/static/display-linux-pnl-2026-12-23.txt)。
+  注意这次是 recovery 路径（基线 GOP=GOP0），不是正常 p8（GOP2）。
 - Linux `mstar-pnl` 只回放 SC/TG，没有 PNL 层初始化（DCLK 2x / Init_MISC /
   OutputConfig / LPLL）；其回放表只写 `0x1F201xxx` + `0x1F260xxx-0x1F267xxx`，
   不碰 `0x1F206xxx` / `0x1F223xxx`，因此不会覆盖 mboot 的 PNL/TCON 输出配置。
@@ -88,14 +94,15 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    注意正常路径的 GOP2 是已初始化实例，所以这只能作为下半屏候选，不是已证实原因。
 2. 固定并记录启动路径：正常 p8（`delaylogo=true`，GOP2）与 recovery（GOP0）不要混用结果；
    不要再从 recovery 结果推断正常路径。
-3. 面板 PNL/MFT 层：Android 已实测 `0x1F206494=0`；`m_bPanelDualPort` 算出的
-   MFT mode 被 `MHal_Output_Channel_Order` 用于选择 `0x1F206420..42C` 的通道顺序
-   （实测值与常量路径不符，疑似 USER 路径）；继续追 xcker 的
-   `MApi_PNL_MOD_OutputChannelOrder` 实参，并读 Linux 同一组寄存器对照。
-4. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
+3. 面板 PNL/MFT 层：Android/Linux（无模块）19 项 PNL/TCON 寄存器全同，基线差异
+   已排除；`m_bPanelDualPort` 的 MFT mode 去向（`MHal_Output_Channel_Order` 的
+   USER/实参路径）可以继续静态追，但不再是下半屏首要嫌疑。
+4. 重点转 GOP/SC/TG 运行时配置：对加载 `mstar-pnl`/`mstar-gflip` 前后的
+   GOP/SC/TG 寄存器做 Android↔Linux 对照（recovery=GOP0、正常 p8=GOP2 不可混）。
+5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
-5. 若 GOP/PNL 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
-6. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
+6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
+7. 保持 no-eye 工具链：UART/STGEN、寄存器读写、p8 直接恢复、probeRW；无硬件 capture 前不做闭环结论。
 
 详细证据链：[notes/DISPLAY-SCAN-STATIC-2026-12-22.md](notes/DISPLAY-SCAN-STATIC-2026-12-22.md)；
 其它阶段文档：[notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md)、

@@ -3386,3 +3386,55 @@ Linux 下半屏原因；Android 也不是靠这一位实现双口。另：旧 §
 据此没有定位到 VOP_21。
 
 板子保持 stock Android。
+
+
+## 86. 实测 Linux（recovery 启动、未加载显示模块）PNL 寄存器与 Android 完全一致（2026-12-23 09:3x）
+
+为了验证 §84/§85 的静态判断，实际启动了一次 Linux：
+
+- 用 `tvroot` 把 `boot-recovery` 写入 `/dev/block/by-name/misc`；注意
+  `/system/bin/dd` 不支持 `conv=notrunc`（报 `dd: conv option disabled`），
+  必须用 `/vendor/bin/busybox dd`；写后回读确认前 16 字节为
+  `boot-recovery`，原来为 `boot-adb`。
+- 断电重上电后，`recoverycmd` 正常从 `/local/root/boot/our.img` 启动
+  Linux 7.4.0+ #20（`2026-12-22 20:47` 构建），SSH 可达；
+  `/proc/modules` 为空，**没有加载 `mstar-pnl`/`mstar-gflip`/`mstar-fcie`**。
+- 用 `busybox devmem` 按 16 位读，原理由只需读 `0x1F206494`，但顺带读了
+  同一组 PNL/TCON 寄存器。
+
+| 地址 | Android | Linux（recovery，无模块） |
+|---|---:|---:|
+| `0x1F206000` | `0x0007` | `0x0007` |
+| `0x1F206400` | `0x0000` | `0x0000` |
+| `0x1F206404` | `0x0FF0` | `0x0FF0` |
+| `0x1F206420` | `0x89AB` | `0x89AB` |
+| `0x1F206424` | `0x4567` | `0x4567` |
+| `0x1F206428` | `0x0123` | `0x0123` |
+| `0x1F20642C` | `0x00DC` | `0x00DC` |
+| `0x1F206480` | `0x4005` | `0x4005` |
+| `0x1F206488` | `0x0F00` | `0x0F00` |
+| `0x1F206494` | `0x0000` | `0x0000` |
+| `0x1F206498` | `0x0F00` | `0x0F00` |
+| `0x1F2064B0` | `0x000D` | `0x000D` |
+| `0x1F2064D0` | `0x8800` | `0x8800` |
+| `0x1F206580` | `0x0AAE` | `0x0AAE` |
+| `0x1F206588` | `0x8000` | `0x8000` |
+| `0x1F223C00` | `0x5555` | `0x5555` |
+| `0x1F223C04` | `0x0055` | `0x0055` |
+| `0x1F223D1C` | `0x0900` | `0x0900` |
+| `0x1F223CE0` | `0x001F` | `0x001F` |
+
+原始 Linux dump：`notes/static/display-linux-pnl-2026-12-23.txt`。
+
+结论：
+
+- 至少在这 19 个 PNL/TCON/output 配置寄存器上，**Linux 启动后原样继承了
+  mboot 的状态，与 Android 完全相同**；`mstar-pnl` 没加载也没有改这些页。
+- 因此下半屏问题**不在 PNL/TCON 基线寄存器**（MOD_4A、通道顺序、0x5555/0x55、
+  VBY1 锁定状态都相同），要在 **GOP/SC/TG 的运行时配置**或**加载显示模块后
+  的变化**里找。
+- 本次 Linux 启动走的是 recoverycmd（`boot-recovery` BCB）⇒ 基线的 GOP 是
+  GOP0，不是正常 p8 的 GOP2；不要把这次 state 当正常 p8 的结论。
+
+测试结束后已回到 stock Android（`sys.boot_completed=1`，fingerprint 同前；
+`probeRW` 未停留）。
