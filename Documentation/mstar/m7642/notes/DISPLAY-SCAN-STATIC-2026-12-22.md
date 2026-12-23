@@ -6152,12 +6152,14 @@ GOP2 = GFLIP_GOP_IDX_1G   (1 GWin)
 
 解析在板 `analysis/android-gop-dump.txt`（GOP0/1/2 三个实例）的 window bank：
 
+窗口步长为 0x80 字节（0x20 个 16-bit 寄存器），正确基址与寄存器解读如下：
+
 | 实例/window | 物理基址 | `W_CTRL0` | EN(bit0) | RBLK_L/H |
 |---|---:|---:|---:|---:|
-| GOP0 win0 | `0x1F240600` | `0x4051` | 1 | 0 / 0x4000 |
-| GOP0 win1 | `0x1F240640` | `0x9000` | 0 | 0 / 0x7E |
+| GOP0 win0 | `0x1F240600` | `0x4051` | 1 | 0x4000 / 0x3024 |
+| GOP0 win1 | `0x1F240680` | `0x0060` | 0 | 0 / 0 |
 | GOP1 win0 | `0x1F240C00` | `0x0060` | 0 | 0 / 0 |
-| GOP1 win1 | `0x1F240C40` | `0x0000` | 0 | 0 / 0 |
+| GOP1 win1 | `0x1F240C80` | `0x0060` | 0 | 0 / 0 |
 | GOP2 win0 | `0x1F241200` | `0x0060` | 0 | 0 / 0 |
 
 （GOP2 只有 1 个 GWin；更后面的 window 地址不参与。）
@@ -6182,8 +6184,11 @@ GOP2 = GFLIP_GOP_IDX_1G   (1 GWin)
   的可见窗口在 GOP0 win0，而 Linux 当前把帧写到 GOP2 win0。需要用板子验证
   GOP0（2 GWin）路径是否比 GOP2（1 GWin）路径更接近 Android 状态。
 
-另：GOP0 的 window1 `CTRL0=0x9000` 只是 enabled=0 的残留配置（第二窗口未被
-使用），不能把它的 `RBLK_H=0x7E` 当成活动扫描地址。
+另：`0x1F240640=0x9000` 和 `0x1F240644=0x007E` 其实是 GOP0 win0 的
+`W_SIZE_L/W_SIZE_H`（0x7E9000 = 1920×1080×4 字节），不是 GOP0 window1
+的 `CTRL0`。GOP0 window1 的正确基址是 `0x1F240680`，`W_CTRL0=0x0060`
+（disabled）。之前按 0x40 字节窗口步长读取 `0x1F240640` 的表项已校正为
+0x80 字节步长。
 
 
 ## 125. OsdDefine.ini 的非 `[MI]` 段与 fbdev 配置链（2026-12-23 15:3x）

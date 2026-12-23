@@ -192,7 +192,7 @@ GOP2 -> 1 个 GWin   (GFLIP_GOP_IDX_1G)
 ```
 
 Android 正常运行态 dump 中只有 **GOP0 win0** 的 `W_CTRL0` bit0 为 1
-（`0x4051`）；GOP0 win1 为 `0x9000`（disabled），GOP1/GOP2 window 均为
+（`0x4051`）；GOP0 win1（`0x1F240680`）为 `0x0060`（disabled），GOP1/GOP2 window 均为
 `0x0060`（disabled）。因此：
 
 - multi-GOP init 只是把 GOP0/1/2 都初始化并各自置 OSD enable 位；
