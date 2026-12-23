@@ -4008,7 +4008,17 @@ VOP/window/GOP mux 路径。
   产生 mboot 的 GOP_MUX=0x42。
 - Android normal 快照 GOP_MUX=0x81 = mux0→gop1、mux1→gop0、mux2→gop2；若上述
   helper 从 BSS+0x50 读到的表为 `[1,0,2]`（max GOP=3），正好组装出 0x81。
-  但 **BSS+0x50 表项的初始化点尚未定位**，因此这是强静态链与数值吻合，动态确认待板子恢复。
+- **BSS+0x50 表的填充点也已定位（2026-12-23 11:5x 续）**：`MI_OSD_Init`（0x1818b0）
+  在 0x1818f0 调用内部初始化函数 0x181330；该函数先把 `base+0x50..0x7B` 清零
+  （0x181364..0x181380），再调 `mi_sys_GetConfigData(0x900, base+0x50)`（0x181384）
+  填入 0x2C 字节。`mi_sys_GetConfigData`（0x214bf4）的 0x900 case（0x2172c4）
+  从系统配置对象 `[sys_cfg]+0x16e94` 复制 0x2C 字节到目标。
+- `MI_OSD_Init` 的 boot 侧调用者：`mstar_fbdev_mi.ko` 的 `mstar_FB_InitContext`
+  （0x37b0）、`dtv_driver.ko` 的 `MTGOSD_Init`（0xf896c）和
+  `MTGPHOTO4K_Init`（0xfb568）。
+- 因此 BSS+0x50 不是零默认，而是由 `MI_OSD_Init` 从系统配置 0x900 填充；配置
+  对象实际字节仍待从 TV 配置/动态读取确认。静态链已闭合到“配置项 0x900 → 表 →
+  helper → SetMux → GOP_MUX”，仅差配置值本身。
 - 可能的上游影响：`MHal_GRAPHIC_InitGopPart` 会按 `GOP_MUX` 的 mux→GOP 映射置
   OSD enable（0x1F260018 的 bit(15−mux)）。Android normal 的 0x81（mux2→GOP2）与
   Linux recovery 基线的 0x42（mux1→GOP0）至少会把该位指向不同 mux；这与实测

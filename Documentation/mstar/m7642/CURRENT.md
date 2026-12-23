@@ -116,7 +116,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `mstar_FB_LayerCreate`/`mstar_FB_DisalbeBootlogo`/`MTGOSD_PLA_*`/
   `MTGOSD_BASE_DisableLoaderLogo` 上游调用它们）；第二参数 0xD 是
   `sizeof(GOP_MuxConfig)`。已定位其为全局 GOP_MUX 0x1F2405F8 的 Android
-  写者链（note §95），数值与 0x81 吻合；动态闭环待板子恢复。
+  写者链（note §95），数值与 0x81 吻合；表由 `MI_OSD_Init` 经
+  `mi_sys_GetConfigData(0x900, ...)` 填充（上游仍有
+  `mstar_FB_InitContext`/`MTGOSD_Init`/`MTGPHOTO4K_Init`），配置 0x900 的实际
+  字节待确认；动态闭环待板子恢复。
 - Android ftrace 可用（note §90）：debugfs/tracing 存在，
   `available_filter_functions`（73947 条）含 built-in `MHal_GRAPHIC_InitGopPart`
   以及 `MApi_XC_Set_New_Setting`/`SetIPMux*`/`Hal_SC_mux_set_mainwin_ip_mux`/
