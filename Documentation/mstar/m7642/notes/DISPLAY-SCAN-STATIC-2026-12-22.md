@@ -6038,3 +6038,75 @@ property 0x0A 的 Mode1 写。仅凭静态链不能断言本板走的是哪一�
 
 运行数据来自 `analysis/p262lo.txt`（Android 0x00C2）和
 `analysis/page262-old.txt`（Linux/recovery 0x0002）。板子仍不可达。
+
+
+## 123. 0x1F26216C bits[6:7]：已查二进制中的 Mode1 调用者（2026-12-23 15:1x）
+
+为缩小 `0x1F26216C` 0xC0 的来源，检查了现有在板二进制/库中
+`HAL_GOP_SetGOPEnable2Mode1`（property 0x0A）的上游：
+
+### 123.1 Android built-in 内核
+
+`MHal_GRAPHIC_InitGopPart`（built-in `0xffffff80088f4614`）的调用点只有：
+
+```text
+0xffffff80088f4654 -> 0xffffff80088f2f6c
+0xffffff80088f4778 -> MHal_GOP_SetOSDBEnable (sets 0x1F260018 bits)
+0xffffff80088f476c -> printk
+0xffffff80088f47b4 -> __stack_chk_fail
+```
+
+没有 `HAL_GOP_SetGOPEnable2Mode1`，没有被调用者。built-in 内核符号表中也没有
+`MHal_GOP_SetGOPEnable2Mode1`/`MHal_GOP_VOP_Path_Sel`（只有
+`MHal_GOP_SetOSDBEnable`/`SetPipeDelay`/`SetOcEnable`/`GetMux`）。所以
+0xC0 不是 built-in `InitGopPart` 直接写的。
+
+### 123.2 Android 用户态库
+
+`libutopia.so` 导出了：
+
+```text
+MApi_GOP_InitByGOP
+MApi_GOP_SetConfig / MApi_GOP_SetConfigEx
+MDrv_GOP_SetGOPEnable2Mode1
+HAL_GOP_SetGOPEnable2Mode1
+MDrv_GOP_SetGOPEnable2SC / HAL_GOP_SetGOPEnable2SC
+MDrv_GOP_VOP_Path_Sel / MHal_GOP_VOP_Path_Sel
+Drv_GOP_Init_Context
+```
+
+但：
+
+- 没有导出 `MApi_GOP_SetGOPEnable2Mode1`；
+- 在 `libutopia.so` 的全量反汇编中搜索对 `MDrv_GOP_SetGOPEnable2Mode1`
+  的直接 `bl`，没有命中；
+- 现有 `libmmdisp.so`、`mstar.hardware.hwcomposer.composer@2.3.so`、
+  `mstar.hardware.imgdisp@1.0-impl.so`、`mstar.hardware.mmdisp@1.0-impl.so`
+  的导入表中也没有 `GOPEnable2Mode1`；
+- `MApi_GOP_SetConfigEx` 的类型映射不含 property 0x0A（已确认的映射为
+  type2→0xE、3→0xF、8→0x24、9→0x25、0x200→0x21、0x201→0x22）。
+
+因此目前检查过的 Android 内核/用户态库中，没有一条静态调用链会在启动时走
+`Ioctl_GOP_SetProperty` property 0x0A。不能排除：
+
+- 未取得的厂商库/守护进程直接发 raw GOPIoctl cmd4；
+- property 0x0A 通过函数指针/动态分发调用；
+- 该 0xC0 位不是 Android 写的，而是 bootloader 正常路径留下的。
+
+### 123.3 在板 mboot
+
+在板 `mboot.bin` 的字符串/符号表中存在：
+
+```text
+MDrv_GOP_SetGOPEnable2Mode1
+HAL_GOP_SetGOPEnable2Mode1
+```
+
+（字符串地址见 mboot 分析：0x27650814 / 0x27650328；静态未找到直接字符串
+引用，因而不能仅凭字符串证明调用）。bootloader 的 GOP API library 中很可能
+包含该 Mode1 实现；这与“0xC0 可能是 bootloader 正常路径留下”的候选一致。
+
+结论：目前 **built-in 内核与已取得用户态库中未发现启动期写 property 0x0A
+的直接路径**，0xC0 的来源更可能是 bootloader 或未取得的组件/raw ioctl。
+需要板子恢复后 ftrace `Ioctl_GOP_SetProperty`/`HAL_GOP_SetGOPEnable2Mode1`
+来定论。
