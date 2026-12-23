@@ -39,7 +39,8 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   （`0x1F206494`）也只在非 8-lane 分支写 `0x5A0`；8-lane 分支不写。
   因此“缺 VOP_21/MOD_4A 双口位”目前不是已证实原因。
 - Linux `mstar-pnl` 只回放 SC/TG，没有 PNL 层初始化（DCLK 2x / Init_MISC /
-  OutputConfig / LPLL）；需确认这些 mboot 状态在 mboot→Linux 过渡后是否保留。
+  OutputConfig / LPLL）；其回放表只写 `0x1F201xxx` + `0x1F260xxx-0x1F267xxx`，
+  不碰 `0x1F206xxx` / `0x1F223xxx`，因此不会覆盖 mboot 的 PNL/TCON 输出配置。
 - Android/Linux 的 panel output config 相同：
   `0x1F223C00=0x5555`、`0x1F223C04=0x55`；mboot 的 `MsDrv_PNL_Init` 也写相同
   `0x5555/0x55`。因此“Linux 漏设 PNL 双口/0x5555”不是已证实原因。

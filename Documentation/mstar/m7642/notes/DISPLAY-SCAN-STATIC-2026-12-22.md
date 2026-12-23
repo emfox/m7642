@@ -3296,9 +3296,20 @@ TCON 表里，而不是上述顶层 `MsDrv_PNL_Init()` 分支。
 另一个缺口：Linux 的 `mstar-pnl.c` 目前只回放 SC/TG（
 `Hal_SC_ip_Init_for_internal_timing`、`Hal_SC_sw_db`），没有实现
 `MsDrv_PNL_Init` 里的 PNL 层序列（DCLK 2x、`Init_MISC(4K2K_60HZ)`、
-`OutputConfig`、LPLL 等）。这些状态在 mboot 启动时可能还保留，所以它不是
-下半屏的直接证明；但如果 Linux 侧回放把其中某些清掉，就需要补这段。
-下一步静态/实测目标：
+`OutputConfig`、LPLL 等）。但这些状态在 mboot 启动时可能还保留，所以它不是
+下半屏的直接证明。
+
+已核对 Linux 回放表 `mstar-pnl-tables.h` 的实际地址页：
+
+```text
+0x1F201000  93 项   MHal_PNL_Init_XC_Clk
+0x1F260000-0x1F267000  SC/TG/3D 各表（共约 1,200 项）
+```
+
+没有 `0x1F206xxx`（PNL/TCON）或 `0x1F223xxx`（PNL output config）页；因此
+**当前 Linux 回放不会覆盖 mboot 的 PNL/TCON 输出配置**。如果 Android/Linux
+`0x1F206494`（MOD_4A）或 `0x1F223C00` 的值不同，就不是这段 replay 改的；
+需另找写点。下一份静态/实测目标：
 
 1. 在 Android/Linux 正常态读 `0x1F206494`，确认 MOD_4A[1] 实际值（现有
    只有 `0x1F223C00/04` 对比，没有这一项）；
@@ -3306,5 +3317,7 @@ TCON 表里，而不是上述顶层 `MsDrv_PNL_Init()` 分支。
    看 VOP_21/MOD_4A 是否在其中；
 3. 确认 `ForceSetPanelDCLK(2x)` 与 `Init_MISC(4K2K_60HZ)` 在 mboot→Linux
    过渡后是否仍有效；如果被清，优先在 `mstar-pnl` 补这两项而不是硬猜双口位。
+
+
 
 板子保持 stock Android。
