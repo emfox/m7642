@@ -6701,3 +6701,70 @@ SetBlending(GOP0, 0, FALSE, 0xFF)
 `strncmp(current->comm,"recovery",...)` 的条件，意味着 built-in fb0 的
 pan_display 只在 recovery 进程名下更新；正常 Android 的持续帧更新更可能由
 HWC/SF 的 GOP/OSD 路径完成。Linux 驱动不能依赖该条件，需有自己的 flip/update。
+
+
+## 133. built-in `MHal_GRAPHIC_InitGopPart` 在板二进制核对与 HS_PIPE 跳过（2026-12-23 16:5x）
+
+对上节“条件 InitGopPart”进一步核对 Android Image 中的实际
+`MHal_GRAPHIC_InitGopPart`（0xffffff80088f4614..0x88f47b4）：
+
+它做：
+
+```text
+CTRL0        |= BIT15
+MULTI_ALPHA  |= BIT10 (GOP_OP_VDE_SEL)
+BANK_FWR     |= BIT7  (GOP_PIXEL_BASE_EN)
+按 GOP0/1/2 清对应 clock disable bit（0xB80 bit0/bit8、0xB82 bit0）
+循环 mux 0..2：
+    if GOP_MUX[mux] == gop: MHal_GOP_SetOSDBEnable(mux)
+```
+
+注意：
+
+- 实际二进制只检查 `mux 0..2`（`cmp w19,#3`），不是 vendor
+  `HAL_GOP_SetGOPEnable2SC` 的 5 个字段；因此 built-in `InitGopPart` 最多置
+  `0x1F260018` 的 bit15..13，不能产生 Android 运行时额外看到的 bit12/11。
+- 与参考 `mhal_graphic.c` 的源码不同，**在板二进制没有调用
+  `MHal_GOP_SetPipeDelay`**；源码中的那一步在本机二进制不存在。
+- 当前 Linux 驱动也没有调用 SetPipeDelay，与在板二进制一致。
+
+### 133.1 在板运行态确认 InitGopPart 被跳过
+
+Android 运行态：
+
+```text
+GOP0 HS_PIPE (0x1F24043C) = 0x011C  (非 0)
+GOP0 CTRL0   (0x1F240400) = 0x4018  (bit15 = 0)
+```
+
+`MHal_GRAPHIC_IsInit(GOP0)` 读 HS_PIPE，非零则返回 TRUE；因此 built-in
+`mstar_fb` 不会调用 `MHal_GRAPHIC_InitGopPart(GOP0)`，也就不会置 CTRL0
+bit15。运行态 CTRL0 bit15=0 与此一致。`MULTI_ALPHA` 的 bit10 可能由
+bootloader 或其它路径设置（运行态 0x1F2404F0=0x1790 的 bit10=1），不能单独
+作为 InitGopPart 是否执行的判据；HS_PIPE/CTRL0 bit15 更直接。
+
+### 133.2 对当前 Linux 驱动的含义
+
+- 当前驱动不调用 InitGopPart，在正常 Android/Linux 启动路径上与 Android
+  行为一致（HS_PIPE 非零，Android 自身也跳过）；
+- 如果将来运行到 HS_PIPE=0 的干净状态，才需要实现 InitGopPart 的
+  CTRL0 bit15、MULTI_ALPHA bit10、BANK_FWR bit7、GOP clock enable 和 mux 0..2
+  OSD enable；
+- Linux `mstar_gflip_osd_mux_enable` 只循环 `mux 0..2`，与 built-in
+  InitGopPart 的行为一致；vendor 的 `HAL_GOP_SetGOPEnable2SC` 才检查 5 字段。
+  因此 Android 的 `0xF800` bit12/11 来自 vendor MI_OSD path，而不是 built-in
+  fb0 的 InitGopPart。
+- 继续把“缺少 InitGopPart/OSD 五字段”当作 GOP0 主路径根因并不成立；GOP0
+  主路径的 Android 状态是 HS_PIPE 非零、InitGopPart 跳过、OSD bit15..11 中
+  高位部分由 vendor MI_OSD 补。
+
+### 133.3 当前主路径剩余显式缺口（更新）
+
+§132 的缺口更新为：
+
+1. H/V mirror off 未显式清零（当前 bootloader 状态为 0）；
+2. `IsInit(0)`/HS_PIPE 条件分支未实现；当前若 HS_PIPE 非零可跳过，但应显式
+   复制 Android 的条件判断，避免干净状态下缺 InitGopPart；
+3. EnableTransClr(false) 置前到 probe init 更贴近 vendor；
+4. `mstar_gflip_osd_mux_enable` 的 `mux0..2` 与 built-in `InitGopPart` 一致，
+   不是缺口；若要匹配 vendor MI_OSD 的 `0xF800`，需另行实现 5 字段版本。

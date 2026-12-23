@@ -74,6 +74,11 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   - §131：参考源码 `mdrv_graphic_io.c` 证实 built-in `mstar_fb` 的
     `_fb_gwin_update()` 硬编码 GOP0/win0、`E_DRV_GOP_COLOR_ABGR8888`、32bpp；
     运行态 GOP0 win0 为 enabled/32bpp 类格式，系统 fb0 路径进一步确认对齐 GOP0。
+  - §133：在板 `MHal_GRAPHIC_InitGopPart` 会置 CTRL0 bit15、MULTI_ALPHA
+    bit10、BANK_FWR bit7、清 GOP clock disable、按 mux0..2 置 OSD enable；
+    没有 SetPipeDelay。运行态 GOP0 HS_PIPE=0x11c（非零）、CTRL0=0x4018
+   （bit15=0），说明 Android 的 built-in fb 跳过了 InitGopPart；当前 Linux
+    驱动不调用 InitGopPart 与此一致。仅当 HS_PIPE=0 时才需要补这组初始化。
 - §126：MI_OSD_Init 构造的 GOP_InitInfo 在栈上是 packed 布局：+0 PanelWidth、
   +2 PanelHeight、+4 HStr、+6 EnableVsyncFlip=1、+7 RBAdr（layout 0x16c 的
   field8+field16）、+15 RBLen（layout 0x16c 的 field24）。0x16c=364 与

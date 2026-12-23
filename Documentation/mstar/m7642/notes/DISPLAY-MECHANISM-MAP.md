@@ -345,7 +345,11 @@ PNL/TCON 与面板输出路径相同的结论较稳。
 
 - 未显式清 CTRL0 bit12/13（H/V mirror）；当前 bootloader/runtime 为 0，属健壮性；
 - 未实现 `MDrv_GRAPHIC_InitGopPart(GOP0)` 的 `IsInit(0)`/HS_PIPE 条件分支；
-  Android 正常态因 HS_PIPE 非零会跳过，Linux 侧需显式判断；
+  在板二进制会置 CTRL0 bit15、MULTI_ALPHA bit10、BANK_FWR bit7、清 GOP clock
+  disable、按 mux0..2 置 OSD enable（没有 SetPipeDelay）。运行态 GOP0
+  HS_PIPE=0x11c 非零、CTRL0=0x4018 bit15=0，说明 Android 自身跳过了
+  InitGopPart；当前 Linux 不调用 InitGopPart 与该正常路径一致。仅当 HS_PIPE=0
+  时才需实现该组初始化。
 - EnableTransClr(false) 在当前驱动是 enable 时清，vendor `_fb_gwin_init` 在 probe
   init 就清，时序不同但最终状态一致；
 - 对 built-in GOP0 主路径，**不需要**把 vendor `Ioctl_GOP_Init` 的 21+17 次写
