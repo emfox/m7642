@@ -52,6 +52,14 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   `0x1F223C00/04=0x5555/0x55`。因此**下半屏不在 PNL/TCON 基线寄存器**。
   raw: [notes/static/display-linux-pnl-2026-12-23.txt](notes/static/display-linux-pnl-2026-12-23.txt)。
   注意这次是 recovery 路径（基线 GOP=GOP0），不是正常 p8（GOP2）。
+- 同一轮 SC/TG 对照（Android normal ↔ Linux recovery、无模块）：PNL 全同，但
+  SC1 mux `0x1F201754=0x0C→0`、SC1 window `0x1F205C04=0x0630→0`、
+  SC window `0x1F264040=0x2C01→0x2001`、OSD `0x1F260018=0xF800→0xD800`、
+  GOP_MUX `0x1F2405F8=0x81→0x42`、VOP path `0x1F26216C=0xC2→0x02`；
+  SC2 mux `0x1F201594=0x21` 两侧相同。差别集中在 Android xcker 的输出路由层，
+  但本次 Linux 是 recovery，Android 是 normal，需同路径对照才能定因。
+  raw: [notes/static/display-android-sctg-2026-12-23.txt](notes/static/display-android-sctg-2026-12-23.txt)、
+  [notes/static/display-linux-scmux-2026-12-23.txt](notes/static/display-linux-scmux-2026-12-23.txt)。
 - Linux `mstar-pnl` 只回放 SC/TG，没有 PNL 层初始化（DCLK 2x / Init_MISC /
   OutputConfig / LPLL）；其回放表只写 `0x1F201xxx` + `0x1F260xxx-0x1F267xxx`，
   不碰 `0x1F206xxx` / `0x1F223xxx`，因此不会覆盖 mboot 的 PNL/TCON 输出配置。
@@ -97,8 +105,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
 3. 面板 PNL/MFT 层：Android/Linux（无模块）19 项 PNL/TCON 寄存器全同，基线差异
    已排除；`m_bPanelDualPort` 的 MFT mode 去向（`MHal_Output_Channel_Order` 的
    USER/实参路径）可以继续静态追，但不再是下半屏首要嫌疑。
-4. 重点转 GOP/SC/TG 运行时配置：对加载 `mstar-pnl`/`mstar-gflip` 前后的
-   GOP/SC/TG 寄存器做 Android↔Linux 对照（recovery=GOP0、正常 p8=GOP2 不可混）。
+4. 重点转 GOP/SC/TG 输出路由：已拿到 Android normal ↔ Linux recovery 的差异组
+   （SC1 mux/window、SC window、OSD、GOP_MUX、VOP path）；先追 xcker
+   `MI_DISP_IMPL_XC_InitPanel`/`EnableOverDrive` 对这些寄存器的完整写序，并补同路径
+   （正常 p8 或 Android recovery）对照，分离“xcker 配置”与“recovery 路径默认值”。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；

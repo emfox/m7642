@@ -3441,3 +3441,53 @@ Linux 下半屏原因；Android 也不是靠这一位实现双口。另：旧 §
 
 测试结束后已回到 stock Android（`sys.boot_completed=1`，fingerprint 同前；
 `probeRW` 未停留）。
+
+
+## 87. Android normal ↔ Linux recovery（无模块）SC/TG/OSD 差异（2026-12-23 09:5x）
+
+同一轮里另外读了几组 SC/VOP/OSD 寄存器，比较结果是“PNL 全同、SC/OSD 不同”：
+
+| 寄存器 | Android normal | Linux recovery（无模块） |
+|---|---:|---:|
+| `0x1F201754`（SC1 mainwin mux） | `0x000C` | `0x0000` |
+| `0x1F205C04`（SC1 window，32 位读） | `0x0630` | `0x0000` |
+| `0x1F201594`（SC2 mainwin mux） | `0x0021` | `0x0021` |
+| `0x1F205D84`（SC2 window） | `0x0000` | `0x0000` |
+| `0x1F264040`（SC window enable/base） | `0x2C01` | `0x2001` |
+| `0x1F260018`（OSD enable） | `0xF800` | `0xD800` |
+| `0x1F2405F8`（GOP_MUX） | `0x0081` | `0x0042` |
+| `0x1F261F18`（VOP mux） | `0x0000` | `0x0000` |
+| `0x1F26216C`（VOP path select） | `0x00C2` | `0x0002` |
+| `0x1F206494`（MOD_4A） | `0x0000` | `0x0000` |
+| `0x1F223C00`（PNL output config） | `0x5555` | `0x5555` |
+| `0x1F206420`（Channel order） | `0x89AB` | `0x89AB` |
+| `0x1F206498` | `0x0F00` | `0x0F00` |
+
+原始数据：
+
+```text
+notes/static/display-android-scmux-2026-12-23.txt
+notes/static/display-android-sctg-2026-12-23.txt
+notes/static/display-linux-scmux-2026-12-23.txt
+```
+
+结论与限制：
+
+1. **PNL/TCON 和与面板输出直接相关的寄存器完全相同**（含 MOD_4A、channel order、
+   0x5555/0x55、SC2 mux/window）。差异集中在 **SC1 mainwin mux/window、SC window
+   enable、OSD、GOP_MUX、VOP path**，也就是 Android xcker/display init 在启动后
+   建立的输出路由层。
+2. 这正是之前 §39-§42 那组差异的复现；当时把这些 Android 值写进 Linux 并没有
+   得到完整画面，因此它们不是“单独补一个值就能修好”的已证实原因，但现在可以看出
+   缺的是**整组输出路由初始化**，而不是某个 GOP 窗口。
+3. **路径不对称**：本次 Linux 是 recoverycmd（GOP0 基线），Android 是 normal
+   （GOP2 基线）。`0x1F2405F8`/OSD 的差异可能部分来自路径，而不是 xcker。
+   要严格分离“Android xcker 写了什么”和“recovery 路径本来是什么”，需要：
+   - 正常 p8 下的 Linux 基线（需要改 p8/env，风险高，目前未做）；或
+   - Android 走到 recovery 状态下的对照。
+
+下一步静态重点：追 xcker 的 `MI_DISP_IMPL_XC_InitPanel` / `EnableOverDrive`
+（或 utpa2k 的 `MApi_XC_Set_New_Setting` / `Hal_XC_Set...` 调用）对
+`0x1F201754`、`0x1F205C04`、`0x1F264040`、`0x1F260018`、`0x1F2405F8`、
+`0x1F26216C` 这组寄存器的完整写序，区分哪些是 normal 必设、哪些只是恢复路径
+默认值。
