@@ -46,6 +46,10 @@ Android 内核 mstar_fb_probe 另行固定以 GOP0（fb0）做初始化（§109�
   GOP2→bit13，合起来正好是实测 **0xF800**。所以 Android 正常最终状态 = bootloader
   bootlogo GOP + `MI_OSD_Init` 对非 bootlogo GOP 的循环初始化，并不只是 GOP0/GOP2
   两个实例。Linux `mstar-gflip` 只有一个 `gop_instance`（默认 GOP2），缺少这一整层。
+  但 §124：在板 `HAL_GOP_GetMaxGwinNumByGOP` 给出 GOP0/1 各 2 win、GOP2 1 win；
+  Android runtime 实际只有 **GOP0 win0 EN=1**，GOP0 win1/GOP1/GOP2 window 都
+  disabled。可见 UI 在 GOP0 win0，GOP2 是 1G/单 window 实例；移植主路径应对齐
+  GOP0，而不是当前默认的 GOP2。
 - **Android 在板启动顺序（init.fusion.rc.orig，md5 8e6e…）**：early-init 加载
   `utpa2k.ko`/`xcker.ko`/`mik.ko`；pre-bspko 写 `start hwcomposer/surfaceflinger`；
   early-boot 才 insmod `mstar_fbdev_mi.ko`/`dtv_driver.ko`。`MI_OSD_Init` 由

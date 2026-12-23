@@ -6123,3 +6123,60 @@ HAL_GOP_SetGOPEnable2Mode1
 的直接路径**，0xC0 的来源更可能是 bootloader 或未取得的组件/raw ioctl。
 需要板子恢复后 ftrace `Ioctl_GOP_SetProperty`/`HAL_GOP_SetGOPEnable2Mode1`
 来定论。
+
+
+## 124. GOP 实例能力与 Android 运行态 window 占用（2026-12-23 15:2x）
+
+从在板 `utpa2k.ko` 的 `MDrv_GOP_GetGwinNum` → `HAL_GOP_GetMaxGwinNumByGOP`
+（0x384f80）确认每个 GOP 的 window 数：
+
+```text
+gop index 0/1 -> 2 个 GWin
+gop index 2   -> 1 个 GWin
+gop index >2  -> printk + panic
+```
+
+同时 `MDrv_GOP_GetMaxGOPNum` 返回 3，故在板有效实例是 GOP0/1/2。
+参考 M7642 HAL 头文件的命名：
+
+```text
+GOP0 = GFLIP_GOP_IDX_2G   (2 GWin)
+GOP1 = GFLIP_GOP_IDX_2GX  (2 GWin)
+GOP2 = GFLIP_GOP_IDX_1G   (1 GWin)
+```
+
+与 `MAX_GOP_SUPPORT=3`、`MAX_GOP0_GWIN=2`、`MAX_GOP1_GWIN=2`、
+`MAX_GOP2_GWIN=1` 一致。
+
+### 124.1 Android 正常运行态的 window 状态
+
+解析在板 `analysis/android-gop-dump.txt`（GOP0/1/2 三个实例）的 window bank：
+
+| 实例/window | 物理基址 | `W_CTRL0` | EN(bit0) | RBLK_L/H |
+|---|---:|---:|---:|---:|
+| GOP0 win0 | `0x1F240600` | `0x4051` | 1 | 0 / 0x4000 |
+| GOP0 win1 | `0x1F240640` | `0x9000` | 0 | 0 / 0x7E |
+| GOP1 win0 | `0x1F240C00` | `0x0060` | 0 | 0 / 0 |
+| GOP1 win1 | `0x1F240C40` | `0x0000` | 0 | 0 / 0 |
+| GOP2 win0 | `0x1F241200` | `0x0060` | 0 | 0 / 0 |
+
+（GOP2 只有 1 个 GWin；更后面的 window 地址不参与。）
+
+即在该 Android 快照中，**唯一有效的显示 window 是 GOP0 win0**；GOP0 的第
+2 个 window 和 GOP1/GOP2 的 window 处于 disabled。可是前面已经确认
+`0x1F260018` 的 OSD enable 五位都是 1（0xF800）、GOP1/GOP2 也做过
+`MApi_GOP_InitByGOP`。这说明：
+
+- multi-GOP init 不等于多窗口/多画面；只是把三个 GOP 实例都初始化并置上
+  各自的 OSD enable 位；
+- Android 可见 UI 的像素内容仍来自 **GOP0 win0**；
+- GOP0/1 各有两个 window，GOP2 只有 1 个；Linux 目前固定 window0 只在
+  “每实例只用第一窗口”时够用，但 GOP0/1 的第二个 window 是 Android 可能的
+  overlay/PIP 资源；
+- Linux `mstar-gflip` 默认 `gop_instance=2` 使用的是 **GOP2（1G、1 window）**，
+  而 Android 主 UI 使用 **GOP0（2G、2 window）**。GOP2 的带宽/能力标签（1G）
+  是否与 4K60 下半屏欠载有关仍需动态验证，但“默认实例选错”现在是一个比
+  “没有初始化 GOP1”更具体的候选。
+
+另：GOP0 的 window1 `CTRL0=0x9000` 只是 enabled=0 的残留配置（第二窗口未被
+使用），不能把它的 `RBLK_H=0x7E` 当成活动扫描地址。
