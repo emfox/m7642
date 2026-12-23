@@ -102,8 +102,10 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
   xcker 只在 `MI_DISP_IMPL_XC_Get_CFD_Control` 0x1d078 调一次 SetConfigEx(type 2)，
   生成 property 0xE、w4=1，故不是 VOP path 写者。mik.ko 还 import
   `MApi_GOP_GWIN_SetMux` 和 `MApi_GOP_SetConfigEx`；mik 的 SetConfigEx type 9
-  （property 0x25、w4=4）出现在 `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize`，
-  是 VOP path 最强候选，仍需把 property 0x25 分支与 0x35bcac 对上。
+  （property 0x25、w4=4）出现在 `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize`。
+  已解属性跳表（0x35c080→.rodata+0x2469c）确认 property 0x25 → 0x35bcac，
+  因此静态链已确认：SetConfigEx(type9)→cmd4/prop0x25/w4=4→
+  Ioctl_GOP_SetProperty→MDrv_GOP_VOP_Path_Sel→0x1F26216C。
   `MApi_GOP_GWIN_SetMux` 在 mik 的调用点是 `MI_OSD_WindowDisableScroll`
   （w1=0x0D），可能是窗口级 mux 而非全局 GOP_MUX 0x1F2405F8。
 - Android ftrace 可用（note §90）：debugfs/tracing 存在，
@@ -150,12 +152,12 @@ GOP 选择：正常路径 env bootlogo_gopidx=2 -> GOP2；recovery logo 路径 -
    已排除；`m_bPanelDualPort` 的 MFT mode 去向（`MHal_Output_Channel_Order` 的
    USER/实参路径）可以继续静态追，但不再是下半屏首要嫌疑。
 4. GOP/SC/TG 输出路由：Android normal ↔ Linux recovery 差异组已拿到（§87），
-   xcker 调用图和 ioctl→U2 映射已整理（§88）。下一步：验证 SetConfigEx type 9
-   → property 0x25 → `Ioctl_GOP_SetProperty` w4==4 → VOP path；查 mik 的
-   `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize` 何时执行；继续定位
-   `MApi_XC_Set_New_Setting`/`SetIPMux` cmd 0x89 的 Android normal 调用者以及
-   全局 GOP_MUX 写者；对同路径差异（正常 p8 或 Android recovery）复核。
-   `0x1F262148`（STGEN 周期变化）继续作为 no-eye 判据。
+   xcker 调用图和 ioctl→U2 映射已整理（§88），VOP path 链已确认是
+   mik `MI_OSD_LayerDestroy`/`_MI_OSD_WindowReSize` 的 SetConfigEx(type 9)。
+   下一步：查这两个 mik OSD 操作何时执行、Linux 缺失的完整 OSD init 序列；
+   继续定位 `MApi_XC_Set_New_Setting`/`SetIPMux` cmd 0x89 的 Android normal
+   调用者以及全局 GOP_MUX 写者；对同路径差异（正常 p8 或 Android recovery）
+   复核。`0x1F262148`（STGEN 周期变化）继续作为 no-eye 判据。
 5. 继续 mboot 的 `Init_TCON_Panel`/`TCON183` 解析（`0x2743f698`、`0x2743f8ac`），
    并和 Linux `mstar-pnl`/`mstar-gflip` 初始化顺序对比；
 6. 若 GOP/SC 路径不足，再处理 SC 命令队列/OP-TEE pipe 或 GOP_SC 连接；
