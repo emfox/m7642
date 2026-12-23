@@ -5939,7 +5939,7 @@ Linux:   0x1F26216C = 0x0002   (bits[1:0]=2)
 两者的 VOP path 低两位其实相同，都是 2。`MHal_GOP_VOP_Path_Sel` 不能解释
 0xC2−0x02 的 bits[6:7]。
 
-### 122.2 bits[6:7] 来自 `HAL_GOP_SetGOPEnable2Mode1`
+### 122.2 bits[6:7] 的候选写者：Mode1 enable 与 PowerState restore
 
 同一寄存器 `0x102fb6` → 0x1F26216C 还被 `HAL_GOP_SetGOPEnable2Mode1`
 （0x386c70）写入，掩码包括：
@@ -5961,6 +5961,22 @@ Ioctl_GOP_SetProperty (属性跳表 index 0x0A -> 0x35ba18)
   -> 0x1F26216C bits[...]
 ```
 
+但这不是唯一候选：`HAL_GOP_PowerState`（0x3889c0）在 power/Str 模式切换时会把
+保存表中的完整 16-bit 值写回 `0x102fb6`（mask=0xffff，值来自调用上下文
+[x20+2408]，见 0x388b04..0x388b18）。它的上游是：
+
+```text
+mi_osd_EnterStrMode (mik 0x181bf0)
+  -> MApi_GOP_SetPowerState(1/2)
+  -> MDrv_GOP_GWIN_PowerState (0x37dbc8)
+  -> HAL_GOP_PowerState (0x3889c0)
+  -> 0x1F26216C full-word restore
+```
+
+`mik.ko` 的 `mi_osd_EnterStrMode` 确实 import/调用 `MApi_GOP_SetPowerState`，
+因此 Android 的 0xC2 也可能是电源状态 save/restore 留下的整字值，而不是
+property 0x0A 的 Mode1 写。仅凭静态链不能断言本板走的是哪一个候选。
+
 因此对 0x1F26216C 需要区分两层：
 
 | 位 | 静写者 | 语义 |
@@ -5977,8 +5993,9 @@ Ioctl_GOP_SetProperty (属性跳表 index 0x0A -> 0x35ba18)
 ### 122.3 结论修正
 
 - 之前“`0x1F26216C` 由 VOP path 写入”只对 bits[1:0] 成立；
-- Android 0x00C2 与 Linux 0x0002 的差异主体是 bits[6:7]，写者属于
-  `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A 这一层；
+- Android 0x00C2 与 Linux 0x0002 的差异主体是 bits[6:7]，候选写者是
+  `HAL_GOP_SetGOPEnable2Mode1`/property 0x0A 或 `HAL_GOP_PowerState` 的整字
+  恢复；肯定不是 `MHal_GOP_VOP_Path_Sel` 的 bits[1:0]；
 - “把 0xC2 整体写到 Linux 仍画面不变”只排除了这整组位的组合效果，
   不能单独否定 VOP path 或 Mode1 enable 在移植中的必要性；
 - 后续若要把完整 GOP enable 状态补齐，应同时考虑这两层，而不是只写
