@@ -8,9 +8,9 @@ purpose: |
   no on-device install or boot.
 boot: unverified-no-tv (local build only; TV in use and untouched)
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: 5eb516ec80f9c4467e92d4f4d45ad600810d3df7
-kernel_patches: 16
-commits: 16
+kernel_tip: ce70eeb289f199e740094e19e2d1af4fbcbaf845
+kernel_patches: 21
+commits: 21
 derived_from: |
   branch base006-ns-reorg @ 9da821a9b86d (9 feature commits squashing base006-ns)
   followed by the 4 display patches from patches/display-series applied to it.
@@ -84,3 +84,17 @@ dts_order: |
     - board DTS reserved-memory: display bootlogo/gop regions before the
       local private logdump (m7642-channel) and USB DMA pool nodes.
   Node order only; references/format unchanged.
+
+emmc_split: |
+  Old commits 5 (clk) and 6 (mmc FCIE+MCI) were replaced by 9? no, 7
+  FCIE-series-style commits plus legacy MCI:
+    1. phy: add PHY_MODE_MMC for MMC timing selection
+    2. dt-bindings: clock: add the MStar M7642 eMMC PLL and CLKGEN0
+    3. clk: mstar: add the MStar M7642 eMMC PLL and CLKGEN0
+    4. irqchip: mstar: allow MST_IRQ on ARCH_MSTAR
+    5. dt-bindings: mmc: add the MStar M7642 FCIE controller
+    6. mmc: mstar-fcie: add the MStar M7642 FCIE eMMC host driver
+    7. mmc: mstar-mci: add legacy vendor MCI bring-up driver and M7642 core quirks
+  FCIE commit content follows patches/fcie 0001-0006; DTS FCIE is already
+  in split commit 2.  MCI legacy driver/core quirks are a separate local commit.
+  Final tree unchanged: 4dfe66b7dd7645b40b9403cc98a22c10b06214d2.

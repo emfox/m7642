@@ -30,3 +30,17 @@
 - board reserved-memory 中 display 节点排在本地私有 `m7642-channel`/
   `usb_dma_pool` 之前；
 - 仅调整顺序，不改变节点内容、引用和功能。
+
+## eMMC commit 5/6 重做
+
+原 clock/mmc 两个混合 commit 拆成：
+
+- `phy: add PHY_MODE_MMC for MMC timing selection`
+- `dt-bindings: clock: add the MStar M7642 eMMC PLL and CLKGEN0`
+- `clk: mstar: add the MStar M7642 eMMC PLL and CLKGEN0`
+- `irqchip: mstar: allow MST_IRQ on ARCH_MSTAR`
+- `dt-bindings: mmc: add the MStar M7642 FCIE controller`
+- `mmc: mstar-fcie: add the MStar M7642 FCIE eMMC host driver`
+- `mmc: mstar-mci: add legacy vendor MCI bring-up driver and M7642 core quirks`
+
+前 6 个按 patches/fcie 的干净系列；MCI 与 MMC core quirks 单独留下本地。

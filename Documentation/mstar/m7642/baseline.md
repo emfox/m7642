@@ -8,7 +8,7 @@
 
 | tag | 日期 | 用途 | 内核起点 / 补丁 | 镜像验证 |
 |---|---|---|---|---|
-| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 16 patches（platform 已拆 4 + 其余 12）；tip `5eb516ec80f9` | **仅本机编译**（TV 使用中未上机） |
+| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 21 patches（platform 拆 4 + FCIE/MCI 拆 7 + 其余 10）；tip `ce70eeb289f1` | **仅本机编译**（TV 使用中未上机） |
 | **`base006-ns`** | 2026-12-22 | 当前 no-storage 基线：initramfs SSH，无根文件系统 | Linux 7.4 final `87b69755`，332 patches，FCIE 最终 7-patch 内容 | 串口/SSH/FCIE HS52 枚举、模块重载已实测 |
 | **`base006`** | 2026-12-21 | Debian rw 根系统基线 | Linux 7.4 final `87b69755`，308 patches，UART0 console | Debian 13.8，eth0 up，串口 115200 |
 
