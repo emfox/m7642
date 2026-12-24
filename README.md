@@ -17,7 +17,7 @@
 | eMMC / FCIE | ✅ 最终 7-patch | `patches/fcie/`；当前 no-storage 基线 `base006-ns` |
 | Debian 根系统 | ✅ 基线 | `base006`；当前测试用 `base006-ns`（initramfs SSH） |
 | WiFi / 以太网 / USB | ✅ 已有成果 | 基线中保留；详见 `CURRENT.md` 与各子系统笔记 |
-| 输入（遥控/红外） | ⏸ 独立移植线 | TV 没有键盘鼠标，只有遥控；未并入显示镜像 |
+| 输入（遥控/红外） | 🟡 第一批完成 | MStar M7642 RCA IR 接收驱动已实现并验证 HOME/MUTE/BACK/RIGHT/OK/MENU；其余输入待做 |
 | 声音 | ⏸ 独立移植线 | 尚未开始 |
 | HDMI | ❌ 未开始 | RX/TX 私有链路，见 `notes/hdmi.md` |
 | Android TV | 暂缓 | 当前版本只做内核级 AOSP 对齐 patch |
@@ -52,6 +52,7 @@ patches/fcie/               M7642 eMMC/FCIE 最终 7-patch
 patches/dts/                arm64 DTS v3（2026-12-22 已发送）
 patches/emmc-clock-dts/     eMMC PLL/CLKGEN0 DTS 草稿
 patches/display-series/     基础显示 0001-0004 + AOSP 对齐 0005
+patches/input-ir/           MStar M7642 RCA IR 接收输入驱动（第一批）
 patches/display-aosp/       AOSP/MI_OSD 对齐单补丁
 ```
 

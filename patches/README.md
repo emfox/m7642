@@ -7,6 +7,7 @@
 | `fcie/` | 当前上游最终版 | M7642 eMMC FCIE 最终 7-patch 系列（2026-12-22） |
 | `display-series/` | 当前显示线交付 | 显示基础 0001-0004 + AOSP 对齐 0005；见该目录 README |
 | `display-aosp/` | 当前 AOSP 对齐单补丁 | 与 `display-series/0005` 相同，便于单独叠加 |
+| `input-ir/` | 当前输入线第一批 | MStar M7642 RCA IR 接收输入驱动 |
 | `dts/` | 最新已上游发送 | arm64 DTS v3（2026-12-22 发送） |
 | `emmc-clock-dts/` | 待定草稿 | eMMC PLL/CLKGEN0 DTS 草稿（2026-12-21） |
 

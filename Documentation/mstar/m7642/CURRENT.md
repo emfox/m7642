@@ -10,7 +10,10 @@
   每个补丁目录有 `README.md` + `TECH.md`；索引见 `patches/README.md`。
 - **当前基线**：`base006-ns`（no-storage initramfs SSH）和 `base006`（Debian rw）；
   显示工作树 `m7642-build/kernel/display-phase1` 基于 `base006-ns`。
-- **输入（遥控）和声音**：独立移植线，未并入显示基础镜像；TV 只有遥控，没有键盘鼠标。
+- **输入（遥控）**：第一批已实现：MStar M7642 RCA IR 接收驱动
+  (`patches/input-ir/`)，已通过 evdev 验证 HOME/MUTE/BACK/RIGHT/OK/MENU；
+  其余输入设备（蓝牙遥控、MTK keypad 等）和完整键盘映射待做。
+- **声音**：独立移植线，尚未开始；未并入显示基础镜像。
 - **当前 TV**：测试后为 stock Android 在线，p26 为 base 显示镜像 `51d180d7...`。
 - 显示线的完整交付与边界见
   [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。
