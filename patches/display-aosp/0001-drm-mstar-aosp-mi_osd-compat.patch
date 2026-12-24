@@ -1,5 +1,5 @@
 diff --git a/drivers/gpu/drm/sysfb/mstar_drm.c b/drivers/gpu/drm/sysfb/mstar_drm.c
-index 64143671c4ca..768a091d3032 100644
+index d153bc2a4de6..6efd3460a3ad 100644
 --- a/drivers/gpu/drm/sysfb/mstar_drm.c
 +++ b/drivers/gpu/drm/sysfb/mstar_drm.c
 @@ -11,9 +11,9 @@

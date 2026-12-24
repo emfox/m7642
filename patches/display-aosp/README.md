@@ -10,14 +10,14 @@ Kernel tree tags (in `m7642-build/kernel/display-phase1`):
 
 - `display-base`: generic DRM/KMS hardware support
   (probe/modeset/plane/PRIME/PRIME-CMA/RGB565/YVYU/vblank/events/fbdev,
-  render node).
+  render node, syncobj).
 - `display-aosp-full`: base + Android TV/MI_OSD alignment.
 
 Patch application (on top of `display-base`):
 
 ```sh
 cd m7642-build/kernel/display-phase1
-# current tags: display-base = bbf59e414234, display-aosp-full = e038fa2eb53d
+# current tags: display-base = b93211bd11b5, display-aosp-full = f72aad79146a
 git apply ../../patches/display-aosp/0001-drm-mstar-aosp-mi_osd-compat.patch
 ```
 
