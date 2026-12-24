@@ -92,10 +92,9 @@ dtb[0:32 KiB]  md5 = 4b23091dbed40507cbb2c5f9df5c5c77
 它们不等于旧 base006 的 `BOOT_FP/DTB_FP`（6734c79f... / d47f1ef1...），
 说明两件事：
 
-1. preflight 的 boot/dtb 空 verder 是 tvsh root 包装问题，也不必把它当
-的好奇“分区被清空”；
-2. 当前 Android 的 boot/dtb 指纹确实已不是通用 Polsce 2026-11-27 的值，
-   pre便是 preflight 的旧基线指纹 + 旧 base006 tree/net75 检查都已经
+1. preflight 的 boot/dtb 空串是 tvsh root 包装问题，不能当成“分区被清空”；
+2. 当前 Android 的 boot/dtb 指纹确实已不是旧 base006 在 2026-11-27 的
+   指纹，说明 preflight 的旧基线指纹 + 旧 base006 tree/net75 检查都已
    过期；它不是单靠修 tvsh 就能全绿。
 
 厂方 Android 上有一个现成的 root 循环（PID 3259）：
