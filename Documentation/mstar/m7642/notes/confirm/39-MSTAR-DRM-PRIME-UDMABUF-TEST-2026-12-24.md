@@ -64,3 +64,10 @@ bounce 缓冲，失败于映射阶段，还没有执行到 `gem_prime_import_sg_
   PRIME 导入实现正确。
 - 测试后 TV 已恢复 stock Android 在线；`CONFIG_UDMABUF=y` 保留在测试镜像
   构建配置中，仅用于后续继续调试。
+
+## 补记（2026-12-24 11:55）
+
+随后启用 CMA dma-heap 测试成功（`/dev/dma_heap/reserved`，绿屏帧
+`cma-green-on-20261224-1152.jpg`，RGB 0/243.7/0.1）；PRIME 导入路径已用
+连续 CMA dma-buf 验证。详见
+[40-MSTAR-DRM-PRIME-CMA-HEAP-2026-12-24.md](40-MSTAR-DRM-PRIME-CMA-HEAP-2026-12-24.md)。
