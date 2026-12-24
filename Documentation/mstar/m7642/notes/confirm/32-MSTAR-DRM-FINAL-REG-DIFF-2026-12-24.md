@@ -1,5 +1,11 @@
 # 32 · 2026-12-24 活跃 GOP0 与 Android normal 的最终寄存器差异
 
+> **⚠ 2026-12-24 10:58 纠错：** 本文“双路径正常/CTRL0=0x4018 对齐成功”的结论是错的，
+> 当时把相机平均亮度当成显示成功，实际是黑屏+环境反光。必须保持 `DISP_EN` 置位
+> （GOP0 CTRL0=0xC018），并用 fbcon 文字视觉判据；详见
+> [34-MSTAR-DRM-BLACK-SCREEN-REGRESSION-2026-12-24.md](34-MSTAR-DRM-BLACK-SCREEN-REGRESSION-2026-12-24.md)。
+
+
 > 状态：**当前测试镜像（`084ed3d5a4c0ccd1486cbcf906193076`，kernel HEAD
 > `18743356f1c0`）的 GOP0 与 Android normal dump 在 0x1F240400..0x1F2406C4
 > 范围内只剩 8 个差异；其中 7 个是线性 buffer/双平面/动态状态造成的有意差异，

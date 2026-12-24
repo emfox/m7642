@@ -1,5 +1,11 @@
 # 33 · 2026-12-24 GOP_INT 掩码对齐与 0x1F240424 bit1 归因
 
+> **⚠ 2026-12-24 10:58 纠错：** 本文“双路径正常/CTRL0=0x4018 对齐成功”的结论是错的，
+> 当时把相机平均亮度当成显示成功，实际是黑屏+环境反光。必须保持 `DISP_EN` 置位
+> （GOP0 CTRL0=0xC018），并用 fbcon 文字视觉判据；详见
+> [34-MSTAR-DRM-BLACK-SCREEN-REGRESSION-2026-12-24.md](34-MSTAR-DRM-BLACK-SCREEN-REGRESSION-2026-12-24.md)。
+
+
 > 状态：**`GOP_INT` 的 VSYNC 掩码按 Android normal 置 bit1、清 bit0；
 > `0x1F240424` bit1 经 devmem 写入验证为只读状态位，不是驱动漏写。**
 > 最终镜像 md5 `ac6fbefad7a0e36cde8ba6531f9c4bcb`，kernel HEAD `9f4f63c6a6f4`；

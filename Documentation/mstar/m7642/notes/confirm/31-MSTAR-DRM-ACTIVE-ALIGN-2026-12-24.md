@@ -1,5 +1,11 @@
 # 31 · 2026-12-24 活跃 GOP 进一步对齐 Android normal（CTRL0/额外寄存器/primary blending）
 
+> **⚠ 2026-12-24 10:58 纠错：** 本文“双路径正常/CTRL0=0x4018 对齐成功”的结论是错的，
+> 当时把相机平均亮度当成显示成功，实际是黑屏+环境反光。必须保持 `DISP_EN` 置位
+> （GOP0 CTRL0=0xC018），并用 fbcon 文字视觉判据；详见
+> [34-MSTAR-DRM-BLACK-SCREEN-REGRESSION-2026-12-24.md](34-MSTAR-DRM-BLACK-SCREEN-REGRESSION-2026-12-24.md)。
+
+
 > 状态：**活跃 GOP 的 CTRL0 bit15、`0x4A0/0x4EC` 与 primary `W_CTRL0` 按 Android
 > normal dump 对齐；CTRL0 现为 `0x4018`、primary `W_CTRL0=0x4051`。**
 > recovery（GOP0）和 normal（GOP2）均显示正常。镜像 md5
