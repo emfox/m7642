@@ -1,0 +1,36 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===fb
+0 mstar-drmdrmfb
+===dri
+crw-------    1 root     root       29,   0 Jan  1 00:00 /dev/fb0
+
+/dev/dri:
+total 0
+crw-------    1 root     root      226,   0 Jan  1 00:00 card0
+crw-------    1 root     root      226, 128 Jan  1 00:00 renderD128
+===parts
+count=29
+===modules
+mstar_fcie 16384 0 - Live 0xffffffc078d80000
+===drm_dmesg
+[  180.122316] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c100000 bus 0x7c100000
+[  195.899746] mstar-drm chosen:framebuffer@24e00000: [drm] *ERROR* flip_done timed out
+[  195.899764] mstar-drm chosen:framebuffer@24e00000: [drm] *ERROR* [CRTC:39:crtc-0] commit wait timed out
+[  206.139738] mstar-drm chosen:framebuffer@24e00000: [drm] *ERROR* flip_done timed out
+[  206.139749] mstar-drm chosen:framebuffer@24e00000: [drm] *ERROR* [CONNECTOR:46:Unknown-1] commit wait timed out
+[  216.379737] mstar-drm chosen:framebuffer@24e00000: [drm] *ERROR* flip_done timed out
+[  216.379746] mstar-drm chosen:framebuffer@24e00000: [drm] *ERROR* [PLANE:35:plane-0] commit wait timed out
+[  216.379760] mstar-drm chosen:framebuffer@24e00000: DRM CRTC enable: GOP0
+[  216.379770] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 HS_PIPE=0x11c, DISP_EN set
+[  216.379778] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 VDE, pixel-base, clock enabled
+[  216.379785] mstar-drm chosen:framebuffer@24e00000: osd: gop0 serves mux1, raised bit14 (0x1f260018 |= 0x4000)
+[  216.379794] mstar-drm chosen:framebuffer@24e00000: scaler 1920x1080 -> 3840x2160 (ratios 0x800/0x800)
+[  216.379802] mstar-drm chosen:framebuffer@24e00000: GOP0 window1 overlay available above window0
+[  216.380816] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9b900000 bus 0x7b900000
+[  216.382829] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9b900000 bus 0x7b900000
+===fcie
+[   57.047610] mmcblk0: mmc0:0001 BJTD4R 29.1 GiB
+[   57.058409] mstar: 26 partitions from the mboot table
+[   57.061875] mmcblk0boot0: mmc0:0001 BJTD4R 4.00 MiB
+[   57.070630] mmcblk0boot1: mmc0:0001 BJTD4R 4.00 MiB
+[   57.078225] mmcblk0rpmb: mmc0:0001 BJTD4R 4.00 MiB, chardev (251:0)

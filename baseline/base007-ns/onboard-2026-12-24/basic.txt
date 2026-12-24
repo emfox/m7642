@@ -1,0 +1,37 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===uname
+Linux (none) 7.4.0+ #6 SMP PREEMPT Thu Dec 24 21:40:35 CST 2026 aarch64 GNU/Linux
+===cmdline
+console=tty0 console=ttyS0,115200n8 earlycon m7642_emac_late cma=32M
+===tty
+crw-------    1 root     root        4,  64 Jan  1 00:00 /dev/ttyS0
+===before_parts
+===dri
+crw-------    1 root     root       29,   0 Jan  1 00:00 /dev/fb0
+
+/dev/dri:
+total 0
+crw-------    1 root     root      226,   0 Jan  1 00:00 card0
+crw-------    1 root     root      226, 128 Jan  1 00:00 renderD128
+===modules
+===reserved
+[    0.000000] OF: reserved mem: 0x0000000024e00000..0x0000000025dfffff (16384 KiB) nomap non-reusable bootlogo@24e00000
+[    0.000000] OF: reserved mem: 0x000000002d100000..0x000000002e0fffff (16384 KiB) nomap non-reusable gop-rb@2d100000
+[    0.000000] OF: reserved mem: 0x0000000030244000..0x0000000030a2cfff (8100 KiB) nomap non-reusable gop-fb@30244000
+[    0.000000] OF: reserved mem: 0x0000000023081000..0x00000000230b1fff (196 KiB) map non-reusable m7642-channel@23081000
+[    0.000000] OF: reserved mem: 0x0000000023400000..0x00000000237fffff (4096 KiB) nomap non-reusable m7642-usb-dma@23400000
+===drm
+[    0.000000] OF: reserved mem: 0x000000002d100000..0x000000002e0fffff (16384 KiB) nomap non-reusable gop-rb@2d100000
+[    0.000000] OF: reserved mem: 0x0000000030244000..0x0000000030a2cfff (8100 KiB) nomap non-reusable gop-fb@30244000
+[    0.416215] mstar-drm chosen:framebuffer@24e00000: mstar-drm: GOP instance 0 (2 GWIN)
+[    0.416561] [drm] Initialized mstar-drm 1.0.0 for chosen:framebuffer@24e00000 on minor 0
+[    0.424955] mstar-drm chosen:framebuffer@24e00000: DRM CRTC enable: GOP0
+[    0.424969] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 HS_PIPE=0x11c, DISP_EN set
+[    0.424975] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 VDE, pixel-base, clock enabled
+[    0.424981] mstar-drm chosen:framebuffer@24e00000: osd: gop0 serves mux1, raised bit14 (0x1f260018 |= 0x4000)
+[    0.424988] mstar-drm chosen:framebuffer@24e00000: scaler 1920x1080 -> 3840x2160 (ratios 0x800/0x800)
+[    0.424995] mstar-drm chosen:framebuffer@24e00000: GOP0 window1 overlay available above window0
+[    0.426006] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9b900000 bus 0x7b900000
+[    0.428018] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9b900000 bus 0x7b900000
+[    0.428024] mstar-drm chosen:framebuffer@24e00000: plane0 alpha 0xffff -> W_ALPHA 0xff (blend 0, pixel 0)
+[    0.467990] mstar-drm chosen:framebuffer@24e00000: [drm] fb0: mstar-drmdrmfb frame buffer device

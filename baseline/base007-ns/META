@@ -4,9 +4,9 @@ purpose: |
   New base007-ns: feature-reorganized base006-ns (base006-ns-reorg, 9 squash
   commits) + display-base 4 patches, plus the display configuration and
   display initramfs state that was tested with Debian/Wayland/Flex Launcher.
-  TV was in use during this work: verification here is local static/build only,
-  no on-device install or boot.
-boot: unverified-no-tv (local build only; TV in use and untouched)
+  On-device verified 2026-12-24 with local image ba486889482ba1a36b254d07b965fb45:
+  boot, DRM/fb0, FCIE 26 partitions, Weston DRM/Flex Launcher active.
+boot: verified-onboard 2026-12-24 (boot/DRM/Weston/Flex; Android restored)
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
 kernel_tip: ce70eeb289f199e740094e19e2d1af4fbcbaf845
 kernel_patches: 21
@@ -14,7 +14,8 @@ commits: 21
 derived_from: |
   branch base006-ns-reorg @ 9da821a9b86d (9 feature commits squashing base006-ns)
   followed by the 4 display patches from patches/display-series applied to it.
-  Resulting tree equals display-base tag b93211bd11b5 tree exactly.
+  Tree equals display-base tag b93211bd11b5 except the local private DTS
+  node ordering cleanup (final tree 4dfe66b7dd7645b40b9403cc98a22c10b06214d2).
 display_base:
   - 0001 DTS display memory / simple-framebuffer / fbcon (tty0 + ttyS0, cma=32M)
   - 0002 video: fbdev: mstar-gflip display support
@@ -98,3 +99,14 @@ emmc_split: |
   FCIE commit content follows patches/fcie 0001-0006; DTS FCIE is already
   in split commit 2.  MCI legacy driver/core quirks are a separate local commit.
   Final tree unchanged: 4dfe66b7dd7645b40b9403cc98a22c10b06214d2.
+
+onboard_test: |
+  2026-12-24 local build image md5 ba486889482ba1a36b254d07b965fb45
+  (kimage c201c80c04a14d022c1dd72169c9664c) installed to p26 our.img.
+  Booted 7.4.0+; mstar-drm GOP0 init, /dev/dri/card0+renderD128,
+  /dev/fb0=mstar-drmdrmfb; loaded mstar-fcie.ko, mounted p26 ro,
+  26 partitions; chroot Debian: Weston 14 DRM backend + pixman enabled
+  1920x1080@60, Flex Launcher stayed running; active dmesg had 0
+  flip_done/commit-wait timeouts.  Earlier active-kill teardown run logged
+  timeout messages (kept in onboard-2026-12-24/display-teardown-timeouts.txt).
+  TV restored to stock Android; tv-quiz still paused.
