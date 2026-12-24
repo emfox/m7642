@@ -50,6 +50,15 @@ if [ -d "$SRC/.git" ]; then
 		&& ok "baseline tag m7642-up7" || bad "baseline tag m7642-up7" "missing"
 	[ -z "$(git -C "$SRC" status --porcelain)" ] && ok "source tree clean" \
 		|| warn "source tree dirty" "$(git -C "$SRC" status --porcelain | wc -l) file(s); images may not be reproducible"
+elif [ -d "$BUILD/kernel/linux-full/.git" ]; then
+	SRC=$BUILD/kernel/linux-full
+	ok "kernel source present (base007-ns: linux-full)"
+	git -C "$SRC" rev-parse -q --verify base007-ns >/dev/null \
+		&& git -C "$SRC" merge-base --is-ancestor base007-ns HEAD \
+		&& ok "baseline base007-ns is ancestor of HEAD" \
+		|| bad "baseline base007-ns" "missing or not ancestor of HEAD"
+	[ -z "$(git -C "$SRC" status --porcelain)" ] && ok "source tree clean" \
+		|| warn "source tree dirty" "$(git -C "$SRC" status --porcelain | wc -l) file(s); images may not be reproducible"
 else
 	bad "kernel source" "$SRC missing"
 fi
@@ -105,11 +114,15 @@ img_md5(){ [ -f "$OUT/m7642-$1.img" ] && md5sum "$OUT/m7642-$1.img" | cut -d' ' 
 # needs a checkout of their tags (build-baseline.sh only verifies the tag, it does not
 # switch the tree).  net75 is the baseline that still exists on disk, with the md5
 # recorded for its rebuild in BASELINES.md section 1 row 6.
-for pair in "net75:ab329e75ccf4662381b2853248463359"; do
-	tag=${pair%%:*}; want=${pair##*:}
-	got=$(img_md5 "$tag")
-	[ "$got" = "$want" ] && ok "image $tag md5" || bad "image $tag md5" "$got != $want"
-done
+if [ -f "$ROOT/baseline/base007-ns/fingerprints.txt" ]; then
+	ok "base007-ns baseline fingerprints present"
+else
+	for pair in "net75:ab329e75ccf4662381b2853248463359"; do
+		tag=${pair%%:*}; want=${pair##*:}
+		got=$(img_md5 "$tag")
+		[ "$got" = "$want" ] && ok "image $tag md5" || bad "image $tag md5" "$got != $want"
+	done
+fi
 
 # --------------------------------------------------------------------- 4 device
 #

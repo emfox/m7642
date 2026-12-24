@@ -26,6 +26,7 @@ ROOT=$HOME/coding/m7642
 KEY=$HOME/coding/m7642-build/keys/id_m7642
 ADB=$ROOT/tools/tv/adb/platform-tools/adb
 [ -x "$ADB" ] || ADB=$(command -v adb)
+TVSH=$ROOT/tools/host/tvsh.sh
 # one adb, always connected first: the bundled adb and /usr/bin/adb run
 # different servers and tear each other down (RULES: one adb owner).
 adbc(){ timeout 15 "$ADB" connect $BOARD:5555 >/dev/null 2>&1; }
@@ -48,7 +49,11 @@ state(){ # debian | android | none
 env_read(){ # -> $LOGD/primary.bin
 	case "$(state)" in
 	debian)  $SSH 'dd if=/dev/mmcblk0p2 bs=4096 skip=736 count=16 2>/dev/null' > "$LOGD/primary.bin" ;;
-	android) timeout 40 "$ADB" exec-out 'su -c "/vendor/bin/busybox dd if=/dev/block/by-name/MPOOL bs=4096 skip=736 count=16 2>/dev/null"' > "$LOGD/primary.bin" 2>/dev/null ;;
+	android)
+		timeout 60 "$TVSH" "/vendor/bin/busybox dd if=/dev/block/by-name/MPOOL bs=4096 skip=736 count=16 of=/data/local/tmp/env-primary.bin 2>/dev/null; /vendor/bin/busybox chmod 666 /data/local/tmp/env-primary.bin" >/dev/null 2>&1 || true
+		timeout 30 "$ADB" pull /data/local/tmp/env-primary.bin "$LOGD/primary.bin" >/dev/null 2>&1 || true
+		timeout 20 "$TVSH" "/vendor/bin/busybox rm -f /data/local/tmp/env-primary.bin" >/dev/null 2>&1 || true
+		;;
 	*) return 1 ;;
 	esac
 	[ "$(stat -c %s "$LOGD/primary.bin" 2>/dev/null)" = 65536 ]
@@ -61,15 +66,15 @@ env_write(){ # $1 = 64 KiB block
 		$SSH 'sync; rm -f /root/env-new.bin' ;;
 	android)
 		timeout 30 "$ADB" push "$1" /data/local/tmp/env-new.bin >/dev/null 2>&1
-		for skip in 736 752; do timeout 40 "$ADB" shell "su -c '/vendor/bin/busybox dd if=/data/local/tmp/env-new.bin of=/dev/block/by-name/MPOOL bs=4096 seek=$skip count=16 conv=notrunc'" >/dev/null 2>&1; done
-		timeout 30 "$ADB" shell 'su -c "/vendor/bin/busybox sync; /vendor/bin/busybox rm -f /data/local/tmp/env-new.bin"' >/dev/null 2>&1 ;;
+		for skip in 736 752; do timeout 60 "$TVSH" "/vendor/bin/busybox dd if=/data/local/tmp/env-new.bin of=/dev/block/by-name/MPOOL bs=4096 seek=$skip count=16 conv=notrunc; /vendor/bin/busybox sync" >/dev/null 2>&1; done
+		timeout 30 "$TVSH" "/vendor/bin/busybox rm -f /data/local/tmp/env-new.bin" >/dev/null 2>&1 ;;
 	*) return 1 ;;
 	esac
 }
 arm_bcb(){
 	case "$(state)" in
 	debian)  $SSH 'printf boot-recovery | dd of=/dev/mmcblk0p6 bs=1 conv=notrunc 2>/dev/null; sync' ;;
-	android) timeout 30 "$ADB" shell 'su -c "printf boot-recovery | /vendor/bin/busybox dd of=/dev/block/by-name/misc bs=1 conv=notrunc 2>/dev/null; /vendor/bin/busybox sync"' >/dev/null 2>&1 ;;
+	android) timeout 60 "$TVSH" "printf boot-recovery | /vendor/bin/busybox dd of=/dev/block/by-name/misc bs=1 conv=notrunc 2>/dev/null; /vendor/bin/busybox sync" >/dev/null 2>&1 ;;
 	*) return 1 ;;
 	esac
 }
@@ -112,7 +117,7 @@ debian)
 	got=$($SSH 'mkdir -p /boot && cp /root/our.img /boot/our.img && sync && md5sum /boot/our.img | cut -d" " -f1; rm -f /root/our.img') ;;
 android)
 	timeout 60 "$ADB" push "$SRC" /data/local/tmp/our.img >/dev/null 2>&1 || { echo "adb push failed"; exit 1; }
-	got=$(timeout 40 "$ADB" shell 'su -c "mkdir -p /data/local/root/boot; cp /data/local/tmp/our.img /data/local/root/boot/our.img; rm -f /data/local/tmp/our.img; /vendor/bin/busybox sync; /vendor/bin/busybox md5sum /data/local/root/boot/our.img"' 2>/dev/null | tr -d '\r' | cut -d' ' -f1) ;;
+	got=$(timeout 60 "$TVSH" "mkdir -p /data/local/root/boot; cp /data/local/tmp/our.img /data/local/root/boot/our.img; rm -f /data/local/tmp/our.img; /vendor/bin/busybox sync; /vendor/bin/busybox md5sum /data/local/root/boot/our.img" 2>/dev/null | tr -d '\r' | tail -1 | cut -d' ' -f1) ;;
 esac
 want=$(md5sum "$SRC" | cut -d' ' -f1)
 [ "$got" = "$want" ] && echo "== image in place (md5 $got)" || { echo "ABORT: md5 mismatch (want $want got $got)"; exit 1; }
