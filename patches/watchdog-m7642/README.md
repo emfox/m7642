@@ -1,7 +1,7 @@
 # MStar M7642 watchdog enablement
 
 ```text
-patches/watchdog-m7642/0001-watchdog-allow-mstage-msc313e.patch
+patches/watchdog-m7642/0001-watchdog-allow-mstar-msc313e.patch
 ```
 
 The M7642 watchdog block is the existing MStar MSC313e block at
