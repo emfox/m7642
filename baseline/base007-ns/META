@@ -51,7 +51,7 @@ local_build:
   - Image size 13492736 (0xd80000), System.map 2245205
   - modules mstar-fcie.ko, mstar-gflip.ko
   - image md5  fd9c2be07dd26e0c20db2837b972a1d1
-  - kimage md5 md5
+  - kimage md5 198e2e0c488d367735a195f28e64e95e
   - config md5 5ed579bb660434d3b93386e4fe3a6dee (archive config.used)
   - init md5   7d776ea9555dcee30381a8168a36c0f2
   - no on-device verification (TV in use); display behavior reference remains
