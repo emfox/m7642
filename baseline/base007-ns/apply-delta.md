@@ -52,3 +52,14 @@
 - 去掉独立的 legacy fbdev base commit：gflip 基座并入 `mstar-gflip` display
   commit，pnl 基座并入 `mstar-pnl` display commit。
 - 最终树相比 21-patch 版本只少了 MCI 相关文件/改动。
+
+## 2026-12-24 删除启动 stage beacon / kernel watchdog
+
+- 删除 `arch/arm64/kernel/m7642-wdt.c` 及 Makefile 规则；
+- 删除 `MSTAR_M7642_BEACON` Kconfig；
+- 删除 `m7642_beacon`、`m7642_mark` 及 `m7642-dtb.S` 中 beacon 汇编；
+- `head.S`、`pi/map_range.c` 恢复为 v7.4 原状；
+- `project setup.c` 仅保留 BUILTIN_DTB 覆盖，去掉 beacon 注释；
+- `m7642-dtb.S` 只保留 `.incbin` built-in board DTB；
+- 删除后 image `d45a45ad...` 已上机验证：boot、DRM/fb0、FCIE 26 分区、
+  Weston/Flex 活跃运行、dmesg 0 条 flip/commit 超时。

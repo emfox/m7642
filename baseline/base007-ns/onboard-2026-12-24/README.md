@@ -1,15 +1,16 @@
-# base007-ns on-device test 2026-12-24
+# base007-ns on-device tests 2026-12-24
 
-Tested image: local current base007-ns build, image md5
-`ba486889482ba1a36b254d07b965fb45`; kernel git `ce70eeb289f1` clean.
+## Current 19-patch image (beacon/mark/kernel-wdt removed)
 
-- `basic.txt`: boot log/state: 7.4.0+, DTS cmdline, /dev/dri/card0,
-  renderD128, /dev/fb0, mstar-drm GOP0 + fb0 init.
-- `display-live.txt`: FCIE load + 26-partition eMMC mount, Weston 14 DRM
-  backend on card0 (1920x1080@60, pixman), Flex Launcher process running;
-  live dmesg had zero flip_done/commit wait timeouts.
-- `display-teardown-timeouts.txt`: an earlier run that actively killed
-  Weston/Flex produced flip_done/commit-wait timeout messages during
-  teardown; active-state run above had none.
+Tested image `d45a45ad3009103664f09bbe06b6ac4d`, kernel `7.4.0+ #10`,
+tip `3e6f3557340c`.
 
-TV restored to stock Android after testing; tv-quiz pause retained.
+- `nobeacon-basic.txt`: boot/DRM/fb0 state.
+- `nobeacon-display-live.txt`: FCIE + p26 mount + Weston 14 DRM/pixman +
+  Flex Launcher, live dmesg 0 flip timeouts.
+- `nobeacon-final.txt`: 26-partition eMMC, running weston/flex processes,
+  kallsyms has no m7642_beacon/m7642_mark/m7642_kwdt symbols.
+
+Earlier 21-patch image test (ba486) is preserved in `basic.txt`,
+`display-live.txt`, `display-teardown-timeouts.txt`.
+TV restored to stock Android; tv-quiz pause retained.

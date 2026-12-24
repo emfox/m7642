@@ -1,0 +1,38 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+dmesg_before_errors=0
+weston_wait_ticks=5
+weston_alive=yes
+flex_alive=yes
+dmesg_after_start_errors=0
+===weston_key
+[00:01:00.470] using /dev/dri/card0
+[00:01:00.470] Using Pixman renderer
+[00:01:00.524] DRM: head 'Unknown-1' found, connector 46 is connected, EDID make 'unknown', model 'unknown', serial ''
+[00:01:00.532] Output 'Unknown-1' enabled with head(s) Unknown-1
+[00:01:00.534] Loading module '/usr/lib/aarch64-linux-gnu/weston/desktop-shell.so'
+[00:01:00.546] launching '/usr/libexec/weston-desktop-shell'
+===flex
+Couldn't open plugin directory: No such file or directory
+No plugins found, falling back on no decorations
+===dmesg_tail
+[   62.376954] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c100000 bus 0x7c100000
+[   62.378980] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c100000 bus 0x7c100000
+[   62.408903] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c900000 bus 0x7c900000
+[   62.410929] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c900000 bus 0x7c900000
+[   62.440959] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c100000 bus 0x7c100000
+[   62.442985] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c100000 bus 0x7c100000
+[   62.484920] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c900000 bus 0x7c900000
+[   62.486946] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c900000 bus 0x7c900000
+[   62.528943] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c100000 bus 0x7c100000
+[   62.530969] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c100000 bus 0x7c100000
+[   62.580937] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c900000 bus 0x7c900000
+[   62.582964] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c900000 bus 0x7c900000
+[   62.622766] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c100000 bus 0x7c100000
+[   62.624793] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c100000 bus 0x7c100000
+[   62.656991] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c900000 bus 0x7c900000
+[   62.659018] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c900000 bus 0x7c900000
+[   62.692917] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c100000 bus 0x7c100000
+[   62.694943] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c100000 bus 0x7c100000
+[   62.714551] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9c900000 bus 0x7c900000
+[   62.716576] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9c900000 bus 0x7c900000
+DONE

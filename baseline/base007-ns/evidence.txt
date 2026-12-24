@@ -53,3 +53,14 @@ on-device (2026-12-24):
   MCI source/core-quirk removal and fbdev base fold compiled successfully.
   Previous onboard section above was for the 21-patch image ba486 (MCI
   already disabled in config; only unbuilt MCI source was removed).
+
+Post-removal onboard test 2026-12-24:
+  tip 3e6f3557340c; image md5 d45a45ad3009103664f09bbe06b6ac4d
+  kimage md5 0d92063940343c72022e01caed34b1fd
+  Removed: m7642_beacon, m7642_mark(), arch/arm64/kernel/m7642-wdt.c.
+  Boot OK (#10), mstar-drm GOP0 + fb0, FCIE 26 partitions, Weston 14
+  DRM+pixman output enabled, Flex Launcher running, live dmesg 0 flip/commit
+  wait timeouts; kallsyms has no removed symbols.
+  TV restored to stock Android; tv-quiz still paused.
+  Note: m7642-logdump's periodic logdump beacon and panic timer remain
+  intentionally (separate debug instrumentation in commit 15).

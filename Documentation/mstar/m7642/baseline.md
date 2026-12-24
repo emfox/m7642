@@ -8,7 +8,7 @@
 
 | tag | 日期 | 用途 | 内核起点 / 补丁 | 镜像验证 |
 |---|---|---|---|---|
-| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 19 patches（去掉 legacy MCI，保留 FCIE 6 补丁；分区解析移到 FCIE/EMAC 之间；fbdev 融入 display）；tip `e8f86c56b1e2` | **本机编译通过**；上机实测针对 21-patch image ba486（MCI 已禁用），19-patch 树尚未复测 |
+| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 19 patches；commit 4 删除 beacon/mark/kernel-wdt；tip `3e6f3557340c` | **已上机实测 2026-12-24**：boot/DRM/fb0、FCIE 26 分区、Weston+Flex，活跃态 0 DRM 超时；TV 已恢复 Android
 | **`base006-ns`** | 2026-12-22 | 当前 no-storage 基线：initramfs SSH，无根文件系统 | Linux 7.4 final `87b69755`，332 patches，FCIE 最终 7-patch 内容 | 串口/SSH/FCIE HS52 枚举、模块重载已实测 |
 | **`base006`** | 2026-12-21 | Debian rw 根系统基线 | Linux 7.4 final `87b69755`，308 patches，UART0 console | Debian 13.8，eth0 up，串口 115200 |
 

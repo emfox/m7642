@@ -19,16 +19,15 @@ Subject: [PATCH 15/19] arm64: mstar: add bring-up logging and panic
  create mode 100644 arch/arm64/kernel/m7642-xiu.c
 
 diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
-index 7999dbb74c8e..2ac22b1b8ffd 100644
+index b5bffcd338ec..be7a4cae432f 100644
 --- a/arch/arm64/kernel/Makefile
 +++ b/arch/arm64/kernel/Makefile
-@@ -89,8 +89,12 @@ AFLAGS_head.o += -DVMLINUX_PATH="\"$(abspath vmlinux)\""
+@@ -89,7 +89,11 @@ AFLAGS_head.o += -DVMLINUX_PATH="\"$(abspath vmlinux)\""
  endif
  
  obj-$(CONFIG_ARCH_MSTAR)		+= m7642-restart.o
 +obj-$(CONFIG_ARCH_MSTAR)		+= m7642-logdump.o
 +obj-$(CONFIG_ARCH_MSTAR)		+= m7642-xiu.o
- obj-$(CONFIG_ARCH_MSTAR)		+= m7642-wdt.o
  obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
 +obj-$(CONFIG_ARCH_MSTAR)	+= m7642-emmc-wtest.o
 +obj-$(CONFIG_ARCH_MSTAR)	+= m7642-bblog.o

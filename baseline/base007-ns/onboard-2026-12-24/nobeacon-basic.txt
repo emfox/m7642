@@ -1,0 +1,31 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===uname
+Linux (none) 7.4.0+ #10 SMP PREEMPT Thu Dec 24 22:05:51 CST 2026 aarch64 GNU/Linux
+===cmdline
+console=tty0 console=ttyS0,115200n8 earlycon m7642_emac_late cma=32M
+===fb
+crw-------    1 root     root       29,   0 Jan  1 00:00 /dev/fb0
+
+/dev/dri:
+total 0
+crw-------    1 root     root      226,   0 Jan  1 00:00 card0
+crw-------    1 root     root      226, 128 Jan  1 00:00 renderD128
+0 mstar-drmdrmfb
+===drm
+[    0.416194] mstar-drm chosen:framebuffer@24e00000: mstar-drm: GOP instance 0 (2 GWIN)
+[    0.427570] [drm] Initialized mstar-drm 1.0.0 for chosen:framebuffer@24e00000 on minor 0
+[    0.441015] mstar-drm chosen:framebuffer@24e00000: DRM CRTC enable: GOP0
+[    0.441030] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 HS_PIPE=0x11c, DISP_EN set
+[    0.441036] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 VDE, pixel-base, clock enabled
+[    0.441042] mstar-drm chosen:framebuffer@24e00000: osd: gop0 serves mux1, raised bit14 (0x1f260018 |= 0x4000)
+[    0.441049] mstar-drm chosen:framebuffer@24e00000: scaler 1920x1080 -> 3840x2160 (ratios 0x800/0x800)
+[    0.441056] mstar-drm chosen:framebuffer@24e00000: GOP0 window1 overlay available above window0
+[    0.442068] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9b900000 bus 0x7b900000
+[    0.444079] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9b900000 bus 0x7b900000
+[    0.444085] mstar-drm chosen:framebuffer@24e00000: plane0 alpha 0xffff -> W_ALPHA 0xff (blend 0, pixel 0)
+[    0.483974] mstar-drm chosen:framebuffer@24e00000: [drm] fb0: mstar-drmdrmfb frame buffer device
+===beacon_wdt_refs
+[    0.188319] m7642: beacon every 1000 ms
+[    0.192160] m7642: watchdog armed for 0 s
+[    0.689139] m7642: bb[0/0]R: watchdog armed 120 s (disarmed once a listener exists)
+===modules

@@ -1,0 +1,17 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===fcie
+[   55.023011] mstar: 26 partitions from the mboot table
+[   55.024394]  mmcblk0: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26
+[   55.031296] mmcblk0boot0: mmc0:0001 BJTD4R 4.00 MiB
+[   55.052681] mmcblk0boot1: mmc0:0001 BJTD4R 4.00 MiB
+[   55.064429] mmcblk0rpmb: mmc0:0001 BJTD4R 4.00 MiB, chardev (251:0)
+===liveprocs
+  152 root     /usr/bin/weston --backend=drm-backend.so --use-pixman --config=/tmp/weston.ini --socket=wayland-test
+  158 root     /usr/bin/weston --backend=drm-backend.so --use-pixman --config=/tmp/weston.ini --socket=wayland-test
+  159 root     /usr/libexec/weston-keyboard
+  160 root     /usr/libexec/weston-desktop-shell
+  166 root     /usr/bin/flex-launcher -d -c /root/.config/flex-launcher/config.ini
+===dmesg_err
+0
+===kallsyms
+none
