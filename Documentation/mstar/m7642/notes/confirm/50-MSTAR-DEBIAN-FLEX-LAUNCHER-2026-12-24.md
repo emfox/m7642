@@ -59,3 +59,10 @@ SDL2 Wayland 客户端运行正常。
   Weston + Flex Launcher 包（不含运行期 apt 安装的 Mesa 软件驱动，需时可用
   chroot 内 apt 补装）。
 - 测试后已 cold powercycle，stock Android 在线，`sys.boot_completed=1`。
+
+## 补记（2026-12-24 13:30）
+
+输入（遥控/键盘）是独立移植线；为 uinput 测试临时打开的
+CONFIG_INPUT_EVDEV/MISC/UINPUT 已关闭，基础显示镜像重建为 md5
+`51d180d7ddbdb9dbdfa617a08ef38cbe`。Flex Launcher 的显示冒烟结论不变；
+`require-input=false` 只用于无输入显示验证。
