@@ -1,0 +1,37 @@
+base007-ns local build (no TV install):
+HEAD cce51d22acc3a4078f878fdc990882ef9b167272
+
+ws        : base007ns
+baseline  : base007-ns
+changes   : 
+config    : md5 f6149f0ab6a178be2b1c9b4fb2263518
+initramfs : 22 entries, md5 e9c170c804b16c80d302124e0f362bd4
+modules   : mstar-fcie.ko mstar-gflip.ko 
+image_size: 0xd80000
+kimage    : md5 fa7989729b2c1277c01197e5ba5ca890
+init      : init.c (085060be326d -> init 7d776ea9555d)
+kernel git: cce51d22acc3 clean
+built     : 2026-12-24T20:32:11+08:00
+
+image file: /home/emfox/coding/m7642-build/out/m7642-base007ns.img
+image md5: 7cd11e43c5f72c608539c427ec07e9fb
+
+config checks:
+703:CONFIG_MSTAR_M7642_PARTITION=y
+792:CONFIG_CMA=y
+1391:# CONFIG_INPUT_EVDEV is not set
+1401:# CONFIG_INPUT_MISC is not set
+1775:CONFIG_DRM_FBDEV_EMULATION=y
+1867:# CONFIG_DRM_SIMPLEDRM is not set
+1868:CONFIG_DRM_MSTAR=y
+1892:CONFIG_FB_MSTAR_GFLIP=m
+1893:# CONFIG_FB_SIMPLE is not set
+2081:CONFIG_UDMABUF=y
+2083:CONFIG_DMABUF_HEAPS=y
+2085:CONFIG_DMABUF_HEAPS_CMA=y
+2840:CONFIG_DMA_CMA=y
+
+tree checks:
+  base007-ns tree: 7af05e68b9e8020fdb1d0aa885f5f5647715d188
+  display-base tree: 7af05e68b9e8020fdb1d0aa885f5f5647715d188
+  git diff against display-base: empty

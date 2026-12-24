@@ -1,4 +1,4 @@
-# 基线：当前为 `base006-ns` / `base006`
+# 基线：当前为 `base007-ns` / `base006-ns` / `base006`
 
 > 规范见 [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md)。
 > 旧基线（base001..base005、exact1）保留在 `baseline/` 下作历史复现点；
@@ -8,13 +8,25 @@
 
 | tag | 日期 | 用途 | 内核起点 / 补丁 | 镜像验证 |
 |---|---|---|---|---|
+| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + reorg 9 + display 4 = 13 patches；tip `cce51d22acc3` | **仅本机编译**（TV 使用中未上机） |
 | **`base006-ns`** | 2026-12-22 | 当前 no-storage 基线：initramfs SSH，无根文件系统 | Linux 7.4 final `87b69755`，332 patches，FCIE 最终 7-patch 内容 | 串口/SSH/FCIE HS52 枚举、模块重载已实测 |
 | **`base006`** | 2026-12-21 | Debian rw 根系统基线 | Linux 7.4 final `87b69755`，308 patches，UART0 console | Debian 13.8，eth0 up，串口 115200 |
 
 当前显示工作区 `display-phase1` 基于 `base006-ns`（显示补丁前起点
 `0b6104d661ee`）；显示 patch 见 `patches/display-series/`。
 
-## base006-ns（当前）
+## base007-ns（当前）
+
+- 基于 `base006-ns-reorg`（9 个功能 squash 提交）叠加 display-base 4 补丁；
+- 最终树与 `display-base` tag `b93211bd` 完全一致；
+- config 采用 display-base/Flex Launcher 实测状态的无输入显示配置（DRM_MSTAR=y、
+  FB_MSTAR_GFLIP=m、CMA/DMABUF/UDMABUF、输入关闭）；
+- initramfs 采用 display-base 测试 init.c/init（自动 mstar-gflip fallback 和
+  fbcon banner），其余保持 base006-ns SSH；
+- 本步只做本机编译和镜像打包，**未上机**（TV 正在使用）；
+- 详见 [`baseline/base007-ns/META`](../../../baseline/base007-ns/META)。
+
+## base006-ns（上一代）
 
 - 起点：`87b69755cfd30f028f8f8822a7f1ea88036f7d88`（v7.4 final）。
 - 内核 tip：`0b6104d661ee32f9aff19af38c39771709e568d2`（332 patches）。

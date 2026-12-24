@@ -1,17 +1,65 @@
 tag: base007-ns
 date: 2026-12-24
 purpose: |
-  New base007-ns: feature-reorganized base006-ns (9 squash commits) +
-  display-base 4 patches + the display configuration and display initramfs
-  state that was tested with Debian/Wayland/Flex Launcher.
-boot: unverified-no-tv (TV in use; local build only so far)
+  New base007-ns: feature-reorganized base006-ns (base006-ns-reorg, 9 squash
+  commits) + display-base 4 patches, plus the display configuration and
+  display initramfs state that was tested with Debian/Wayland/Flex Launcher.
+  TV was in use during this work: verification here is local static/build only,
+  no on-device install or boot.
+boot: unverified-no-tv (local build only; TV in use and untouched)
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: TODO
+kernel_tip: cce51d22acc3a4078f878fdc990882ef9b167272
 kernel_patches: 13
 commits: 13
 derived_from: |
-  base006-ns-reorg (9 feature commits) + patches/display-series/0001-0004
-  (display-base tag b93211bd11b5 tree). Config derived from base006-ns plus
-  the no-input display configuration used by display-base image
-  51d180d7ddbdb9dbdfa617a08ef38cbe. Initramfs uses display-base's test
-  init.c (auto mstar-gflip when no DRM card, fbcon banner).
+  branch base006-ns-reorg @ 9da821a9b86d (9 feature commits squashing base006-ns)
+  followed by the 4 display patches from patches/display-series applied to it.
+  Resulting tree equals display-base tag b93211bd11b5 tree exactly.
+display_base:
+  - 0001 DTS display memory / simple-framebuffer / fbcon (tty0 + ttyS0, cma=32M)
+  - 0002 video: fbdev: mstar-gflip display support
+  - 0003 video: fbdev: mstar-pnl display support
+  - 0004 drm: mstar: GOP KMS base driver
+  - applied on top of base006-ns-reorg; 4 commits (kept as display series).
+config:
+  - derived from base006-ns config plus the no-input display configuration
+    used by display-base image 51d180d7ddbdb9dbdfa617a08ef38cbe:
+      CONFIG_CMA=y
+      CONFIG_DMABUF_HEAPS=y
+      CONFIG_DMABUF_HEAPS_CMA=y
+      CONFIG_DMA_CMA=y
+      CONFIG_DRM_FBDEV_EMULATION=y
+      CONFIG_DRM_MSTAR=y
+      CONFIG_DRM_SIMPLEDRM=n
+      CONFIG_FB_MSTAR_GFLIP=m
+      CONFIG_FB_SIMPLE=n
+      CONFIG_INPUT_EVDEV=n
+      CONFIG_INPUT_MISC=n
+      CONFIG_INPUT_UINPUT=n
+      CONFIG_UDMABUF=y
+  - CONFIG_MSTAR_M7642_PARTITION=y retained.
+  - base006-ns original panic/pstore/logdump configs are unchanged in this
+    branch (base006-ns-reorg is a pure history regroup, not the 007 cleanup).
+initramfs:
+  - base006-ns initramfs tree with display-base test init.c/init:
+      init.c md5 085060be326d9b10d60e8119ef9f2de1
+      init   md5 7d776ea9555dcee30381a8168a36c0f2
+    which auto-loads mstar-gflip when no /dev/dri/card0 exists and writes the
+    fbcon banner; base006-ns SSH initialization unchanged.
+local_build:
+  - workspace base007ns, MSTAR_SRC=kernel/base007-ns
+  - Image size 13492736 (0xd80000), System.map 2245205
+  - modules mstar-fcie.ko, mstar-gflip.ko
+  - image md5  7cd11e43c5f72c608539c427ec07e9fb
+  - kimage md5 fa7989729b2c1277c01197e5ba5ca890
+  - config md5 5ed579bb660434d3b93386e4fe3a6dee (archive config.used)
+  - init md5   7d776ea9555dcee30381a8168a36c0f2
+  - no on-device verification (TV in use); display behavior reference remains
+    the previously tested display-base image 51d180d7... with the same
+    display tree/config options/initramfs state.
+notes: |
+  - base007-ns is built from base006-ns-reorg, not from the reverted cleanup
+    experiments. It keeps all base006-ns functionality plus display-base.
+  - The TV/p26 was not touched in this step.
+  - To run on TV later: install out/m7642-base007ns.img and use the existing
+    Debian rootfs (Flex Launcher installation) at /data/debian-west.
