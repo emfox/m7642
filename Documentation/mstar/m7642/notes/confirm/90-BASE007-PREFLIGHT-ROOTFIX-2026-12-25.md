@@ -76,3 +76,29 @@ MStar shader 电源/时钟或更深层 job 执行条件。
 - ESP32 串口可用；
 - RULES 的 sysrq/反复断电做法均未再使用；
 - preflight 已 OK，可以继续按规则制作下一张候选镜像。
+
+## 5. 追加：MStar GPU PLL/clock 状态寄存器只读
+
+在 #58 mainline 上强制 `power/control=on` 后读取：
+
+```text
+0x1f2c1e0c = 0x003E   0x1f2c1e10 = 0x022E
+0x1f2c2444..2450 = 0x0101
+0x1f2c2454 = 0x0001   0x1f2c246c = 0x8800
+0x1f2c2470 = 0x0807   0x1f2c2070 = 0x0808
+0x1f2c207c = 0x010E   0x1f2c247c = 0x010E
+```
+
+Android 同期读数为：
+
+```text
+0x1f2c2444..2450 = 0x0808
+0x1f2c2454 = 0x0020   0x1f2c246c = 0x8600
+0x1f2c2470 = 0x0800   0x1f2c2070 = 0x0800
+```
+
+用 `busybox devmem ... 16 0x808`（以及 16 位的 0x20/0x8600/0x800）
+写这些地址，读回仍保持原值（0x101/1/0x8800/0x807）。因此这些是
+PLL/clock 的状态或受保护控制值，不能像普通可写寄存器一样直接覆盖；
+仍需找到厂方 GPU PLL/clock manager 的初始化序列，而不是简单写 Android
+活动态数值。
