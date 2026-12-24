@@ -1,11 +1,20 @@
-base007 archive created 2026-12-24 from baseline/base006 + all 19
-base007-ns kernel patches + base007-ns config with MCI=n/FCIE=y.
+base007 = base006 + base007-ns 19 patches + base006 config with
+MCI=n, FCIE=y, EMMC_PLL=y, CLKGEN0=y, MST_IRQ=y.
 
-Standard build/image recorded in workspace b007:
+Standard build/image:
   kernel git 3e6f3557340c clean
-  image md5 ce5a95fd5b8d14112f6cd22e871d5785
-  kimage b7e29eb5449d15af28c2f11602dd40bd
-  image_size 0xf90000
-  modules: mstar-gflip.ko
-  FCIE built-in, MCI disabled.
-On-device installation/test not performed yet.
+  image md5 0c71f6a0cfe15ce34998447b434e967e
+  kimage c2f28ff992614e2b52f1be849097ce43
+  image_size 0xf10000
+  modules: mstar-gflip.ko (CONFIG_MODULES=n; inert)
+
+On-device 2026-12-24:
+  ws.sh verify timed out at 240s.
+  Manual SSH after timeout:
+    kernel 7.4.0+ #4 (22:50:39)
+    Debian 13.8; root /dev/mmcblk0p26 ext4 rw
+    FCIE built-in: BJTD4R 29.1 GiB, 26 mboot partitions, p26 present
+    display /dev/fb0=simple (simple-framebuffer registered); no /dev/dri
+    timeline: switch_root 2.26s, sysinit 187.46s, runlevel2 281.66s
+  Conclusion: kernel/FCIE/SSH/rootfs OK; standard verify missed due
+  existing Debian rootfs boot taking >240s. TV restored to Android.
