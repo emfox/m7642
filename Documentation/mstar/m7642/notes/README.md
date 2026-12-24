@@ -1,5 +1,8 @@
 # notes/ —— 历史记录归档
 
+> **2026-12-24：显示线已完成**；当前入口是 `../CURRENT.md`、`../baseline.md`、
+> `../patches/`。当前基线为 `base006-ns` / `base006`，`base003` 是历史。
+
 **这里的东西大部分已经过时。** 它们是过程记录，不是现状说明。
 
 ## 想知道现状，读顶层这几个（顺序即优先级）
@@ -13,14 +16,12 @@
 | [`gop-enable-protocol.md`](gop-enable-protocol.md) | **厂方 m7642 GPL 源码里的使能/提交协议**：`MUX_TRIGGER` 地址、提交位映射、使能前 1 ms |
 | [`../WORKFLOW.md`](../WORKFLOW.md) | 工作区与工作流规范、`ws.sh` |
 | [`../BASELINE-STANDARD.md`](../BASELINE-STANDARD.md) | 基线标准、G0–G6 闸门、禁止事项 |
-| [`../baseline.md`](../baseline.md) | **当前基线 `base003`**（`CONFIG_MODULES` 关着，见下） |
+| [`../baseline.md`](../baseline.md) | 当前基线 `base006-ns` / `base006`（`base003` 为历史） |
 | [`../index.md`](../index.md) | 索引 |
 
-> ⚠ **做显示必须自带 `CONFIG_MODULES=y`**：`base003` 的 `CONFIG_MODULES` 是**关**的
-> （见 `baseline.md` 的 initramfs 一节："无 `.ko`"）。显示实验需要 `.ko`，
-> 因此从 `exact1` 派生工作区并显式 `ws.sh set <ws> CONFIG_MODULES=y`；
-> 而**改动 `CONFIG_MODULES` 之后必须重建并重刷 p8**，否则 `.ko` 报 `this_module section size must match`
-> （§10.1）。
+> 历史提示：旧的 `base003` 显示实验需要 `CONFIG_MODULES=y`（当时 `base003` 关了模块）。
+> 当前 `base006-ns` 显示工作树 `display-phase1` 已完成显示移植，配置见该工作区和
+> `baseline/base006-ns/META`；不要再用 `base003`/`exact1` 作为当前显示起点。
 
 ## 这里有价值的（按用途）
 

@@ -1,44 +1,37 @@
 # m7642 文档索引
 
-> ## ⚠️ 2026-12-20：先读两条
-> **2026-12-11 整盘 `dd` 写测试打掉了分区表 + mboot，近 10 天恢复。**
-> [RULES.md](RULES.md) 文首「第一要务」与 [INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md) 必读；
-> 事故前进度停在哪儿、现在怎么接见 [RESUME-2026-12-20.md](RESUME-2026-12-20.md)。
+> ## 当前入口（2026-12-24）
+>
+> 1. [`CURRENT.md`](CURRENT.md) — 当前交接总览（先读）
+> 2. [`RULES.md`](RULES.md) — 动手前必读的规则、判读和写盘纪律
+> 3. [`baseline.md`](baseline.md) — 当前基线 `base006-ns` / `base006`
+> 4. [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) — 基线规范
+> 5. 根 [`patches/README.md`](../../../patches/README.md) — 当前有效补丁系列及各目录 `TECH.md`
+> 6. [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md) — 显示线收尾清单
 
-按子系统一篇。每篇的体例固定：**结论 → 证据 → 对主线的意义 → 待办**。
-拿不到证据的一律写"待确认"，不写推测当结论。
+## 当前状态摘要
 
-## 🔴 必读四件（新接手 / 隔了很久回来，按这个顺序）
+- **显示线已完成**：
+  - 基础 DRM/KMS：tag `display-base = b93211bd11b5`，镜像 `51d180d7...`
+  - Debian/Wayland：Weston 14.0.2 + Flex Launcher 2.2 已实机显示
+  - AOSP 对齐：tag `display-aosp-full = f72aad79146a`，镜像 `8a2b1019...`
+  - 补丁：根 `patches/display-series/`（0001-0004 基础，0005 AOSP）
+- **当前基线**：`base006-ns`（no-storage，initramfs SSH）和 `base006`（Debian rw）。
+- **输入（遥控）和声音**：独立移植线，不在当前显示基础镜像里。
+- **AOSP/HWC 用户态**：按用户要求暂停；当前只有内核级 AOSP 对齐 patch。
 
-| 顺序 | 文件 | 为什么必读 |
-|---|---|---|
-| 0 | **[CURRENT.md](CURRENT.md)** | **交接总纲**（2026-12-06）：板子访问、两条启动路、U 盘救援、显示已确认/已排除、资产路径、下一步。换对话先读这篇。 |
-| 0.5 | [CURRENT.md](CURRENT.md) | **唯一交接入口**：当前状态、下一步的第一条命令、可能卡住的雷、归档索引。换对话/换人从这里开始。 |
-| 1 | [RULES.md](RULES.md) | **纪律 + 规则**（`discipline.md` 已并入）。每条都是付过代价换来的：判读 / 赌注 / 观测 / 构建 / 本机环境。 |
-| 2b | [BLACKBOX.md](BLACKBOX.md) | **eMMC 黑匣子全景**：p12 介质环 + DRAM 信标、记录格式、kmsg 标记协议、读回与判读、全部坑 |
-| 2 | [confirmed-facts.md](confirmed-facts.md) | **确证事实**（分 实测 / 对照 / 推测）+ **§H 已否定的假设**。不读会重走死路。 |
-| 3 | [paths.md](paths.md) | **路径清单**。代码树、产物、脚本、备份、设备地址各在哪。 |
+## 显示判读
 
-**当前主线**：Debian arm64 用户空间已在板上跑（`/data/local/root`），
-内核**从 userdata 的文件启动**（`tools/host/boot-file.sh <tag>`，recovery 槽保持原厂；见 [RULES.md](RULES.md) §1）。
-WiFi 里程碑 1–3 已达成（`wlan0` up / 扫描 / 关联+4 次握手），**第 4 步（数据帧上不了空口）未通**，见 [CURRENT.md](CURRENT.md) §10。
-有线网（RJ45）已通，基线 `net75`；eMMC + ext4 + 4 核已并入 `base5`。
+显示结果用**相机帧 + `read_image` 看文字/图形**确认，不能用亮度、平均颜色或旧的 rung
+颜色判断；黑屏在相机里常呈灰色。当前显示线已用相机验证 fbcon、Weston 和 Flex Launcher。
 
-> 旧的"刷 recovery 槽 + BCB"跑镜像流程**已存档**：[static/OLD-recovery-slot.md](static/OLD-recovery-slot.md)。
-> 只有 env 被恢复成出厂写法（例如 U 盘救砖之后）才可能需要它。
+## 规则与事故
 
-⚠️ **颜色判据已作废，别再用屏幕定等级。** 面板只读每 32 位字的低 16 位、且屏幕内容与
-mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据改成了"设备是否卡死"。
-来龙去脉见 [display.md](display.md) §九。
-
-⟹ 上手前读 [wdt-beacon.md](wdt-beacon.md) **§十三～§十五**：**pstore/pmsg 通道已端到端打通**
-（往 `0x419c0000` 写 `sig/start/size + data` 记录头，同一次启动内就被导出成
-`/sys/fs/pstore/pmsg-ramoops-0`，`od` 一个文件即可读），它已经取代早先「DDR 标记
-`0x43300000` + probeRW」那一套。设备的当前实际状态与下一步第一动作看 [CURRENT.md](CURRENT.md)。
-刷入 / 回滚 / 救砖仍看 [rung419-runbook.md](rung419-runbook.md)（但其中的颜色判读表已过时）。
-
-**做完任何一次实验都要更新**：`confirmed-facts.md`（新事实）、本文件（新文档）、
-工作区 `.workbuddy/memory/MEMORY.md`（只动"下一步该干什么"那部分）。
+- 写盘规则、事故和判读纪律见 [`RULES.md`](RULES.md)；
+  2026-12-11 整盘写事故见 [`INCIDENT-2026-12-11-emmc.md`](INCIDENT-2026-12-11-emmc.md)。
+- 当前文档和历史文档冲突时，以 `CURRENT.md`、`RULES.md`、`baseline.md` 和根 `patches/` 为准。
+- 本文件下面“专题文档”及更早的历史记录部分保留作查询；其中涉及旧 `base003`、
+  `Documentation/.../patches`、已删除补丁目录的路径以当前根目录布局为准。
 
 ## 专题文档
 
@@ -81,7 +74,7 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 
 > **早期原始记录不在仓库里**：`boot-test.md`（5600 行的启动路径研究日志）、
 > `ladder6`–`ladder9-readout.md`（已作废的颜色判据读out）已移出，见
-> [paths.md](paths.md) §0。它们的结论都已并入 `confirmed-facts.md`、
+> 仓库外的 attic 清单。它们的结论都已并入 `confirmed-facts.md`、
 > `factory49-entry.md`、`display.md`。
 
 | [prior-art.md](prior-art.md) | **同类案例与官方契约**：无串口时别人用什么信标（含我们已否证的两条）、ARM 板接屏的接口族、`simple-framebuffer` / `simpledrm` 绑定硬条款 |
@@ -144,7 +137,7 @@ mboot/GPU 竞争（谁最后写赢随机），项目在 2026-11-18 就把判据�
 | [`RULES.md`](RULES.md) | 动手前必读（唯一规则文件） |
 | [`WORKFLOW.md`](WORKFLOW.md) | 工作区与工作流规范、`ws.sh` 命令与硬约束 |
 | [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方、G0–G6 闸门、16 条禁止事项 |
-| [`baseline.md`](baseline.md) | 当前唯一基线 **`base003`**（Debian rw + sysvinit + 不再自复位）|
+| [`baseline.md`](baseline.md) | 当前基线 `base006-ns` / `base006`（`base003` 为历史）|
 | [`index.md`](index.md) | 本文件 |
 
 ## 历史记录：`notes/`

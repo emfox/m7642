@@ -2,72 +2,92 @@
 
 目标设备：**TCL 雷鸟鹤6（`tcl_m7642`，MT9652，4×Cortex-A73，Android 9 / 内核 4.9.118）**。
 
-目标：在最新主线上跑起这台机器 —— 面板显示、HDMI、蓝牙遥控、WiFi 可用，并能承载 Android TV。
+目标：在最新主线上跑起这台机器 —— 显示、HDMI、蓝牙/遥控、WiFi、声音等子系统逐步移植，
+并为 Android TV 保留可叠加的兼容层。
 
-本仓库存放移植过程的研究结论、可复现的取证工具和图树就绪的产物（DTS / 文档 / 补丁）。
-远端：`git@github.com:emfox/m7642.git`（`master`）。
-**不是内核源码树**：这里只放"会被提交到上游的那部分"，以及支撑结论的证据。
+本仓库存放移植研究结论、可复现的取证工具和已整理的补丁系列（不存放完整内核源码树，
+也不存设备分区导出的原始镜像）。
 
-## 结构
+## 当前状态（2026-12-24）
 
-```
-Documentation/mstar/m7642/     研究文档（按子系统一份，结论 + 证据 + 待办）
-drivers/                       计划中的移植代码（当前只有占位说明）
-patches/                       git format-patch 序列
-probes/                        探针与注入器的源码（.c/.S），不带构建产物
-tools/host/                    开发机上跑的脚本
-tools/device/                  推到电视上跑的脚本
-artifacts/                     少量参照物：反汇编清单、活体设备树、GOP 基线
-fw/                            固件（.bin）分析脚本
-```
-
-### 这个仓库收什么、不收什么
-
-- **收**：结论与方法论、可复用源码、脚本、补丁，以及少量必需的参照数据。
-- **不收 DTS 快照**：板级 DTS/DTSI 只存在于内核树
-  `~/coding/m7642-build/kernel/linux-git/arch/arm64/boot/dts/mstar/`（那里才是唯一真相源，
-  由 `tools/host/ws.sh` 负责编译并同步进 workspace）。本仓库曾存过一份 2026-11-17 的副本，
-  与内核树漂移了 256 行、会误导读者，已于 2026-12-06 删除。
-- **不收**：设备分区导出的 `.bin`/`.img`、构建产物（`.elf`/`.ko`/`.o`/`.out`）、
-  一次性实验代码、作废的读数日志。
-- 不收的东西**没有删**，平移到仓库外的 `~/coding/m7642-attic/<原路径>`，
-  清单在 `~/coding/m7642-attic/ATTIC.md`。文档里的这类引用按原相对路径去那里找。
-
-理由：仓库要能公开推送到 `github.com/emfox/m7642`，既不该带厂商二进制和本机 dump，
-也该保持"能重跑出结论"的最小集合。规则细节见
-`Documentation/mstar/m7642/paths.md` §0。
-
-命名与分层尽量对齐内核树（`Documentation/<vendor>/<soc>/`、`arch/arm64/boot/dts/<vendor>/`、
-`drivers/<子系统>/`、`tools/`、`patches/`），这样将来 `git format-patch` 出来的东西可以直接往上游送。
-每一块最终落到哪个文件，见 `Documentation/mstar/m7642/upstreaming.md`——
-**主线是按子系统组织的，不存在"m7642 驱动目录"这种写法**。
-
-## 现在到哪一步了
-
-| 功能 | 状态 | 关键结论 |
+| 功能 | 状态 | 说明 |
 |---|---|---|
-| 面板显示 | 路径已定 | bootloader 已完成 tcon/面板时序，内核走 `simplefb`（`recovery_fbaddr=0x2D100000`） |
-| WiFi / BT | 路径已定 | USB 是标准 EHCI 逻辑，但寄存器为 16 位拼接访问；MT7663 在 `pm+0x2600` 那一路 |
-| 多核启动 | 协议已反推 | 非标准 spin-table（PM 窗口 3 字邮箱）；P0 单核即可 |
-| HDMI | **零源码** | RX/TX 两条链路都只有二进制；HDCP 为硬件引擎 + OTP 密钥 |
-| Android TV | 用户态问题 | 32 位用户态、非 Treble、HIDL |
+| 显示 / DRM-KMS | ✅ 完成 | 基础 `display-base` + Debian/Wayland（Weston 14、Flex Launcher）已跑通 |
+| AOSP 显示对齐 | ✅ patch 保存，用户态暂停 | `display-aosp`；实际 AOSP HWC2 用户态未做 |
+| eMMC / FCIE | ✅ 最终 7-patch | `patches/fcie/`；当前 no-storage 基线 `base006-ns` |
+| Debian 根系统 | ✅ 基线 | `base006`；当前测试用 `base006-ns`（initramfs SSH） |
+| WiFi / 以太网 / USB | ✅ 已有成果 | 基线中保留；详见 `CURRENT.md` 与各子系统笔记 |
+| 输入（遥控/红外） | ⏸ 独立移植线 | TV 没有键盘鼠标，只有遥控；未并入显示镜像 |
+| 声音 | ⏸ 独立移植线 | 尚未开始 |
+| HDMI | ❌ 未开始 | RX/TX 私有链路，见 `notes/hdmi.md` |
+| Android TV | 暂缓 | 当前版本只做内核级 AOSP 对齐 patch |
 
-详细路线见 `Documentation/mstar/m7642/roadmap.md`。
+当前基础显示镜像：
 
-## 从哪里读起
+```text
+out/m7642-disp-base.img / out/m7642-disp-gop0win.img
+md5 51d180d7ddbdb9dbdfa617a08ef38cbe
+```
 
-1. `Documentation/mstar/m7642/index.md` — 全仓索引与"可背下来的几条"
-2. `Documentation/mstar/m7642/hardware.md` — 这台机器上到底有什么
-3. `Documentation/mstar/m7642/usb.md` — 想动手的话从这一块开始最划算
+## 仓库结构
+
+```text
+Documentation/mstar/m7642/   研究文档（结论、证据、待办）
+baseline/                    可复现基线（当前 base006-ns、base006；旧 base001..005 为历史）
+patches/                     当前有效补丁系列（每个目录有 README.md + TECH.md）
+tools/host/                  开发机脚本（构建、启动、回读、功率/IR 等）
+tools/device/                推到电视上执行的脚本
+probes/                      探针与注入器源码
+artifacts/                   少量必需参照物（反汇编清单、活体设备树等）
+fw/                          固件分析脚本
+drivers/                     计划中的移植代码占位/参考
+```
+
+`Documentation/` 只保文档；补丁和基线分别放在根 `patches/`、`baseline/`。
+
+## 当前有效补丁
+
+```text
+patches/fcie/               M7642 eMMC/FCIE 最终 7-patch
+patches/dts/                arm64 DTS v3（2026-12-22 已发送）
+patches/emmc-clock-dts/     eMMC PLL/CLKGEN0 DTS 草稿
+patches/display-series/     基础显示 0001-0004 + AOSP 对齐 0005
+patches/display-aosp/       AOSP/MI_OSD 对齐单补丁
+```
+
+每个目录里的 `TECH.md` 记录该补丁的硬件流程、设计原因、已知坑和验证边界。
+索引见 `patches/README.md`。
+
+## 重要文档（按顺序）
+
+1. `Documentation/mstar/m7642/CURRENT.md` — 当前交接总览（**先读**）
+2. `Documentation/mstar/m7642/RULES.md` — 动手前必读的规则、判读和写盘纪律
+3. `Documentation/mstar/m7642/baseline.md` — 当前基线与复现入口
+4. `Documentation/mstar/m7642/BASELINE-STANDARD.md` — 基线规范
+5. `Documentation/mstar/m7642/index.md` — 文档索引
+6. `Documentation/mstar/m7642/notes/confirm/` — 显示等子系统的最终确认记录（如 46~53）
+
+## 显示路线摘要
+
+- 基础路线（Debian/Wayland，不用 AOSP patch）：
+  - `display-series` 0001-0004
+  - kernel tag `display-base = b93211bd11b5`
+  - DRM/KMS、GEM-DMA/CMA、overlay、RGB565/YVYU、PRIME、60Hz software vblank、
+    page-flip/out-fence、syncobj、render node、fbdev
+  - Weston 14.0.2 + Flex Launcher 2.2 已实机显示
+- Android TV / AOSP 路线：
+  - 在基础之上加 `display-series/0005`（等于 `display-aosp`）
+  - kernel tag `display-aosp-full = f72aad79146a`
+  - 只做内核级 MI_OSD 对齐，不是 HWC2 用户态
 
 ## 约定
 
-- 文档一律写**结论 + 证据 + 待办**，拿不到证据的写成"待确认"，不要写推测当结论。
-- 任何在线实验必须可复现：脚本进 `tools/`，产物进 `artifacts/`，结论里给文件名。
-- 触碰 MMIO 前先读 `Documentation/mstar/m7642/index.md` 的"在线实验纪律"一节。
+- 文档写**结论 + 证据 + 待办**；拿不到证据写“待确认”，不写推测当结论。
+- 补丁放根 `patches/`；基线放根 `baseline/`；不要把这两类目录再放回 `Documentation/`。
+- 任何在线实验必须可复现：脚本进 `tools/`，结论给证据文件。
+- 触碰 MMIO、写 eMMC 前先读 `Documentation/mstar/m7642/RULES.md` 和
+  `INCIDENT-2026-12-11-emmc.md`。
 
 ## 维护
 
-```
-Emfox Zhou <emfox@debian.org>
-```
+Emfox Zhou <emfox@debian.org>，仓库：`git@github.com:emfox/m7642.git`

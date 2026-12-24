@@ -1,5 +1,23 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
+## 0. 当前状态（2026-12-24）
+
+- **显示线完成**：基础 DRM/KMS（tag `display-base = b93211bd11b5`，镜像
+  `51d180d7ddbdb9dbdfa617a08ef38cbe`）、Debian/Wayland（Weston 14.0.2 +
+  Flex Launcher 2.2）、AOSP 对齐（tag `display-aosp-full = f72aad79146a`，
+  镜像 `8a2b10198c3e894e7d47aa20d0dfdda4`）均已验证。
+- **显示补丁**：根 `patches/display-series/`（0001-0004 基础，0005 AOSP）；
+  每个补丁目录有 `README.md` + `TECH.md`；索引见 `patches/README.md`。
+- **当前基线**：`base006-ns`（no-storage initramfs SSH）和 `base006`（Debian rw）；
+  显示工作树 `m7642-build/kernel/display-phase1` 基于 `base006-ns`。
+- **输入（遥控）和声音**：独立移植线，未并入显示基础镜像；TV 只有遥控，没有键盘鼠标。
+- **当前 TV**：测试后为 stock Android 在线，p26 为 base 显示镜像 `51d180d7...`。
+- 显示线的完整交付与边界见
+  [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。
+  以下 2026-12-24 的逐条记录是过程日志，之前的章节为历史背景；冲突时以本节、
+  `baseline.md`、`index.md` 和根 `patches/` 为准。
+
+
 > **2026-12-24 更新。本文是唯一交接入口。**
 > **2026-12-24 14:02 补丁目录技术文档：** 根 `patches/` 每个当前目录新增 `TECH.md`（display-series/display-aosp/fcie/dts/emmc-clock-dts），汇总该 patch 的硬件流程、设计原因、已有坑和验证边界；各 README 已链接 TECH.md，不含试错过程。
 > **2026-12-24 13:46 清理旧文件：** `Documentation/mstar/m7642/patches` 下最新 upstream 目录（`dts`、`emmc-clock-dts`）已移到根 `patches/`；`upstream-wdt-v3` 后来按决定作废删除；旧 mstar-mci 0001-0042、旧 upstream 迭代、`baseline-artifacts` 及根 `patches/` 下旧快照目录（series/kernel-series/2026-12-05/base003/emmc-speed/usb-mstar-4.9）已删除。`patches/README.md` 已按当前有效目录重写；新布局见 `patches/README.md`。
@@ -636,9 +654,11 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 
 ---
 
-## 一、一句话现状（2026-12-07）
+## 一、一句话现状（2026-12-07，历史；当前见 §0）
 
-**eMMC / 网络 / USB / 串口控制台都已工作并发布；显示是唯一未完成项，现已暂停（blocked）。**
+> 历史记录：显示已在 2026-12-24 完成，当前状态见 §0。以下 2026-12-07 的“显示 blocked”描述不再有效。
+
+**（历史）eMMC / 网络 / USB / 串口控制台都已工作并发布；显示是当时唯一未完成项。**
 
 * 板子：Debian 13.8 从 **boot 路**启动正常；面板能被 SoC 正常驱动（mboot 的 logo 每次都完美），
   但我们自己的内核**至今没能让面板显示我们的数据** —— 原因、证据与解锁条件见 **§10.1**。
@@ -686,12 +706,12 @@ md5sum /media/<U盘>/V8-T652T03-LF1V147.bin    # 必须 7e8ef7a725e163672af7fb82
 
 | 子系统 | 状态 | 笔记 |
 |---|---|---|
-| eMMC 高速模式 | ✅ 完成并发布（写 16 MiB 0.46 s ≈ 36.5 MB/s）| `notes/01-emmc-storage.md`、`patches/emmc-speed/` |
+| eMMC / FCIE | ✅ 最终 7-patch；加载后可枚举 29.1 GiB 卡 | `patches/fcie/`、`baseline/base006-ns/META` |
 | 以太网 | ✅ 1000M 工作 | `notes/06-ethernet.md` |
 | USB（xHCI/PHY）| ✅ 工作 | `notes/03-usb-phy.md` |
 | 串口控制台 | ✅ `ttyS0` | `notes/04-boot-mboot.md` |
 | 启动链 / recovery | ✅ 已摸清并工具化 | `notes/04-boot-mboot.md`、`notes/05-recovery.md` |
-| **显示** | ⛔ **已暂停（12-07，38 轮后 blocked）** —— 见 **§10.1** | `notes/display-write-path.md`（§1–§93）+ `notes/display-android-flow.md`（§1–§69）+ `notes/display-vendor-seq.md` |
+| **显示** | ✅ **完成（2026-12-24）**：DRM/KMS + Debian/Wayland/Flex Launcher + AOSP 对齐 patch | `patches/display-series/`、`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md` |
 
 ---
 
@@ -839,12 +859,15 @@ tools/host/powercycle
 
 ---
 
-## 十、下一步 / TODO（**唯一入口**，2026-12-07 整理）
+## 十、下一步 / TODO（2026-12-07 历史归档；当前入口见 §0）
 
 > 原 `TODO.md`、`notes/SESSION-CURRENT.md`、`notes/PAUSE-2026-12-07-display.md` 已并入本节后删除；
 > 已完成/过期条目见 [`notes/TODO-history.md`](notes/TODO-history.md)。
 
-### 10.1 显示线：⛔ 已暂停（blocked，2026-12-07）
+### 10.1 显示线（历史：2026-12-07 blocked；已于 2026-12-24 完成）
+
+> 本节保留 12-07 的阻塞分析作为历史；当前显示已完成，见 §0 和
+> [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。
 
 > **2026-12-20 续注**：HDMI2 串口已可用，但显示结论不变；见
 > [notes/DISPLAY-CONCLUSION-2026-12-07.md](notes/DISPLAY-CONCLUSION-2026-12-07.md) 顶部续注。
@@ -915,11 +938,11 @@ ssh root@192.168.10.61 '/root/tools/fb-corners 0x24e00000 1920 1080 4; sh /root/
 2. 或：**把 macb 的 ring 换成厂方 `MemInit` 的布局**（厂方 `RBQP=0x01700000`，我们 `0x0169xxxx`；
    厂方 1 MiB carve-out 里描述符/缓冲区/ring 的相对位置固定，macb 是唯一没对齐的东西之一）。
 
-### 10.3 下一份基线（`base004`）的硬性要求
+### 10.3 下一份基线（`base004`）的硬性要求（历史，已被 base006-ns/base006 取代）
 
 1. 补丁序列用"拆分后"的新树导出：`git format-patch --no-signature -o baseline/base004/kernel/patches 988117cc1..HEAD`
    （= **243** 条），**不要**沿用 `base003` 的 198 条；原 200 条历史在 tag `presplit-2026-12-05`。
-2. 按驱动的送审包继续用 `patches/base003/`（8 个桶，每桶可独立 `git am` 到 `988117cc1`），
+2. 按驱动的送审包继续用旧的 `patches/base003/`（该快照已删除；8 个桶当时可独立 `git am` 到 `988117cc1`），
    新基线 README 要点明它与 `kernel/patches/`（时序序列）的分工。
 3. `base004` 的 `META` / `source.md` 写清：内核树 tip `6d8520bcc`、序列 243 条、原历史的 tag。
 4. 判据照 `base003`（Debian 13.8 / `/` rw / PID 1 = sysvinit / eth0 `LOWER_UP` / 在线 > 4 min 不自复位），

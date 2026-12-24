@@ -3,6 +3,8 @@
 > `discipline.md` 已并入本文，原文件只留历史指针。**每次执行都按本文**；
 > 可机检的部分由 `tools/host/preflight.sh` 强制（跑任何镜像前必须 PASS）。
 > 事实与结论在 `confirmed-facts.md`，台阶在 `BASELINES.md`。
+>
+> **2026-12-24 当前快照**：显示线已完成并保存为 `patches/display-series/`（见 `notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`）；当前基线是 `base006-ns` / `base006`；当前显示内核树是 `m7642-build/kernel/display-phase1`；输入（遥控）和声音是独立移植线。
 
 ---
 
@@ -91,8 +93,8 @@
 ## 3 判读
 
 - **只认明确标记**（`M764`、`Run /init as init process`、`idVendor=0e8d`）。
-  **颜色通道在本机不可用**：面板不扫我们那块 buffer（`calib3`/`fb1`/`paint1` 标定过），
-  洋红来源不明，土黄/暗紫也不可判 rung。
+- **显示判读用相机帧 + `read_image` 看文字/图形**：不能只根据亮度或平均颜色判断；
+  黑屏在相机里常呈灰色。当前显示线已用相机帧验证 fbcon、Weston 和 Flex Launcher。
 - **adb 有反应 ≠ 内核活着**：adb 走 WiFi，只等于 Android 完整起来了。
 - 判"没起来"必须另有**不依赖 Android** 的读数。
 - 关键结论重复两次一致才算。
@@ -158,7 +160,7 @@ tools/host/ws.sh verify <ws>                       # 上机 + 记录到 runs/
 | 试过的 | 结论 |
 |---|---|
 | `maxcpus=2` + 邮箱路线（RISU 邮箱 / 主线 spin-table / 无栈桩 / 晚期重试） | 全不灵：厂方走 **PSCI**（`psci` 节点 + `enable-method="psci"`），**并且 bootargs 里的 `maxcpus=1` 必须去掉**。见 [static/M-smp-psci.md](static/M-smp-psci.md) §5 |
-| 屏幕颜色当判据 | 不可用（本机无视觉通道） |
+| 用亮度/平均颜色或旧 rung 颜色当判据 | 不可靠；必须用相机帧视觉确认文字/图形（黑屏常像灰） |
 | XIU 总线超时 | 当前配置下救不了 bulk 硬挂，`vendor-wdt-xiu.md` §二 |
 | 整盘 `/dev/block/mmcblk0` 写 | 静默无效；改走 `by-name` 分区。**这条只在当时 Android 路径成立，不是安全保证——见 12-11 事故与文首第一要务** |
 | **整盘写测试** `dd if=/dev/zero of=/dev/mmcblk0 bs=1M count=4` | **2026-12-11 事故**：MStar 分区表 + mboot 前 2 MiB 清零，近 10 天恢复（[INCIDENT-2026-12-11-emmc.md](INCIDENT-2026-12-11-emmc.md)）。**写测试只许 by-name 白名单分区** |
@@ -400,7 +402,7 @@ tools/host/preflight.sh        # 主机工具链 / 设备 / env / BCB / 镜像 m
 | [`RESUME-2026-12-20.md`](RESUME-2026-12-20.md) | **事故恢复后的接力点**：事故前进度停在哪、现在板子/资产什么状态、怎么接回去 |
 | [`WORKFLOW.md`](WORKFLOW.md) | **工作区与工作流规范**：四个区域、`ws.sh` 命令、硬约束 |
 | [`BASELINE-STANDARD.md`](BASELINE-STANDARD.md) | 基线标准：配方构成、G0–G6 闸门、16 条禁止事项 |
-| [`baseline.md`](baseline.md) | 当前唯一基线 `base003` 的登记（**`CONFIG_MODULES` 关着**，display 实验不能用它直接派生）|
+| [`baseline.md`](baseline.md) | 当前基线 `base006-ns`（no-storage）/ `base006`（Debian）；`base003` 等为历史 |
 | [`CURRENT.md`](CURRENT.md) | **唯一交接入口**：状态 / 下一步 / 待办的雷 / 归档索引 |
 | [`CURRENT.md`](CURRENT.md) | 总体交接：板子访问、两条启动路、U 盘救援、寄存器地图 |
 | [`notes/DISPLAY-OPTIONS.md`](notes/DISPLAY-OPTIONS.md) | **显示线归档后还剩什么可能**：硬矛盾清单 + 未试项 + 最小实验序 |

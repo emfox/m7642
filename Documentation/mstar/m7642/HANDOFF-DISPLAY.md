@@ -1,10 +1,11 @@
 # 交接：显示适配（2026-12-05，给新会话）
 
-> ## ⛔ 显示线已暂停，本文是历史（2026-12-08 标注）
+> ## ℹ️ 显示线已完成（2026-12-24 更新）
 >
-> **结论以 [`notes/DISPLAY-CONCLUSION-2026-12-07.md`](notes/DISPLAY-CONCLUSION-2026-12-07.md) 为准**（更新、更完整）。
-> 当前状态见 [`CURRENT.md` §10.1](CURRENT.md)：显示线 blocked，阻塞条件是厂方运行期初始化的
-> 88.7% 是计算值。本文的 §7「macb 冻结说明」也已过时（macb 那条线后来继续过，TX 仍不通）。
+> 显示线已从 12-07 的 blocked 状态完成：基础 DRM/KMS + Debian/Wayland/Weston + Flex Launcher
+> 已实机验证，AOSP 对齐作为独立 patch 保存。当前状态见 [`CURRENT.md`](CURRENT.md)、
+> [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)
+> 和根 `patches/display-series/`。本文是 2026-12-05 的历史分析，部分结论已被后续工作细化。
 
 ---
 
