@@ -9,13 +9,15 @@ kept out of it.
 Kernel tree tags (in `m7642-build/kernel/display-phase1`):
 
 - `display-base`: generic DRM/KMS hardware support
-  (probe/modeset/plane/PRIME/PRIME-CMA/RGB565/YVYU/vblank/events/fbdev).
+  (probe/modeset/plane/PRIME/PRIME-CMA/RGB565/YVYU/vblank/events/fbdev,
+  render node).
 - `display-aosp-full`: base + Android TV/MI_OSD alignment.
 
 Patch application (on top of `display-base`):
 
 ```sh
 cd m7642-build/kernel/display-phase1
+# current tags: display-base = bbf59e414234, display-aosp-full = e038fa2eb53d
 git apply ../../patches/display-aosp/0001-drm-mstar-aosp-mi_osd-compat.patch
 ```
 
