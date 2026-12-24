@@ -1,0 +1,5 @@
+0001-arm64-dts-m7642-display-memory-and-fbcon.patch
+0002-video-fbdev-mstar-gflip-display-support.patch
+0003-video-fbdev-mstar-pnl-display-support.patch
+0004-drm-mstar-gop-kms-base.patch
+0005-drm-mstar-aosp-mi_osd-alignment.patch

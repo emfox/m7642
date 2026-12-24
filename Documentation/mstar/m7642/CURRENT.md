@@ -1,6 +1,7 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
 > **2026-12-24 更新。本文是唯一交接入口。**
+> **2026-12-24 13:40 显示 patch series 保存：** 已把显示线成果抽成干净系列 `patches/display-series/`（0001 DTS、0002 gflip、0003 pnl、0004 DRM/KMS base、0005 AOSP/MI_OSD alignment）；从 `base006-ns` 顺序应用 0001-0004 与 `display-base` 字节一致，再加 0005 与 `display-aosp-full` 字节一致。Debian/Wayland 用 0001-0004，AOSP/TV 再加 0005。详见 `patches/display-series/README.md`。
 > **2026-12-24 13:33 AOSP patch stack 构建验证：** base tag `b93211bd` 与叠层 tag `f72aad79` 分别构建；AOSP 栈镜像 md5 `8a2b10198c3e894e7d47aa20d0dfdda4` 安装后 recovery/GOP0 fbcon 正常（`aospstack-recovery-20261224-1332.jpg`）。随后恢复 base 镜像 md5 `51d180d7...` 与 stock Android。详见 [52-MSTAR-AOSP-PATCH-STACK-VERIFY-2026-12-24.md](notes/confirm/52-MSTAR-AOSP-PATCH-STACK-VERIFY-2026-12-24.md)。
 > **2026-12-24 13:30 输入移出显示：** 用户明确 TV 只有遥控、输入是另一条移植线；已撤销为 uinput/evdev 测试临时打开的 `CONFIG_INPUT_EVDEV/MISC/UINPUT`，重建基础显示镜像 `51d180d7ddbdb9dbdfa617a08ef38cbe`（HEAD `b93211bd11b5`）。Flex Launcher 的显示菜单冒烟仍有效，实际遥控输入后续单列。详见 [51-MSTAR-DISPLAY-INPUT-SEPARATE-2026-12-24.md](notes/confirm/51-MSTAR-DISPLAY-INPUT-SEPARATE-2026-12-24.md)。
 > **2026-12-24 13:24 Flex Launcher：** 在 Weston 14（Wayland/DRM/Pixman）上，chroot 内直接 apt（需先把 TV 测试内核时钟设为 2026）安装 Flex Launcher 2.2 及 SDL2/Mesa 软件驱动；`SDL_VIDEODRIVER=wayland LIBGL_ALWAYS_SOFTWARE=1 flex-launcher` 启动成功，相机帧显示 Kodi/Plex/RetroArch/System 全屏菜单。Debian/Wayland 路线已到真实 TV 前端；AOSP patch 未参与。TV 已回 stock Android。详见 [50-MSTAR-DEBIAN-FLEX-LAUNCHER-2026-12-24.md](notes/confirm/50-MSTAR-DEBIAN-FLEX-LAUNCHER-2026-12-24.md)。
