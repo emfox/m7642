@@ -1,0 +1,7 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===wdt_sysfs
+total 0
+-r--r--r--    1 root     root          4096 Dec 24 15:28 dev
+lrwxrwxrwx    1 root     root             0 Dec 24 15:28 device -> ../../../1f006000.watchdog
+lrwxrwxrwx    1 root     root             0 Dec 24 15:28 subsystem -> ../../../../../class/watchdog
+-rw-r--r--    1 root     root          4096 Dec 24 15:28 uevent

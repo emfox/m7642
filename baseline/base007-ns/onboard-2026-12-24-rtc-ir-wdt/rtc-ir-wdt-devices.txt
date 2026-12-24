@@ -1,0 +1,26 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===uname
+Linux (none) 7.4.0+ #14 SMP PREEMPT Thu Dec 24 23:25:00 CST 2026 aarch64 GNU/Linux
+===rtc_sysfs
+lrwxrwxrwx    1 root     root             0 Dec 24 15:27 /sys/class/rtc/rtc0 -> ../../devices/platform/1f002400.rtc/rtc/rtc0
+mstar-m7642-rtc 1f002400.rtc
+since_epoch=1798126063
+date=Thu Dec 24 15:27:42 UTC 2026
+wakealarm====ir_devices
+I: Bus=0019 Vendor=3697 Product=0001 Version=0001
+N: Name="MStar M7642 IR Receiver"
+P: Phys=mstar-ir/input0
+S: Sysfs=/devices/platform/1f007b00.ir/input/input0
+U: Uniq=
+H: Handlers=kbd event0 
+B: PROP=0
+===watchdog
+crw-------    1 root     root       10, 130 Dec 24 15:27 /dev/watchdog
+lrwxrwxrwx    1 root     root             0 Dec 24 15:27 /sys/class/watchdog/watchdog0 -> ../../devices/platform/1f006000.watchdog/watchdog/watchdog0
+identity=cat: can't open '/sys/class/watchdog/watchdog0/identity': No such file or directory
+timeout=cat: can't open '/sys/class/watchdog/watchdog0/timeout': No such file or directory
+state=cat: can't open '/sys/class/watchdog/watchdog0/state': No such file or directory
+nowayout=cat: can't open '/sys/class/watchdog/watchdog0/nowayout': No such file or directory
+===irq
+  15:          2          0          0          0  mst-intc    2 Level     mstar-ir
+  16:          0          0          0          0  mst-intc    1 Level     mstar-rtc

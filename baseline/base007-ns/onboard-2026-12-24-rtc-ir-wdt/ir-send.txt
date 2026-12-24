@@ -1,0 +1,1 @@
+ir-send: RIGHT -> 电视 (did ir.2135876081897852929, parent 866227196) ok

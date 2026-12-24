@@ -1,0 +1,4 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+identity=MSC313e watchdog timeout=30 options=0x8180
+new_timeout=5
+watchdog pinged and magic-closed

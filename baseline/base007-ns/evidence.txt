@@ -86,3 +86,10 @@ Standard ws.sh workflow test 2026-12-24:
     kimage 194bda020250d1b49326f3cea8521896
     image_size 0xd90000
   no on-device test after this change yet.
+
+On-device RTC/IR/watchdog 2026-12-24 (standard ws.sh verify base007ns):
+  image ae818548136a7bdd34cef23acc2450ed, kernel 7.4.0+ #14
+  RTC pass (epoch/hctosys/alarm IRQ 0->1); watchdog pass (30->5s,
+  keepalive x3, magic close); IR input/evdev/IRQ registered but Mi Home
+  RIGHT/HOME/POWER produced no mstar-ir IRQ increment / 0-byte evdev read.
+  Evidence: baseline/base007-ns/onboard-2026-12-24-rtc-ir-wdt/.

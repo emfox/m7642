@@ -6,7 +6,7 @@ purpose: |
   display initramfs state that was tested with Debian/Wayland/Flex Launcher.
   On-device verified 2026-12-24 with local image ba486889482ba1a36b254d07b965fb45:
   boot, DRM/fb0, FCIE 26 partitions, Weston DRM/Flex Launcher active.
-boot: local-build-only after adding RTC/IR/watchdog; last onboard test was 19-patch image a1b7e20e4e5b3a69540afb3af45f54d0
+boot: verified-onboard 2026-12-24 image ae818548136a7bdd34cef23acc2450ed; RTC and watchdog passed, IR driver/input/IRQ registered but remote event not observed
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
 kernel_tip: 364a51b36f0e701925da11e670502c9e5652ac56
 kernel_patches: 22
@@ -141,3 +141,15 @@ rtc_ir_wdt: |
   Standard ws.sh build passed (22 patches, image_size 0xd90000,
   kimage 194bda020250d1b49326f3cea8521896, image md5 ae818548136a7bdd34cef23acc2450ed).
   base007 (non-ns) untouched.
+
+onboard_rtc_ir_wdt: |
+  2026-12-24 standard ws.sh verify base007ns:
+    image ae818548136a7bdd34cef23acc2450ed; kernel 7.4.0+ #14
+    RTC: mstar-m7642-rtc, since_epoch 1798126063, hctosys date consistent;
+      wakealarm +6s -> mstar-rtc IRQ count 0->1, wakealarm cleared.
+    watchdog: MSC313e watchdog, timeout 30->5, 3 keepalives, magic close OK.
+    IR: MStar M7642 IR Receiver event0/kbd + mstar-ir IRQ registered;
+      Mi Home RIGHT/HOME/POWER returned ok but IRQ count stayed 2 and evdev
+      read 0 bytes; physical IR path not confirmed in this session.
+  Evidence copied to baseline/base007-ns/onboard-2026-12-24-rtc-ir-wdt/.
+  TV restored to stock Android; tv-quiz paused.

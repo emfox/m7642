@@ -1,0 +1,11 @@
+IR test:
+- /proc/bus/input/devices: MStar M7642 IR Receiver, Handlers=kbd event0
+- /proc/interrupts: mst-intc 2 Level mstar-ir registered (count 2 at boot)
+- Mi Home virtual remote API:
+    ir-send: RIGHT -> 电视 ... ok
+    ir-send: HOME ... ok
+    ir-send: POWER ... ok
+- After each send: mstar-ir IRQ count remained 2; /dev/input/event0 read
+  returned 0 bytes. No IRQ/event observed from the Mi Home cloud path in this
+  mainline session; driver/input/IRQ registration is present, physical
+  emitter/receiver path not confirmed in this run.

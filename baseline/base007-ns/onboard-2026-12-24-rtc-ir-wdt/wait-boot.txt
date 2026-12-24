@@ -1,0 +1,1 @@
+wait-boot: debian 192.168.10.61

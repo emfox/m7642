@@ -1,0 +1,7 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===rtc_alarm_before
+  16:          0          0          0          0  mst-intc    1 Level     mstar-rtc
+wakealarm_set=1798126080
+===rtc_alarm_after
+  16:          1          0          0          0  mst-intc    1 Level     mstar-rtc
+wakealarm_after=
