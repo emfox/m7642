@@ -8,7 +8,9 @@
 
 | tag | 日期 | 用途 | 内核起点 / 补丁 | 镜像验证 |
 |---|---|---|---|---|
-| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 19 patches；commit 4 删除 beacon/mark/kernel-wdt；tip `3e6f3557340c` | **标准 ws.sh 流程实测 2026-12-24**：build/image/verify，SSH+FCIE 26 分区+mstar-drm/fb0 通过；TV 已恢复 Android **`base006-ns`** | 2026-12-22 | 当前 no-storage 基线：initramfs SSH，无根文件系统 | Linux 7.4 final `87b69755`，332 patches，FCIE 最终 7-patch 内容 | 串口/SSH/FCIE HS52 枚举、模块重载已实测 |
+| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 19 patches；commit 4 删除 beacon/mark/kernel-wdt；tip `3e6f3557340c` | **标准 ws.sh 流程实测 2026-12-24**：build/image/verify，SSH+FCIE 26 分区+mstar-drm/fb0 通过；TV 已恢复 Android |
+| **`base007`** | 2026-12-24 | 以 base006 Debian/rootfs 为基础、内核层换用 base007-ns 19 patches | v7.4 + 19 patches；`MCI=n`、`FCIE=y`；tip `3e6f3557340c` | **标准 ws.sh build/image 通过**，尚未上机 |
+| **`base006-ns`** | 2026-12-22 | no-storage 基线：initramfs SSH，无根文件系统 | Linux 7.4 final `87b69755`，332 patches，FCIE 最终 7-patch 内容 | 串口/SSH/FCIE HS52 枚举、模块重载已实测 |
 | **`base006`** | 2026-12-21 | Debian rw 根系统基线 | Linux 7.4 final `87b69755`，308 patches，UART0 console | Debian 13.8，eth0 up，串口 115200 |
 
 当前显示工作区 `display-phase1` 基于 `base006-ns`（显示补丁前起点

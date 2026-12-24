@@ -1,4 +1,11 @@
 base007 archive created 2026-12-24 from baseline/base006 + all 19
 base007-ns kernel patches + base007-ns config with MCI=n/FCIE=y.
 
-Validation pending: no build/image or on-device result recorded yet.
+Standard build/image recorded in workspace b007:
+  kernel git 3e6f3557340c clean
+  image md5 ce5a95fd5b8d14112f6cd22e871d5785
+  kimage b7e29eb5449d15af28c2f11602dd40bd
+  image_size 0xf90000
+  modules: mstar-gflip.ko
+  FCIE built-in, MCI disabled.
+On-device installation/test not performed yet.

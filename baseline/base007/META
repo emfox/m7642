@@ -7,7 +7,7 @@ derived_from: |
   baseline/base006 (Debian initramfs + rootfs-overlay + reproduce material),
   with kernel/patches and dts replaced by baseline/base007-ns, and kernel
   config taken from base007-ns with FCIE changed from m to y.
-boot: unverified (archive created; build/test pending)
+boot: built-only via standard ws.sh (archive created; on-device test pending)
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
 kernel_tip: 3e6f3557340c31046a9b1d38a52f6edde3b68b83
 kernel_patches: 19
@@ -22,3 +22,17 @@ initramfs:
   - base006 Debian switch_root initramfs (init.c/init and payload)
 rootfs:
   - base006 rootfs-overlay and rootfs rebuild notes
+
+build_2026_12_24: |
+  baseline/base007 => workspace b007 created by
+      tools/host/ws.sh init base007 b007
+      tools/host/ws.sh build b007
+      tools/host/ws.sh image b007
+  kernel git 3e6f3557340c clean (default linux-full source, detached at base007-ns)
+  config md5 3d976f8cfc62d5461734735044c3ea5c
+  image_size 0xf90000
+  kimage md5 b7e29eb5449d15af28c2f11602dd40bd
+  image md5 ce5a95fd5b8d14112f6cd22e871d5785
+  modules in initramfs: mstar-gflip.ko
+  FCIE built-in (CONFIG_MMC_MSTAR_FCIE=y), MCI disabled
+  not yet installed on TV

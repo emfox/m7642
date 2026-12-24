@@ -1,5 +1,8 @@
-image  pending
-config pending
-init   pending
-size   pending
-kimage pending
+ce5a95fd5b8d14112f6cd22e871d5785
+image: m7642-b007.img
+kernel: 7.4.0+ (3e6f3557340c, 19 patches from 87b69755cfd3)
+config: 3d976f8cfc62d5461734735044c3ea5c
+initramfs: 25 entries, md5 a3045fa84edc89a21a647ec59898abad
+image_size: 0xf90000
+kimage: b7e29eb5449d15af28c2f11602dd40bd
+built: standard ws.sh build b007 / image b007, 2026-12-24
