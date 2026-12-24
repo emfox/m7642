@@ -86,8 +86,8 @@ dts_order: |
   Node order only; references/format unchanged.
 
 emmc_split: |
-  Old commits 5 (clk) and 6 (mmc FCIE+MCI) were replaced by 9? no, 7
-  FCIE-series-style commits plus legacy MCI:
+  Old commits 5 (clk) and 6 (mmc FCIE+MCI) were replaced by six clean
+  FCIE-series commits plus one separate legacy MCI commit:
     1. phy: add PHY_MODE_MMC for MMC timing selection
     2. dt-bindings: clock: add the MStar M7642 eMMC PLL and CLKGEN0
     3. clk: mstar: add the MStar M7642 eMMC PLL and CLKGEN0

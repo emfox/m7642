@@ -14,7 +14,7 @@
 ```
 
 前 6 个对应 `patches/fcie` 0001-0006 的干净拆分；FCIE DTS 已在前面的
-“新增 dts” commit（0002）中。AMD legacy MCI 驱动和 MMC core quirks 独立
+“新增 dts” commit（0002）中。legacy MCI 驱动和 MMC core quirks 独立
 为一个本地 commit，不再混进 FCIE 系列。
 
 最终树保持不变：
