@@ -17,9 +17,14 @@
   HOME/MUTE/BACK/RIGHT/OK/MENU，并在 Weston/Flex Launcher 中完成 RIGHT 菜单
   导航；其余输入设备（蓝牙遥控、MTK keypad 等）和完整键盘映射待做。
   输入 IRQ 镜像 `out/m7642-input-irq.img` md5 `c48534a29272027567cd6ff134dd280b`。
-- **声音 / HDMI / 硬件加速**：已按优先级调研，当前暂缓（见
+- **声音 / HDMI**：已按优先级调研，当前暂缓（见
   `notes/confirm/55-MSTAR-AUDIO-HDMI-HWACCEL-RESEARCH-2026-12-24.md`）；
-  声音为 MAD DSP/共享内存/mailbox 大工程，HDMI 零源码，GPU 缺 clock/power。
+  声音为 MAD DSP/共享内存/mailbox 大工程，HDMI 零源码。
+- **硬件加速 GPU**：已打通 MStar M7642 Mali-G52 + Panfrost
+  （`patches/gpu-m7642/`）；GPU clock/power 序列从 vendor `mali_kbase.ko`
+  恢复，Panfrost probe 成功，Mesa Weston headless 报告
+  `GL renderer: Mali-G52 r1 (Panfrost)`、OpenGL ES 3.1。镜像
+  `out/m7642-gpu.img`（md5 `3917a7cb...`）。DVFS/thermal/视频解码未做。
 - **其它 RTC**：已实现 MStar M7642 PM RTC（`patches/rtc-m7642/`），
   已实测读取 epoch/hctosys，并完成 RTC alarm/wakealarm/PM IRQ；镜像 `out/m7642-rtc-alarm.img`（md5 `66dc0c7f...`）。
 - **其它 Watchdog**：已启用 `msc313e_wdt` 做 ARCH_MSTAR 兼容（`patches/watchdog-m7642/`），

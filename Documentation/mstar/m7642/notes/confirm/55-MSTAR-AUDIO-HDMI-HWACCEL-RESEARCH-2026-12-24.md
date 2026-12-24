@@ -64,3 +64,11 @@
   属于已有能力，不需要重复实现。
 - **其它可做的下一步**：RTC alarm/wakeup IRQ（需要接 PM sleep interrupt），
   或在需要时把输入 IR 的物理遥控全键盘表补全。
+
+
+## 更新：GPU 线后续已推进
+
+2026-12-24 晚已从 vendor `mali_kbase.ko` 恢复 GPU PM/clock 序列，
+M7642 Mali-G52 Panfrost 已 probe 并由 Mesa 报告 `Mali-G52 r1 (Panfrost)`；
+详情见 [59-MSTAR-GPU-PANFROST-2026-12-24.md](59-MSTAR-GPU-PANFROST-2026-12-24.md)。
+声音/HDMI 仍按上文暂缓。
