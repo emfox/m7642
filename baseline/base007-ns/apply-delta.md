@@ -12,3 +12,14 @@
 - Initramfs = base006-ns initramfs + display-base test init.c/init (auto
   mstar-gflip fallback + fbcon banner).
 - Local build only; TV was in use and not touched.
+
+## Patch 0001 再拆分（2026-12-24）
+
+原 0001（platform/bring-up）按内容拆成 4 个 commit：
+
+1. dts v3：upstream DTS v3 的 binding / platform / base SoC+board DTS；
+2. 新增 dts：M7642 eMMC PLL/CLKGEN0/FCIE DTS；
+3. 本地私有节点：EMAC、USB WiFi、logdump、emac_late bootargs；
+4. 其它 bring-up 和杂项：arch/arm64 早期 bring-up、最终 platform Kconfig/MAINTAINERS。
+
+最终树仍为 `7af05e68b9e8020fdb1d0aa885f5f5647715d188`（与原 base007-ns 一致）。

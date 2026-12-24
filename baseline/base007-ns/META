@@ -8,9 +8,9 @@ purpose: |
   no on-device install or boot.
 boot: unverified-no-tv (local build only; TV in use and untouched)
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: cce51d22acc3a4078f878fdc990882ef9b167272
-kernel_patches: 13
-commits: 13
+kernel_tip: b823c4d77893138dbb0c1b193cd44972cfa072a7
+kernel_patches: 16
+commits: 16
 derived_from: |
   branch base006-ns-reorg @ 9da821a9b86d (9 feature commits squashing base006-ns)
   followed by the 4 display patches from patches/display-series applied to it.
@@ -63,3 +63,17 @@ notes: |
   - The TV/p26 was not touched in this step.
   - To run on TV later: install out/m7642-base007ns.img and use the existing
     Debian rootfs (Flex Launcher installation) at /data/debian-west.
+
+history_split: |
+  Original platform commit was split into four commits:
+    1. arm64: dts: mstar: add M7642 SoC and FFALCON 65S535D Pro
+       (4 upstream DTS v3 patches content: bindings, platform, base DTS)
+    2. arm64: dts: mstar: add M7642 eMMC clocks and FCIE
+       (FCIE/clock DTS additions)
+    3. arm64: dts: mstar: add FFALCON EMAC, USB WiFi and logdump nodes
+       (local private nodes / bootargs)
+    4. arm64: mstar: add M7642 platform bring-up support
+       (other arch/arm64 bring-up, final platform Kconfig/MAINTAINERS)
+  Final tree is unchanged: 7af05e68b9e8020fdb1d0aa885f5f5647715d188.
+  Note: the FCIE DTS commit references clock dt-binding headers added by
+  the following clk commit; complete series builds identically.

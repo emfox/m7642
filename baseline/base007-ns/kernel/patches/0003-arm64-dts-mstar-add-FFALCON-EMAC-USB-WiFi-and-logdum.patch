@@ -1,0 +1,163 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 21:20:18 +0800
+Subject: [PATCH 03/16] arm64: dts: mstar: add FFALCON EMAC, USB WiFi and
+ logdump nodes
+
+Add the local private board nodes used by the M7642 bring-up: the EMAC
+DMA window, the USB port 3 / MT7663 WiFi path, the USB DMA pool, the
+logdump reserved region and the emac_late bootargs.
+---
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 65 +++++++++++++++++++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 37 +++++++++++
+ 2 files changed, 102 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+index 558512aa4669..6f4a721520a3 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+@@ -7,6 +7,9 @@
+  * 0x20200000 and is 0x21600000 bytes; the vendor command line gives that size
+  * as LX_MEM=0x21600000 (not a base), while LX_MEM2=0x54400000,0x49600000 and
+  * LX_MEM3=0x180000000,0x40000000 are the other two (base, size) windows.
++ *
++ * Bring-up additions: the vendor EMAC, USB port 3 for the MT7663 WiFi module,
++ * the fixed logdump buffer, and the FCIE controller.
+  */
+ 
+ /dts-v1/;
+@@ -22,6 +25,7 @@ aliases {
+ 	};
+ 
+ 	chosen {
++		bootargs = "console=ttyS0,115200n8 earlycon m7642_emac_late";
+ 		stdout-path = "serial0:115200n8";
+ 	};
+ 
+@@ -39,6 +43,59 @@ memory@180000000 {
+ 		device_type = "memory";
+ 		reg = <0x1 0x80000000 0x0 0x40000000>;
+ 	};
++
++	reserved-memory {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		/*
++		 * The local kernel logdump timer writes fixed DRAM pages here;
++		 * keep them out of the page allocator so a dump cannot corrupt
++		 * live memory.
++		 */
++		m7642-channel@23081000 {
++			reg = <0x0 0x23081000 0x0 0x31000>;
++		};
++
++		/*
++		 * The USB controller sees a DMA window at 0x20000000, so its
++		 * URB pool must come from low DRAM.  It is mapped by the EHCI
++		 * driver, hence no-map.
++		 */
++		usb_dma_pool: m7642-usb-dma@23400000 {
++			reg = <0x0 0x23400000 0x0 0x400000>;
++			no-map;
++		};
++	};
++
++	/*
++	 * MStar EMAC.  The register window is hardcoded in the vendor driver,
++	 * and its DMA addresses are CPU physical addresses plus 0x20000000;
++	 * the bus node describes that translation.  A fixed link lets the port
++	 * come up without a usable PHY driver.
++	 */
++	emac_dma_window: emac-dma-window {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0xe0000000>;
++
++		emac: ethernet@1f204000 {
++			compatible = "mstar-emac";
++			reg = <0x0 0x1f204000 0x0 0x1000>;
++			phy-mode = "rgmii-id";
++			interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
++			local-mac-address = [2c e0 32 54 eb a8];
++			status = "okay";
++
++			fixed-link {
++				speed = <100>;
++				full-duplex;
++			};
++		};
++	};
+ };
+ 
+ &uart0 {
+@@ -51,3 +108,11 @@ &fcie {
+ 	max-frequency = <52000000>;
+ 	status = "okay";
+ };
++
++&usb_phy3 {
++	status = "okay";
++};
++
++&ehci3 {
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index faa2914e5387..f88b80e8bd53 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -119,6 +119,10 @@ mst_intc: interrupt-controller@1f2032d0 {
+ 		mstar,irqs-map-range = <0 63>;
+ 	};
+ 
++	/*
++	 * The FCIE controller uses the CLKGEN0 FCIE output and the MStar
++	 * interrupt gate.  It is disabled until the board enables it.
++	 */
+ 	fcie_dma_window: fcie-dma-bus {
+ 		compatible = "simple-bus";
+ 		#address-cells = <2>;
+@@ -139,6 +143,39 @@ fcie: mmc@1f222600 {
+ 		};
+ 	};
+ 
++	/*
++	 * USB port 3 carries the MT7663 WiFi module.  The controller has no
++	 * view of CPU physical addresses above 0x20000000; describe the DMA
++	 * translation on a bus node and keep its URB pool in low DRAM.
++	 */
++	usb_dma_window: usb-dma-window {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++
++		ehci3: usb@1f022600 {
++			compatible = "mstar,m7642-ehci";
++			reg = <0x0 0x1f022600 0x0 0x100>;
++			interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
++			phys = <&usb_phy3>;
++			memory-region = <&usb_dma_pool>;
++			status = "disabled";
++		};
++	};
++
++	usb_phy3: phy@1f022900 {
++		compatible = "mstar,m7642-usb2-phy";
++		reg = <0x0 0x1f022900 0x0 0x100>,
++		      <0x0 0x1f022400 0x0 0x100>,
++		      <0x0 0x1f022600 0x0 0x100>,
++		      <0x0 0x1f022000 0x0 0x100>;
++		reg-names = "utmi", "usbc", "uhc", "bc";
++		#phy-cells = <0>;
++		status = "disabled";
++	};
++
+ 	watchdog: watchdog@1f006000 {
+ 		compatible = "mstar,msc313e-wdt";
+ 		reg = <0x0 0x1f006000 0x0 0x40>;

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 24 Dec 2026 20:21:24 +0800
-Subject: [PATCH 04/13] net: mstar: add M7642 EMAC driver and macb integration
+Subject: [PATCH 07/16] net: mstar: add M7642 EMAC driver and macb integration
 
 ---
  .../devicetree/bindings/net/cdns,macb.yaml    |    4 +
