@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 20:27:50 +0800
+Subject: [PATCH 16/19] arm64: dts: m7642: reserve display memory and enable
+ the framebuffer console
+
+---
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 28 ++++++++++++++++++-
+ 1 file changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+index 6f4a721520a3..34c6ed223fbb 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+@@ -25,8 +25,19 @@ aliases {
+ 	};
+ 
+ 	chosen {
+-		bootargs = "console=ttyS0,115200n8 earlycon m7642_emac_late";
++		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon m7642_emac_late cma=32M";
+ 		stdout-path = "serial0:115200n8";
++		#address-cells = <2>;
++		#size-cells = <2>;
++
++		framebuffer@24e00000 {
++			compatible = "simple-framebuffer";
++			memory-region = <&bootlogo>;
++			width = <1920>;
++			height = <1080>;
++			stride = <7680>;
++			format = "a8r8g8b8";
++		};
+ 	};
+ 
+ 	memory@20200000 {
+@@ -49,6 +60,21 @@ reserved-memory {
+ 		#size-cells = <2>;
+ 		ranges;
+ 
++		bootlogo: bootlogo@24e00000 {
++			reg = <0x0 0x24e00000 0x0 0x1000000>;
++			no-map;
++		};
++
++		gop_rb: gop-rb@2d100000 {
++			reg = <0x0 0x2d100000 0x0 0x1000000>;
++			no-map;
++		};
++
++		gop_fb: gop-fb@30244000 {
++			reg = <0x0 0x30244000 0x0 0x7e9000>;
++			no-map;
++		};
++
+ 		/*
+ 		 * The local kernel logdump timer writes fixed DRAM pages here;
+ 		 * keep them out of the page allocator so a dump cannot corrupt

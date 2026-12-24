@@ -1,0 +1,5 @@
+image  pending
+config pending
+init   pending
+size   pending
+kimage pending

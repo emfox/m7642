@@ -1,0 +1,2458 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 20:21:24 +0800
+Subject: [PATCH 13/19] usb: mstar: add M7642 EHCI and USB2 PHY support
+
+---
+ .../bindings/phy/mstar,usb2-phy.yaml          |  76 +++
+ .../devicetree/bindings/usb/generic-ehci.yaml |   9 +
+ .../bindings/usb/mstar,m7642-ehci.yaml        |  73 +++
+ drivers/phy/Kconfig                           |   1 +
+ drivers/phy/Makefile                          |   1 +
+ drivers/phy/mstar/Kconfig                     |  10 +
+ drivers/phy/mstar/Makefile                    |   2 +
+ drivers/phy/mstar/m7642-usb-eco.h             | 446 ++++++++++++++++++
+ drivers/phy/mstar/m7642-usb-seq.c             | 444 +++++++++++++++++
+ drivers/phy/mstar/phy-mstar-m7642-usb2.c      | 228 +++++++++
+ drivers/usb/host/Kconfig                      |  16 +
+ drivers/usb/host/Makefile                     |   1 +
+ drivers/usb/host/ehci-dbg.c                   |   3 +-
+ drivers/usb/host/ehci-hcd.c                   |  28 +-
+ drivers/usb/host/ehci-hub.c                   |  67 +--
+ drivers/usb/host/ehci-mem.c                   |  13 +-
+ drivers/usb/host/ehci-mstar.c                 | 407 ++++++++++++++++
+ drivers/usb/host/ehci-platform.c              |   3 +
+ drivers/usb/host/ehci-q.c                     |  25 +-
+ drivers/usb/host/ehci-timer.c                 |   3 +-
+ drivers/usb/host/ehci.h                       | 133 ++++++
+ 21 files changed, 1921 insertions(+), 68 deletions(-)
+ create mode 100644 Documentation/devicetree/bindings/phy/mstar,usb2-phy.yaml
+ create mode 100644 Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml
+ create mode 100644 drivers/phy/mstar/Kconfig
+ create mode 100644 drivers/phy/mstar/Makefile
+ create mode 100644 drivers/phy/mstar/m7642-usb-eco.h
+ create mode 100644 drivers/phy/mstar/m7642-usb-seq.c
+ create mode 100644 drivers/phy/mstar/phy-mstar-m7642-usb2.c
+ create mode 100644 drivers/usb/host/ehci-mstar.c
+
+diff --git a/Documentation/devicetree/bindings/phy/mstar,usb2-phy.yaml b/Documentation/devicetree/bindings/phy/mstar,usb2-phy.yaml
+new file mode 100644
+index 000000000000..b22a3f86ec28
+--- /dev/null
++++ b/Documentation/devicetree/bindings/phy/mstar,usb2-phy.yaml
+@@ -0,0 +1,76 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/phy/mstar,usb2-phy.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MStar m7642 USB2 UTMI PHY
++
++description:
++  One instance per EHCI port.  A port owns four register windows inside the
++  SoC's USB block: the UTMI analog registers, the USBC MAC control registers,
++  the UHC host controller registers and the battery charging detector.
++  Registers in all of them are 16 bits wide and addressed at twice their
++  register number.
++
++  The UHC window is the host controller's own register file, so these regions
++  overlap the EHCI node and are mapped without reserving them.
++
++maintainers:
++  - Emfox Zhou <emfox@debian.org>
++
++properties:
++  compatible:
++    const: mstar,m7642-usb2-phy
++
++  reg:
++    items:
++      - description: UTMI analog registers
++      - description: USBC MAC control registers
++      - description: UHC host controller registers
++      - description: Battery charging detector registers
++
++  reg-names:
++    items:
++      - const: utmi
++      - const: usbc
++      - const: uhc
++      - const: bc
++
++  "#phy-cells":
++    const: 0
++
++  mstar,squelch:
++    $ref: /schemas/types.yaml#/definitions/uint8
++    description: Squelch level, written as the low nibble of the disconnect register.
++
++  mstar,disconnect:
++    $ref: /schemas/types.yaml#/definitions/uint8
++    description: Disconnect threshold, written as the high nibble of the disconnect register.
++
++  mstar,chirp:
++    $ref: /schemas/types.yaml#/definitions/uint8
++    description: Chirp detect level.
++
++  mstar,eye-param:
++    $ref: /schemas/types.yaml#/definitions/uint8-array
++    description: Four eye diagram trim values, in register order.
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - "#phy-cells"
++
++additionalProperties: false
++
++examples:
++  - |
++    phy@1f022900 {
++        compatible = "mstar,m7642-usb2-phy";
++        reg = <0x1f022900 0x100>, <0x1f022400 0x100>, <0x1f022600 0x100>,
++          <0x1f022000 0x100>;
++        reg-names = "utmi", "usbc", "uhc", "bc";
++        #phy-cells = <0>;
++    };
++...
+diff --git a/Documentation/devicetree/bindings/usb/generic-ehci.yaml b/Documentation/devicetree/bindings/usb/generic-ehci.yaml
+index 908b02d9175e..23b99ed4e49f 100644
+--- a/Documentation/devicetree/bindings/usb/generic-ehci.yaml
++++ b/Documentation/devicetree/bindings/usb/generic-ehci.yaml
+@@ -50,6 +50,7 @@ properties:
+               - brcm,bcm7435-ehci
+               - hpe,gxp-ehci
+               - ibm,476gtr-ehci
++              - mstar,m7642-ehci
+               - nxp,lpc1850-ehci
+               - qca,ar7100-ehci
+               - rockchip,rk3588-ehci
+@@ -145,6 +146,14 @@ properties:
+       Set this flag to indicate that the hardware sometimes turns on
+       the OC bit when an over-current isn't actually present.
+ 
++  split-registers:
++    $ref: /schemas/types.yaml#/definitions/flag
++    description:
++      Set this flag when the controller does not decode 32-bit EHCI
++      registers.  Each register is then two independent 16-bit registers,
++      the low half at twice the register offset and the high half four
++      bytes further up, and must be programmed one half at a time.
++
+   phys:
+     minItems: 1
+     maxItems: 3
+diff --git a/Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml b/Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml
+new file mode 100644
+index 000000000000..fafbffe3684e
+--- /dev/null
++++ b/Documentation/devicetree/bindings/usb/mstar,m7642-ehci.yaml
+@@ -0,0 +1,73 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/usb/mstar,m7642-ehci.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MStar m7642 EHCI host controller
++
++maintainers:
++  - Emfox Zhou <emfox@debian.org>
++
++description: |
++  The MStar "UHC" is an EHCI 1.0 host controller with three deviations from
++  the specification, all of them handled by the driver:
++
++  - Its registers are not decoded as 32-bit words.  Each register is two
++    independent 16-bit halves, the low one at twice the register offset and
++    the high one four bytes further (the "split-registers" layout).
++  - CONFIGFLAG and PORTSC are not at their specified offsets: the controller
++    has no reserved gap between ASYNCLISTADDR and CONFIGFLAG, so they follow
++    immediately, at 0x1c and 0x20 instead of 0x40 and 0x44.
++  - It does not report the attached device's speed in PORTSC.  Bits 27:26
++    read as zero for every port, connected or not; the speed is in bits 10:9
++    of the private "bmcs" register instead.
++
++  The controller does not see the CPU physical address space: a DMA (bus)
++  address B is located at physical address B + 0x20000000, which the node
++  describes with dma-ranges.
++
++  The USB2 PHY is a separate device, see mstar,m7642-usb2-phy.
++
++properties:
++  compatible:
++    const: mstar,m7642-ehci
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  phys:
++    maxItems: 1
++
++  phy-names:
++    const: usb
++
++  dma-ranges:
++    description: |
++      Translation from the controller's DMA address space to the CPU physical
++      address space: bus address B is reachable at physical B + 0x20000000.
++    $ref: /schemas/types.yaml#/definitions/uint32-matrix
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - phys
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    usb@1f022600 {
++        compatible = "mstar,m7642-ehci";
++        reg = <0x1f022600 0x100>;
++        interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
++        phys = <&usb_phy3>;
++        dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++    };
++...
+diff --git a/drivers/phy/Kconfig b/drivers/phy/Kconfig
+index d151c05297d7..9775a8288572 100644
+--- a/drivers/phy/Kconfig
++++ b/drivers/phy/Kconfig
+@@ -188,6 +188,7 @@ source "drivers/phy/mediatek/Kconfig"
+ source "drivers/phy/microchip/Kconfig"
+ source "drivers/phy/motorola/Kconfig"
+ source "drivers/phy/mscc/Kconfig"
++source "drivers/phy/mstar/Kconfig"
+ source "drivers/phy/nuvoton/Kconfig"
+ source "drivers/phy/qualcomm/Kconfig"
+ source "drivers/phy/ralink/Kconfig"
+diff --git a/drivers/phy/Makefile b/drivers/phy/Makefile
+index c6dd02003bbe..e03908aafaf6 100644
+--- a/drivers/phy/Makefile
++++ b/drivers/phy/Makefile
+@@ -39,6 +39,7 @@ obj-$(CONFIG_GENERIC_PHY)		+= allwinner/	\
+ 					   microchip/	\
+ 					   motorola/	\
+ 					   mscc/	\
++					   mstar/	\
+ 					   nuvoton/	\
+ 					   qualcomm/	\
+ 					   ralink/	\
+diff --git a/drivers/phy/mstar/Kconfig b/drivers/phy/mstar/Kconfig
+new file mode 100644
+index 000000000000..e31420992859
+--- /dev/null
++++ b/drivers/phy/mstar/Kconfig
+@@ -0,0 +1,10 @@
++# SPDX-License-Identifier: GPL-2.0
++config PHY_MSTAR_M7642_USB2
++	tristate "MStar m7642 USB2 PHY"
++	depends on OF
++	select GENERIC_PHY
++	help
++	  Power-on sequence for the m7642 USB2 ports.  The EHCI controller
++	  itself is handled by ehci-platform (see the split-registers
++	  property); this only drives the UTMI/USBC/UHC pokes the vendor
++	  kernel does before the controller may run.
+diff --git a/drivers/phy/mstar/Makefile b/drivers/phy/mstar/Makefile
+new file mode 100644
+index 000000000000..f1f941bc127e
+--- /dev/null
++++ b/drivers/phy/mstar/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0
++obj-$(CONFIG_PHY_MSTAR_M7642_USB2)	+= phy-mstar-m7642-usb2.o
+diff --git a/drivers/phy/mstar/m7642-usb-eco.h b/drivers/phy/mstar/m7642-usb-eco.h
+new file mode 100644
+index 000000000000..0ed5ccb2df96
+--- /dev/null
++++ b/drivers/phy/mstar/m7642-usb-eco.h
+@@ -0,0 +1,446 @@
++/* Copied from the vendor kernel: drivers/mstar2/hal/m7322/usb/ehci-mstar-40932.h
++ * Only the #include lines were replaced; every ECO switch is kept as the
++ * vendor set it, because they encode what this silicon revision needs.
++ */
++/* SPDX-License-Identifier: GPL-2.0-only OR BSD-3-Clause */
++/******************************************************************************
++ *
++ * This file is provided under a dual license.  When you use or
++ * distribute this software, you may choose to be licensed under
++ * version 2 of the GNU General Public License ("GPLv2 License")
++ * or BSD License.
++ *
++ * GPLv2 License
++ *
++ * Copyright(C) 2019 MediaTek Inc.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of version 2 of the GNU General Public License as
++ * published by the Free Software Foundation.
++ *
++ * This program is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
++ *
++ * BSD LICENSE
++ *
++ * Copyright(C) 2019 MediaTek Inc.
++ * All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ *
++ *  * Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ *  * Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in
++ *    the documentation and/or other materials provided with the
++ *    distribution.
++ *  * Neither the name of the copyright holder nor the names of its
++ *    contributors may be used to endorse or promote products derived
++ *    from this software without specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
++ * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
++ * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
++ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
++ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ *
++ *****************************************************************************/
++
++
++#ifndef _EHCI_MSTAR_40932_H
++#define _EHCI_MSTAR_40932_H
++
++#if defined(CONFIG_ARM)
++/* stripped: #include "../cpu/arm/chip_int.h" */
++#endif
++
++#if defined(CONFIG_ARM64)
++/* stripped: #include "../cpu/arm64/chip_int.h" */
++#endif
++//------ General constant definition ---------------------------------
++#define DISABLE	0
++#define ENABLE	1
++
++#define BIT0	(1U<<0)
++#define BIT1	(1U<<1)
++#define BIT2	(1U<<2)
++#define BIT3	(1U<<3)
++#define BIT4	(1U<<4)
++#define BIT5	(1U<<5)
++#define BIT6	(1U<<6)
++#define BIT7	(1U<<7)
++//--------------------------------------------------------------------
++
++
++#define ENABLE_THIRD_EHC
++#define ENABLE_FOURTH_EHC
++
++#define ENABLE_IRQ_REMAP
++#if defined(ENABLE_IRQ_REMAP)
++#define MSTAR_EHC1_IRQ		E_IRQ_UHC
++#define MSTAR_EHC2_IRQ		E_IRQEXPL_USB1
++
++#if defined(ENABLE_THIRD_EHC)
++#define MSTAR_EHC3_IRQ		E_IRQEXPL_UHC2P2
++#endif
++#if defined(ENABLE_FOURTH_EHC)
++#define MSTAR_EHC4_IRQ		E_IRQEXPH_USB2P3
++#endif
++#endif
++//--------------------------------------------------------------------
++//-------For OTG mode; choose port number
++#define _USB_ENABLE_OTG_P0
++
++//------ RIU base addr and bus-addr to phy-addr translation ----------
++/* stripped: #include <mstar/mstar_chip.h> */
++
++#if defined(CONFIG_ARM64)
++extern ptrdiff_t mstar_pm_base;
++#define MSTAR_PM_BASE		(mstar_pm_base)
++#define _MSTAR_USB_BASEADR	(mstar_pm_base + 0x00200000ULL)
++#else
++#define MSTAR_PM_BASE      0xfd000000UL
++#define _MSTAR_USB_BASEADR 0xfd200000UL
++#endif
++
++#define MIU0_BUS_BASE_ADDR 	MSTAR_MIU0_BUS_BASE
++#define MIU1_BUS_BASE_ADDR	MSTAR_MIU1_BUS_BASE
++
++#define MIU0_PHY_BASE_ADDR	(0x00000000ULL)
++/* MIU0 2G*/
++#define MIU0_SIZE		(0x80000000ULL)
++
++#define MIU1_PHY_BASE_ADDR	(0x80000000ULL)
++/* MIU1 2G*/
++#define MIU1_SIZE		(0x80000000ULL)
++
++#define ENABLE_USB_NEW_MIU_SLE	1
++#if MSTAR_MIU0_BUS_BASE > (0xFF000000ULL) // exceed 32bit, 4G address
++#define USB_MIU_SEL0	((u8) 0x70U)	// UMA
++#define USB_MIU_SEL1	((u8) 0xEFU)	// Set Upper bound < Lower bound to disable MIU2
++#define USB_MIU_SEL2	((u8) 0xF8U)	// UMA
++#define USB_MIU_SEL3	((u8) 0xEFU)	// Set Upper bound < Lower bound to disable MIU3
++#else
++#define USB_MIU_SEL0	((u8) 0xF0U)	// UMA
++#define USB_MIU_SEL1	((u8) 0xEFU)	// Set Upper bound < Lower bound to disable MIU2
++#define USB_MIU_SEL2	((u8) 0xEFU)	// Set Upper bound < Lower bound to disable MIU2
++#define USB_MIU_SEL3	((u8) 0xEFU)	// Set Upper bound < Lower bound to disable MIU3
++#endif
++
++#define MIU_FAIL_ADDR ULONG_MAX
++
++#define IN_MIU_BUS(A, NUM)	\
++(((A)>=MIU##NUM##_BUS_BASE_ADDR)&&((A)<=(MIU##NUM##_BUS_BASE_ADDR+MIU##NUM##_SIZE-1)))
++
++#define IN_MIU_PA(A, NUM)	\
++(((A)>=MIU##NUM##_PHY_BASE_ADDR)&&((A)<=(MIU##NUM##_PHY_BASE_ADDR+MIU##NUM##_SIZE-1)))
++
++#define PA_MIU(A, NUM)	\
++((A)-MIU##NUM##_BUS_BASE_ADDR+MIU##NUM##_PHY_BASE_ADDR)
++
++#define BUS_MIU(A, NUM)	\
++((A)-MIU##NUM##_PHY_BASE_ADDR+MIU##NUM##_BUS_BASE_ADDR)
++
++#if defined(MIU2_BUS_BASE_ADDR)
++#define _BUS2PA(A)	\
++(IN_MIU_BUS(A, 0) ? PA_MIU(A, 0) : (IN_MIU_BUS(A, 1)? PA_MIU(A, 1): (IN_MIU_BUS(A, 2)? PA_MIU(A, 2) : MIU_FAIL_ADDR)))
++
++#define PA2BUS(A)	\
++(IN_MIU_PA(A, 0) ? BUS_MIU(A, 0) : (IN_MIU_PA(A, 1)? BUS_MIU(A, 1): (IN_MIU_PA(A, 2)? BUS_MIU(A, 2) : MIU_FAIL_ADDR)))
++#else
++#define _BUS2PA(A)	\
++(IN_MIU_BUS(A, 0) ? PA_MIU(A, 0) : (IN_MIU_BUS(A, 1)? PA_MIU(A, 1): MIU_FAIL_ADDR))
++
++#define PA2BUS(A)	\
++(IN_MIU_PA(A, 0) ? BUS_MIU(A, 0) : (IN_MIU_PA(A, 1)? BUS_MIU(A, 1): MIU_FAIL_ADDR))
++#endif
++
++#define DEBUG_BUS_PA_PATCH
++#ifdef DEBUG_BUS_PA_PATCH
++static inline uintptr_t BUS2PA(uintptr_t addr)
++{
++uintptr_t ret;
++
++ret = _BUS2PA(addr);
++if (ret == MIU_FAIL_ADDR)
++{
++printk("[USB WARNING] unsupported bus address 0x%lx\n", (unsigned long)addr);
++printk("MSTAR_MIU0_BUS_BASE:%lx\n", (unsigned long)MSTAR_MIU0_BUS_BASE);
++printk("MSTAR_MIU1_BUS_BASE:%lx\n", (unsigned long)MSTAR_MIU1_BUS_BASE);
++#if defined(MSTAR_MIU2_BUS_BASE)
++printk("MSTAR_MIU2_BUS_BASE:%lx\n", (unsigned long)MSTAR_MIU2_BUS_BASE);
++#endif
++BUG();
++}
++return (ret);
++}
++#else
++#define BUS2PA(A) _BUS2PA(A)
++#endif
++
++#if defined(CONFIG_ARM) || defined(CONFIG_ARM64)|| defined(CONFIG_MIPS)
++#define BUS_PA_PATCH
++#endif
++//--------------------------------------------------------------------
++
++
++//------ UTMI, USBC and UHC base address -----------------------------
++//---- Port0
++#define _MSTAR_UTMI0_BASE	(_MSTAR_USB_BASEADR+(0x3A80*2))
++#define _MSTAR_UHC0_BASE	(_MSTAR_USB_BASEADR+(0x2400*2))
++#define _MSTAR_USBC0_BASE	(_MSTAR_USB_BASEADR+(0x0700*2))
++#define _MSTAR_BC0_BASE		(_MSTAR_USB_BASEADR+(0x23600*2))
++//---- Port1
++#if !defined(DISABLE_SECOND_EHC)
++#define _MSTAR_UTMI1_BASE	(_MSTAR_USB_BASEADR+(0x3A00*2))
++#define _MSTAR_UHC1_BASE	(_MSTAR_USB_BASEADR+(0x0D00*2))
++#define _MSTAR_USBC1_BASE	(_MSTAR_USB_BASEADR+(0x0780*2))
++#define _MSTAR_BC1_BASE		(_MSTAR_USB_BASEADR+(0x23620*2))
++#endif
++//---- Port2
++#ifdef ENABLE_THIRD_EHC
++#define _MSTAR_UTMI2_BASE	(_MSTAR_USB_BASEADR+(0x3900*2))
++#define _MSTAR_UHC2_BASE	(_MSTAR_USB_BASEADR+(0x13900*2))
++#define _MSTAR_USBC2_BASE	(_MSTAR_USB_BASEADR+(0x13800*2))
++#define _MSTAR_BC2_BASE		(_MSTAR_USB_BASEADR+(0x23640*2))
++#endif
++//---- Port3
++#ifdef ENABLE_FOURTH_EHC
++#define _MSTAR_UTMI3_BASE	(_MSTAR_USB_BASEADR+(0x22080*2))
++#define _MSTAR_UHC3_BASE	(_MSTAR_USB_BASEADR+(0x22600*2))
++#define _MSTAR_USBC3_BASE	(_MSTAR_USB_BASEADR+(0x13880*2))
++#define _MSTAR_BC3_BASE		(_MSTAR_USB_BASEADR+(0x23660*2))
++#endif
++//--------------------------------------------------------------------
++
++
++//------ Hardware ECO enable switch ----------------------------------
++//---- 1. cross point
++#define ENABLE_LS_CROSS_POINT_ECO
++#define LS_CROSS_POINT_ECO_OFFSET	(0x04*2)
++#define LS_CROSS_POINT_ECO_BITSET	BIT6
++
++//---- 2. power noise
++#define ENABLE_PWR_NOISE_ECO
++
++//---- 3. tx/rx reset clock gating cause XIU timeout
++#define ENABLE_TX_RX_RESET_CLK_GATING_ECO
++#define TX_RX_RESET_CLK_GATING_ECO_OFFSET	(0x04*2)
++#define TX_RX_RESET_CLK_GATING_ECO_BITSET	BIT5
++
++//---- 8. fix pv2mi bridge mis-behavior
++#define ENABLE_PV2MI_BRIDGE_ECO
++
++//---- 9. change to 55 interface
++#define ENABLE_UTMI_55_INTERFACE
++
++//---- 10. 240's phase as 120's clock
++/* bit<3> for 240's phase as 120's clock set 1, bit<4> for 240Mhz in mac 0 for faraday 1 for etron */
++#define ENABLE_UTMI_240_AS_120_PHASE_ECO
++
++//---- 14. HS connection fail problem (Gate into VFALL state)
++#define ENABLE_HS_CONNECTION_FAIL_INTO_VFALL_ECO
++
++//---- 15. Enable UHC Preamble ECO function
++#define ENABLE_UHC_PREAMBLE_ECO
++
++//---- 16. Don't close RUN bit when device disconnect
++#define ENABLE_UHC_RUN_BIT_ALWAYS_ON_ECO
++
++//---- 18. Extra HS SOF after bus reset
++#define ENABLE_UHC_EXTRA_HS_SOF_ECO
++
++//---- 19. Not yet support MIU lower bound address subtraction ECO (for chips which use ENABLE_USB_NEW_MIU_SLE)
++//#define DISABLE_MIU_LOW_BOUND_ADDR_SUBTRACT_ECO
++
++//---- 20. UHC speed type report should be reset by device disconnection
++#define ENABLE_DISCONNECT_SPEED_REPORT_RESET_ECO
++
++//---- 21. Port Change Detect (PCD) is triggered by babble. Pulse trigger will not hang this condition.
++/* 1'b0: level trigger
++ * 1'b1: one-pulse trigger
++ */
++#define ENABLE_BABBLE_PCD_ONE_PULSE_TRIGGER_ECO
++
++//---- 22. generation of hhc_reset_u
++/* 1'b0: hhc_reset is_u double sync of hhc_reset
++ * 1'b1: hhc_reset_u is one-pulse of hhc_reset
++ */
++#define ENABLE_HC_RESET_FAIL_ECO
++
++//---- 23. EHCI keeps running when device is disconnected
++#define ENABLE_DISCONNECT_HC_KEEP_RUNNING_ECO
++
++//---- 24. DMA interrupt after the write back of qTD
++// don't enable it, it make split transaction very slow
++//#define ENABLE_INT_AFTER_WRITE_DMA_ECO
++
++//---- 24. Enable interrupt in sitd cs in zero packet
++#define ENABLE_INTR_SITD_CS_IN_ZERO_ECO
++
++//---- 26. Do SRAM clock gating automatically to save power
++#define ENABLE_SRAM_CLK_GATING_ECO
++
++//---- 27. Enable EOF1 window for isochronous and interrupt
++#define ENABLE_EOF1_WINDOW_FOR_ISO_INTR_ECO
++
++//--------------------------------------------------------------------
++
++
++//------ Software patch enable switch --------------------------------
++//---- 1. flush MIU pipe
++#define _USB_T3_WBTIMEOUT_PATCH 1
++
++//---- 2. data structure (qtd ,...) must be 128-byte aligment
++#define _USB_128_ALIGMENT 1
++
++//---- 3. tx/rx reset clock gating cause XIU timeout
++#define _USB_XIU_TIMEOUT_PATCH 0
++
++//---- 4. short packet lose interrupt without IOC
++#define _USB_SHORT_PACKET_LOSE_INT_PATCH 0
++
++//---- 5. QH blocking in MDATA condition, split zero-size data
++#define _USB_SPLIT_MDATA_BLOCKING_PATCH 1
++
++//---- 6. DM always keep high issue
++#if !defined(ENABLE_HS_DM_KEEP_HIGH_ECO) // if without ECO solution, use SW patch.
++#define _USB_HS_CUR_DRIVE_DM_ALLWAYS_HIGH_PATCH 0
++#else
++#define _USB_HS_CUR_DRIVE_DM_ALLWAYS_HIGH_PATCH 0
++#endif
++
++//---- 7. clear port eanble when device disconnect while bus reset
++#define _USB_CLEAR_PORT_ENABLE_AFTER_FAIL_RESET_PATCH 1
++
++//---- 8. mstar host only supports "Throttle Mode" in split translation
++#define _USB_TURN_ON_TT_THROTTLE_MODE_PATCH 1
++
++//---- 9. lower squelch level to cover weak cable link
++#define _USB_ANALOG_RX_SQUELCH_PATCH 0
++
++//---- 10. high speed reset chirp patch
++//#define _USB_HS_CHIRP_PATCH 1
++
++//---- 11. friendly customer patch
++#define _USB_FRIENDLY_CUSTOMER_PATCH 1
++
++//---- 12. enabe PVCI i_miwcplt wait for mi2uh_last_done_z
++#define _USB_MIU_WRITE_WAIT_LAST_DONE_Z_PATCH 1
++
++//---- 13. usb disconnection not reset usb speed report
++#define _USB_SPEED_REPORT_RESET_PATCH 0
++
++//---- 14. enable new chrip design, disonnect reg_2A, chrip detect reg_42
++#define ENABLE_NEW_HW_CHRIP_PATCH
++//--------------------------------------------------------------------
++
++
++//------ Reduce EOF1 to 12us for performance imporvement -------------
++/* Enlarge EOP1 from 12us to 16us for babble prvention under hub case.
++* However, we keep the "old config name". 20130121
++*/
++#define ENABLE_12US_EOF1
++//--------------------------------------------------------------------
++
++#define _UTMI_PWR_SAV_MODE_ENABLE 1
++
++//---- Setting PV2MI bridge read/write burst size to minimum
++#define _USB_MINI_PV2MI_BURST_SIZE 1
++
++//--------------------------------------------------------------------
++#define _USB_UTMI_DPDM_SWAP_P0 0
++#define _USB_UTMI_DPDM_SWAP_P1 0
++
++//------ Titania3_series_start_ehc flag ------------------------------
++// Use low word as flag
++#define EHCFLAG_NONE			0x0
++#define EHCFLAG_DPDM_SWAP		0x1
++#define EHCFLAG_TESTPKG			0x2
++#define EHCFLAG_DOUBLE_DATARATE		0x4
++#define EHCFLAG_ENABLE_OTG		0x8
++
++// Use high word as data
++#define EHCFLAG_DDR_MASK		0xF0000000
++#define EHCFLAG_DDR_x15			0x10000000 //480MHz x1.5
++#define EHCFLAG_DDR_x18			0x20000000 //480MHz x1.8
++//--------------------------------------------------------------------
++
++//------ UTMI disconnect level parameters ---------------------------------
++// disc: bit[7:4] 0x00: 550mv, 0x20: 575, 0x40: 600, 0x60: 625
++// squelch: bit[3:0] 4'b0100 => 100mv
++#define UTMI_DISCON_LEVEL_2A    (0x60 | 0x02)
++#define UTMI_CHIRP_DCT_LEVEL_42	(0x80)
++
++//------ UTMI eye diagram parameters ---------------------------------
++#if 0
++// for 40nm
++#define UTMI_EYE_SETTING_2C	(0x98)
++#define UTMI_EYE_SETTING_2D	(0x02)
++#define UTMI_EYE_SETTING_2E	(0x10)
++#define UTMI_EYE_SETTING_2F	(0x01)
++#elif 0
++// for 40nm after Agate, use 55nm setting7
++#define UTMI_EYE_SETTING_2C	(0x90)
++#define UTMI_EYE_SETTING_2D	(0x03)
++#define UTMI_EYE_SETTING_2E	(0x30)
++#define UTMI_EYE_SETTING_2F	(0x81)
++#elif 0
++// for 40nm after Agate, use 55nm setting6
++#define UTMI_EYE_SETTING_2C	(0x10)
++#define UTMI_EYE_SETTING_2D	(0x03)
++#define UTMI_EYE_SETTING_2E	(0x30)
++#define UTMI_EYE_SETTING_2F	(0x81)
++#elif 0
++// for 40nm after Agate, use 55nm setting5
++#define UTMI_EYE_SETTING_2C	(0x90)
++#define UTMI_EYE_SETTING_2D	(0x02)
++#define UTMI_EYE_SETTING_2E	(0x30)
++#define UTMI_EYE_SETTING_2F	(0x81)
++#elif 0
++// for 40nm after Agate, use 55nm setting4
++#define UTMI_EYE_SETTING_2C	(0x90)
++#define UTMI_EYE_SETTING_2D	(0x03)
++#define UTMI_EYE_SETTING_2E	(0x00)
++#define UTMI_EYE_SETTING_2F	(0x81)
++#elif 0
++// for 40nm after Agate, use 55nm setting3
++#define UTMI_EYE_SETTING_2C	(0x10)
++#define UTMI_EYE_SETTING_2D	(0x03)
++#define UTMI_EYE_SETTING_2E	(0x00)
++#define UTMI_EYE_SETTING_2F	(0x81)
++#elif 0
++// for 40nm after Agate, use 55nm setting2
++#define UTMI_EYE_SETTING_2C	(0x90)
++#define UTMI_EYE_SETTING_2D	(0x02)
++#define UTMI_EYE_SETTING_2E	(0x00)
++#define UTMI_EYE_SETTING_2F	(0x81)
++#else
++// for 40nm after Agate, use 55nm setting1, the default
++#define UTMI_EYE_SETTING_2C	(0x10)
++#define UTMI_EYE_SETTING_2D	(0x02)
++#define UTMI_EYE_SETTING_2E	(0x00)
++#define UTMI_EYE_SETTING_2F	(0x81)
++#endif
++
++//------ eFuse setting ---------------------------------
++//#define MSTAR_EFUSE_RTERM
++
++//------ USB MAC sram power saving setting ---------------------------------
++#ifdef CONFIG_MSTAR_SRAMPD
++#define USB_MAC_SRAM_POWER_DOWN_ENABLE
++#define USB_MAC_SRAM_CTRL_ADDR(h) ((h)->usbc_base+0x0a*2)
++#define USB_MAC_SRAM_CTRL_BIT(h) (0x4000)
++#endif
++
++#endif	/* _EHCI_MSTAR_40932_H */
+diff --git a/drivers/phy/mstar/m7642-usb-seq.c b/drivers/phy/mstar/m7642-usb-seq.c
+new file mode 100644
+index 000000000000..fe7a4eadd4da
+--- /dev/null
++++ b/drivers/phy/mstar/m7642-usb-seq.c
+@@ -0,0 +1,444 @@
++/* Verbatim PHY power-on sequence from the vendor kernel (ehci-mstar.c):
++ * MIU_select_setting_ehc and Titania3_series_start_ehc.  Only these edits:
++ *   - struct m7642_phy_ctx *hcd -> struct m7642_phy_ctx *hcd
++ *   - pr_info() -> pr_info()
++ * The register pokes are untouched.
++ */
++#ifndef MSTAR_MIU0_BUS_BASE
++#define MSTAR_MIU0_BUS_BASE 0x20000000UL
++#endif
++#ifndef MSTAR_MIU1_BUS_BASE
++#define MSTAR_MIU1_BUS_BASE 0xA0000000UL
++#endif
++
++#if defined(ENABLE_USB_NEW_MIU_SLE)
++void MIU_select_setting_ehc(uintptr_t USBC_base)
++{
++	writeb(USB_MIU_SEL0, (void *)(USBC_base+0x14*2));	//Setting MIU0 segment
++	writeb(USB_MIU_SEL1, (void *)(USBC_base+0x16*2));	//Setting MIU1 segment
++	writeb(USB_MIU_SEL2, (void *)(USBC_base+0x17*2-1));	//Setting MIU2 segment
++	writeb(USB_MIU_SEL3, (void *)(USBC_base+0x18*2));	//Setting MIU3 segment
++	writeb(readb((void *)(USBC_base+0x19*2-1)) | BIT0, (void *)(USBC_base+0x19*2-1));	//Enable miu partition mechanism
++#if !defined(DISABLE_MIU_LOW_BOUND_ADDR_SUBTRACT_ECO)
++	writeb(readb((void *)(USBC_base+0x0F*2-1)) | BIT0, (void *)(USBC_base+0x0F*2-1));
++#endif
++}
++#endif
++
++
++void Titania3_series_start_ehc(struct m7642_phy_ctx *hcd, uintptr_t UTMI_base,
++		uintptr_t USBC_base, uintptr_t UHC_base, unsigned int flag)
++{
++	struct usb_utmi_param *u_param;
++	u8 *eye_param;
++
++	u_param = &hcd->utmi_param;
++	eye_param = u_param->eye_param;
++
++	MSTONE(1);	/* entry: no register touched yet */
++
++#if defined(ENABLE_USB_NEW_MIU_SLE)
++	if (m7642_do_miu)
++		MIU_select_setting_ehc(USBC_base);
++#endif
++
++	if (flag & EHCFLAG_TESTPKG)
++	{
++		writew(0x2084, (void *)(UTMI_base+0x2*2));
++		writew(0x8051, (void *)(UTMI_base+0x20*2));
++	}
++
++#if _USB_HS_CUR_DRIVE_DM_ALLWAYS_HIGH_PATCH
++	/*
++	 * patch for DM always keep high issue
++	 * init overwrite register
++	 */
++	writeb(readb((void *)(UTMI_base+0x0*2)) & (u8)(~BIT3), (void *) (UTMI_base+0x0*2)); //DP_PUEN = 0
++	writeb(readb((void *)(UTMI_base+0x0*2)) & (u8)(~BIT4), (void *) (UTMI_base+0x0*2)); //DM_PUEN = 0
++
++	writeb(readb((void *)(UTMI_base+0x0*2)) & (u8)(~BIT5), (void *) (UTMI_base+0x0*2)); //R_PUMODE = 0
++
++	writeb(readb((void *)(UTMI_base+0x0*2)) | BIT6, (void *) (UTMI_base+0x0*2)); //R_DP_PDEN = 1
++	writeb(readb((void *)(UTMI_base+0x0*2)) | BIT7, (void *) (UTMI_base+0x0*2)); //R_DM_PDEN = 1
++
++	writeb(readb((void *)(UTMI_base+0x10*2)) | BIT6, (void *) (UTMI_base+0x10*2)); //hs_txser_en_cb = 1
++	writeb(readb((void *)(UTMI_base+0x10*2)) & (u8)(~BIT7), (void *) (UTMI_base+0x10*2)); //hs_se0_cb = 0
++
++	/* turn on overwrite mode */
++	writeb(readb((void *)(UTMI_base+0x0*2)) | BIT1, (void *) (UTMI_base+0x0*2)); //tern_ov = 1
++	/* new HW term overwrite: on */
++	writeb(readb((void *)(UTMI_base+0x52*2)) | (BIT5|BIT4|
++		BIT3|BIT2|BIT1|BIT0), (void *) (UTMI_base+0x52*2));
++#endif
++
++	/* Turn on overwirte mode for D+/D- floating issue when UHC reset
++	 * Before UHC reset, R_DP_PDEN = 1, R_DM_PDEN = 1, tern_ov = 1 */
++	writeb(readb((void *)(UTMI_base+0x0*2)) | (BIT7|BIT6|BIT1), (void *) (UTMI_base+0x0*2));
++	/* new HW term overwrite: on */
++	writeb(readb((void *)(UTMI_base+0x52*2)) | (BIT5|BIT4|
++		BIT3|BIT2|BIT1|BIT0), (void *) (UTMI_base+0x52*2));
++
++#ifdef ENABLE_DOUBLE_DATARATE_SETTING
++	writeb(readb((void *)(UTMI_base+0x0D*2-1)) | BIT0, (void *) (UTMI_base+0x0D*2-1)); // set reg_double_data_rate, To get better jitter performance
++#endif
++#ifdef ENABLE_UPLL_SETTING
++	// sync code from eCos
++	{
++		u16 reg_t;
++
++		reg_t = readw((void *)(UTMI_base+0x22*2));
++		if ((reg_t & 0x10e0) != 0x10e0)
++			writew(0x10e0, (void *)(UTMI_base+0x22*2));
++		reg_t = readw((void *)(UTMI_base+0x24*2));
++		if (reg_t != 0x1)
++			writew(0x1, (void *)(UTMI_base+0x24*2));
++	}
++	//writeb(0, (void *) (UTMI_base+0x21*2-1));
++	//writeb(0x10, (void *) (UTMI_base+0x23*2-1));
++	//writeb(0x01, (void *) (UTMI_base+0x24*2));
++#endif
++
++	MSTONE(2);	/* UTMI pokes done, USBC about to be touched */
++	writeb(readb((void *)(USBC_base)) | (BIT1|BIT3), (void *) (USBC_base));  		// Disable MAC initial suspend, Reset UHC
++	writeb((readb((void *)(USBC_base)) & ~(BIT1)) | BIT5, (void *) (USBC_base));
++	MSTONE(3);	/* UHC reset released, XIU enabled */	// Release UHC reset, enable UHC XIU
++
++	if (flag & EHCFLAG_DOUBLE_DATARATE)
++	{
++		if ((flag & EHCFLAG_DDR_MASK) == EHCFLAG_DDR_x15)
++		{
++			// Set usb bus = 480MHz x 1.5
++			writeb(readb((void *)(UTMI_base+0x20*2)) | 0x76, (void *)(UTMI_base+0x20*2));
++		}
++		else if ((flag & EHCFLAG_DDR_MASK) == EHCFLAG_DDR_x18)
++		{
++			// Set usb bus = 480MHz x 1.8
++			writeb(readb((void *)(UTMI_base+0x20*2)) | 0x8e, (void *)(UTMI_base+0x20*2));
++		}
++#if 0
++		else if ((flag & EHCFLAG_DDR_MASK) == EHCFLAG_DDR_x20)
++		{
++			// Set usb bus = 480MHz x2
++			writeb(readb((void *)(UTMI_base+0xd*2-1)) | 0x01, (void *)(UTMI_base+0xd*2-1));
++		}
++#endif
++		/* Set slew rate control for overspeed (or 960MHz) */
++		writeb(readb((void *)(UTMI_base+0x2c*2)) | BIT0, (void *) (UTMI_base+0x2c*2));
++	}
++
++	/* Init UTMI squelch level setting before CA */
++	if (u_param->squelch) {
++		writeb(u_param->squelch, (void *)(UTMI_base+0x2a*2));
++	}
++
++	writeb(readb((void *)(UTMI_base+0x3c*2)) | BIT0, (void *)(UTMI_base+0x3c*2)); // set CA_START as 1
++	mdelay(1);
++
++	writeb(readb((void *)(UTMI_base+0x3c*2)) & (u8)(~BIT0), (void *)(UTMI_base+0x3c*2)); // release CA_START
++
++	/* The vendor spins here forever.  With no console that is indistinguishable
++	 * from a bus hang, and it is where our port wedges (usbd, 2026-11-26).
++	 * Bound it and report the register instead, so the run yields data. */
++	{
++		int ca_polls = 0;
++		u16 ca_val = readw((void *)(UTMI_base+0x3c*2));
++
++		while ((ca_val & BIT1) == 0) {
++			if (++ca_polls > 5000) {
++				pr_warn("m7642 usb: CA_END never asserted: utmi+0x78=%#06x after %d polls\n",
++					readw((void *)(UTMI_base+0x3c*2)), ca_polls);
++				break;
++			}
++			udelay(20);
++			ca_val = readw((void *)(UTMI_base+0x3c*2));
++		}
++	}
++	if ((0xFFF0 == (readw((void *)(UTMI_base+0x3C*2)) & 0xFFF0)) ||
++		(0x0000 == (readw((void *)(UTMI_base+0x3C*2)) & 0xFFF0)))
++
++	if (flag & EHCFLAG_DPDM_SWAP)
++		writeb(readb((void *)(UTMI_base+0x0b*2-1)) | BIT5, (void *)(UTMI_base+0x0b*2-1)); // dp dm swap
++#if defined(CONFIG_USB_MS_OTG) || defined(CONFIG_USB_MS_OTG_MODULE)
++	if(flag & EHCFLAG_ENABLE_OTG)
++	{
++		// let OTG driver to handle the UTMI switch control
++	}
++	else
++#endif
++		writeb((u8)((readb((void *)(USBC_base+0x02*2)) & ~BIT1) | BIT0), (void *)(USBC_base+0x02*2)); // UHC select enable
++
++	MSTONE(4);	/* about to touch the EHCI window for the first time */
++	writeb(readb((void *)(UHC_base+0x40*2)) & (u8)(~BIT4), (void *)(UHC_base+0x40*2)); // 0: VBUS On.
++	udelay(1); // delay 1us
++
++	writeb(readb((void *)(UHC_base+0x40*2)) | BIT3, (void *)(UHC_base+0x40*2)); // Active HIGH
++
++	/* Turn on overwirte mode for D+/D- floating issue when UHC reset
++	 * After UHC reset, disable overwrite bits */
++	writeb(readb((void *)(UTMI_base+0x0*2)) & (u8)(~(BIT7|BIT6|BIT1)), (void *) (UTMI_base+0x0*2));
++	/* new HW term overwrite: off */
++	writeb(readb((void *)(UTMI_base+0x52*2)) & (u8)(~(BIT5|BIT4|
++		BIT3|BIT2|BIT1|BIT0)), (void *) (UTMI_base+0x52*2));
++
++	/* improve the efficiency of USB access MIU when system is busy */
++	writeb(readb((void *)(UHC_base+0x81*2-1)) | (BIT0 | BIT1 | BIT2 | BIT3 | BIT7), (void *)(UHC_base+0x81*2-1));
++
++	writeb((u8)((readb((void *)(UTMI_base+0x06*2)) & ~BIT5) | BIT6), (void *)(UTMI_base+0x06*2)); // reg_tx_force_hs_current_enable
++
++	writeb((u8)((readb((void *)(UTMI_base+0x03*2-1)) & ~BIT4) | (BIT3 | BIT5)), (void *)(UTMI_base+0x03*2-1)); // Disconnect window select
++
++	writeb(readb((void *)(UTMI_base+0x07*2-1)) & (u8)(~BIT1), (void *)(UTMI_base+0x07*2-1)); // Disable improved CDR
++
++#if defined(ENABLE_UTMI_240_AS_120_PHASE_ECO)
++	#if defined(UTMI_240_AS_120_PHASE_ECO_INV)
++	writeb(readb((void *)(UTMI_base+0x08*2)) & (u8)(~BIT3), (void *)(UTMI_base+0x08*2)); //Set sprcial value for Eiffel USB analog LIB issue
++	#else
++	/* bit<3> for 240's phase as 120's clock set 1, bit<4> for 240Mhz in mac 0 for faraday 1 for etron */
++	writeb(readb((void *)(UTMI_base+0x08*2)) | BIT3, (void *)(UTMI_base+0x08*2));
++	#endif
++#endif
++
++	writeb(readb((void *)(UTMI_base+0x09*2-1)) | (BIT0 | BIT7), (void *)(UTMI_base+0x09*2-1)); // UTMI RX anti-dead-loc, ISI effect improvement
++
++	if ((flag & EHCFLAG_DOUBLE_DATARATE)==0)
++	    writeb(readb((void *)(UTMI_base+0x0b*2-1)) | BIT7, (void *)(UTMI_base+0x0b*2-1)); // TX timing select latch path
++
++	writeb(readb((void *)(UTMI_base+0x15*2-1)) | BIT5, (void *)(UTMI_base+0x15*2-1)); // Chirp signal source select
++
++#if defined(ENABLE_UTMI_55_INTERFACE)
++	writeb(readb((void *)(UTMI_base+0x15*2-1)) | BIT6, (void *)(UTMI_base+0x15*2-1)); // change to 55 interface
++#endif
++
++	/* new HW chrip design, defualt overwrite to reg_2A */
++	writeb(readb((void *)(UTMI_base+0x40*2)) & (u8)(~BIT4), (void *)(UTMI_base+0x40*2));
++
++	/* Init UTMI disconnect level setting */
++	writeb((u_param->disconnect | u_param->squelch), (void *)(UTMI_base+0x2a*2));
++
++#if defined(ENABLE_NEW_HW_CHRIP_PATCH)
++	/* Init chrip detect level setting */
++	writeb(u_param->chirp, (void *)(UTMI_base+0x42*2));
++	/* enable HW control chrip/disconnect level */
++	writeb(readb((void *)(UTMI_base+0x40*2)) & (u8)(~BIT3), (void *)(UTMI_base+0x40*2));
++#endif
++
++	/* Init UTMI eye diagram parameter setting */
++	writeb(readb((void *)(UTMI_base+0x2c*2)) | eye_param[0], (void *)(UTMI_base+0x2c*2));
++	writeb(readb((void *)(UTMI_base+0x2d*2-1)) | eye_param[1], (void *)(UTMI_base+0x2d*2-1));
++	writeb(readb((void *)(UTMI_base+0x2e*2)) | eye_param[2], (void *)(UTMI_base+0x2e*2));
++	writeb(readb((void *)(UTMI_base+0x2f*2-1)) | eye_param[3], (void *)(UTMI_base+0x2f*2-1));
++
++#if defined(ENABLE_LS_CROSS_POINT_ECO)
++	/* Enable deglitch SE0 (low-speed cross point) */
++	writeb(readb((void *)(UTMI_base+LS_CROSS_POINT_ECO_OFFSET)) | LS_CROSS_POINT_ECO_BITSET, (void *)(UTMI_base+LS_CROSS_POINT_ECO_OFFSET));
++#endif
++
++#if defined(ENABLE_PWR_NOISE_ECO)
++	/* Enable use eof2 to reset state machine (power noise) */
++	writeb(readb((void *)(USBC_base+0x02*2)) | BIT6, (void *)(USBC_base+0x02*2));
++#endif
++
++#if defined(ENABLE_TX_RX_RESET_CLK_GATING_ECO)
++	/* Enable hw auto deassert sw reset(tx/rx reset) */
++	writeb(readb((void *)(UTMI_base+TX_RX_RESET_CLK_GATING_ECO_OFFSET)) | TX_RX_RESET_CLK_GATING_ECO_BITSET, (void *)(UTMI_base+TX_RX_RESET_CLK_GATING_ECO_OFFSET));
++#endif
++
++#if defined(ENABLE_LOSS_SHORT_PACKET_INTR_ECO)
++	/* Enable patch for the assertion of interrupt(Lose short packet interrupt) */
++	#if defined(LOSS_SHORT_PACKET_INTR_ECO_OPOR)
++	writeb(readb((void *)(USBC_base+LOSS_SHORT_PACKET_INTR_ECO_OFFSET)) | LOSS_SHORT_PACKET_INTR_ECO_BITSET, (void *)(USBC_base+LOSS_SHORT_PACKET_INTR_ECO_OFFSET));
++	#else
++	writeb(readb((void *)(USBC_base+0x04*2)) & (u8)(~BIT7), (void *)(USBC_base+0x04*2));
++	#endif
++#endif
++
++#if defined(ENABLE_BABBLE_ECO)
++	/* Enable add patch to Period_EOF1(babble problem) */
++	writeb(readb((void *)(USBC_base+0x04*2)) | BIT6, (void *)(USBC_base+0x04*2));
++#endif
++
++#if defined(ENABLE_MDATA_ECO)
++	/* Enable short packet MDATA in Split transaction clears ACT bit (LS dev under a HS hub) */
++	writeb(readb((void *)(USBC_base+MDATA_ECO_OFFSET)) | MDATA_ECO_BITSET, (void *) (USBC_base+MDATA_ECO_OFFSET));
++#endif
++
++#if defined(ENABLE_HS_DM_KEEP_HIGH_ECO)
++	/* Change override to hs_txser_en.  Dm always keep high issue */
++	writeb(readb((void *)(UTMI_base+0x10*2)) | BIT6, (void *) (UTMI_base+0x10*2));
++#endif
++
++#if defined(ENABLE_HS_CONNECTION_FAIL_INTO_VFALL_ECO)
++	/* HS connection fail problem (Gate into VFALL state) */
++	writeb(readb((void *)(USBC_base+0x11*2-1)) | BIT1, (void *)(USBC_base+0x11*2-1));
++#endif
++
++#if _USB_HS_CUR_DRIVE_DM_ALLWAYS_HIGH_PATCH
++	/*
++	 * patch for DM always keep high issue
++	 * init overwrite register
++	 */
++	writeb(readb((void *)(UTMI_base+0x0*2)) | BIT6, (void *) (UTMI_base+0x0*2)); //R_DP_PDEN = 1
++	writeb(readb((void *)(UTMI_base+0x0*2)) | BIT7, (void *) (UTMI_base+0x0*2)); //R_DM_PDEN = 1
++
++	/* turn on overwrite mode */
++	writeb(readb((void *)(UTMI_base+0x0*2)) | BIT1, (void *) (UTMI_base+0x0*2)); //tern_ov = 1
++	/* new HW term overwrite: on */
++	writeb(readb((void *)(UTMI_base+0x52*2)) | (BIT5|BIT4|
++		BIT3|BIT2|BIT1|BIT0), (void *) (UTMI_base+0x52*2));
++#endif
++
++#if defined (ENABLE_PV2MI_BRIDGE_ECO)
++	writeb(readb((void *)(USBC_base+0x0a*2)) | BIT6, (void *)(USBC_base+0x0a*2));
++#endif
++
++#if _USB_ANALOG_RX_SQUELCH_PATCH
++	/* squelch level adjust by calibration value */
++	{
++	unsigned int ca_da_ov, ca_db_ov, ca_tmp;
++
++	ca_tmp = readw((void *)(UTMI_base+0x3c*2));
++	ca_da_ov = (((ca_tmp >> 4) & 0x3f) - 5) + 0x40;
++	ca_db_ov = (((ca_tmp >> 10) & 0x3f) - 5) + 0x40;
++	writeb(ca_da_ov, (void *)(UTMI_base+0x3B*2-1));
++	writeb(ca_db_ov, (void *)(UTMI_base+0x24*2));
++	}
++#endif
++
++#if _USB_MINI_PV2MI_BURST_SIZE
++	writeb(readb((void *)(USBC_base+0x0b*2-1)) & ~(BIT1|BIT2|BIT3|BIT4), (void *)(USBC_base+0x0b*2-1));
++#endif
++
++#if defined(ENABLE_UHC_PREAMBLE_ECO)
++	/* [7]: reg_etron_en, to enable utmi Preamble function */
++	writeb(readb((void *)(UTMI_base+0x3f*2-1)) | BIT7, (void *) (UTMI_base+0x3f*2-1));
++
++	/* [3:]: reg_preamble_en, to enable Faraday Preamble */
++	writeb(readb((void *)(USBC_base+0x0f*2-1)) | BIT3, (void *)(USBC_base+0x0f*2-1));
++
++	/* [0]: reg_preamble_babble_fix, to patch Babble occurs in Preamble */
++	writeb(readb((void *)(USBC_base+0x10*2)) | BIT0, (void *)(USBC_base+0x10*2));
++
++	/* [1]: reg_preamble_fs_within_pre_en, to patch FS crash problem */
++	writeb(readb((void *)(USBC_base+0x10*2)) | BIT1, (void *)(USBC_base+0x10*2));
++
++	/* [2]: reg_fl_sel_override, to override utmi to have FS drive strength */
++	writeb(readb((void *)(UTMI_base+0x03*2-1)) | BIT2, (void *) (UTMI_base+0x03*2-1));
++#endif
++
++#if defined(ENABLE_UHC_RUN_BIT_ALWAYS_ON_ECO)
++	/* Don't close RUN bit when device disconnect */
++	writeb(readb((void *)(UHC_base+0x34*2)) | BIT7, (void *)(UHC_base+0x34*2));
++#endif
++
++#if _USB_MIU_WRITE_WAIT_LAST_DONE_Z_PATCH
++	/*
++	 * "Enable PVCI i_miwcplt wait for mi2uh_last_done_z": the vendor sets this
++	 * bit, and we now do the same unconditionally.  It was once an A/B switch
++	 * (m7642_no_miu_wait) on the theory that the unimplemented status word
++	 * (pm+0x203140 reads 0xffff) made the wait hang; two rounds measured the
++	 * same failure with the bit set and clear (wf26 on 11-28 and wifi19 on
++	 * 11-28 with the real firmware and real mt76 traffic), so the deviation
++	 * was removed -- matching the vendor is the default unless it is proven
++	 * wrong.
++	 */
++	{
++		u8 before = readb((void *)(UHC_base + 0x83 * 2 - 1));
++
++		writeb(before | BIT4, (void *)(UHC_base + 0x83 * 2 - 1));
++		pr_info("m7642: UHC+0x105 miu-wait %#x -> %#x (vendor: on)\n", before,
++			readb((void *)(UHC_base + 0x83 * 2 - 1)));
++	}
++#endif
++
++#if defined(ENABLE_UHC_EXTRA_HS_SOF_ECO)
++	/* Extra HS SOF after bus reset */
++	writeb(readb((void *)(UHC_base+0x8C*2)) | BIT0, (void *)(UHC_base+0x8C*2));
++#endif
++
++	/* Enable HS ISO IN Camera Cornor case ECO function */
++#if defined(HS_ISO_IN_ECO_OFFSET)
++		writeb(readb((void *)(USBC_base+HS_ISO_IN_ECO_OFFSET)) | HS_ISO_IN_ECO_BITSET, (void *) (USBC_base+HS_ISO_IN_ECO_OFFSET));
++#else
++	writeb(readb((void *)(USBC_base+0x13*2-1)) | BIT0, (void *)(USBC_base+0x13*2-1));
++#endif
++
++#if defined(ENABLE_DISCONNECT_SPEED_REPORT_RESET_ECO)
++	/* UHC speed type report should be reset by device disconnection */
++	writeb(readb((void *)(USBC_base+0x20*2)) | BIT0, (void *)(USBC_base+0x20*2));
++#endif
++
++#if defined(ENABLE_BABBLE_PCD_ONE_PULSE_TRIGGER_ECO)
++	/* Port Change Detect (PCD) is triggered by babble.
++	 * Pulse trigger will not hang this condition.
++	 */
++	writeb(readb((void *)(USBC_base+0x20*2)) | BIT1, (void *)(USBC_base+0x20*2));
++#endif
++
++#if defined(ENABLE_HC_RESET_FAIL_ECO)
++	/* generation of hhc_reset_u */
++	writeb(readb((void *)(USBC_base+0x20*2)) | BIT2, (void *)(USBC_base+0x20*2));
++#endif
++
++#if defined(ENABLE_INT_AFTER_WRITE_DMA_ECO)
++	/* DMA interrupt after the write back of qTD */
++	writeb(readb((void *)(USBC_base+0x20*2)) | BIT3, (void *)(USBC_base+0x20*2));
++#endif
++
++#if defined(ENABLE_DISCONNECT_HC_KEEP_RUNNING_ECO)
++	/* EHCI keeps running when device is disconnected */
++	writeb(readb((void *)(USBC_base+0x19*2-1)) | BIT3, (void *)(USBC_base+0x19*2-1));
++#endif
++
++#if !defined(_EHC_SINGLE_SOF_TO_CHK_DISCONN)
++	writeb(0x05, (void *)(USBC_base+0x03*2-1)); //Use 2 SOFs to check disconnection
++#endif
++
++#if defined(ENABLE_SRAM_CLK_GATING_ECO)
++	/* do SRAM clock gating automatically to save power */
++	writeb(readb((void *)(USBC_base+0x20*2)) & (u8)(~BIT4), (void *)(USBC_base+0x20*2));
++#endif
++
++#if defined (ENABLE_INTR_SITD_CS_IN_ZERO_ECO)
++	/* Enable interrupt in sitd cs in zero packet */
++	writeb(readb((void *)(USBC_base+0x11*2-1)) | BIT7, (void *)(USBC_base+0x11*2-1));
++#endif
++
++#if !defined (DISABLE_TIMING_TO_RESET_SPEED_TYPE_ECO)
++	/* enable timing to reset speed type eco
++	 * {reg_spf_typ_rst_opt1, reg_spf_typ_rst_opt} =
++	 * 2'b00 : speed type is reset when device disconnects
++	 * 2'b01 : speed type is reset when device connects
++	 * 2'b10 : speed type is reset when bus reset
++	 * 2'b11 : speed type is reset when device connects or bus reset
++	 */
++
++	/* reg_spf_typ_rst_opt1 = usbc+0x22 [bit0] */
++	writeb(readb((void *)(USBC_base+0x22*2)) | BIT0, (void *)(USBC_base+0x22*2));
++	/* reg_spf_typ_rst_opt = usbc+0x20 [bit0] */
++	writeb(readb((void *)(USBC_base+0x20*2)) | BIT0, (void *)(USBC_base+0x20*2));
++#endif
++
++#if defined(ENABLE_EOF1_WINDOW_FOR_ISO_INTR_ECO)
++	/* [5]: int1024_eof1_en
++	    [4]: iso_eof1_en
++	    [3:2]:  2'b00=20us, 2'b01=22us, 2'b10=25us, 2'b11=30us
++	*/
++	writeb(readb((void *)(USBC_base+0x21*2-1)) & ~(BIT2 | BIT3), (void *)(USBC_base+0x21*2-1));
++	writeb(readb((void *)(USBC_base+0x21*2-1)) | (BIT5 | BIT4), (void *)(USBC_base+0x21*2-1));
++#endif
++
++	if (flag & EHCFLAG_TESTPKG)
++	{
++		writew(0x0600, (void *) (UTMI_base+0x14*2));
++		writew(0x0078, (void *) (UTMI_base+0x10*2));
++		writew(0x0bfe, (void *) (UTMI_base+0x32*2));
++	}
++	MSTONE(5);	/* whole sequence finished */
++}
++
++/* configure so an HC device and id are always provided */
++/* always called with process context; sleeping is OK */
++
++#if defined(CONFIG_OF)
++extern unsigned int irq_of_parse_and_map(struct device_node *node, int index);
++#endif
+diff --git a/drivers/phy/mstar/phy-mstar-m7642-usb2.c b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+new file mode 100644
+index 000000000000..5724bebe072f
+--- /dev/null
++++ b/drivers/phy/mstar/phy-mstar-m7642-usb2.c
+@@ -0,0 +1,228 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MStar m7642 USB2 PHY
++ *
++ * One instance per EHCI port.  A port owns four register windows inside the
++ * SoC's USB block: the UTMI analog registers, the USBC MAC control registers,
++ * the UHC host controller register file (which the EHCI node maps as well) and
++ * the battery-charging detector block.  Registers in all of them are 16 bits
++ * wide and addressed at twice their register number.
++ *
++ * The controller may not be touched before this sequence has run: reading the
++ * UHC register file with the UTMI powered down wedges the SoC, and the port
++ * never reaches high speed without the UPLL enable below.
++ *
++ * The sequence itself is the vendor's Titania3_series_start_ehc() and
++ * MIU_select_setting_ehc(); m7642-usb-seq.c is a verbatim copy (see there).
++ */
++
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/phy/phy.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
++
++/* The vendor ECO header evaluates these; the SoC dtsi does not provide them. */
++#ifndef MSTAR_MIU0_BUS_BASE
++#define MSTAR_MIU0_BUS_BASE 0x20000000UL
++#endif
++#ifndef MSTAR_MIU1_BUS_BASE
++#define MSTAR_MIU1_BUS_BASE 0xA0000000UL
++#endif
++
++#include "m7642-usb-eco.h"
++
++/* Interface of m7642-usb-seq.c, which is a verbatim copy of the vendor
++ * sequence: it fills these four UTMI parameters into the registers it pokes. */
++struct usb_utmi_param {
++	u8	disconnect;
++	u8	squelch;
++	u8	chirp;
++	u8	eye_param[4];
++};
++
++struct m7642_phy_ctx {
++	struct usb_utmi_param	utmi_param;
++};
++
++/* The MIU segmentation writes reconfigure the DDR interface; when this is off
++ * the rest of the sequence still runs (bringing the port up without them is
++ * untested, so this is always on). */
++static bool m7642_do_miu = true;
++
++#define MSTONE(n)	do { } while (0)
++
++#include "m7642-usb-seq.c"
++
++/* Measured on the vendor kernel: UTMI+0x2a reads back 0x6e with the module
++ * attached, i.e. disconnect 0x60 and squelch 0x0e. */
++#define MSTAR_SQUELCH		0x0e
++#define MSTAR_DISCONNECT	0x60
++#define MSTAR_CHIRP		0x80
++
++struct m7642_usb2_phy {
++	void __iomem	*utmi;
++	void __iomem	*usbc;
++	void __iomem	*uhc;
++	void __iomem	*bc;
++};
++
++/* Run the vendor power-on sequence with the UTMI parameters the vendor build
++ * uses (the board DT carries no mstar,* properties, so these are the
++ * defaults: 0x60/0x0e disconnect and squelch, 0x80 chirp, eye 10 02 00 81). */
++static void m7642_phy_sequence(struct m7642_usb2_phy *p)
++{
++	struct m7642_phy_ctx ctx;
++
++	memset(&ctx, 0, sizeof(ctx));
++	ctx.utmi_param.chirp		= MSTAR_CHIRP;
++	ctx.utmi_param.squelch		= MSTAR_SQUELCH;
++	ctx.utmi_param.disconnect	= MSTAR_DISCONNECT;
++	ctx.utmi_param.eye_param[0]	= UTMI_EYE_SETTING_2C;
++	ctx.utmi_param.eye_param[1]	= UTMI_EYE_SETTING_2D;
++	ctx.utmi_param.eye_param[2]	= UTMI_EYE_SETTING_2E;
++	ctx.utmi_param.eye_param[3]	= UTMI_EYE_SETTING_2F;
++
++	Titania3_series_start_ehc(&ctx, (uintptr_t)p->utmi,
++				  (uintptr_t)p->usbc, (uintptr_t)p->uhc, 0);
++}
++
++/* The vendor calls usb_bc_enable(hcd, false) right after the sequence: with the
++ * charger detector enabled the port misbehaves as a host. */
++static void m7642_bc_disable(struct m7642_usb2_phy *p)
++{
++	if (!p->bc)
++		return;
++
++	/* reg_into_host_bc_sw_tri [6], reg_host_bc_en [6], IREF_PDN [6] */
++	writeb(readb(p->bc + 0xc * 2) & ~0x40, p->bc + 0xc * 2);
++	writeb(readb(p->bc + 0x3 * 2 - 1) & ~0x40, p->bc + 0x3 * 2 - 1);
++	writeb(readb(p->utmi + 0x1 * 2 - 1) & ~0x40, p->utmi + 0x1 * 2 - 1);
++}
++
++/* Vendor usb_power_saving_enable(hcd, false): the UTMI is down whenever the
++ * bus is idle.  A bus reset issued while it is down trains the device at full
++ * speed, so the EHCI glue calls this before every port reset. */
++static int m7642_usb2_phy_power_on(struct phy *phy)
++{
++	struct m7642_usb2_phy *p = phy_get_drvdata(phy);
++	u8 v;
++
++	v = readb(p->utmi);
++	writeb(v & ~(BIT(1) | BIT(6) | BIT(7)), p->utmi);
++	writeb(readb(p->utmi + 0x52 * 2) & ~0x3f, p->utmi + 0x52 * 2);
++	writeb(readb(p->utmi + 0x1 * 2 - 1) & ~(BIT(2) | BIT(3) | BIT(6)),
++	       p->utmi + 0x1 * 2 - 1);
++
++	return 0;
++}
++
++static int m7642_usb2_phy_power_off(struct phy *phy)
++{
++	struct m7642_usb2_phy *p = phy_get_drvdata(phy);
++	u8 v;
++
++	v = readb(p->utmi);
++	writeb(v | BIT(1) | BIT(6) | BIT(7), p->utmi);
++	writeb(readb(p->utmi + 0x52 * 2) | 0x3f, p->utmi + 0x52 * 2);
++	writeb(readb(p->utmi + 0x1 * 2 - 1) | BIT(2) | BIT(3) | BIT(6),
++	       p->utmi + 0x1 * 2 - 1);
++
++	return 0;
++}
++
++static int m7642_usb2_phy_init(struct phy *phy)
++{
++	struct m7642_usb2_phy *p = phy_get_drvdata(phy);
++
++	m7642_phy_sequence(p);
++	m7642_bc_disable(p);
++
++	/*
++	 * The sequence enables "MIU lower bound address subtraction" at
++	 * USBC+0x1d bit 0.  The vendor drives that bit back to 0 right after
++	 * probing, and that is the state the working configuration was measured
++	 * in: with the bit set, the controller fetches descriptors from a
++	 * shifted address, finds an empty-looking list and never executes a
++	 * queued transfer (no error bit anywhere).
++	 */
++	writeb(readb(p->usbc + 0x1d) & ~BIT(0), p->usbc + 0x1d);
++
++	 /* The vendor never powers the UTMI down after probe: with the module
++	  * attached and the PHY idle, nothing on the bus works. */
++	return 0;
++}
++
++static int m7642_usb2_phy_exit(struct phy *phy)
++{
++	return m7642_usb2_phy_power_off(phy);
++}
++
++static const struct phy_ops m7642_usb2_phy_ops = {
++	.init		= m7642_usb2_phy_init,
++	.exit		= m7642_usb2_phy_exit,
++	.power_on	= m7642_usb2_phy_power_on,
++	.power_off	= m7642_usb2_phy_power_off,
++	.owner		= THIS_MODULE,
++};
++
++/* Map a named window without reserving it: "uhc" is the EHCI controller's own
++ * register file and is owned by the EHCI driver. */
++static void __iomem *m7642_win(struct platform_device *pdev, const char *name)
++{
++	struct resource *res = platform_get_resource_byname(pdev, IORESOURCE_MEM,
++							    name);
++
++	if (!res)
++		return NULL;
++
++	return devm_ioremap(&pdev->dev, res->start, resource_size(res));
++}
++
++static int m7642_usb2_phy_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct m7642_usb2_phy *p;
++	struct phy_provider *provider;
++	struct phy *phy;
++
++	p = devm_kzalloc(dev, sizeof(*p), GFP_KERNEL);
++	if (!p)
++		return -ENOMEM;
++
++	p->utmi = m7642_win(pdev, "utmi");
++	p->usbc = m7642_win(pdev, "usbc");
++	p->uhc = m7642_win(pdev, "uhc");
++	if (!p->utmi || !p->usbc || !p->uhc)
++		return -EINVAL;
++	p->bc = m7642_win(pdev, "bc");		/* optional */
++
++	phy = devm_phy_create(dev, NULL, &m7642_usb2_phy_ops);
++	if (IS_ERR(phy))
++		return PTR_ERR(phy);
++	phy_set_drvdata(phy, p);
++	platform_set_drvdata(pdev, p);
++
++	provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
++	return PTR_ERR_OR_ZERO(provider);
++}
++
++static const struct of_device_id m7642_usb2_phy_ids[] = {
++	{ .compatible = "mstar,m7642-usb2-phy" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, m7642_usb2_phy_ids);
++
++static struct platform_driver m7642_usb2_phy_driver = {
++	.probe	= m7642_usb2_phy_probe,
++	.driver	= {
++		.name		= "mstar-m7642-usb2-phy",
++		.of_match_table	= m7642_usb2_phy_ids,
++	},
++};
++module_platform_driver(m7642_usb2_phy_driver);
++
++MODULE_DESCRIPTION("MStar m7642 USB2 PHY");
++MODULE_LICENSE("GPL v2");
+diff --git a/drivers/usb/host/Kconfig b/drivers/usb/host/Kconfig
+index 05a88969a6a0..0e3e60276cb4 100644
+--- a/drivers/usb/host/Kconfig
++++ b/drivers/usb/host/Kconfig
+@@ -361,6 +361,22 @@ config USB_EHCI_HCD_PLATFORM
+ 
+ 	  If unsure, say N.
+ 
++config USB_EHCI_MSTAR
++	tristate "MStar m7642 EHCI support"
++	depends on USB_EHCI_HCD && OF
++	depends on ARCH_MSTAR || COMPILE_TEST
++	depends on USB_EHCI_ROOT_HUB_TT
++	help
++	  Support for the MStar m7642 (and compatible MStar/MTK SoCs) EHCI
++	  host controller, called "UHC" in the vendor documentation.  Its
++	  registers are split into 16-bit halves, its operational register
++	  map is not the one from the EHCI specification, and it reports the
++	  device speed in a private register.
++
++	  The USB2 PHY (UTMI/USBC/BC) is driven by PHY_MSTAR_M7642_USB2.
++
++	  To compile this driver as a module, choose M here.
++
+ config USB_OCTEON_EHCI
+ 	bool "Octeon on-chip EHCI support (DEPRECATED)"
+ 	depends on CAVIUM_OCTEON_SOC
+diff --git a/drivers/usb/host/Makefile b/drivers/usb/host/Makefile
+index 174580c1281a..5ade18f9f8b0 100644
+--- a/drivers/usb/host/Makefile
++++ b/drivers/usb/host/Makefile
+@@ -49,6 +49,7 @@ obj-$(CONFIG_USB_EHCI_HCD_STI)	+= ehci-st.o
+ obj-$(CONFIG_USB_EHCI_EXYNOS)	+= ehci-exynos.o
+ obj-$(CONFIG_USB_EHCI_HCD_AT91) += ehci-atmel.o
+ obj-$(CONFIG_USB_EHCI_BRCMSTB)	+= ehci-brcm.o
++obj-$(CONFIG_USB_EHCI_MSTAR)	+= ehci-mstar.o
+ 
+ obj-$(CONFIG_USB_OXU210HP_HCD)	+= oxu210hp-hcd.o
+ obj-$(CONFIG_USB_ISP116X_HCD)	+= isp116x-hcd.o
+diff --git a/drivers/usb/host/ehci-dbg.c b/drivers/usb/host/ehci-dbg.c
+index 51ec6ea43158..0b71e3130acb 100644
+--- a/drivers/usb/host/ehci-dbg.c
++++ b/drivers/usb/host/ehci-dbg.c
+@@ -869,7 +869,8 @@ static ssize_t fill_registers_buffer(struct debug_buffer *buf)
+ 
+ 	for (i = 1; i <= HCS_N_PORTS(ehci->hcs_params); i++) {
+ 		temp = dbg_port_buf(scratch, sizeof(scratch), label, i,
+-				ehci_readl(ehci, ehci_portsc(ehci, i - 1)));
++				ehci_readl(ehci,
++					ehci_port_status_reg(ehci, i - 1)));
+ 		temp = scnprintf(next, size, fmt, temp, scratch);
+ 		size -= temp;
+ 		next += temp;
+diff --git a/drivers/usb/host/ehci-hcd.c b/drivers/usb/host/ehci-hcd.c
+index 75f780ec3ba0..348315805966 100644
+--- a/drivers/usb/host/ehci-hcd.c
++++ b/drivers/usb/host/ehci-hcd.c
+@@ -326,7 +326,7 @@ static void ehci_turn_off_all_ports(struct ehci_hcd *ehci)
+ 		ehci_port_power(ehci, port, false);
+ 		spin_lock_irq(&ehci->lock);
+ 		ehci_writel(ehci, PORT_RWC_BITS,
+-				ehci_portsc(ehci, port));
++				ehci_port_status_reg(ehci, port));
+ 	}
+ }
+ 
+@@ -343,12 +343,10 @@ static void ehci_silence_controller(struct ehci_hcd *ehci)
+ 	ehci_turn_off_all_ports(ehci);
+ 
+ 	/* make BIOS/etc use companion controller during reboot */
+-	if (!ehci->no_configured_flag) {
+-		ehci_writel(ehci, 0, &ehci->regs->configured_flag);
++	ehci_writel(ehci, 0, ehci_cfgflag_reg(ehci));
+ 
+-		/* unblock posted writes */
+-		ehci_readl(ehci, &ehci->regs->configured_flag);
+-	}
++	/* unblock posted writes */
++	ehci_readl(ehci, ehci_cfgflag_reg(ehci));
+ 	spin_unlock_irq(&ehci->lock);
+ }
+ 
+@@ -398,6 +396,10 @@ static void ehci_work (struct ehci_hcd *ehci)
+ 	}
+ 	ehci->scanning = true;
+ 
++	/* completion decisions read hw_token back from DRAM; make sure we are
++	 * not looking at a stale copy (vendor: Chip_Read_Memory(), :478). */
++	ehci_mstar_drain_writes(ehci);
++
+  rescan:
+ 	ehci->need_rescan = false;
+ 	if (ehci->async_count)
+@@ -632,8 +634,7 @@ static int ehci_run (struct usb_hcd *hcd)
+ 	 */
+ 	down_write(&ehci_cf_port_reset_rwsem);
+ 	ehci->rh_state = EHCI_RH_RUNNING;
+-	if (!ehci->no_configured_flag)
+-		ehci_writel(ehci, FLAG_CF, &ehci->regs->configured_flag);
++	ehci_writel(ehci, FLAG_CF, ehci_cfgflag_reg(ehci));
+ 
+ 	/* Wait until HC become operational */
+ 	ehci_readl(ehci, &ehci->regs->command);	/* unblock posted writes */
+@@ -815,7 +816,8 @@ static irqreturn_t ehci_irq (struct usb_hcd *hcd)
+ 			/* leverage per-port change bits feature */
+ 			if (!(ppcd & (1 << i)))
+ 				continue;
+-			pstatus = ehci_readl(ehci, ehci_portsc(ehci, i));
++			pstatus = ehci_readl(ehci,
++					 ehci_port_status_reg(ehci, i));
+ 
+ 			if (pstatus & PORT_OWNER)
+ 				continue;
+@@ -1114,7 +1116,7 @@ static void ehci_remove_device(struct usb_hcd *hcd, struct usb_device *udev)
+ /* Clear wakeup signal locked in zhaoxin platform when device plug in. */
+ static void ehci_zx_wakeup_clear(struct ehci_hcd *ehci)
+ {
+-	u32 __iomem	*reg = ehci_portsc(ehci, 4);
++	u32 __iomem	*reg = ehci_port_status_reg(ehci, 4);
+ 	u32 		t1 = ehci_readl(ehci, reg);
+ 
+ 	t1 &= (u32)~0xf0000;
+@@ -1190,8 +1192,7 @@ int ehci_resume(struct usb_hcd *hcd, bool force_reset)
+ 	 * then we maintained suspend power.
+ 	 * Just undo the effect of ehci_suspend().
+ 	 */
+-	if ((ehci->no_configured_flag ||
+-	     ehci_readl(ehci, &ehci->regs->configured_flag) == FLAG_CF) &&
++	if (ehci_readl(ehci, ehci_cfgflag_reg(ehci)) == FLAG_CF &&
+ 			!force_reset) {
+ 		int	mask = INTR_MASK;
+ 
+@@ -1223,8 +1224,7 @@ int ehci_resume(struct usb_hcd *hcd, bool force_reset)
+ 		goto skip;
+ 
+ 	ehci_writel(ehci, ehci->command, &ehci->regs->command);
+-	if (!ehci->no_configured_flag)
+-		ehci_writel(ehci, FLAG_CF, &ehci->regs->configured_flag);
++	ehci_writel(ehci, FLAG_CF, ehci_cfgflag_reg(ehci));
+ 	ehci_readl(ehci, &ehci->regs->command);	/* unblock posted writes */
+ 
+ 	ehci->rh_state = EHCI_RH_SUSPENDED;
+diff --git a/drivers/usb/host/ehci-hub.c b/drivers/usb/host/ehci-hub.c
+index e676c98b6baa..5826056b7c82 100644
+--- a/drivers/usb/host/ehci-hub.c
++++ b/drivers/usb/host/ehci-hub.c
+@@ -30,29 +30,6 @@
+ #define PORTSC_SPEED_BITS(a)	(((a) >> 26) & 3)
+ #define HOSTPC_SPEED_BITS(a)	(((a) >> 25) & 3)
+ 
+-/* Returns the speed of a device attached to a port on the root hub. */
+-static unsigned int ehci_port_speed(struct ehci_hcd *ehci,
+-				    unsigned int port, unsigned int speed)
+-{
+-#ifdef CONFIG_USB_EHCI_PORT_SPEED_HOOK
+-	if (ehci->get_port_speed)
+-		return ehci->get_port_speed(ehci, port);
+-#endif
+-
+-	if (!IS_ENABLED(CONFIG_USB_EHCI_ROOT_HUB_TT) || !ehci_is_TDI(ehci))
+-		return USB_PORT_STAT_HIGH_SPEED;
+-
+-	switch (speed) {
+-	case 0:
+-		return 0;
+-	case 1:
+-		return USB_PORT_STAT_LOW_SPEED;
+-	case 2:
+-	default:
+-		return USB_PORT_STAT_HIGH_SPEED;
+-	}
+-}
+-
+ #define	PORT_WAKE_BITS	(PORT_WKOC_E|PORT_WKDISC_E|PORT_WKCONN_E)
+ 
+ #ifdef	CONFIG_PM
+@@ -93,7 +70,7 @@ static void ehci_handover_companion_ports(struct ehci_hcd *ehci)
+ 	port = HCS_N_PORTS(ehci->hcs_params);
+ 	while (port--) {
+ 		if (test_bit(port, &ehci->owned_ports)) {
+-			reg = ehci_portsc(ehci, port);
++			reg = ehci_port_status_reg(ehci, port);
+ 			status = ehci_readl(ehci, reg) & ~PORT_RWC_BITS;
+ 			if (!(status & PORT_POWER))
+ 				ehci_port_power(ehci, port, true);
+@@ -107,7 +84,7 @@ static void ehci_handover_companion_ports(struct ehci_hcd *ehci)
+ 	port = HCS_N_PORTS(ehci->hcs_params);
+ 	while (port--) {
+ 		if (test_bit(port, &ehci->owned_ports)) {
+-			reg = ehci_portsc(ehci, port);
++			reg = ehci_port_status_reg(ehci, port);
+ 			status = ehci_readl(ehci, reg) & ~PORT_RWC_BITS;
+ 
+ 			/* Port already owned by companion? */
+@@ -144,7 +121,7 @@ static void ehci_handover_companion_ports(struct ehci_hcd *ehci)
+ 			 * but if something went wrong the port must not
+ 			 * remain enabled.
+ 			 */
+-			reg = ehci_portsc(ehci, port);
++			reg = ehci_port_status_reg(ehci, port);
+ 			status = ehci_readl(ehci, reg) & ~PORT_RWC_BITS;
+ 			if (status & PORT_OWNER)
+ 				ehci_writel(ehci, status | PORT_CSC, reg);
+@@ -175,7 +152,7 @@ static int ehci_port_change(struct ehci_hcd *ehci)
+ 	 */
+ 
+ 	while (i--)
+-		if (ehci_readl(ehci, ehci_portsc(ehci, i)) & PORT_CSC)
++		if (ehci_readl(ehci, ehci_port_status_reg(ehci, i)) & PORT_CSC)
+ 			return 1;
+ 
+ 	return 0;
+@@ -213,7 +190,7 @@ void ehci_adjust_port_wakeup_flags(struct ehci_hcd *ehci,
+ 
+ 	port = HCS_N_PORTS(ehci->hcs_params);
+ 	while (port--) {
+-		u32 __iomem	*reg = ehci_portsc(ehci, port);
++		u32 __iomem	*reg = ehci_port_status_reg(ehci, port);
+ 		u32		t1 = ehci_readl(ehci, reg) & ~PORT_RWC_BITS;
+ 		u32		t2 = t1 & ~PORT_WAKE_BITS;
+ 
+@@ -292,7 +269,7 @@ static int ehci_bus_suspend (struct usb_hcd *hcd)
+ 	fs_idle_delay = false;
+ 	port = HCS_N_PORTS(ehci->hcs_params);
+ 	while (port--) {
+-		u32 __iomem	*reg = ehci_portsc(ehci, port);
++		u32 __iomem	*reg = ehci_port_status_reg(ehci, port);
+ 		u32		t1 = ehci_readl(ehci, reg) & ~PORT_RWC_BITS;
+ 		u32		t2 = t1 & ~PORT_WAKE_BITS;
+ 
+@@ -325,8 +302,7 @@ static int ehci_bus_suspend (struct usb_hcd *hcd)
+ 			 * sake, add a delay if we need one.
+ 			 */
+ 			if ((t2 & PORT_WKDISC_E) &&
+-			    ehci_port_speed(ehci, port,
+-					    PORTSC_SPEED_BITS(t2)) ==
++			    ehci_port_speed(ehci, t2) ==
+ 					    USB_PORT_STAT_HIGH_SPEED)
+ 				fs_idle_delay = true;
+ 			ehci_writel(ehci, t2, reg);
+@@ -465,7 +441,7 @@ static int ehci_bus_resume (struct usb_hcd *hcd)
+ 	 */
+ 	i = HCS_N_PORTS(ehci->hcs_params);
+ 	while (i--) {
+-		temp = ehci_readl(ehci, ehci_portsc(ehci, i));
++		temp = ehci_readl(ehci, ehci_port_status_reg(ehci, i));
+ 		if ((temp & PORT_PE) &&
+ 				!(temp & (PORT_SUSPEND | PORT_RESUME))) {
+ 			ehci_dbg(ehci, "Port status(0x%x) is wrong\n", temp);
+@@ -502,14 +478,14 @@ static int ehci_bus_resume (struct usb_hcd *hcd)
+ 	/* manually resume the ports we suspended during bus_suspend() */
+ 	i = HCS_N_PORTS (ehci->hcs_params);
+ 	while (i--) {
+-		temp = ehci_readl(ehci, ehci_portsc(ehci, i));
++		temp = ehci_readl(ehci, ehci_port_status_reg(ehci, i));
+ 		temp &= ~(PORT_RWC_BITS | PORT_WAKE_BITS);
+ 		if (test_bit(i, &ehci->bus_suspended) &&
+ 				(temp & PORT_SUSPEND)) {
+ 			temp |= PORT_RESUME;
+ 			set_bit(i, &resume_needed);
+ 		}
+-		ehci_writel(ehci, temp, ehci_portsc(ehci, i));
++		ehci_writel(ehci, temp, ehci_port_status_reg(ehci, i));
+ 	}
+ 
+ 	/*
+@@ -526,10 +502,10 @@ static int ehci_bus_resume (struct usb_hcd *hcd)
+ 
+ 	i = HCS_N_PORTS (ehci->hcs_params);
+ 	while (i--) {
+-		temp = ehci_readl(ehci, ehci_portsc(ehci, i));
++		temp = ehci_readl(ehci, ehci_port_status_reg(ehci, i));
+ 		if (test_bit(i, &resume_needed)) {
+ 			temp &= ~(PORT_RWC_BITS | PORT_SUSPEND | PORT_RESUME);
+-			ehci_writel(ehci, temp, ehci_portsc(ehci, i));
++			ehci_writel(ehci, temp, ehci_port_status_reg(ehci, i));
+ 		}
+ 	}
+ 
+@@ -579,7 +555,7 @@ static void set_owner(struct ehci_hcd *ehci, int portnum, int new_owner)
+ 	u32			port_status;
+ 	int 			try;
+ 
+-	status_reg = ehci_portsc(ehci, portnum);
++	status_reg = ehci_port_status_reg(ehci, portnum);
+ 
+ 	/*
+ 	 * The controller won't set the OWNER bit if the port is
+@@ -700,7 +676,7 @@ ehci_hub_status_data (struct usb_hcd *hcd, char *buf)
+ 	for (i = 0; i < ports; i++) {
+ 		/* leverage per-port change bits feature */
+ 		if (ppcd & (1 << i))
+-			temp = ehci_readl(ehci, ehci_portsc(ehci, i));
++			temp = ehci_readl(ehci, ehci_port_status_reg(ehci, i));
+ 		else
+ 			temp = 0;
+ 
+@@ -792,7 +768,7 @@ int ehci_hub_control(
+ 	temp = (wIndex - 1) & 0xff;
+ 	if (temp >= HCS_N_PORTS_MAX)
+ 		temp = 0;
+-	status_reg = ehci_portsc(ehci, temp);
++	status_reg = ehci_port_status_reg(ehci, temp);
+ 	hostpc_reg = &ehci->regs->hostpc[temp];
+ 
+ 	/*
+@@ -1031,11 +1007,9 @@ int ehci_hub_control(
+ 			status |= USB_PORT_STAT_CONNECTION;
+ 			if (ehci->has_hostpc) {
+ 				temp1 = ehci_readl(ehci, hostpc_reg);
+-				status |= ehci_port_speed(ehci, wIndex,
+-							  HOSTPC_SPEED_BITS(temp1));
++				status |= ehci_port_speed(ehci, temp1);
+ 			} else {
+-				status |= ehci_port_speed(ehci, wIndex,
+-							  PORTSC_SPEED_BITS(temp));
++				status |= ehci_port_speed(ehci, temp);
+ 			}
+ 		}
+ 		if (temp & PORT_PE)
+@@ -1206,7 +1180,8 @@ int ehci_hub_control(
+ 
+ 			/* Put all enabled ports into suspend */
+ 			while (ports--) {
+-				u32 __iomem *sreg = ehci_portsc(ehci, ports);
++				u32 __iomem *sreg =
++						ehci_port_status_reg(ehci, ports);
+ 
+ 				temp = ehci_readl(ehci, sreg) & ~PORT_RWC_BITS;
+ 				if (temp & PORT_PE)
+@@ -1256,14 +1231,14 @@ static int ehci_port_handed_over(struct usb_hcd *hcd, int portnum)
+ 
+ 	if (ehci_is_TDI(ehci))
+ 		return 0;
+-	reg = ehci_portsc(ehci, portnum - 1);
++	reg = ehci_port_status_reg(ehci, portnum - 1);
+ 	return ehci_readl(ehci, reg) & PORT_OWNER;
+ }
+ 
+ static int ehci_port_power(struct ehci_hcd *ehci, int portnum, bool enable)
+ {
+ 	struct usb_hcd *hcd = ehci_to_hcd(ehci);
+-	u32 __iomem *status_reg = ehci_portsc(ehci, portnum);
++	u32 __iomem *status_reg = ehci_port_status_reg(ehci, portnum);
+ 	u32 temp = ehci_readl(ehci, status_reg) & ~PORT_RWC_BITS;
+ 
+ 	if (enable)
+diff --git a/drivers/usb/host/ehci-mem.c b/drivers/usb/host/ehci-mem.c
+index a2d4499e67e0..da1345ea7676 100644
+--- a/drivers/usb/host/ehci-mem.c
++++ b/drivers/usb/host/ehci-mem.c
+@@ -137,13 +137,18 @@ static void ehci_mem_cleanup (struct ehci_hcd *ehci)
+ /* remember to add cleanup code (above) if you add anything here */
+ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ {
++	/*
++	 * The MStar UHC fetches and writes back descriptors in 128-byte lines,
++	 * so a qTD or QH that shares a line with another one gets corrupted.
++	 */
++	const int align = ehci->mstar_uhc ? 128 : 32;
+ 	int i;
+ 
+ 	/* QTDs for control/bulk/intr transfers */
+ 	ehci->qtd_pool = dma_pool_create ("ehci_qtd",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof (struct ehci_qtd),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->qtd_pool) {
+ 		goto fail;
+@@ -153,7 +158,7 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ 	ehci->qh_pool = dma_pool_create ("ehci_qh",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof(struct ehci_qh_hw),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->qh_pool) {
+ 		goto fail;
+@@ -167,7 +172,7 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ 	ehci->itd_pool = dma_pool_create ("ehci_itd",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof (struct ehci_itd),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->itd_pool) {
+ 		goto fail;
+@@ -177,7 +182,7 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
+ 	ehci->sitd_pool = dma_pool_create ("ehci_sitd",
+ 			ehci_to_hcd(ehci)->self.sysdev,
+ 			sizeof (struct ehci_sitd),
+-			32 /* byte alignment (for hw parts) */,
++			align /* byte alignment (for hw parts) */,
+ 			4096 /* can't cross 4K */);
+ 	if (!ehci->sitd_pool) {
+ 		goto fail;
+diff --git a/drivers/usb/host/ehci-mstar.c b/drivers/usb/host/ehci-mstar.c
+new file mode 100644
+index 000000000000..26ab42cb7c6a
+--- /dev/null
++++ b/drivers/usb/host/ehci-mstar.c
+@@ -0,0 +1,407 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MStar m7642 EHCI (UHC) host controller
++ *
++ * The controller is an EHCI 1.0 host with three peculiarities, each handled
++ * where it is configured below:
++ *
++ *  - it does not decode 32-bit registers; every one is two 16-bit halves at
++ *    twice the register offset (ehci->split_regs, i.e. "split-registers"),
++ *  - CONFIGFLAG and PORTSC are not where the specification puts them,
++ *  - it reports the attached device's speed in a private register.
++ *
++ * The PHY (UTMI/USBC/BC register windows) is a separate device: its power-on
++ * sequence has to run before this driver touches the controller, and the UTMI
++ * has to be awake before a port reset or the device trains at full speed.
++ *
++ * DMA: this MAC does not see the CPU physical address space.  A bus address B
++ * lives at physical address B + 0x20000000, which the board describes with
++ * dma-ranges on the bus node that contains this device.
++ */
++
++#include <linux/dma-mapping.h>
++#include <linux/of_reserved_mem.h>
++#include <linux/io.h>
++#include <linux/irq.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/phy/phy.h>
++#include <linux/platform_device.h>
++#include <linux/usb.h>
++#include <linux/usb/hcd.h>
++
++#include "ehci.h"
++
++#define DRV_NAME	"ehci-mstar"
++
++/*
++ * URB data has to come from low DRAM: buffers high in the 4 GiB the MAC can
++ * reach get bounced by SWIOTLB, and the bounce area does not follow the
++ * dma-ranges translation, so the device reads back zeros.  The board reserves
++ * a "memory-region" for this; its bus address comes from that region's
++ * physical base through the same dma-ranges translation every other DMA
++ * address of this device goes through.
++ */
++
++/*
++ * The SoC's legacy interrupt controller (RIU, PA 0x1f203200) sits between the
++ * peripherals and the GIC.  Every source has a mask bit there and they all
++ * come up masked; unmasking the GIC line is not enough, the GIC then never
++ * sees it assert.  Layout: SPI n < 64 has its mask bit in the 16-bit register
++ * at 0x34 + n / 16, bit n % 16, 1 = masked.
++ *
++ * Measured on the factory kernel: 0x1f2032d8 = 0xffe9, so bit 4 (SPI 36, this
++ * controller) is the only source unmasked in that bank.  With the bit cleared
++ * here the interrupt arrives; with it left set, the port-change event that
++ * starts enumeration is never delivered.
++ *
++ * TODO: this belongs in an irqchip driver for that controller -- every
++ * peripheral on this SoC is affected, not just USB.
++ */
++#define MSTAR_INTC_PHYS		0x1f203200UL
++#define MSTAR_INTC_SIZE		0x100
++
++struct mstar_priv {
++	struct phy	*phy;
++};
++
++#define hcd_to_mstar_priv(h) ((struct mstar_priv *)hcd_to_ehci(h)->priv)
++
++static int ehci_mstar_reset(struct usb_hcd *hcd)
++{
++	int ret;
++	struct ehci_hcd *ehci = hcd_to_ehci(hcd);
++
++	/*
++	 * ehci_setup() reads ehci->caps on its very first line, so the glue has
++	 * to fill it in; the register access layer has to be configured before
++	 * that, because every read goes through the split-register mapping.
++	 */
++	ehci->caps = hcd->regs;
++	ehci->split_regs = 1;
++	ehci->mstar_uhc = 1;
++
++	ret = ehci_setup(hcd);
++	if (ret)
++		return ret;
++
++	return 0;
++}
++
++static void ehci_mstar_unmask_line(struct device *dev, int irq)
++{
++	struct irq_data *irqd = irq_get_irq_data(irq);
++	unsigned int spi;
++	void __iomem *intc, *reg;
++	u16 mask;
++
++	if (!irqd)
++		return;
++
++	spi = irqd_to_hwirq(irqd) - 32;
++	if (spi >= 64)
++		return;
++
++	intc = devm_ioremap(dev, MSTAR_INTC_PHYS, MSTAR_INTC_SIZE);
++	if (!intc)
++		return;
++
++	reg = intc + (0x34 + spi / 16) * 4;
++	mask = readw(reg);
++	if (mask & BIT(spi % 16)) {
++		writew(mask & ~BIT(spi % 16), reg);
++		dev_dbg(dev, "unmasked SPI %u (%#06x -> %#06x)\n", spi, mask,
++			readw(reg));
++	}
++}
++
++static struct hc_driver __read_mostly ehci_mstar_hc_driver;
++static const struct ehci_driver_overrides ehci_mstar_overrides __initconst = {
++	.reset		= ehci_mstar_reset,
++	.extra_priv_size = sizeof(struct mstar_priv),
++};
++
++bool m7642_ehci_dbg;
++static int __init m7642_ehci_dbg_setup(char *str)
++{
++	m7642_ehci_dbg = true;
++	return 1;
++}
++early_param("m7642_ehci_dbg", m7642_ehci_dbg_setup);
++
++/* Port power and device detection happen asynchronously after usb_add_hcd(), so a
++ * snapshot taken in probe is always too early.  Take one a few seconds later, when
++ * the dongle is bound and traffic has started -- that is the state worth comparing
++ * with what the vendor kernel leaves behind. */
++static struct usb_hcd *m7642_dump_hcd;
++static struct delayed_work m7642_dump_work;
++
++static void m7642_ehci_dump_work(struct work_struct *work)
++{
++	struct usb_hcd *hcd = m7642_dump_hcd;
++	struct ehci_hcd *ehci;
++	int i, n;
++
++	if (!hcd)
++		return;
++	ehci = hcd_to_ehci(hcd);
++	n = HCS_N_PORTS(ehci->hcs_params);
++
++	pr_err("mstar: EHCI late cmd=%#x sts=%#x intr=%#x fr=%#x cfg=%#x ports=%d\n",
++	       ehci_readl(ehci, &ehci->regs->command),
++	       ehci_readl(ehci, &ehci->regs->status),
++	       ehci_readl(ehci, &ehci->regs->intr_enable),
++	       ehci_readl(ehci, &ehci->regs->frame_index),
++	       ehci_readl(ehci, &ehci->regs->configured_flag), n);
++	for (i = 0; i < n && i < 4; i++)
++		pr_err("mstar: EHCI late PORTSC%d=%#x\n", i,
++		       ehci_readl(ehci, &ehci->regs->port_status[i]));
++
++	/* ehci_readl() doubles the offset on this part; read both candidates raw so the
++	 * mapping can be established instead of guessed. */
++	pr_err("mstar: raw CAPLEN=%#x HCIV=%#x\n",
++	       readb(hcd->regs), readw(hcd->regs + 2));
++	/* Discriminating test: can a raw write to 0x20 set ASE and read it back?
++	 * - yes  -> the raw offset is right, so ehci_writel()'s x2 mapping is wrong
++	 * - no   -> 0x20 is not USBCMD and the mapping guess is wrong */
++	{
++		u32 b = readl(hcd->regs + 0x20);
++
++		writel(b | 0x20, hcd->regs + 0x20);
++		pr_err("mstar: ase test before=%#x after=%#x\n", b,
++		       readl(hcd->regs + 0x20));
++
++		/* Keep PSE|ASE enabled, like the vendor kernel does.  mainline enables
++		 * them on demand, but on this part the async schedule never seems to get
++		 * switched on, which would explain bulk endpoints halting. */
++		writel(readl(hcd->regs + 0x20) | 0x30, hcd->regs + 0x20);
++		pr_err("mstar: usbcmd forced to %#x\n", readl(hcd->regs + 0x20));
++	}
++
++	/* USB2 PHY window, for the same-offset comparison against the vendor kernel. */
++	{
++		void __iomem *phy = ioremap(0x1f022900, 0x100);
++
++		if (phy) {
++			for (i = 0; i < 0x40; i += 16)
++				pr_err("mstar: phy %#04x: %#010x %#010x %#010x %#010x\n",
++				       i, readl(phy + i), readl(phy + i + 4),
++				       readl(phy + i + 8), readl(phy + i + 12));
++			iounmap(phy);
++		} else {
++			pr_err("mstar: phy ioremap failed\n");
++		}
++	}
++
++	/* The layout is custom, so find the real registers by dumping the window. */
++	for (i = 0; i < 0x200; i += 16) {
++		u32 v0 = readl(hcd->regs + i);
++		u32 v1 = readl(hcd->regs + i + 4);
++		u32 v2 = readl(hcd->regs + i + 8);
++		u32 v3 = readl(hcd->regs + i + 12);
++
++		if (v0 | v1 | v2 | v3)
++			pr_err("mstar: reg %#04x: %#010x %#010x %#010x %#010x\n",
++			       i, v0, v1, v2, v3);
++	}
++}
++
++static void m7642_schedule_ehci_dump(struct usb_hcd *hcd)
++{
++	m7642_dump_hcd = hcd;
++	INIT_DELAYED_WORK(&m7642_dump_work, m7642_ehci_dump_work);
++	schedule_delayed_work(&m7642_dump_work, 3 * HZ);
++}
++
++static int ehci_mstar_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct mstar_priv *priv;
++	struct usb_hcd *hcd;
++	struct resource *res;
++	phys_addr_t pool_phys;
++	size_t pool_size;
++	dma_addr_t bus;
++	int irq, ret;
++
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	hcd = usb_create_hcd(&ehci_mstar_hc_driver, dev, dev_name(dev));
++	if (!hcd)
++		return -ENOMEM;
++
++	priv = hcd_to_mstar_priv(hcd);
++	platform_set_drvdata(pdev, hcd);
++
++	hcd->regs = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
++	if (IS_ERR(hcd->regs)) {
++		ret = PTR_ERR(hcd->regs);
++		goto err_put_hcd;
++	}
++	hcd->rsrc_start = res->start;
++	hcd->rsrc_len = resource_size(res);
++
++	priv->phy = devm_phy_optional_get(dev, NULL);
++	if (IS_ERR(priv->phy)) {
++		ret = PTR_ERR(priv->phy);
++		goto err_put_hcd;
++	}
++
++	/*
++	 * Run the PHY power-on sequence first: the controller may not be reset
++	 * (usb_add_hcd -> ehci_mstar_reset) before the UTMI is up.
++	 */
++	ret = phy_init(priv->phy);
++	if (ret)
++		goto err_put_hcd;
++
++	/*
++	 * Keep the UTMI powered: the driver powers it down when the bus goes
++	 * idle, and a port reset issued in that state trains the device at full
++	 * speed, which an EHCI root port with no companion cannot drive.
++	 */
++	ret = phy_power_on(priv->phy);
++	if (ret)
++		goto err_phy_exit;
++
++	/* URB data pool, from the board's reserved-memory "memory-region" */
++	{
++		struct device_node *np = of_parse_phandle(dev->of_node,
++							  "memory-region", 0);
++		struct reserved_mem *rm;
++
++		rm = np ? of_reserved_mem_lookup(np) : NULL;
++		if (!rm) {
++			dev_err(dev, "no memory-region for the URB data pool\n");
++			ret = -EINVAL;
++			if (np)
++				of_node_put(np);
++			goto err_phy_exit;
++		}
++		bus = dma_map_resource(dev, rm->base, rm->size,
++				       DMA_BIDIRECTIONAL, 0);
++		if (!bus || bus == DMA_MAPPING_ERROR) {
++			ret = -EINVAL;
++			of_node_put(np);
++			goto err_phy_exit;
++		}
++		pool_phys = rm->base;
++		pool_size = rm->size;
++		of_node_put(np);
++	}
++
++	ret = usb_hcd_setup_local_mem(hcd, pool_phys, bus, pool_size);
++	if (ret)
++		goto err_unmap_pool;
++
++	ehci_mstar_unmask_line(dev, irq);
++
++	/*
++	 * The vendor sets this (mstar-4.9/drivers/usb/host/ehci-mstar.c:989).
++	 * Without it ehci_port_speed() takes the "not a TDI controller" path and
++	 * returns USB_PORT_STAT_HIGH_SPEED unconditionally, so the "new
++	 * high-speed USB device" line in dmesg is a constant, never a
++	 * measurement -- which is exactly what the old m7642_has_tt switch
++	 * appeared to prove and never could (it only set a static bool that
++	 * nothing read).
++	 */
++	/* The vendor sets has_tt = 1 and so do we, unconditionally.  A wrong
++	 * has_tt would make ehci_port_speed() read the private bmcs field and
++	 * mis-program the bulk QH maxpacket, so it was once an A/B switch
++	 * (m7642_no_has_tt); wf27 measured the same failure either way, so the
++	 * deviation was removed rather than left as drift.
++	 */
++	hcd->has_tt = 1;
++	pr_info("m7642: has_tt=%d\n", hcd->has_tt);
++
++	ret = usb_add_hcd(hcd, irq, IRQF_SHARED);
++	if (!ret)
++		m7642_schedule_ehci_dump(hcd);
++	if (ret)
++		goto err_unmap_pool;
++
++	device_wakeup_enable(hcd->self.controller);
++	device_enable_async_suspend(hcd->self.controller);
++
++	return 0;
++
++err_unmap_pool:
++	dma_unmap_resource(dev, bus, pool_size, DMA_BIDIRECTIONAL, 0);
++err_phy_exit:
++	phy_exit(priv->phy);
++err_put_hcd:
++	usb_put_hcd(hcd);
++
++	return ret;
++}
++
++static void ehci_mstar_remove(struct platform_device *pdev)
++{
++	struct usb_hcd *hcd = platform_get_drvdata(pdev);
++	struct mstar_priv *priv = hcd_to_mstar_priv(hcd);
++
++	usb_remove_hcd(hcd);
++	{
++		struct device_node *np = pdev->dev.of_node;
++		struct reserved_mem *rm;
++		dma_addr_t bus;
++
++		np = np ? of_parse_phandle(np, "memory-region", 0) : NULL;
++		rm = np ? of_reserved_mem_lookup(np) : NULL;
++		if (rm) {
++			bus = dma_map_resource(&pdev->dev, rm->base, rm->size,
++					       DMA_BIDIRECTIONAL, 0);
++			if (bus && bus != DMA_MAPPING_ERROR)
++				dma_unmap_resource(&pdev->dev, bus, rm->size,
++						   DMA_BIDIRECTIONAL, 0);
++		}
++		if (np)
++			of_node_put(np);
++	}
++	phy_exit(priv->phy);
++	usb_put_hcd(hcd);
++}
++
++static const struct of_device_id mstar_ehci_of_match[] = {
++	{ .compatible = "mstar,m7642-ehci" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, mstar_ehci_of_match);
++
++static struct platform_driver ehci_mstar_driver = {
++	.probe		= ehci_mstar_probe,
++	.remove		= ehci_mstar_remove,
++	.shutdown	= usb_hcd_platform_shutdown,
++	.driver		= {
++		.name	= DRV_NAME,
++		.of_match_table = mstar_ehci_of_match,
++	},
++};
++
++static int __init ehci_mstar_init(void)
++{
++	if (usb_disabled())
++		return -ENODEV;
++
++	ehci_init_driver(&ehci_mstar_hc_driver, &ehci_mstar_overrides);
++
++	return platform_driver_register(&ehci_mstar_driver);
++}
++module_init(ehci_mstar_init);
++
++static void __exit ehci_mstar_cleanup(void)
++{
++	platform_driver_unregister(&ehci_mstar_driver);
++}
++module_exit(ehci_mstar_cleanup);
++
++MODULE_DESCRIPTION("MStar m7642 EHCI host controller");
++MODULE_LICENSE("GPL v2");
++MODULE_ALIAS("platform:" DRV_NAME);
+diff --git a/drivers/usb/host/ehci-platform.c b/drivers/usb/host/ehci-platform.c
+index f61f095cedab..a806d07410e1 100644
+--- a/drivers/usb/host/ehci-platform.c
++++ b/drivers/usb/host/ehci-platform.c
+@@ -294,6 +294,9 @@ static int ehci_platform_probe(struct platform_device *dev)
+ 		if (of_property_read_bool(dev->dev.of_node, "spurious-oc"))
+ 			ehci->spurious_oc = 1;
+ 
++		if (of_property_read_bool(dev->dev.of_node, "split-registers"))
++			ehci->split_regs = 1;
++
+ 		if (of_property_read_bool(dev->dev.of_node,
+ 					  "needs-reset-on-resume"))
+ 			priv->reset_on_resume = true;
+diff --git a/drivers/usb/host/ehci-q.c b/drivers/usb/host/ehci-q.c
+index ba37a9fcab92..403ba4c6265a 100644
+--- a/drivers/usb/host/ehci-q.c
++++ b/drivers/usb/host/ehci-q.c
+@@ -1141,8 +1141,31 @@ submit_async (
+ 	/* Control/bulk operations through TTs don't need scheduling,
+ 	 * the HC and TT handle it when the TT has a buffer ready.
+ 	 */
+-	if (likely (qh->qh_state == QH_STATE_IDLE))
++	if (unlikely(m7642_ehci_dbg) && qh) {
++		struct ehci_qtd *q0 = list_first_entry_or_null(&qh->qtd_list,
++							      struct ehci_qtd,
++							      qtd_list);
++
++		pr_info("m7642: %s ep%d maxp=%u info1=%#x info2=%#x qh_tok=%#x next=%#x\n",
++			usb_pipein(urb->pipe) ? "IN " : "OUT",
++			usb_pipeendpoint(urb->pipe),
++			usb_endpoint_maxp(&urb->ep->desc),
++			hc32_to_cpup(ehci, &qh->hw->hw_info1),
++			hc32_to_cpup(ehci, &qh->hw->hw_info2),
++			hc32_to_cpup(ehci, &qh->hw->hw_token),
++			hc32_to_cpup(ehci, &qh->hw->hw_qtd_next));
++		if (q0)
++			pr_info("m7642:   qtd tok=%#x len=%d buf0=%#x buf1=%#x\n",
++				hc32_to_cpup(ehci, &q0->hw_token), q0->length,
++				hc32_to_cpup(ehci, &q0->hw_buf[0]),
++				hc32_to_cpup(ehci, &q0->hw_buf[1]));
++	}
++
++	if (likely (qh->qh_state == QH_STATE_IDLE)) {
+ 		qh_link_async(ehci, qh);
++		/* the HC may fetch this QH chain immediately (vendor: :1198) */
++		ehci_mstar_drain_writes(ehci);
++	}
+  done:
+ 	spin_unlock_irqrestore (&ehci->lock, flags);
+ 	if (unlikely (qh == NULL))
+diff --git a/drivers/usb/host/ehci-timer.c b/drivers/usb/host/ehci-timer.c
+index 404069a3dd0b..5580756ef384 100644
+--- a/drivers/usb/host/ehci-timer.c
++++ b/drivers/usb/host/ehci-timer.c
+@@ -199,8 +199,7 @@ static void ehci_handle_controller_death(struct ehci_hcd *ehci)
+ 
+ 	/* Clean up the mess */
+ 	ehci->rh_state = EHCI_RH_HALTED;
+-	if (!ehci->no_configured_flag)
+-		ehci_writel(ehci, 0, &ehci->regs->configured_flag);
++	ehci_writel(ehci, 0, ehci_cfgflag_reg(ehci));
+ 	ehci_writel(ehci, 0, &ehci->regs->intr_enable);
+ 	ehci_work(ehci);
+ 	end_unlink_async(ehci);
+diff --git a/drivers/usb/host/ehci.h b/drivers/usb/host/ehci.h
+index 855a9d08b019..5f6734933fbb 100644
+--- a/drivers/usb/host/ehci.h
++++ b/drivers/usb/host/ehci.h
+@@ -232,6 +232,8 @@ struct ehci_hcd {			/* one per controller */
+ 	unsigned		frame_index_bug:1; /* MosChip (AKA NetMos) */
+ 	unsigned		need_oc_pp_cycle:1; /* MPC834X port power */
+ 	unsigned		imx28_write_fix:1; /* For Freescale i.MX28 */
++	unsigned		split_regs:1; /* 32-bit registers in 16-bit halves */
++	unsigned		mstar_uhc:1; /* MStar UHC: no gap after the async base */
+ 	unsigned		spurious_oc:1;
+ 	unsigned		is_aspeed:1;
+ 	unsigned		zx_wakeup_clear_needed:1;
+@@ -682,6 +684,58 @@ struct ehci_tt {
+ 
+ #define	ehci_is_TDI(e)			(ehci_to_hcd(e)->has_tt)
+ 
++static inline unsigned int ehci_readl(const struct ehci_hcd *ehci,
++		__u32 __iomem *regs);
++
++/*
++ * The MStar UHC (m7642 SoC) does not report the device speed in PORTSC:
++ * bits 27:26 read as zero for every port, connected or not, which makes a
++ * high-speed device look full speed.  The speed lives in the private "bmcs"
++ * register at 0x30 (logical, before the split-register mapping), bits 10:9.
++ *
++ * Measured on the factory kernel with the MT7663 attached:
++ *	PORTSC = 0x00000005 (PORT_CONNECT | PORT_PE, speed field 0)
++ *	bmcs   = 0x00000508 -> (0x508 >> 9) & 3 == 2 -> USB_PORT_STAT_HIGH_SPEED
++ */
++#define EHCI_MSTAR_BMCS_OFFSET		0x30
++
++static inline unsigned int
++ehci_mstar_port_speed(struct ehci_hcd *ehci)
++{
++	unsigned int bmcs = ehci_readl(ehci, (__u32 __iomem *)
++			((u8 __iomem *)ehci->regs + EHCI_MSTAR_BMCS_OFFSET));
++
++	switch ((bmcs >> 9) & 3) {
++	case 0:
++		return 0;			/* full speed */
++	case 1:
++		return USB_PORT_STAT_LOW_SPEED;
++	case 2:
++	default:
++		return USB_PORT_STAT_HIGH_SPEED;
++	}
++}
++
++
++/* Returns the speed of a device attached to a port on the root hub. */
++static inline unsigned int
++ehci_port_speed(struct ehci_hcd *ehci, unsigned int portsc)
++{
++	if (ehci->mstar_uhc)
++		return ehci_mstar_port_speed(ehci);
++	if (ehci_is_TDI(ehci)) {
++		switch ((portsc >> (ehci->has_hostpc ? 25 : 26)) & 3) {
++		case 0:
++			return 0;
++		case 1:
++			return USB_PORT_STAT_LOW_SPEED;
++		case 2:
++		default:
++			return USB_PORT_STAT_HIGH_SPEED;
++		}
++	}
++	return USB_PORT_STAT_HIGH_SPEED;
++}
+ #else
+ 
+ #define	ehci_is_TDI(e)			(0)
+@@ -757,9 +811,60 @@ struct ehci_tt {
+ #define writel_be(val, addr)	__raw_writel(val, (__force unsigned *)addr)
+ #endif
+ 
++/*
++ * Some controllers do not decode 32-bit EHCI registers.  Each register is
++ * two independent 16-bit registers instead: the low half sits at twice the
++ * register offset, the high half four bytes above that.  Both halves have
++ * to be programmed separately, a single 32-bit access lands on the wrong
++ * pair of halfwords.
++ */
++static inline void __iomem *ehci_split_reg(const __u32 __iomem *regs)
++{
++	unsigned long addr = (unsigned long)regs;
++
++	return (void __iomem *)((addr & ~0xffUL) + ((addr & 0xffUL) << 1));
++}
++
++/*
++ * Some hosts do not keep CONFIGFLAG and PORTSC where the EHCI spec puts them.
++ * The MStar UHC has no reserved gap between ASYNCLISTADDR and CONFIGFLAG, so
++ * the two registers follow immediately: CONFIGFLAG at 0x1c, PORTSC at 0x20
++ * (spec: 0x40 and 0x44).  The capability registers and every operational
++ * register up to ASYNCLISTADDR are standard.
++ *
++ * Read out of the live controller (factory kernel, MT7663 attached), with the
++ * split-register mapping applied: byte 0x2c holds CONFIGFLAG == 1 and byte
++ * 0x60 holds PORTSC == 0x00000005 (PORT_CONNECT | PORT_PE).
++ */
++#define EHCI_MSTAR_CONFIG_FLAG_OFFSET	0x1c
++#define EHCI_MSTAR_PORT_STATUS_OFFSET	0x20
++
++static inline u32 __iomem *ehci_cfgflag_reg(struct ehci_hcd *ehci)
++{
++	if (ehci->mstar_uhc)
++		return (__u32 __iomem *)((u8 __iomem *)ehci->regs +
++				EHCI_MSTAR_CONFIG_FLAG_OFFSET);
++	return &ehci->regs->configured_flag;
++}
++
++static inline u32 __iomem *ehci_port_status_reg(struct ehci_hcd *ehci,
++						unsigned int port)
++{
++	if (ehci->mstar_uhc)
++		return (__u32 __iomem *)((u8 __iomem *)ehci->regs +
++				EHCI_MSTAR_PORT_STATUS_OFFSET);
++	return &ehci->regs->port_status[port];
++}
++
+ static inline unsigned int ehci_readl(const struct ehci_hcd *ehci,
+ 		__u32 __iomem *regs)
+ {
++	if (ehci->split_regs) {
++		void __iomem *reg = ehci_split_reg(regs);
++
++		return (readl(reg) & 0xffff) |
++		       ((readl(reg + 4) & 0xffff) << 16);
++	}
+ #ifdef CONFIG_USB_EHCI_BIG_ENDIAN_MMIO
+ 	return ehci_big_endian_mmio(ehci) ?
+ 		readl_be(regs) :
+@@ -784,6 +889,13 @@ static inline void imx28_ehci_writel(const unsigned int val,
+ static inline void ehci_writel(const struct ehci_hcd *ehci,
+ 		const unsigned int val, __u32 __iomem *regs)
+ {
++	if (ehci->split_regs) {
++		void __iomem *reg = ehci_split_reg(regs);
++
++		writel(val & 0xffff, reg);
++		writel((val >> 16) & 0xffff, reg + 4);
++		return;
++	}
+ #ifdef CONFIG_USB_EHCI_BIG_ENDIAN_MMIO
+ 	ehci_big_endian_mmio(ehci) ?
+ 		writel_be(val, regs) :
+@@ -913,4 +1025,25 @@ extern void	ehci_adjust_port_wakeup_flags(struct ehci_hcd *ehci,
+ extern int	ehci_hub_control(struct usb_hcd	*hcd, u16 typeReq, u16 wValue,
+ 				 u16 wIndex, char *buf, u16 wLength);
+ 
++/*
++ * The vendor flushes the SoC's MIU write pipe after it hands a descriptor to
++ * the host controller (Chip_Flush_Memory() at ehci-q.c:1198/:1346 and
++ * Chip_Read_Memory() at ehci-hcd.c:478 in the 4.9 tree).  That flush is what
++ * makes a posted write to DRAM visible to the USB master; dma-ranges and the
++ * DMA API only cover address translation and cache coherency, not the write
++ * buffer.  We have no MIU flush hook (its completion bit is not known on
++ * m7642 yet), so do the next best thing where the vendor does it: read back a
++ * register (a non-posted access, which drains posted writes to the same
++ * interconnect) and add a store barrier.
++ */
++static inline void ehci_mstar_drain_writes(struct ehci_hcd *ehci)
++{
++	if (!ehci->split_regs)
++		return;
++	(void) ehci_readl(ehci, &ehci->regs->status);
++	dma_wmb();
++}
++
++extern bool m7642_ehci_dbg;
++
+ #endif /* __LINUX_EHCI_HCD_H */

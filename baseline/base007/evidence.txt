@@ -1,0 +1,4 @@
+base007 archive created 2026-12-24 from baseline/base006 + all 19
+base007-ns kernel patches + base007-ns config with MCI=n/FCIE=y.
+
+Validation pending: no build/image or on-device result recorded yet.

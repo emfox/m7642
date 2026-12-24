@@ -1,0 +1,660 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 21:20:19 +0800
+Subject: [PATCH 04/19] arm64: mstar: add M7642 platform bring-up support
+
+Add the M7642-specific arm64 early bring-up, spin-table SMP, built-in
+DTB, restart and handover helpers, and the remaining platform Kconfig
+entries.
+---
+ arch/arm64/Kconfig.platforms             |  33 ++-
+ arch/arm64/kernel/Makefile               |  11 +-
+ arch/arm64/kernel/cpu_ops.c              |   2 +
+ arch/arm64/kernel/m7642-dtb.S            |  21 ++
+ arch/arm64/kernel/m7642-handover.c       |  32 +++
+ arch/arm64/kernel/m7642-restart.c        |  98 +++++++
+ arch/arm64/kernel/setup.c                |  12 +
+ arch/arm64/kernel/smp_mstar_spin_table.c | 311 +++++++++++++++++++++++
+ arch/arm64/mm/init.c                     |   9 +-
+ 9 files changed, 515 insertions(+), 14 deletions(-)
+ create mode 100644 arch/arm64/kernel/m7642-dtb.S
+ create mode 100644 arch/arm64/kernel/m7642-handover.c
+ create mode 100644 arch/arm64/kernel/m7642-restart.c
+ create mode 100644 arch/arm64/kernel/smp_mstar_spin_table.c
+
+diff --git a/arch/arm64/Kconfig.platforms b/arch/arm64/Kconfig.platforms
+index 31a7e6ae5c98..8be7ce799bfa 100644
+--- a/arch/arm64/Kconfig.platforms
++++ b/arch/arm64/Kconfig.platforms
+@@ -197,6 +197,27 @@ config ARCH_MEDIATEK
+ 	  This enables support for MediaTek MT27xx, MT65xx, MT76xx
+ 	  & MT81xx ARMv8 SoCs
+ 
++config ARCH_MSTAR
++	bool "MStar TV SoCs"
++	select ARM_GIC
++	select HAVE_ARM_ARCH_TIMER
++	help
++	  This enables support for MStar TV SoCs, now part of MediaTek.
++	  Currently covers the m7642, marketed as the MT9652.
++
++config MSTAR_M7642_BUILTIN_DTB
++	bool "Use the built-in device tree on m7642"
++	depends on ARCH_MSTAR
++	help
++	  Bring-up aid.  Ignore the device tree passed by the bootloader and
++	  use the board DTB compiled into the image instead.
++
++	  This bootloader reads its DTB from a dedicated raw partition that
++	  the stock kernel depends on as well, so replacing it there is a
++	  one-way door.  Carrying our own copy keeps that partition intact.
++
++	  Say N for a kernel that should honour the firmware's device tree.
++
+ config ARCH_MESON
+ 	bool "Amlogic Platforms"
+ 	help
+@@ -309,18 +330,6 @@ config ARCH_MA35
+ 	help
+ 	  This enables support for the ARMv8 based Nuvoton MA35 series SoCs.
+ 
+-config ARCH_MSTAR
+-	bool "MStar TV SoCs"
+-	help
+-	  This enables support for MStar TV SoCs, now part of MediaTek.
+-
+-	  These are arm64 television SoCs with Cortex-A73 cores and the usual
+-	  ARM peripherals: a GIC-400, the architected timer and 8250 UARTs
+-	  behind a register window with an eight-byte stride.
+-
+-	  Currently covers the m7642, which MediaTek markets as the MT9652,
+-	  and the boards built on it.
+-
+ config ARCH_NPCM
+ 	bool "Nuvoton NPCM Architecture"
+ 	select PINCTRL
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index fc5d1a0c38b3..b5bffcd338ec 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -35,7 +35,7 @@ obj-y			:= debug-monitors.o entry.o irq.o fpsimd.o		\
+ 			   io.o vdso.o hyp-stub.o psci.o cpu_ops.o		\
+ 			   return_address.o cpuinfo.o cpu_errata.o		\
+ 			   cpufeature.o alternative.o cacheinfo.o		\
+-			   smp.o smp_spin_table.o topology.o smccc-call.o	\
++			   smp.o smp_spin_table.o smp_mstar_spin_table.o topology.o smccc-call.o	\
+ 			   syscall.o proton-pack.o idle.o patching.o pi/	\
+ 			   jump_label.o
+ 
+@@ -88,5 +88,14 @@ ifeq ($(CONFIG_DEBUG_EFI),y)
+ AFLAGS_head.o += -DVMLINUX_PATH="\"$(abspath vmlinux)\""
+ endif
+ 
++obj-$(CONFIG_ARCH_MSTAR)		+= m7642-restart.o
++obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
++obj-$(CONFIG_ARCH_MSTAR)	+= m7642-handover.o
++
++# m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
++# the kernel is linked -- build with "make dtbs Image".  A kbuild dependency was
++# tried and dropped: the dtc rules live in the dts sub-make, so a prerequisite
++# here is "no rule to make target" (2026-11-23).
++
+ # for cleaning
+ subdir- += vdso vdso32
+diff --git a/arch/arm64/kernel/cpu_ops.c b/arch/arm64/kernel/cpu_ops.c
+index e133011f64b5..b70cb891aff7 100644
+--- a/arch/arm64/kernel/cpu_ops.c
++++ b/arch/arm64/kernel/cpu_ops.c
+@@ -15,6 +15,7 @@
+ #include <asm/smp_plat.h>
+ 
+ extern const struct cpu_operations smp_spin_table_ops;
++extern const struct cpu_operations mstar_smp_spin_table_ops;
+ #ifdef CONFIG_ARM64_ACPI_PARKING_PROTOCOL
+ extern const struct cpu_operations acpi_parking_protocol_ops;
+ #endif
+@@ -24,6 +25,7 @@ static const struct cpu_operations *cpu_ops[NR_CPUS] __ro_after_init;
+ 
+ static const struct cpu_operations *const dt_supported_cpu_ops[] __initconst = {
+ 	&smp_spin_table_ops,
++	&mstar_smp_spin_table_ops,
+ 	&cpu_psci_ops,
+ 	NULL,
+ };
+diff --git a/arch/arm64/kernel/m7642-dtb.S b/arch/arm64/kernel/m7642-dtb.S
+new file mode 100644
+index 000000000000..001441192c27
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-dtb.S
+@@ -0,0 +1,21 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Embed the board DTB into the image so the kernel can ignore the device tree
++ * handed over by the bootloader.  The bootloader's DTB lives in a dedicated raw
++ * partition that the stock kernel also depends on, so carrying our own copy
++ * keeps that partition intact.
++ *
++ * The .dtb is produced by `make dtbs` and found relative to the build root, so
++ * device trees must be built before the image.
++ */
++
++#include <linux/linkage.h>
++
++	.section .rodata, "a"
++	.balign 8
++	.global __m7642_dtb
++__m7642_dtb:
++	.incbin "arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dtb"
++	.global __m7642_dtb_end
++__m7642_dtb_end:
++	.balign 8
+diff --git a/arch/arm64/kernel/m7642-handover.c b/arch/arm64/kernel/m7642-handover.c
+new file mode 100644
+index 000000000000..eec20caa1eae
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-handover.c
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- storage for the hand-over stub.
++ *
++ * The stub in probes/handoff runs with the MMU off and needs two 4 KiB blocks
++ * of physical memory that nothing else will touch: one to save the CPU state at
++ * the first checkpoint, one for the checkpoint table.  It used to be given
++ * hard-coded kernel-image virtual addresses (0xffffffc08061a000 and
++ * 0xffffffc080601000) chosen when they happened to fall inside .bss.
++ *
++ * That assumption silently expired as the kernel grew: in the ext4 build both
++ * addresses land inside .init.data -- in the middle of the built-in initramfs --
++ * so the save record (24 bytes: "M764" "SAEV" + state) overwrote 24 bytes of the
++ * gzip archive on every boot.  The archive then decompressed to a corrupt cpio,
++ * unpack_to_rootfs() returned "junk within compressed archive", and
++ * panic_show_mem() panicked from an async work item before the hand-over could
++ * work: the box died silently in the first millisecond, with no /init, no media
++ * record and no panic text (measured 2026-11-28, PA 0x208b9f96, VA 0xffffffc08061a610).
++ *
++ * So give the stub real symbols instead of addresses.  These live in .bss, are
++ * 4 KiB aligned, are never touched by the kernel, and move with the image: the
++ * build script resolves them from System.map and refuses to run without them.
++ */
++
++#include <linux/compiler.h>
++#include <linux/types.h>
++
++/* Checkpoint state the stub restores at the panic entry. */
++u8 m7642_handover_save[4096] __aligned(4096) __used;
++
++/* Checkpoint table (one entry per CHECKPOINT spec). */
++u8 m7642_handover_table[4096] __aligned(4096) __used;
+diff --git a/arch/arm64/kernel/m7642-restart.c b/arch/arm64/kernel/m7642-restart.c
+new file mode 100644
+index 000000000000..20d7fd31d4c7
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-restart.c
+@@ -0,0 +1,98 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * m7642 (MStar M7642 / TCL 65S535D Pro) system reset.
++ *
++ * The ATF on this SoC does not implement PSCI SYSTEM_RESET, and the vendor's
++ * machine_restart ends up handing over to PM51 (standby, i.e. a hard power
++ * cut), which is not a reboot.  The vendor kernel instead pokes the AEON
++ * software-reset register; see mdrv_system.c:MDrv_SYS_ResetAeon():
++ *
++ *     REG_ADDR(MHEG5_CPU_STOP)        = 0x1;
++ *     msleep(1);
++ *     REG_ADDR(REG_SW_RESET_CPU_AEON) &= ~AEON_SW_RESET;
++ *     REG_ADDR(REG_SW_RESET_CPU_AEON)  = AEON_SW_RESET;
++ *
++ * Register addressing, from mdrv_system.h:
++ *     REG_ADDR(idx) = *(volatile u16 *)(mstar_pm_base + 0x00200000 + (idx << 1))
++ * with mstar_pm_base = ioremap(IO_PHYS = 0x1f000000, 0xa00000):
++ *
++ *     MHEG5_CPU_STOP        idx 0x0fe6 -> 0x1f201fcc
++ *     REG_SW_RESET_CPU_AEON idx 0x1086 -> 0x1f20210c   (bit0 = AEON_SW_RESET)
++ *
++ * The 0x200000 bank offset and the 2-byte stride are the easy things to get
++ * wrong: a previous attempt that skipped the CPU_STOP step (or used the wrong
++ * base) did not reset the box at all.
++ */
++#include <linux/io.h>
++#include <linux/delay.h>
++#include <linux/reboot.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++
++/*
++ * Map the whole RIU window once instead of two tiny unaligned ioremaps: a
++ * 2-byte ioremap at an unaligned device address can fail, and when it did the
++ * handler silently did nothing (machine_restart then printed "Reboot failed"
++ * and spun forever, which is exactly the 80 W hang seen on hardware).  The
++ * emac driver maps the same window the same way.
++ */
++#define MSTAR_IO_PHYS		0x1f000000UL
++#define MSTAR_RIU_SIZE		0x00a00000UL
++#define MSTAR_RIU_BANK_OFF	0x00200000UL
++#define MSTAR_REG_ADDR(idx)	(MSTAR_RIU_BANK_OFF + ((idx) << 1))
++
++#define MHEG5_CPU_STOP		0x0fe6
++#define REG_SW_RESET_CPU_AEON	0x1086
++#define AEON_SW_RESET		BIT(0)
++
++static int m7642_restart(struct notifier_block *this, unsigned long mode,
++			 void *cmd)
++{
++	void __iomem *riu = ioremap(MSTAR_IO_PHYS, MSTAR_RIU_SIZE);
++	void __iomem *stop, *rst;
++
++	if (!riu) {
++		pr_emerg("m7642: reset failed - cannot map RIU window\n");
++		return NOTIFY_DONE;
++	}
++	stop = riu + MSTAR_REG_ADDR(MHEG5_CPU_STOP);
++	rst  = riu + MSTAR_REG_ADDR(REG_SW_RESET_CPU_AEON);
++
++	pr_emerg("m7642: resetting via AEON_SW_RESET (riu=%p, stop=%p, rst=%p)\n",
++		 riu, stop, rst);
++
++	/* stop the AEON CPU first, exactly like the vendor does */
++	writew(1, stop);
++	/*
++	 * Must be mdelay(), not msleep(): machine_restart() has already done
++	 * local_irq_disable() + smp_send_stop(), so with a single online CPU no
++	 * timer interrupt can ever arrive and msleep() would sleep forever --
++	 * which matches the 80 W hang seen when reboot did not reset the box.
++	 */
++	mdelay(1);
++	writew(readw(rst) & ~AEON_SW_RESET, rst);
++	writew(AEON_SW_RESET, rst);
++
++	/* keep asserting it -- this must never return */
++	for (;;) {
++		writew(AEON_SW_RESET, rst);
++		mdelay(10);
++	}
++
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block m7642_restart_nb = {
++	.notifier_call	= m7642_restart,
++	.priority	= 210,	/* above PSCI (200): its SYSTEM_RESET is unimplemented here */
++};
++
++static int __init m7642_restart_init(void)
++{
++	int err = register_restart_handler(&m7642_restart_nb);
++
++	pr_info("m7642: restart handler %s (AEON_SW_RESET)\n",
++		err ? "failed to register" : "registered");
++	return 0;
++}
++arch_initcall(m7642_restart_init);
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+index a707deba6ae7..e4c4ba3e3264 100644
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -59,6 +59,10 @@ static int num_standard_resources;
+ static struct resource *standard_resources;
+ 
+ phys_addr_t __fdt_pointer __initdata;
++
++#ifdef CONFIG_MSTAR_M7642_BUILTIN_DTB
++extern char __m7642_dtb[];
++#endif
+ u64 mmu_enabled_at_boot __initdata;
+ 
+ /*
+@@ -289,6 +293,14 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 	early_fixmap_init();
+ 	early_ioremap_init();
+ 
++#ifdef CONFIG_MSTAR_M7642_BUILTIN_DTB
++	/*
++	 * Bring-up aid: ignore the firmware's device tree and use the board
++	 * DTB carried in the image.  The vendor tree lives in a raw partition
++	 * the stock kernel also uses, so it must not be replaced from Linux.
++	 */
++	__fdt_pointer = __pa_symbol(__m7642_dtb);
++#endif
+ 	setup_machine_fdt(__fdt_pointer);
+ 
+ 	/*
+diff --git a/arch/arm64/kernel/smp_mstar_spin_table.c b/arch/arm64/kernel/smp_mstar_spin_table.c
+new file mode 100644
+index 000000000000..ce7625258809
+--- /dev/null
++++ b/arch/arm64/kernel/smp_mstar_spin_table.c
+@@ -0,0 +1,311 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar m7642 (MT9652) secondary CPU bring-up.
++ *
++ * The firmware on this SoC has no PSCI and does not implement the ARM
++ * "spin-table" protocol either: the secondary cores wait inside the boot ROM
++ * (or mboot's residue) for a *three word* mailbox in the RIU register window,
++ *
++ *	mailbox = riu_base + (cpu-release-addr << 1)
++ *	mailbox[0] =  low 16 bits of the physical pen address
++ *	mailbox[1] =  high bits of the physical pen address
++ *	mailbox[2] =  0xbabe			(unlock word)
++ *
++ * and only jump once the unlock word is there.  That is the same shape as the
++ * ARMv7 MStar/SigmaStar "smpctrl" block in mainline (arch/arm/mach-mstar),
++ * just at a different offset.  The protocol was read out of the vendor kernel
++ * (drivers/mstar2/hal/m7322/cpu/arm64/platsmp.c, function
++ * mstar_smp_spin_table_prepare_cpu) and out of a disassembly of the running
++ * 4.9 kernel; see Documentation/mstar/m7642/smp.md.
++ *
++ * Apart from the mailbox encoding, everything is stock spin-table: the pen
++ * entry is arch/arm64/kernel/head.S:secondary_holding_pen(), the release flag
++ * is secondary_holding_pen_release (defined in smp_spin_table.c, which is
++ * always linked in), and cpu_postboot() writes INVALID_HWID to acknowledge.
++ */
++
++#include <linux/cache.h>
++#include <linux/cpu.h>
++#include <linux/delay.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/jiffies.h>
++#include <linux/of.h>
++#include <linux/smp.h>
++#include <linux/types.h>
++
++#include <asm/cacheflush.h>
++#include <asm/cpu_ops.h>
++#include <asm/cputype.h>
++#include <asm/smp_plat.h>
++
++/* RIU (register) window: the vendor's mstar_pm_base = ioremap(0x1f000000). */
++#define MSTAR_RIU_PHYS		0x1f000000UL
++#define MSTAR_MAILBOX_MAGIC	0xbabeU
++#define MSTAR_BOOT_TIMEOUT_MS	1000
++
++extern void secondary_holding_pen(void);
++extern volatile unsigned long secondary_holding_pen_release;
++
++static phys_addr_t mstar_release_addr[NR_CPUS];
++static phys_addr_t mstar_riu_base = MSTAR_RIU_PHYS;
++
++/*
++ * Same write barrier dance as the stock spin-table code: the secondaries read
++ * the flag with the MMU and caches off, so it has to leave the cache.
++ */
++static void mstar_write_pen_release(u64 val)
++{
++	void *start = (void *)&secondary_holding_pen_release;
++	unsigned long size = sizeof(secondary_holding_pen_release);
++
++	secondary_holding_pen_release = val;
++	dcache_clean_inval_poc((unsigned long)start, (unsigned long)start + size);
++}
++
++/*
++ * Secondary-CPU liveness probe (bring-up aid, "m7642_smp_stub").
++ *
++ * When the mailbox write produces no ack, there are two very different causes:
++ * the CPU never leaves whatever the firmware parked it in, or it does jump to
++ * our pen code and dies there.  This stub separates them: it runs with the MMU
++ * off exactly like the real pen entry, needs nothing from the kernel, and just
++ * publishes "I am alive" plus a liveness counter into the reserved page at
++ * 0x23090000 (inside the debug channel window, past the part the dmesg dump
++ * writes).  The boot CPU reads it back after the 1 s ack timeout and prints it,
++ * so the answer arrives through the ordinary dmesg channel.
++ */
++#define MSTAR_STUB_PA	0x23090000UL
++
++static bool mstar_use_stub;
++
++static int __init mstar_stub_setup(char *str)
++{
++	mstar_use_stub = true;
++	return 1;
++}
++early_param("m7642_smp_stub", mstar_stub_setup);
++
++
++/*
++ * Runs on the secondary with the MMU off just like the real pen entry, so it
++ * must not touch anything that needs a mapping -- and, critically, it must not
++ * use the stack: whatever stack pointer the firmware left behind is garbage,
++ * and the first push of a C prologue would scribble over random memory.
++ * Hence hand-written asm with no frame.
++ */
++extern char mstar_smp_probe_stub[];
++
++asm(
++"	.pushsection .text\n"
++"	.align 3\n"
++"	.global mstar_smp_probe_stub\n"
++"mstar_smp_probe_stub:\n"
++"	movz	x1, #0x2309, lsl #16\n"		/* x1 = 0x23090000 */
++"	mrs	x2, mpidr_el1\n"
++"	mrs	x3, currentel\n"
++"	movz	x4, #0x3736, lsl #16\n"
++"	movk	x4, #0x4d34\n"			/* "M764" */
++"	str	w4, [x1, #0]\n"
++"	movz	w4, #0x5542\n"
++"	movk	w4, #0x5354, lsl #16\n"		/* "BUTS" */
++"	str	w4, [x1, #4]\n"
++"	str	w2, [x1, #8]\n"			/* mpidr */
++"	lsr	x3, x3, #2\n"
++"	str	w3, [x1, #12]\n"			/* 1 = EL1, 2 = EL2 */
++"	mov	w5, #0\n"
++"3:	add	w5, w5, #1\n"
++"	str	w5, [x1, #16]\n"			/* liveness counter */
++"	mov	x6, #0x20000\n"
++"4:	subs	x6, x6, #1\n"
++"	b.ne	4b\n"
++"	b	3b\n"
++"	.popsection\n"
++);
++
++static int __init mstar_cpu_init(unsigned int cpu)
++{
++	struct device_node *dn;
++	u32 hi = 0, lo;
++	int ret;
++
++	dn = of_get_cpu_node(cpu, NULL);
++	if (!dn)
++		return -ENODEV;
++
++	/* Optional override, for a board whose RIU is not at 0x1f000000. */
++	if (cpu == 0 && !of_property_read_u32_index(dn->parent, "mstar,riu-base", 0, &hi) &&
++	    !of_property_read_u32_index(dn->parent, "mstar,riu-base", 1, &lo))
++		mstar_riu_base = ((phys_addr_t)hi << 32) | lo;
++
++	ret = of_property_read_u64(dn, "cpu-release-addr",
++				   &mstar_release_addr[cpu]);
++	if (ret)
++		pr_err("CPU %d: missing or invalid cpu-release-addr property\n",
++		       cpu);
++
++	of_node_put(dn);
++
++	return ret;
++}
++
++static int mstar_cpu_prepare(unsigned int cpu)
++{
++	phys_addr_t pa_pen = __pa_symbol(secondary_holding_pen);
++	phys_addr_t pa_mb;
++	void __iomem *mb;
++
++	if (!mstar_release_addr[cpu])
++		return -ENODEV;
++
++	pa_mb = mstar_riu_base + (mstar_release_addr[cpu] << 1);
++	if (pa_mb & 3)
++		return -EINVAL;
++
++	mb = ioremap(pa_mb, 3 * sizeof(u32));
++	if (!mb)
++		return -ENOMEM;
++
++	pr_info("CPU%u: mailbox before write: %08x %08x %08x\n", cpu,
++		readl_relaxed(mb), readl_relaxed(mb + 4), readl_relaxed(mb + 8));
++
++	if (mstar_use_stub && cpu == 1)
++		pa_pen = __pa_symbol(mstar_smp_probe_stub);
++
++	writel_relaxed(pa_pen & 0xffff, mb);
++	writel_relaxed(pa_pen >> 16, mb + 4);
++	writel_relaxed(MSTAR_MAILBOX_MAGIC, mb + 8);
++	dsb(sy);
++	sev();
++
++	pr_info("CPU%u: mstar mailbox %pa <- pen %pa (0x%04x/0x%x/0x%x)\n",
++		cpu, &pa_mb, &pa_pen, (u32)(pa_pen & 0xffff),
++		(u32)(pa_pen >> 16), MSTAR_MAILBOX_MAGIC);
++
++	iounmap(mb);
++
++	return 0;
++}
++
++static int mstar_cpu_boot(unsigned int cpu)
++{
++	unsigned long timeout;
++
++	mstar_write_pen_release(cpu_logical_map(cpu));
++	sev();
++
++	timeout = jiffies + msecs_to_jiffies(MSTAR_BOOT_TIMEOUT_MS);
++	while (time_before(jiffies, timeout)) {
++		if (secondary_holding_pen_release == INVALID_HWID)
++			return 0;
++		udelay(10);
++	}
++
++	pr_err("CPU%u: no ack from the pen after %d ms (release=0x%lx)\n",
++	       cpu, MSTAR_BOOT_TIMEOUT_MS, secondary_holding_pen_release);
++
++	if (mstar_use_stub && cpu == 1) {
++		/* The stub wrote a physical address (it runs with the MMU off);
++		 * this side needs the linear-map alias, not a user-address cast
++		 * (CONFIG_ARM64_PAN would take a fault on that). */
++		unsigned long va = (unsigned long)__va(MSTAR_STUB_PA);
++		volatile u32 *p = (volatile u32 *)va;
++		u32 a, b;
++
++		dcache_clean_inval_poc(va, va + 0x40);
++		a = p[4];
++		mdelay(200);
++		dcache_clean_inval_poc(va, va + 0x40);
++		b = p[4];
++		pr_emerg("CPU1 stub page: %08x %08x %08x %08x cnt %u -> %u (%s)\n",
++			 p[0], p[1], p[2], p[3], a, b,
++			 b != a ? "SECONDARY IS RUNNING OUR CODE" :
++				  "secondary never reached the stub");
++	}
++
++	return -ENOSYS;
++}
++
++static void mstar_cpu_postboot(void)
++{
++	mstar_write_pen_release(INVALID_HWID);
++}
++
++
++/*
++ * Late release attempt ("m7642_smp_late").
++ *
++ * cpu_prepare() only runs from smp_init_cpus(), i.e. at ~50 ms here, while the
++ * vendor kernel runs its equivalent at ~600 ms -- and everything else on this
++ * SoC (DVFS, PM) is initialised in between.  If the secondary cluster is still
++ * power-gated at 50 ms, our mailbox write is simply lost, which matches what we
++ * see: the registers take the value, no core reacts, ever.
++ *
++ * So retry from a workqueue a few seconds in: write the mailbox again and then
++ * ask the generic hotplug code to boot the CPU (which writes the pen release).
++ * If the cores are listening by then, they show up.
++ */
++#define MSTAR_LATE_MS	3000
++
++static void mstar_late_bringup(struct work_struct *w);
++static DECLARE_DELAYED_WORK(mstar_late_work, mstar_late_bringup);
++static int mstar_late_tries;
++
++static void mstar_late_bringup(struct work_struct *w)
++{
++	unsigned int cpu;
++
++	pr_info("mstar: late bring-up at %u ms (online=0x%lx)\n",
++		jiffies_to_msecs(jiffies), (unsigned long)cpumask_bits(cpu_online_mask)[0]);
++
++	for (cpu = 1; cpu < num_possible_cpus() && cpu < 4; cpu++) {
++		int err;
++
++		if (cpu_online(cpu))
++			continue;
++		if (mstar_cpu_prepare(cpu)) {
++			pr_err("mstar: prepare %u failed\n", cpu);
++			continue;
++		}
++		udelay(2000);
++		err = add_cpu(cpu);
++		if (err)
++			pr_err("mstar: add_cpu(%u) = %d\n", cpu, err);
++		else
++			pr_info("mstar: add_cpu(%u) ok\n", cpu);
++	}
++	pr_info("mstar: late bring-up attempt %d done (online=0x%lx)\n",
++		++mstar_late_tries, (unsigned long)cpumask_bits(cpu_online_mask)[0]);
++
++	if (mstar_late_tries < 4 && !cpu_online(1))
++		schedule_delayed_work(&mstar_late_work, msecs_to_jiffies(3000));
++}
++
++static bool mstar_late_enabled;
++
++/* early_param handlers must return 0: returning non-zero makes the kernel
++ * print "Malformed early option" (it means "this option is not mine"). */
++static int __init mstar_late_setup(char *str)
++{
++	mstar_late_enabled = true;
++	return 0;
++}
++early_param("m7642_smp_late", mstar_late_setup);
++
++/* system_wq does not exist yet when early_param runs, so arm from an initcall. */
++static int __init mstar_late_arm(void)
++{
++	if (mstar_late_enabled)
++		schedule_delayed_work(&mstar_late_work,
++				      msecs_to_jiffies(MSTAR_LATE_MS));
++	return 0;
++}
++late_initcall(mstar_late_arm);
++
++const struct cpu_operations mstar_smp_spin_table_ops __initconst = {
++	.name		= "mstar-spin-table",
++	.cpu_init	= mstar_cpu_init,
++	.cpu_prepare	= mstar_cpu_prepare,
++	.cpu_boot	= mstar_cpu_boot,
++	.cpu_postboot	= mstar_cpu_postboot,
++};
+diff --git a/arch/arm64/mm/init.c b/arch/arm64/mm/init.c
+index 4e7682dfe366..991450fbfb34 100644
+--- a/arch/arm64/mm/init.c
++++ b/arch/arm64/mm/init.c
+@@ -395,8 +395,15 @@ void free_initmem(void)
+ 	WARN_ON(!IS_ALIGNED((unsigned long)lm_init_begin, PAGE_SIZE));
+ 	WARN_ON(!IS_ALIGNED((unsigned long)lm_init_end, PAGE_SIZE));
+ 
++	/*
++	 * m7642 bring-up: poisoning the freed __init region hangs this platform
++	 * shortly afterwards (the pages are freed correctly, but the 0xcc memset
++	 * takes the machine down).  Free the pages without poisoning them; the
++	 * root cause of the hang is still being tracked down.
++	 * See Documentation/mstar/m7642/confirmed-facts.md.
++	 */
+ 	free_reserved_area(lm_init_begin, lm_init_end,
+-			   POISON_FREE_INITMEM, "unused kernel");
++			   -1, "unused kernel");
+ 	/*
+ 	 * Unmap the __init region but leave the VM area in place. This
+ 	 * prevents the region from being reused for kernel modules, which

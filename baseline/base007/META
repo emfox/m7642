@@ -1,0 +1,24 @@
+tag: base007
+date: 2026-12-24
+purpose: |
+  Debian/storage baseline based on base006, with the complete 19-patch
+  base007-ns kernel series and config, and FCIE built in for eMMC.
+derived_from: |
+  baseline/base006 (Debian initramfs + rootfs-overlay + reproduce material),
+  with kernel/patches and dts replaced by baseline/base007-ns, and kernel
+  config taken from base007-ns with FCIE changed from m to y.
+boot: unverified (archive created; build/test pending)
+kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
+kernel_tip: 3e6f3557340c31046a9b1d38a52f6edde3b68b83
+kernel_patches: 19
+commits: 19
+config:
+  - from base007-ns
+  - CONFIG_MMC_MSTAR_MCI not set
+  - CONFIG_MMC_MSTAR_FCIE=y
+  - CONFIG_DRM_MSTAR=y, CONFIG_FB_MSTAR_GFLIP=m, CMA/DMABUF_HEAPS from
+    base007-ns display config retained
+initramfs:
+  - base006 Debian switch_root initramfs (init.c/init and payload)
+rootfs:
+  - base006 rootfs-overlay and rootfs rebuild notes

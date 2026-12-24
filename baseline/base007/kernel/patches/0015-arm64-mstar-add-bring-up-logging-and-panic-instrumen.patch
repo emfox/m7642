@@ -1,0 +1,1174 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 20:21:25 +0800
+Subject: [PATCH 15/19] arm64: mstar: add bring-up logging and panic
+ instrumentation
+
+---
+ arch/arm64/kernel/Makefile           |   4 +
+ arch/arm64/kernel/m7642-bblog.c      | 443 +++++++++++++++++++++++++++
+ arch/arm64/kernel/m7642-emmc-wtest.c | 224 ++++++++++++++
+ arch/arm64/kernel/m7642-logdump.c    | 195 ++++++++++++
+ arch/arm64/kernel/m7642-xiu.c        | 188 ++++++++++++
+ fs/pstore/ram.c                      |  23 +-
+ kernel/panic.c                       |  12 +
+ 7 files changed, 1088 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm64/kernel/m7642-bblog.c
+ create mode 100644 arch/arm64/kernel/m7642-emmc-wtest.c
+ create mode 100644 arch/arm64/kernel/m7642-logdump.c
+ create mode 100644 arch/arm64/kernel/m7642-xiu.c
+
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index b5bffcd338ec..be7a4cae432f 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -89,7 +89,11 @@ AFLAGS_head.o += -DVMLINUX_PATH="\"$(abspath vmlinux)\""
+ endif
+ 
+ obj-$(CONFIG_ARCH_MSTAR)		+= m7642-restart.o
++obj-$(CONFIG_ARCH_MSTAR)		+= m7642-logdump.o
++obj-$(CONFIG_ARCH_MSTAR)		+= m7642-xiu.o
+ obj-$(CONFIG_MSTAR_M7642_BUILTIN_DTB)	+= m7642-dtb.o
++obj-$(CONFIG_ARCH_MSTAR)	+= m7642-emmc-wtest.o
++obj-$(CONFIG_ARCH_MSTAR)	+= m7642-bblog.o
+ obj-$(CONFIG_ARCH_MSTAR)	+= m7642-handover.o
+ 
+ # m7642-dtb.S .incbin's the compiled board DTB, so `make dtbs` has to run before
+diff --git a/arch/arm64/kernel/m7642-bblog.c b/arch/arm64/kernel/m7642-bblog.c
+new file mode 100644
+index 000000000000..e2d77325db27
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-bblog.c
+@@ -0,0 +1,443 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- the black box, kernel side.
++ *
++ * Why: a hard hang has no trigger.  Neither the DRAM report page nor the panic
++ * log page helps when the kernel dies before userspace (they are ordinary RAM
++ * for Android, which zeroes them while booting), and /init cannot log anything
++ * before the eMMC has been probed.  eMMC writes are proven on this box, so the
++ * kernel itself should say "I got this far" on the medium.
++ *
++ * This is deliberately dumb: one 512-byte record per event, written straight to
++ * the dtb partition (blk 179:12, 1 MiB, the real DTB is ~23 KiB at offset 0),
++ * then fsync'd.  It uses the same on-medium record format and the same partition
++ * as the userspace logger in probes/initramfs-init.c, but its own header block
++ * and its own ring, so the two cannot overwrite each other:
++ *
++ *   blk 504          userspace header (boot counter, ring cursor)
++ *   blk 505          kernel header (same layout, independent counter)
++ *   blk 520..1031    userspace ring  (512 x 512 B)
++ *   blk 1032..1543   kernel ring     (512 x 512 B)
++ *
++ *   tools/host/bb-read.sh decodes both.
++ *
++ * Record (512 B, little endian):
++ *   +0x00 u32 magic 0x3436374d "M764"   +0x04 u32 ver = 1
++ *   +0x08 u32 tag 1=step 2=result 3=text +0x0c u32 boot
++ *   +0x10 u32 seq                        +0x14 u32 ms since boot
++ *   +0x18 u32 len                        +0x1c reserved
++ *   +0x20 char text[480], not NUL terminated
++ *
++ *   m7642_bblog            arm (log one record at late_initcall)
++ *   m7642_bblog=NNN        arm, and log every NNN ms from a delayed work
++ *
++ * The periodic mode exists for the WiFi work: a driver that hard-hangs while a
++ * bulk URB is in flight leaves nothing in dmesg, but the last few lines already
++ * on the medium name the step.
++ */
++#include <linux/blkdev.h>
++#include <linux/sched.h>
++#include <linux/sched/debug.h>
++#include <linux/delay.h>
++#include <linux/errno.h>
++#include <linux/fcntl.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/kmsg_dump.h>
++#include <linux/netdevice.h>
++#include <net/net_namespace.h>
++#include <linux/mutex.h>
++#include <linux/string.h>
++#include <linux/workqueue.h>
++#include <linux/rcupdate.h>
++#include <linux/sched/signal.h>
++#include <linux/utsname.h>
++
++#define BB_DEV		MKDEV(179, 12)		/* mmcblk0p12 = dtb, 1 MiB */
++#define BB_MAGIC	0x3436374dU		/* "M764" */
++#define BB_VER		1U
++#define BB_HDR_BLK	505			/* kernel header block */
++#define BB_HDR_MAGIC	0x42423634U		/* "6BB4" */
++#define BB_RING_BLK	1032
++#define BB_RING_N	512
++#define BB_REC		512
++
++#define BB_TAG_STEP	1U
++#define BB_TAG_RESULT	2U
++#define BB_TAG_TEXT	3U
++
++struct bb_krec {
++	u32 magic, ver, tag, boot, seq, ms, len, rsv;
++	char text[480];
++};
++
++struct bb_khdr {
++	u32 magic, ver, boot, next, rsv[4];
++};
++
++static DEFINE_MUTEX(bb_lock);
++static struct file *bb_file;
++static u32 bb_boot, bb_next;
++
++static int bb_open_wait(int tries_200ms)
++{
++	int i;
++
++	for (i = 0; i < tries_200ms; i++) {
++		bb_file = bdev_file_open_by_dev(BB_DEV,
++						BLK_OPEN_READ | BLK_OPEN_WRITE,
++						NULL, NULL);
++		if (!IS_ERR(bb_file))
++			return i;
++		bb_file = NULL;
++		msleep(200);
++	}
++	return -1;
++}
++
++static void bb_klog_locked(u32 tag, const char *fmt, va_list ap)
++{
++	static struct bb_krec rec;
++	struct bb_khdr h;
++	loff_t pos;
++	ssize_t n;
++	int l;
++
++	if (!bb_file)
++		return;
++
++	memset(&rec, 0, sizeof(rec));
++	l = vsnprintf(rec.text, sizeof(rec.text), fmt, ap);
++	if (l < 0)
++		l = 0;
++	if (l > (int)sizeof(rec.text))
++		l = sizeof(rec.text);
++
++	/* Re-read the header every time: it is one 512 B read, and it keeps the
++	 * cursor right even if an earlier writer (or a panic) died mid-way. */
++	pos = (loff_t)BB_HDR_BLK * BB_REC;
++	if (kernel_read(bb_file, &h, sizeof(h), &pos) == sizeof(h) &&
++	    h.magic == BB_HDR_MAGIC && h.ver == BB_VER) {
++		bb_boot = h.boot;
++		bb_next = h.next;
++	}
++
++	rec.magic = BB_MAGIC;
++	rec.ver = BB_VER;
++	rec.tag = tag;
++	rec.boot = bb_boot;
++	rec.seq = bb_next++;
++	rec.ms = jiffies_to_msecs(jiffies);
++	rec.len = (u32)l;
++
++	pos = (loff_t)(BB_RING_BLK + (rec.seq % BB_RING_N)) * BB_REC;
++	n = kernel_write(bb_file, &rec, sizeof(rec), &pos);
++
++	memset(&h, 0, sizeof(h));
++	h.magic = BB_HDR_MAGIC;
++	h.ver = BB_VER;
++	h.boot = bb_boot;
++	h.next = bb_next;
++	pos = (loff_t)BB_HDR_BLK * BB_REC;
++	kernel_write(bb_file, &h, sizeof(h), &pos);
++
++	/* Without the flush the record may still be in the page cache when the
++	 * box dies -- and surviving exactly that is the whole point. */
++	vfs_fsync(bb_file, 0);
++
++	if (n != sizeof(rec))
++		pr_warn("m7642: bblog: short write %zd\n", n);
++}
++
++/* Usable from any process context, including driver code under test. */
++void m7642_bb_log(const char *fmt, ...)
++{
++	va_list ap;
++
++	mutex_lock(&bb_lock);
++	if (!bb_file && bb_open_wait(1) >= 0) {
++		struct bb_khdr h;
++		loff_t pos = (loff_t)BB_HDR_BLK * BB_REC;
++
++		if (kernel_read(bb_file, &h, sizeof(h), &pos) != sizeof(h) ||
++		    h.magic != BB_HDR_MAGIC || h.ver != BB_VER) {
++			memset(&h, 0, sizeof(h));
++			h.magic = BB_HDR_MAGIC;
++			h.ver = BB_VER;
++			h.boot = 0;
++			h.next = 0;
++			pos = (loff_t)BB_HDR_BLK * BB_REC;
++			kernel_write(bb_file, &h, sizeof(h), &pos);
++			vfs_fsync(bb_file, 0);
++		}
++	}
++	va_start(ap, fmt);
++	bb_klog_locked(BB_TAG_TEXT, fmt, ap);
++	va_end(ap);
++	mutex_unlock(&bb_lock);
++}
++EXPORT_SYMBOL_GPL(m7642_bb_log);
++
++static unsigned int bb_period_ms;
++
++static int __init bb_period_setup(char *str)
++{
++	unsigned int v = 0;
++
++	/* "m7642_bblog" (no value) => one record; "m7642_bblog=1000" => a tick
++	 * every second.  A failed parse just means "no value". */
++	kstrtouint(str, 0, &v);
++	bb_period_ms = v;
++	return 1;
++}
++early_param("m7642_bblog", bb_period_setup);
++
++/*
++ * Userspace sends, the kernel writes the medium.
++ *
++ * The block device has one writer: this one.  /init keeps mirroring every
++ * record to /dev/kmsg ("m7642: bb[boot/next]: ...") -- which it already did --
++ * and stops touching mmcblk0p12 itself (/etc/m7642-kmsg-only).  That removes
++ * the two-writers-one-partition problem and, more importantly, makes the kernel
++ * channel work even when the userspace block writes silently fail, which is
++ * exactly the state since boot 588: the records were in dmesg all along, only
++ * the medium copy was missing.
++ *
++ * The split here is not cosmetic.  The ring write sleeps
++ * (kernel_write -> blkdev_write_iter -> iomap -> __block_write_begin_int waits
++ * on a buffer bit), and it already produced
++ * "BUG: scheduling while atomic: kworker/1:1 ... Workqueue: events bb_tick".
++ * So the copy step only moves matching lines into a RAM ring and touches no
++ * lock; the flush to the medium happens right after, in the same workqueue but
++ * outside any RCU/lock section.
++ *
++ * The iterator is static and never rewound, so each pass continues where the
++ * last one stopped: incremental, no duplicates.
++ */
++#define BB_KQ_N		64
++#define BB_KQ_LEN	200
++static char bb_kq[BB_KQ_N][BB_KQ_LEN];
++static unsigned int bb_kq_head, bb_kq_tail;
++static struct kmsg_dump_iter bb_iter;
++
++static void bb_dumper_dump(struct kmsg_dumper *dumper,
++			   struct kmsg_dump_detail *detail)
++{
++	char line[BB_KQ_LEN];
++	size_t len;
++	int guard = 4096;
++
++	/* Copy only: no lock, no I/O, no sleeping -- see bb_drain_kmsg(). */
++	while (guard-- > 0 &&
++	       kmsg_dump_get_line(&bb_iter, false, line, sizeof(line), &len)) {
++		unsigned int next = (bb_kq_head + 1) % BB_KQ_N;
++		int l = (int)len;
++
++		if (!l)
++			continue;
++		/*
++		 * Only what the userspace logger tagged.  Substring, not prefix:
++		 * kmsg_dump_get_line() still prepends the printk timestamp
++		 * ("[   72.635981] m7642: bb[..]: ..."), which is also what made the
++		 * first attempt copy nothing at all.
++		 */
++		{
++			char *p = strstr(line, "m7642: bb[");
++
++			if (!p)
++				continue;
++			/*
++			 * /init tags the mirror with the record class: "]S: " step,
++			 * "]R: " result, "]T: " text.  The text class carries whole
++			 * dmesg lines (WiFi firmware download and friends) and would
++			 * otherwise push the narrative out of this ring within seconds.
++			 */
++			p = strchr(p, ']');
++			if (!p || p[1] == 'T')
++				continue;
++			/*
++			 * The dmesg mirror is logged as a *result* with a "t: " prefix
++			 * (bb_log(BB_TAG_RESULT, "t: %s", line)), so the tag alone does
++			 * not separate it: during the WiFi firmware download these arrive
++			 * by the hundred and would still crowd the ring out.
++			 */
++			if (p[3] == ' ' && p[4] == 't' && p[5] == ':')
++				continue;
++		}
++		while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r'))
++			line[--l] = 0;
++		if (l == 0)
++			continue;
++		if (next == bb_kq_tail)
++			continue;		/* ring full: drop, keep draining */
++		snprintf(bb_kq[bb_kq_head], BB_KQ_LEN, "%s", line);
++		bb_kq_head = next;
++	}
++}
++
++/* Normal context: safe to write the medium. */
++static void bb_drain_kmsg(void)
++{
++	if (!IS_ENABLED(CONFIG_PRINTK))
++		return;
++
++	/*
++	 * NOT kmsg_dump_desc(): that walks every registered dumper, and pstore's
++	 * is one of them -- calling it every 5 s would rewrite the ramoops record
++	 * zone continuously and destroy a real panic record.  Only our own copy
++	 * step runs here, in plain workqueue context.
++	 */
++	bb_dumper_dump(NULL, NULL);
++
++	while (bb_kq_tail != bb_kq_head) {
++		m7642_bb_log("ini: %s", bb_kq[bb_kq_tail]);
++		bb_kq_tail = (bb_kq_tail + 1) % BB_KQ_N;
++	}
++}
++
++static void bb_tick(struct work_struct *w);
++
++static DECLARE_DELAYED_WORK(bb_work, bb_tick);
++
++static unsigned int bb_tick_n;
++static bool bb_hang_dumped;
++
++/*
++ * Hang detector.  This runs from a workqueue, so it keeps running even when the
++ * kernel_init thread is wedged -- which is exactly the failure mode seen on
++ * 2026-12-04 with an oversized initramfs: the ticks continued for minutes while
++ * /init never executed and no panic ever fired.  A panic hook cannot help there,
++ * and the DRAM page does not survive the hand-over, so dump the parked PC of the
++ * boot thread into the eMMC black box instead.  p->thread.pc is the saved PC on
++ * arm64, so %pS resolves it to a symbol.
++ */
++static void bb_tick(struct work_struct *w)
++{
++	struct task_struct *p;
++
++	/* Stream whatever /init logged since the last pass; every 5 s by default. */
++	bb_drain_kmsg();
++
++	m7642_bb_log("tick %u ms: %u/%u", jiffies_to_msecs(jiffies),
++		     bb_boot, bb_next);
++
++	if (!bb_hang_dumped && ++bb_tick_n >= 12) {	/* ~60 s at the 5 s period */
++		bb_hang_dumped = true;
++		rcu_read_lock();
++		for_each_process(p) {
++			if (!strcmp(p->comm, "init") || !strcmp(p->comm, "swapper/0") ||
++			    !strcmp(p->comm, "kthreadd"))
++				m7642_bb_log("HANG? %s pid=%d state=%u on_cpu=%d pc=%pS",
++					     p->comm, p->pid, (unsigned int)p->__state,
++					     p->on_cpu, (void *)p->thread.cpu_context.pc);
++			if (!strcmp(p->comm, "init")) {
++				/*
++				 * The saved PC of a scheduled-out task only shows
++				 * __switch_to; the stack is what says what it is
++				 * waiting for.  sched_show_task() prints to the
++				 * kernel log, which bb_drain_kmsg() copies into the
++				 * black box.
++				 */
++				m7642_bb_log("HANG? dumping init stack");
++				sched_show_task(p);
++			}
++		}
++		rcu_read_unlock();
++		m7642_bb_log("HANG? system_state=%d (0=booting 1=ready 2=frozen 3=shutdown)",
++			     (int)system_state);
++
++		/*
++		 * Did anything ever move?  tx_packets > 0 means /init did reach its
++		 * ping; both zero means it never handed a frame to the driver and the
++		 * driver is not the thing to look at.  The userspace logger has been
++		 * silent since boot 588, so this is the only channel left.
++		 */
++		{
++			struct net_device *nd = dev_get_by_name(&init_net, "eth0");
++
++			if (nd) {
++				struct rtnl_link_stats64 st;
++
++				dev_get_stats(nd, &st);
++				m7642_bb_log("net: eth0 flags=%#x tx_pkts=%llu rx_pkts=%llu tx_err=%llu rx_err=%llu",
++					     nd->flags, st.tx_packets, st.rx_packets,
++					     st.tx_errors, st.rx_errors);
++				dev_put(nd);
++			} else {
++				m7642_bb_log("net: no eth0 in this namespace");
++			}
++		}
++	}
++
++	schedule_delayed_work(&bb_work, msecs_to_jiffies(bb_period_ms));
++}
++
++/*
++ * late_initcall, not earlier: the card is probed asynchronously and does not
++ * show up until ~1.8 s on this board (/init runs at 0.7 s, which is why the
++ * userspace logger has to wait for the node too).
++ */
++static int __init m7642_bblog_init(void)
++{
++	int tries;
++	int kmret;
++	struct bb_khdr h;
++	loff_t pos;
++
++	if (!strstr(saved_command_line, "m7642_bblog"))
++		return 0;
++
++	/*
++	 * Nothing to register: the copy step is called directly from the tick (see
++	 * bb_drain_kmsg for why kmsg_dump_desc() must not be used).  /init logs from
++	 * ~0.7 s and its lines simply wait in the printk ring for the first pass.
++	 */
++	(void)kmret;
++
++	mutex_lock(&bb_lock);
++	tries = bb_open_wait(125);		/* up to 25 s */
++	if (tries < 0) {
++		mutex_unlock(&bb_lock);
++		pr_err("m7642: bblog: %u:%u never appeared\n",
++		       MAJOR(BB_DEV), MINOR(BB_DEV));
++		return 0;
++	}
++
++	/* A fresh header means a fresh boot counter. */
++	pos = (loff_t)BB_HDR_BLK * BB_REC;
++	if (kernel_read(bb_file, &h, sizeof(h), &pos) != sizeof(h) ||
++	    h.magic != BB_HDR_MAGIC || h.ver != BB_VER) {
++		memset(&h, 0, sizeof(h));
++		h.magic = BB_HDR_MAGIC;
++		h.ver = BB_VER;
++	} else {
++		h.boot++;
++	}
++	bb_boot = h.boot ? h.boot : 1;
++	bb_next = 0;
++	h.boot = bb_boot;
++	h.next = 0;
++	pos = (loff_t)BB_HDR_BLK * BB_REC;
++	kernel_write(bb_file, &h, sizeof(h), &pos);
++	vfs_fsync(bb_file, 0);
++
++	pr_info("m7642: bblog: boot %u, eMMC ready after %d ms\n", bb_boot,
++		tries * 200);
++	mutex_unlock(&bb_lock);
++
++	/* Name the exact kernel in the first record of every batch: the "boot" counter only
++	 * separates power cycles and "ms" is uptime, so without this, records from different
++	 * builds inside one eMMC ring are indistinguishable.  linux_banner carries the kbuild
++	 * counter (#NNN), which is exactly the per-build fingerprint needed. */
++	m7642_bb_log("kernel %s (eMMC ready after %d ms)",
++		     linux_banner, tries * 200);
++
++	pr_info("m7642: bblog: logging to mmcblk0p12 blk %d..%d\n",
++		BB_RING_BLK, BB_RING_BLK + BB_RING_N - 1);
++
++	if (bb_period_ms)
++		schedule_delayed_work(&bb_work, msecs_to_jiffies(bb_period_ms));
++	return 0;
++}
++late_initcall(m7642_bblog_init);
+diff --git a/arch/arm64/kernel/m7642-emmc-wtest.c b/arch/arm64/kernel/m7642-emmc-wtest.c
+new file mode 100644
+index 000000000000..25e9fffea41f
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-emmc-wtest.c
+@@ -0,0 +1,224 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- eMMC write self-test, kernel side.
++ *
++ * Why in the kernel: every userspace attempt came back "cannot open the
++ * device" (ENOENT, then ENXIO), and the readings that were supposed to explain
++ * it disagree with each other -- open("/proc/version") returns 96 bytes while
++ * /proc/partitions reads 0 and /sys/class/block/* is ENOENT, even though
++ * mmc_blk prints "add_disk ret=0" for mmcblk0 and never prints remove_req.
++ * Rather than keep debugging procfs/sysfs/devtmpfs from inside a minimal
++ * initramfs, do the thing we actually care about here: open the block device
++ * by its device number and write one block.
++ *
++ *   m7642_emmc_wtest       run at late_initcall
++ *   m7642_emmc_wtest=NNN   write to block NNN of the target device
++ *
++ * Results land in the m7642 channel page at 0x2308f000 so the usual
++ * "dump+AEON reset, read with probeRW" flow can see them:
++ *
++ *   +0x00 "M764"   +0x04 "EWT1"   +0x08 bytes written (-errno on failure)
++ *   +0x0c bytes read back         +0x10 compare result (0 = identical,
++ *   n = 1-based offset of the first difference, 0xffffffff = short read)
++ *   +0x14 errno of the fsync      +0x18 target dev_t (major<<16|minor)
++ *   +0x1c block number            +0x20 stage marker
++ *
++ * The target defaults to 64 KiB into the dtb partition: the real DTB is only
++ * ~23 KiB, so this area is blank, and the partition can be restored from
++ * backups/dtb.img.  Writing there keeps the recovery slot clean.
++ */
++#include <linux/blkdev.h>
++#include <linux/delay.h>
++#include <linux/errno.h>
++#include <linux/fcntl.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/string.h>
++#include <linux/uaccess.h>
++
++#define WTEST_PA	0x23090000UL
++#define WTEST_SIZE	0x1000UL
++#define WTEST_BLOCK	128UL			/* 64 KiB into the dtb partition */
++#define WTEST_DEV	MKDEV(179, 12)			/* mmcblk0p12 = dtb, 1 MiB */
++
++static int __init m7642_emmc_wtest(void)
++{
++	struct file *f;
++	loff_t pos;
++	u8 *buf;
++	ssize_t nw = -1, nr = -1, nfy = -1;
++	int diff = -1, i, err = 0, tries_done = 0;
++	u64 block = WTEST_BLOCK;
++	void __iomem *res;
++	const char *p;
++
++	if (!strstr(saved_command_line, "m7642_emmc_wtest"))
++		return 0;
++
++	p = strstr(saved_command_line, "m7642_emmc_wtest=");
++	if (p)
++		block = simple_strtoull(p + 17, NULL, 0);
++
++	res = ioremap(WTEST_PA, WTEST_SIZE);
++	buf = kmalloc(4096, GFP_KERNEL);
++	if (!buf) {
++		pr_err("m7642: wtest: no memory\n");
++		return 0;
++	}
++	for (i = 0; i < 4096; i++)
++		buf[i] = (u8)(0x40 + (i & 0x3f));
++
++	if (res) {
++		writel(0x3436374d, res + 0x00);	/* "M764" */
++		writel(0x31545745, res + 0x04);	/* "EWT1" */
++		writel(0, res + 0x20);
++	}
++
++	/*
++	 * The card is probed asynchronously: at late_initcall time (0.88 s here)
++	 * mmcblk0p7 does not exist yet -- it appears around 2.0 s.  My first
++	 * version opened immediately and "proved" the device was unopenable with
++	 * -ENXIO.  Wait for it instead, up to 15 s.
++	 */
++	{
++		int tries = 0;
++
++		for (;;) {
++			f = bdev_file_open_by_dev(WTEST_DEV,
++						  BLK_OPEN_READ | BLK_OPEN_WRITE,
++						  NULL, NULL);
++			if (!IS_ERR(f))
++				break;
++			if (++tries > 75)	/* 75 * 200 ms = 15 s */
++				break;
++			msleep(200);
++		}
++		pr_info("m7642: wtest: open after %d retries\n", tries);
++		tries_done = tries;
++	}
++	if (IS_ERR(f)) {
++		err = PTR_ERR(f);
++		pr_err("m7642: wtest: open %u:%u failed: %d\n",
++		       MAJOR(WTEST_DEV), MINOR(WTEST_DEV), err);
++		goto out_record;
++	}
++	pr_info("m7642: wtest: opened %u:%u, writing block %llu\n",
++		MAJOR(WTEST_DEV), MINOR(WTEST_DEV), block);
++
++	pos = (loff_t)block * 512;
++	nw = kernel_write(f, buf, 4096, &pos);
++	pr_info("m7642: wtest: kernel_write -> %zd\n", nw);
++	if (nw == 4096) {
++		nfy = vfs_fsync(f, 0);
++		pr_info("m7642: wtest: fsync -> %zd\n", nfy);
++		pos = (loff_t)block * 512;
++		nr = kernel_read(f, buf, 4096, &pos);
++		pr_info("m7642: wtest: kernel_read -> %zd\n", nr);
++		if (nr == 4096) {
++			diff = 0;
++			for (i = 0; i < 4096; i++)
++				if (buf[i] != (u8)(0x40 + (i & 0x3f))) {
++					diff = i + 1;
++					break;
++				}
++		}
++	}
++	pr_info("m7642: wtest: RESULT nw=%zd nr=%zd diff=%d (1 = identical, >1 = first bad byte)\n",
++		nw, nr, diff < 0 ? -1 : diff + 1);
++	fput(f);
++
++out_record:
++	if (res) {
++		writel((u32)nw, res + 0x08);
++		writel((u32)nr, res + 0x0c);
++		writel(diff < 0 ? 0xffffffff : (u32)(diff + 1), res + 0x10);
++		writel((u32)nfy, res + 0x14);
++		writel(((u32)MAJOR(WTEST_DEV) << 16) | MINOR(WTEST_DEV), res + 0x18);
++		writel((u32)block, res + 0x1c);
++		writel(1, res + 0x20);
++		iounmap(res);
++	}
++	kfree(buf);
++	return 0;
++}
++
++/*
++ * Read-size ladder, with progress written to the medium as it goes.
++ *
++ * Why: mounting ext4 on this box hangs the whole machine, and a hang loses
++ * DRAM -- so a normal print is gone.  Writes are proven to work, so record each
++ * step *to eMMC* before attempting it; after the hang, read that block back with
++ * the vendor kernel and the last marker says exactly which read size killed it.
++ *
++ *   m7642_emmc_rdladder
++ *
++ * Markers live at 256 KiB into the dtb partition (the real DTB is ~23 KiB, so
++ * that area is blank and restorable from backups/dtb.img).
++ */
++#define RDL_BLOCK	512UL			/* 256 KiB into p12 */
++#define RDL_MAGIC	0x3436374dU		/* "M764" */
++
++static int __init m7642_emmc_rdladder(void)
++{
++	struct file *f;
++	struct {
++		u32 magic;
++		u32 step;
++		u32 size;
++		u32 ok;
++		char note[16];
++	} rec;
++	static const u32 sizes[] = { 0x1000, 0x2000, 0x4000, 0x8000,
++				     0x10000, 0x20000, 0x40000, 0x80000 };
++	void *buf;
++	int i, ret;
++
++	if (!strstr(saved_command_line, "m7642_emmc_rdladder"))
++		return 0;
++
++	f = bdev_file_open_by_dev(MKDEV(179, 12), BLK_OPEN_READ | BLK_OPEN_WRITE,
++				  NULL, NULL);
++	if (IS_ERR(f)) {
++		pr_err("m7642: rdladder: open p12 failed: %ld\n", PTR_ERR(f));
++		return 0;
++	}
++	buf = kvmalloc(sizes[ARRAY_SIZE(sizes) - 1], GFP_KERNEL);
++	if (!buf)
++		return 0;
++
++	for (i = 0; i < ARRAY_SIZE(sizes); i++) {
++		u32 sz = sizes[i];
++		loff_t mpos = (loff_t)RDL_BLOCK * 512, rpos = 0;
++
++		/* 1. say what we are about to do */
++		memset(&rec, 0, sizeof(rec));
++		rec.magic = RDL_MAGIC;
++		rec.step = i + 1;
++		rec.size = sz;
++		rec.ok = 0;
++		ret = kernel_write(f, &rec, sizeof(rec), &mpos);
++		if (ret != sizeof(rec))
++			pr_warn("m7642: rdladder: marker write %d\n", ret);
++		vfs_fsync(f, 0);
++
++		/* 2. do it -- if this hangs, the marker above is the answer */
++		pr_info("m7642: rdladder: reading %u bytes\n", sz);
++		ret = kernel_read(f, buf, sz, &rpos);
++		pr_info("m7642: rdladder: read %u -> %d\n", sz, ret);
++
++		/* 3. record success */
++		mpos = (loff_t)RDL_BLOCK * 512;
++		rec.ok = 1;
++		kernel_write(f, &rec, sizeof(rec), &mpos);
++		vfs_fsync(f, 0);
++	}
++	pr_info("m7642: rdladder: all sizes survived\n");
++	fput(f);
++	kvfree(buf);
++	return 0;
++}
++late_initcall(m7642_emmc_rdladder);
++
++late_initcall(m7642_emmc_wtest);
+diff --git a/arch/arm64/kernel/m7642-logdump.c b/arch/arm64/kernel/m7642-logdump.c
+new file mode 100644
+index 000000000000..0fcdf7e013df
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-logdump.c
+@@ -0,0 +1,195 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- not intended for upstream.
++ *
++ * Kernel-side dmesg beacon.
++ *
++ * The only read-back channel on this board is PA 0x23081000 (report page) plus
++ * PA 0x23082000 (log page), which /init writes just before it panics so the
++ * panic trampoline hands over to the factory kernel and Android boots.
++ *
++ * That channel is worthless exactly when it is needed most: when the kernel
++ * stops *before* /init, e.g. an initcall that spins forever waiting for a
++ * hardware bit, or a register access that never returns.  Every such stop has
++ * so far cost a full hardware cycle and produced no data at all.
++ *
++ * This file writes the same two pages from a timer every second, so whatever
++ * the kernel managed to print is already in DRAM by the time it stops.  A
++ * single spinning CPU does not stop a timer on another CPU, so even a hung
++ * probe leaves its last lines behind.  A hard bus lockup of the whole
++ * interconnect is the one case this cannot cover.
++ *
++ * Both pages are reserved in the board DTS (reserved-memory, mapped -- not
++ * "no-map") so the page allocator never hands them out: a dump therefore
++ * cannot corrupt kernel memory that happens to live nearby.
++ */
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/jiffies.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/kmsg_dump.h>
++#include <linux/string.h>
++#include <linux/timer.h>
++#include <linux/workqueue.h>
++#include <asm/cacheflush.h>
++
++#define M7642_REPORT_PA	0x23081000UL
++#define M7642_LOG_PA	0x23082000UL
++#define M7642_LOG_MAX	0x10000UL
++
++/*
++ * The two pages above only survive the *panic trampoline*, not a reset: an
++ * AEON software reset keeps DRAM (measured, CHANNEL.md), but this page pair
++ * sits where the beacon itself rewrites every second.  So the beacon also keeps
++ * a compact copy -- header plus the last 8 KiB of dmesg -- in the first
++ * documented reset-surviving page, 0x23090000 (2/2 runs survived), which is
++ * what a reset-based round reads back.
++ */
++#define M7642_KEEP_PA	0x23090000UL
++#define M7642_KEEP_MAX	0x1f00UL	/* after the 64-byte header */
++
++/* "M764": the magic run-image.sh looks for.  ver=4 marks a kernel-side dump
++ * (the /init one writes ver=3), so the two writers stay distinguishable. */
++#define M7642_MAGIC	0x4d373634U
++#define M7642_VER	4U
++
++static char m7642_log[M7642_LOG_MAX];
++static struct timer_list m7642_timer;
++
++static void m7642_logdump_flush(void)
++{
++	struct kmsg_dump_iter iter = { };
++	size_t len = 0;
++	u32 *rep;
++
++	kmsg_dump_rewind(&iter);
++	if (!kmsg_dump_get_buffer(&iter, true, m7642_log, M7642_LOG_MAX - 1, &len))
++		len = 0;
++
++	if (len)
++		memcpy(__va(M7642_LOG_PA), m7642_log, len);
++
++	rep = __va(M7642_REPORT_PA);
++	rep[0] = M7642_MAGIC;
++	rep[1] = M7642_VER;
++	rep[8] = len;			/* +0x20: log length, same as /init */
++	rep[9] = (u32)jiffies;		/* +0x24: freshness marker (debug only) */
++
++	/* Compact copy in the reset-surviving page: header, then the tail. */
++	{
++		u32 *keep = __va(M7642_KEEP_PA);
++		size_t n = len > M7642_KEEP_MAX ? M7642_KEEP_MAX : len;
++
++		if (n)
++			memcpy((char *)keep + 64, m7642_log + (len - n), n);
++		keep[0] = M7642_MAGIC;
++		keep[1] = 6;		/* ver=6: kernel beacon, reset-surviving */
++		keep[8] = n;
++		keep[9] = (u32)jiffies;
++		dcache_clean_poc((unsigned long)keep,
++				 (unsigned long)keep + 64 + n);
++	}
++}
++
++static unsigned int m7642_beacon_ms = 1000;
++
++static int __init m7642_beacon_setup(char *str)
++{
++	unsigned int v;
++
++	if (!kstrtouint(str, 0, &v) && v >= 20)
++		m7642_beacon_ms = v;
++	return 1;
++}
++early_param("m7642_beacon_ms", m7642_beacon_setup);
++
++static void m7642_logdump_tick(struct timer_list *t)
++{
++	m7642_logdump_flush();
++	mod_timer(t, jiffies + msecs_to_jiffies(m7642_beacon_ms));
++}
++
++/*
++ * postcore: must be armed before any device_initcall, because the thing we are
++ * trying to observe is an initcall that stops.
++ *
++ * The interval is the resolution of every "where did it die" answer: at 1 s the
++ * log ends anywhere in a one-second window, and since the failure moves between
++ * runs (measured 2026-11-28: the same image died between 0.15 s and 1.1 s on
++ * one run and between 2.06 s and 3.06 s on the next) a one-second window cannot
++ * name an initcall.  m7642_beacon_ms=200 narrows it.  Keep 1 s as the default:
++ * a shorter interval writes DRAM and cleans the cache more often.
++ */
++static int __init m7642_logdump_init(void)
++{
++	timer_setup(&m7642_timer, m7642_logdump_tick, 0);
++	mod_timer(&m7642_timer, jiffies + 1);
++	pr_info("m7642: beacon every %u ms\n", m7642_beacon_ms);
++	return 0;
++}
++postcore_initcall(m7642_logdump_init);
++
++/*
++ * Panic watchdog -- also LOCAL BRING-UP AID, not for upstream.
++ *
++ * A kernel that stops before /init leaves no evidence: no panic, so the
++ * trampoline that hands over to the factory kernel never runs, and the only
++ * read-back channel goes with the power cycle.  Everything learned from such a
++ * stop so far had to be inferred from one bit ("came back" / "did not").
++ *
++ * Panic instead after this many seconds, so the hand-over happens and the
++ * beacon above has already written the last lines to DRAM.
++ *
++ * It has to run from a workqueue: panicking from a timer (i.e. from interrupt
++ * context) wedges this box, because the hand-over switches TTBR/TCR and can
++ * only do that in process context (see BASELINES.md, section 4.2).
++ *
++ * A healthy boot panics on its own from /init after ~11 s, well before this
++ * fires, so the watchdog is invisible unless something is really stuck.
++ */
++/* Seconds; 0 disables.  Set with "m7642_wdg=N" on the kernel command line.
++ * Off by default so a healthy boot keeps panicking from /init at ~11 s, as
++ * every baseline does.  __setup(), not module_param(): this kernel has
++ * CONFIG_MODULES=n, where module parameters are not parsed at all. */
++static unsigned int m7642_wdg_s;
++static bool m7642_wdg_panic = true;
++
++static int __init m7642_wdg_setup(char *str)
++{
++	unsigned int v;
++
++	if (!kstrtouint(str, 0, &v))
++		m7642_wdg_s = v;
++	return 1;
++}
++early_param("m7642_wdg", m7642_wdg_setup);
++
++static int __init m7642_wdg_nopanic_setup(char *str)
++{
++	m7642_wdg_panic = false;
++	return 1;
++}
++early_param("m7642_wdg_nopanic", m7642_wdg_nopanic_setup);
++
++static struct delayed_work m7642_watchdog_work;
++
++static void m7642_watchdog_fn(struct work_struct *w)
++{
++	pr_emerg("m7642: watchdog: no userspace after %u s, panicking to hand over\n",
++		 m7642_wdg_s);
++	if (m7642_wdg_panic)
++		panic("m7642-watchdog");
++}
++
++static int __init m7642_watchdog_init(void)
++{
++	pr_info("m7642: watchdog armed for %u s\n", m7642_wdg_s);
++	if (!m7642_wdg_s)
++		return 0;
++
++	INIT_DELAYED_WORK(&m7642_watchdog_work, m7642_watchdog_fn);
++	schedule_delayed_work(&m7642_watchdog_work, m7642_wdg_s * HZ);
++	return 0;
++}
++postcore_initcall(m7642_watchdog_init);
+diff --git a/arch/arm64/kernel/m7642-xiu.c b/arch/arm64/kernel/m7642-xiu.c
+new file mode 100644
+index 000000000000..02a6e1d3ba35
+--- /dev/null
++++ b/arch/arm64/kernel/m7642-xiu.c
+@@ -0,0 +1,188 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * LOCAL BRING-UP AID -- not intended for upstream.
++ *
++ * MStar XIU (bus) timeout detector.
++ *
++ * Every unexplained failure on this box so far ends the same way: the CPU stops
++ * inside an access to a peripheral or DMA descriptor that never completes, the
++ * box sits at 80 W, and nothing -- not a printk, not a panic, not the 1 Hz
++ * dmesg beacon -- can report where it died.  An interconnect that can abort a
++ * stuck transaction turns that deadlock into something the kernel survives long
++ * enough to report, which is worth more than any amount of driver guessing.
++ *
++ * The SoC has exactly that, and the vendor kernel ships it as an opt-in debug
++ * feature that Android does not enable (no "xiu_timeout_enabled" in its
++ * cmdline).  Register map and behaviour were taken from the vendor 4.9 tree,
++ * drivers/mstar2/drv/xiu/mdrv_xiu.c:
++ *
++ *	riu + 0x200200  u16  enable
++ *	riu + 0x200250  u16  threshold, port 0   \
++ *	riu + 0x200254  u16  threshold, port 1    |  the vendor writes 0xffff
++ *	riu + 0x200264  u16  threshold, port 2    |  to all five
++ *	riu + 0x20026c  u16  threshold, port 3    |
++ *	riu + 0x200274  u16  threshold, port 4   /
++ *	riu + 0x200204  u16  status    (read in the handler)
++ *	riu + 0x200224  u16  offending address, high half
++ *	riu + 0x200228  u16  offending address, low half
++ *
++ * with the interrupt at GIC SPI 83 (vendor DT: xiu_timeout_int = <0 0x53 4>).
++ * The vendor handler prints those three registers twenty times and calls
++ * BUG(); here it prints them once and panics, because on this board a panic is
++ * the thing that hands over to the vendor kernel while keeping DRAM, i.e. the
++ * only way the message reaches a reader (see CHANNEL.md).
++ *
++ * Switches:
++ *	m7642_xiu		arm the detector
++ *	m7642_xiu_test		after arming, poke a bank that has no device, so
++ *				that the timeout path is exercised on purpose
++ *				(vendor's own self-test does the same thing:
++ *				write 1 into every 4 KiB of banks 0x1A..0x1C)
++ */
++
++#include <linux/delay.h>
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/irq.h>
++#include <linux/kernel.h>
++#include <linux/of.h>
++#include <linux/of_irq.h>
++#include <linux/workqueue.h>
++
++#define MSTAR_RIU_PHYS		0x1f000000UL
++#define XIU_BANK		0x200000UL
++#define XIU_ENABLE		0x200
++#define XIU_STATUS		0x204
++#define XIU_ADDR_HI		0x224
++#define XIU_ADDR_LO		0x228
++#define XIU_THRESHOLDS		{ 0x250, 0x254, 0x264, 0x26c, 0x274 }
++
++/* Banks 0x1A..0x1C of the RIU have no device behind them on this board. */
++#define XIU_TEST_PHYS		0x43000000UL	/* hole in the DRAM map */
++#define XIU_TEST_LEN		0x10000UL
++
++static void __iomem *xiu;
++static void __iomem *xiu_rec;
++static unsigned int xiu_hits;
++static bool xiu_armed, xiu_test;
++
++static int __init m7642_xiu_setup(char *str)
++{
++	xiu_armed = true;
++	return 0;
++}
++early_param("m7642_xiu", m7642_xiu_setup);
++
++static int __init m7642_xiu_test_setup(char *str)
++{
++	xiu_test = true;
++	return 0;
++}
++early_param("m7642_xiu_test", m7642_xiu_test_setup);
++
++static irqreturn_t m7642_xiu_isr(int irq, void *dev)
++{
++	u16 st = readw(xiu + XIU_STATUS);
++	u16 hi = readw(xiu + XIU_ADDR_HI);
++	u16 lo = readw(xiu + XIU_ADDR_LO);
++
++	/*
++	 * Do NOT panic here.  A panic from interrupt context wedges this box
++	 * (BASELINES.md section 4.2): the hand-over needs a whole-world switch
++	 * that only works in process context, and only /init's userspace panic
++	 * reliably reaches the trampoline.  If this handler runs at all, the
++	 * kernel is still alive, so the ordinary path -- /init dumps dmesg at
++	 * its deadline and panics from userspace -- picks these lines up.
++	 * The record also goes to the reset-surviving page, so it is still
++	 * there if the box hangs later (CHANNEL.md).
++	 */
++	pr_emerg("m7642: XIU timeout! status=%04x addr=%04x%04x count=%u\n",
++		 st, hi, lo, ++xiu_hits);
++
++	if (!xiu_rec) {
++		xiu_rec = ioremap(0x23090000UL, 0x1000);
++		if (xiu_rec) {
++			u32 *w = xiu_rec;
++
++			w[0] = 0x4d373634;		/* "M764" */
++			w[1] = 0x58495558;		/* "XUIX" */
++			w[2] = ((u32)hi << 16) | lo;
++			w[3] = st;
++			w[4] = xiu_hits;
++			w[5] = 0xc0dec0de;
++		}
++	}
++
++	return IRQ_HANDLED;
++}
++
++static void m7642_xiu_poke(struct work_struct *w)
++{
++	void __iomem *p = ioremap(XIU_TEST_PHYS, XIU_TEST_LEN);
++	int i;
++
++	pr_emerg("m7642: XIU self-test: poking an unmapped bank at %pa\n",
++		 &(phys_addr_t){ XIU_TEST_PHYS });
++	if (!p)
++		return;
++	for (i = 0; i < 4; i++) {
++		u16 v;
++
++		pr_emerg("m7642: XIU self-test: read %d at %pa\n", i,
++			 &(phys_addr_t){ XIU_TEST_PHYS + i * 0x1000UL });
++		v = readw(p + i * 0x1000);
++		pr_emerg("m7642: XIU self-test: read %d -> %04x (no timeout)\n",
++			 i, v);
++	}
++}
++
++static DECLARE_DELAYED_WORK(m7642_xiu_work, m7642_xiu_poke);
++
++/* late: the GIC has to be up before the interrupt can be requested. */
++static int __init m7642_xiu_init(void)
++{
++	static const u16 th[] = XIU_THRESHOLDS;
++	struct device_node *np;
++	int irq, i, ret;
++
++	if (!xiu_armed)
++		return 0;
++
++	/* The vendor DT node is not in our device tree; find it if present,
++	 * otherwise rely on the documented SPI number through the tree's
++	 * interrupt controller (SPI 83 = GIC ID 32 + 83). */
++	np = of_find_compatible_node(NULL, NULL, "mstar,m7642-xiu-timeout");
++	if (!np) {
++		pr_err("m7642: XIU: no DT node, cannot find the interrupt\n");
++		return -ENODEV;
++	}
++	irq = irq_of_parse_and_map(np, 0);
++	if (!irq) {
++		pr_err("m7642: XIU: DT node has no usable interrupt\n");
++		return -ENODEV;
++	}
++
++	xiu = ioremap(MSTAR_RIU_PHYS + XIU_BANK, 0x1000);
++	if (!xiu) {
++		pr_err("m7642: XIU: cannot map the register bank\n");
++		return -ENOMEM;
++	}
++
++	ret = request_irq(irq, m7642_xiu_isr, IRQF_SHARED,
++			  "m7642-xiu-timeout", &xiu_armed);
++	pr_info("m7642: XIU: irq %d request -> %d\n", irq, ret);
++
++	for (i = 0; i < ARRAY_SIZE(th); i++)
++		writew(0xffff, xiu + th[i]);
++	writew(1, xiu + XIU_ENABLE);
++	pr_info("m7642: XIU: detector enabled (status=%04x addr=%04x%04x)\n",
++		readw(xiu + XIU_STATUS), readw(xiu + XIU_ADDR_HI),
++		readw(xiu + XIU_ADDR_LO));
++
++	if (xiu_test)
++		schedule_delayed_work(&m7642_xiu_work, 2 * HZ);
++
++	return 0;
++}
++late_initcall(m7642_xiu_init);
+diff --git a/fs/pstore/ram.c b/fs/pstore/ram.c
+index aa056d0395a4..932aac9ee87d 100644
+--- a/fs/pstore/ram.c
++++ b/fs/pstore/ram.c
+@@ -857,7 +857,21 @@ static int ramoops_probe(struct platform_device *pdev)
+ 	 * Update the module parameter variables as well so they are visible
+ 	 * through /sys/module/ramoops/parameters/
+ 	 */
+-	mem_size = pdata->mem_size;
++	{
++		/*
++		 * Self-report: /dev/mem works within a boot (memtest proved it),
++		 * so /init can read this marker in the SAME boot and decide whether
++		 * to reboot or hang - a 1-bit answer to "did ramoops probe?".
++		 */
++		u32 *rp = (u32 *)__va(0x23081000UL);
++
++		rp[0] = 0x4d524f50;              /* "PORM" */
++		rp[1] = (u32)cxt->console_size;
++		rp[2] = cxt->cprz ? (u32)cxt->cprz->buffer_size : 0xffffffff;
++		rp[3] = (u32)cxt->phys_addr;
++		dsb(sy);
++	}
++		mem_size = pdata->mem_size;
+ 	mem_address = pdata->mem_address;
+ 	record_size = pdata->record_size;
+ 	ramoops_max_reason = pdata->max_reason;
+@@ -880,6 +894,13 @@ static int ramoops_probe(struct platform_device *pdev)
+ fail_init:
+ 	ramoops_free_przs(cxt);
+ fail_out:
++	{
++		u32 *rp = (u32 *)__va(0x23081000UL);
++
++		rp[0] = 0x49414c46;              /* "FAIL" */
++		rp[1] = (u32)err;
++		dsb(sy);
++	}
+ 	return err;
+ }
+ 
+diff --git a/kernel/panic.c b/kernel/panic.c
+index 91e48d33b7db..1b6fed377040 100644
+--- a/kernel/panic.c
++++ b/kernel/panic.c
+@@ -781,6 +781,18 @@ EXPORT_SYMBOL(vpanic);
+ /* Identical to vpanic(), except it takes variadic arguments instead of va_list */
+ void panic(const char *fmt, ...)
+ {
++#if IS_ENABLED(CONFIG_M7642_PANIC_LOG)
++	/*
++	 * M7642 panic body marker: proves panic()'s body actually runs after our
++	 * checkpoint trampoline intercepted its entry.  Uses the linear map (__va),
++	 * so it is safe in panic context (no ioremap, no locks).
++	 */
++	{
++		u32 *m7642_p = (u32 *)__va(0x230a0000UL);
++		m7642_p[0] = 0x4d373634;	/* "M764" */
++		m7642_p[1] = 0xdeadbeef;
++	}
++#endif
+ 	va_list args;
+ 
+ 	va_start(args, fmt);
