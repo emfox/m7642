@@ -1,11 +1,12 @@
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
-index f88b80e8bd53..f8e3dfcd3f95 100644
+index f88b80e8bd53..3bcb5665e152 100644
 --- a/arch/arm64/boot/dts/mstar/m7642.dtsi
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
-@@ -176,6 +176,13 @@ usb_phy3: phy@1f022900 {
+@@ -191,4 +191,12 @@ uart0: serial@1f201300 {
+ 		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
  		status = "disabled";
  	};
- 
++
 +	rtc: rtc@1f002400 {
 +		compatible = "mstar,m7642-rtc";
 +		reg = <0x0 0x1f002400 0x0 0x40>,
@@ -13,9 +14,7 @@ index f88b80e8bd53..f8e3dfcd3f95 100644
 +		reg-names = "rtc", "pm-ckg";
 +	};
 +
- 	watchdog: watchdog@1f006000 {
- 		compatible = "mstar,msc313e-wdt";
- 		reg = <0x0 0x1f006000 0x0 0x40>;
+ };
 diff --git a/drivers/rtc/Kconfig b/drivers/rtc/Kconfig
 index 73ec9230edfd..09309a72c8cf 100644
 --- a/drivers/rtc/Kconfig
