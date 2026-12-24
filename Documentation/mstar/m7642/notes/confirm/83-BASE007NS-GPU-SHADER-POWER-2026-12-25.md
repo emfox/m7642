@@ -93,3 +93,16 @@ md5 30f9bc6a4a58a0f715eabafdb78cbf3f
    而不是本轮失败的统一 paddr_to_iopte 加减；
 4. 继续对比 Android GPU `GPU_INT_MASK=0x10581` 与 mainline
    `0x30081`（当前只把差异记下，不直接当作 job 挂起原因）。
+
+## 5. 追加（2026-12-25 03:xx）
+
+- 已上机确认：去掉 START_MMU 后 mainline `JS_CONFIG=0x7b00`，与 Android
+  完全一致；AS0/1 的 `TRANSCFG=0x42000006`、`MEMATTR=0x4c8d888d8f88`
+  和低 `TRANSTAB` 也一致；但 job 仍 `status=0x8`，`JOB_INT_RAWSTAT=0`，
+  `SHADER_PWRACTIVE=0`。
+- Android 的 `SHADER_PWRACTIVE=1`、`L2_PWRACTIVE=1`；mainline 仅
+  `L2_PWRACTIVE=1`。
+- 运行时写 Android PM 值、`GPU_PWR_KEY`/`GPU_PWR_OVERRIDE1` 均未改变
+  job 状态；32-bit DMA mask 被 `panfrost_gpu_init()` 用 PA bits=40 覆盖。
+- 当前 HEAD `75edee5b8ce0` 增加的是 **power-on 之前**的 power key/
+  override 序列（不是运行时顺序），但电视再次离线，尚未上机确认。
