@@ -1,5 +1,7 @@
 # display-aosp patch stack
 
+技术细节（硬件流程、设计原因、已知坑）：[TECH.md](TECH.md)
+
 This directory contains Android TV / MI_OSD alignment patches that are layered
 on top of the **base** MStar M7642 DRM/KMS driver.  The base driver is intended
 for standard Linux userspace (Debian/Wayland); AOSP-specific GOP routing,

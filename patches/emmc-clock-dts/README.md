@@ -1,5 +1,7 @@
 # eMMC clock DTS — draft (2026-12-21), not part of a series yet
 
+技术细节（硬件流程、设计原因、已知坑）：[TECH.md](TECH.md)
+
 Adds the `emmc_pll` and `clkgen0` nodes to `m7642.dtsi` with the model decided
 in [notes/emmc-pll-dts-model.md](../../notes/emmc-pll-dts-model.md):
 

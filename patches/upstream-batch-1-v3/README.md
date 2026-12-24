@@ -1,5 +1,7 @@
 # arm64 DTS v3 — sent 2026-12-22
 
+技术细节（硬件流程、设计原因、已知坑）：[TECH.md](TECH.md)
+
 Base: `87b69755cfd3` (v7.4 final).
 Previous thread: <https://lore.kernel.org/all/20261210125000.7-1-emfox@debian.org/>
 

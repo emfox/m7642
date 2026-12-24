@@ -1,5 +1,7 @@
 # M7642 eMMC final 7-patch series (2026-12-22)
 
+技术细节（硬件流程、设计原因、已知坑）：[TECH.md](TECH.md)
+
 Base: `1a4cb3e` (upstream-dts-v3)
 
 Final folded series:

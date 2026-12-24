@@ -1,5 +1,7 @@
 # watchdog v3 — prepared, now deferred (not sent)
 
+技术细节（硬件流程、设计原因、已知坑）：[TECH.md](TECH.md)
+
 **2026-12-21 update:** base SoC + board DTS v3 now uses the existing
 `mstar,msc313e-wdt` compatible directly, so this binding is no longer a
 prerequisite and is not being sent.  The one-line `ARCH_MSTAR` Kconfig

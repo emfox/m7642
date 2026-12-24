@@ -1,5 +1,7 @@
 # MStar M7642 display patch series
 
+技术细节（硬件流程、设计原因、已知坑）：[TECH.md](TECH.md)
+
 Clean display-line series extracted from the development history.  It applies to
 the project's kernel baseline `base006-ns` (`0b6104d661ee`) and reproduces the
 two saved display tags:
