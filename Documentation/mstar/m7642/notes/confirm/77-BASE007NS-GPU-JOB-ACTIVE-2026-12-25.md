@@ -75,3 +75,23 @@ panfrost 1f340000.gpu: gpu sched timeout, js=0, config=0x7300,
 m7642-build/logs/gpu-test-memattr-zonedma.log
 m7642-build/logs/ws-verify-base007ns-memattr.log
 ```
+
+## 4. 下一候选：32-bit DMA mask（尚未上机）
+
+在 AS_ACTIVE 已越过、job 仍 ACTIVE 的基础上，新增实验：
+
+- `3e2bffca817a test: limit MStar GPU DMA to 32-bit mask`：对 MStar GPU
+  调用 `dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32))`，假设 GPU/其
+  MIU 路径不能直接使用 4GB 以上的 buffer 页，或需要通过低 32 位 DMA
+  地址/bounce 访问。
+- 镜像：`out/m7642-base007ns.img`，md5
+  `51b5b004ae2701c07bbd6f32c5e8e7da`。
+- 该候选只在构建上验证，电视在尝试从 Android 恢复后再次掉线，尚未上机。
+
+后续测试顺序：
+
+1. 先上机 `3e2bff`，核对 `/proc/version` 更新后再跑
+   `weston-simple-egl`；
+2. 若 job 仍 ACTIVE，则读 Android AS_TRANSTAB 指向内存，确认页表/数据
+   使用 CPU physical 还是 MIU0 bus 地址，并实现统一地址转换；
+3. 若 `job` 时序改善，再测实际渲染与 `/proc/interrupts` 计数。
