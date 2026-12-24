@@ -8,7 +8,7 @@
 
 | tag | 日期 | 用途 | 内核起点 / 补丁 | 镜像验证 |
 |---|---|---|---|---|
-| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 19 patches；commit 4 删除 beacon/mark/kernel-wdt；tip `3e6f3557340c` | **标准 ws.sh 流程实测 2026-12-24**：build/image/verify，SSH+FCIE 26 分区+mstar-drm/fb0 通过；TV 已恢复 Android |
+| **`base007-ns`** | 2026-12-24 | 当前 no-storage display 基线：initramfs SSH + display-base/Flex Launcher 配置 | v7.4 + 22 patches（新增 RTC/IR/watchdog）；commit 4 删除 beacon/mark/kernel-wdt；tip `364a51b36f0e` | **标准 ws.sh build/image 2026-12-24 通过**；上机测试仍是 19-patch 镜像 |
 | **`base007`** | 2026-12-24 | 以 base006 Debian/rootfs 为基础、内核层换用 base007-ns 19 patches | v7.4 + 19 patches；`MCI=n`、`FCIE=y`；tip `3e6f3557340c` | **上机实测**：`ws.sh verify` 240s 超时，但手动 SSH 确认 Debian 13.8、FCIE 26 分区、fb0=simple 正常；rootfs 启动约 281s |
 | **`base006-ns`** | 2026-12-22 | no-storage 基线：initramfs SSH，无根文件系统 | Linux 7.4 final `87b69755`，332 patches，FCIE 最终 7-patch 内容 | 串口/SSH/FCIE HS52 枚举、模块重载已实测 |
 | **`base006`** | 2026-12-21 | Debian rw 根系统基线 | Linux 7.4 final `87b69755`，308 patches，UART0 console | Debian 13.8，eth0 up，串口 115200 |

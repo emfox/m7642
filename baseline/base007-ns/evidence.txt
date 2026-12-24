@@ -75,3 +75,14 @@ Standard ws.sh workflow test 2026-12-24:
   SSH: 7.4.0+ #12; cmdline correct
   display: /dev/dri/card0, renderD128, /dev/fb0=mstar-drmdrmfb; GOP0 init
   FCIE: insmod mstar-fcie.ko; mmc0 BJTD4R; 26 partitions; mmcblk0p26
+
+2026-12-24 RTC/IR/watchdog addition:
+  branch base007-ns tip 364a51b36f0e701925da11e670502c9e5652ac56
+  patches 18->22 (RTC, IR, watchdog Kconfig)
+  config adds INPUT_EVDEV/MISC/MSTAR_IR, RTC_CLASS/DRV_MSTAR_M7642/HCTOSYS,
+  WATCHDOG/MSC313E_WATCHDOG
+  standard ws.sh build base007ns + image passed:
+    image md5 ae818548136a7bdd34cef23acc2450ed
+    kimage 194bda020250d1b49326f3cea8521896
+    image_size 0xd90000
+  no on-device test after this change yet.

@@ -6,11 +6,11 @@ purpose: |
   display initramfs state that was tested with Debian/Wayland/Flex Launcher.
   On-device verified 2026-12-24 with local image ba486889482ba1a36b254d07b965fb45:
   boot, DRM/fb0, FCIE 26 partitions, Weston DRM/Flex Launcher active.
-boot: verified-onboard 2026-12-24 with standard ws.sh verify on image a1b7e20e4e5b3a69540afb3af45f54d0
+boot: local-build-only after adding RTC/IR/watchdog; last onboard test was 19-patch image a1b7e20e4e5b3a69540afb3af45f54d0
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: 3e6f3557340c31046a9b1d38a52f6edde3b68b83
-kernel_patches: 19
-commits: 19
+kernel_tip: 364a51b36f0e701925da11e670502c9e5652ac56
+kernel_patches: 22
+commits: 22
 derived_from: |
   branch base006-ns-reorg @ 9da821a9b86d (9 feature commits squashing base006-ns)
   followed by the 4 display patches from patches/display-series applied to it.
@@ -122,3 +122,22 @@ standard_verify: |
   display card0/renderD128/fb0=mstar-drmdrmfb/GOP0 OK; FCIE 26 partitions
   and /dev/mmcblk0p26 OK. Run record:
   work/base007ns/runs/20261224-222742.  TV restored to Android.
+
+rtc_ir_wdt: |
+  2026-12-24 added standalone small drivers to base007-ns:
+    - 0020 rtc: mstar: add M7642 PM RTC driver
+      (patches/rtc-m7642/0001-rtc-mstar-m7642.patch, DTS rtc node)
+    - 0021 input: mstar: add M7642 RCA IR remote receiver
+      (patches/input-ir/0001-input-mstar-ir-rca-receiver.patch,
+       mst_intc_fiq + ir DTS node)
+    - 0022 watchdog: msc313e: allow building on ARCH_MSTAR
+      (patches/watchdog-m7642/0001-watchdog-allow-mstar-msc313e.patch;
+       reuses existing mstar,msc313e-wdt DTS node)
+  Config enabled:
+    CONFIG_INPUT_EVDEV=y, CONFIG_INPUT_MISC=y, CONFIG_INPUT_MSTAR_IR=y,
+    CONFIG_RTC_CLASS=y, CONFIG_RTC_DRV_MSTAR_M7642=y,
+    CONFIG_RTC_HCTOSYS=y, CONFIG_RTC_SYSTOHC=y,
+    CONFIG_WATCHDOG=y, CONFIG_MSC313E_WATCHDOG=y.
+  Standard ws.sh build passed (22 patches, image_size 0xd90000,
+  kimage 194bda020250d1b49326f3cea8521896, image md5 ae818548136a7bdd34cef23acc2450ed).
+  base007 (non-ns) untouched.

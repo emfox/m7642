@@ -63,3 +63,13 @@
 - `m7642-dtb.S` 只保留 `.incbin` built-in board DTB；
 - 删除后 image `d45a45ad...` 已上机验证：boot、DRM/fb0、FCIE 26 分区、
   Weston/Flex 活跃运行、dmesg 0 条 flip/commit 超时。
+
+## 2026-12-24 加入 RTC/IR/watchdog
+
+在 base007-ns 尾部增加 3 个 commit：
+- 0020 rtc: mstar: add M7642 PM RTC driver
+- 0021 input: mstar: add M7642 RCA IR remote receiver
+- 0022 watchdog: msc313e: allow building on ARCH_MSTAR
+
+配置启用 INPUT_EVDEV/INPUT_MISC/INPUT_MSTAR_IR、RTC_CLASS/RTC_DRV_MSTAR_M7642/
+HCTOSYS、WATCHDOG/MSC313E_WATCHDOG。base007(non-ns) 未动。
