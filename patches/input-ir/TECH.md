@@ -121,3 +121,38 @@ type=1 code=139 value=1   # MENU
 The current image is `out/m7642-disp-gop0win.img` after building the
 `input-ir` branch; `CONFIG_INPUT_MSTAR_IR` and the DT node are part of the
 input patch, not the base display patch.
+
+## 6. Wayland (Weston + Flex Launcher) integration
+
+The input device was also tested through the full Debian/Wayland path on the
+mainline input image:
+
+- Weston 14.0.2 DRM backend with the Debian chroot;
+- `libinput` log:
+  ```text
+  libinput: configuring device "MStar M7642 IR Receiver"
+  associating input device event0 with output Unknown-1
+  ```
+- Flex Launcher 2.2 was running on Weston; sending the RCA RIGHT key moved
+  the selection highlight from Kodi to Plex:
+  - before: `logs/camera/wayland-input-before4-20261224-1458.jpg`
+  - after:  `logs/camera/wayland-input-after4-20261224-1458.jpg`
+
+### udev note
+
+The very small Debian test rootfs lacks a normal systemd/udev startup; its
+`systemd-udevd` did not populate the udev database. `libinput` therefore did
+not see the device at first. The test workaround was to create the normal
+udev database entry for the input node in the chroot:
+
+```text
+/run/udev/data/c13:64
+I:1
+E:ID_INPUT=1
+E:ID_INPUT_KEY=1
+E:ID_INPUT_KEYBOARD=1
+E:ID_SEAT=seat0
+```
+
+(`c13:64` is `/dev/input/event0`.) On a normal Debian system udev should
+populate these properties itself; this is not a kernel driver limitation.

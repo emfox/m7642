@@ -59,3 +59,23 @@ type=1 code=139 value=1  # MENU
 - 还没有完整物理遥控全键盘映射；RC199 表作为兼容 fallback 保留。
 - 蓝牙遥控、MTK keypad 等其它输入设备属于后续。
 - 本批没有改变数学/显示基础镜像；输入驱动单独在 `patches/input-ir/`。
+
+## 5. Wayland 集成
+
+在 mainline input 镜像上把 Debian chroot 做成 Weston 14 + Flex Launcher：
+
+- Weston 日志：
+  ```text
+  libinput: configuring device "MStar M7642 IR Receiver"
+  associating input device event0 with output Unknown-1
+  ```
+- 发送 RCA RIGHT 后，Flex Launcher 的高亮从 Kodi 移到 Plex：
+  - before：`logs/camera/wayland-input-before4-20261224-1458.jpg`
+  - after：`logs/camera/wayland-input-after4-20261224-1458.jpg`
+- 最小 chroot 的 systemd-udevd 没有正常启动，libinput 首轮看不到设备；
+  在 `/run/udev/data/c13:64` 手动补 `ID_INPUT=1` / `ID_INPUT_KEY=1` /
+  `ID_INPUT_KEYBOARD=1` / `ID_SEAT=seat0` 后 Weston 识别设备。真实 Debian
+  的 udev 应自动完成这一步，这不是内核驱动限制。
+
+至此输入线第一个可交付：MStar M7642 RCA IR → Linux input/evdev → Weston/
+libinput → Flex Launcher 导航，已端到端打通。

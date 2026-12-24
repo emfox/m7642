@@ -30,8 +30,9 @@ Not yet in this patch:
 - hardware IRQ instead of polling (currently 1 ms hrtimer);
 - full remote keymap and long key-repeat semantics;
 - Bluetooth remote / MTK keypad / other input devices;
-- integration with Debian udev/libinput (the kernel input device exists, but
-  compositor integration is a separate step).
+- the actual event path was validated through Weston/libinput and Flex
+  Launcher; the minimal chroot needed a manual udev database entry because it
+  has no normal udev startup (see `TECH.md` §6).
 
 Technical details, protocol timing, register flow and pitfalls:
 [TECH.md](TECH.md).

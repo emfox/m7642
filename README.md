@@ -17,7 +17,7 @@
 | eMMC / FCIE | ✅ 最终 7-patch | `patches/fcie/`；当前 no-storage 基线 `base006-ns` |
 | Debian 根系统 | ✅ 基线 | `base006`；当前测试用 `base006-ns`（initramfs SSH） |
 | WiFi / 以太网 / USB | ✅ 已有成果 | 基线中保留；详见 `CURRENT.md` 与各子系统笔记 |
-| 输入（遥控/红外） | 🟡 第一批完成 | MStar M7642 RCA IR 接收驱动已实现并验证 HOME/MUTE/BACK/RIGHT/OK/MENU；其余输入待做 |
+| 输入（遥控/红外） | 🟡 第一批完成 | MStar M7642 RCA IR 接收驱动已实现；evdev 验证 HOME/MUTE/BACK/RIGHT/OK/MENU，并已在 Weston/Flex Launcher 中完成 RIGHT 菜单导航；其余输入待做 |
 | 声音 | ⏸ 独立移植线 | 尚未开始 |
 | HDMI | ❌ 未开始 | RX/TX 私有链路，见 `notes/hdmi.md` |
 | Android TV | 暂缓 | 当前版本只做内核级 AOSP 对齐 patch |
