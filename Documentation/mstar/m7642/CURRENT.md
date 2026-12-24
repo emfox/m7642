@@ -1,5 +1,7 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
+> **2026-12-24 16:06 I2C/DDCR 调研暂缓：** M7642 HWI2C port3/DDCR 可初始化（物理基址 `0x1f223600`、DDCR pad `0x1f203d5c`、CFG=0x6c），但 0x50 EDID 读在无 HDMI source 时 NACK；port2 也无已确认 ACK 从设备。bus1 是 SWI2C GPIO。暂不提交无法验证的 I2C 驱动，保留 `m7642-build/display-tools/hwi2c-*` 原型和 [58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md](notes/confirm/58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md)。
+
 ## 0. 当前状态（2026-12-24）
 
 - **显示线完成**：基础 DRM/KMS（tag `display-base = b93211bd11b5`，镜像
