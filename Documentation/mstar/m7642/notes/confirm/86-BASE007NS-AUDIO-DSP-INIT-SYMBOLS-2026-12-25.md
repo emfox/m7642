@@ -34,3 +34,16 @@ MDrv_AUDIO_DmaReader_Init / DmaWriter_Init / PCMCapture_Init
 下一步（电视恢复后）优先抓 Android 端 `MApi_AUDIO_Initialize` 前后的
 MMIO base、DSP base 地址，以及 `DSP2 mailbox` 写入序列，用于在 mainline
 实现最小音频初始化；该方向独立于当前 GPU `/dev/dri` job ACTIVE 问题。
+
+## 补充（静态反汇编确认）
+
+- `MApi_AUDIO_Initialize` 实际只做：
+  `MDrv_AUDIO_InitMMIO` + `MDrv_AUDIO_PCM_Init` + `UtopiaIoctl(0)`；
+  并不直接逐寄存器启动 DSP2。
+- `MDrv_AUDIO_InitMMIO` 调用 `MDrv_MMIO_GetBASE(..., 0x102)`，由
+  `HAL_AUDIO_Set_MMIO_BASE` / `HAL_AUDIO_Init_Other_MMIO_BASE` 保存 base。
+- `MDrv_AUDIO_DspBootOnDDR` 只是调用 `HAL_AUDIO_DspBootOnDDR` 设置全局
+  flag，真正的 DSP 启动在后续 HAL/ALSA open 路径。
+- 因此 mainline 不能只照抄 `MApi_AUDIO_Initialize` 三个调用；需要继续追
+  `HAL_AUDIO_PCM_Init` / DSP boot 的实际寄存器序列以及
+  `MDrv_MMIO_Init` 的 `0x102` 基址来源。
