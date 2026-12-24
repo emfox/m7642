@@ -129,3 +129,46 @@ panfrost 1f340000.gpu: gpu soft reset timed out, attempting hard reset
   寄存器对照暂时受阻，需要其它 root 通道。
 - 当前最终保留的代码仍是 runtime PM 版本（clean commit `07edcf4`），
   没有把上面的实验性 quirk 留进补丁。
+
+## 7. Android 厂内核 PM/GPU 寄存器对照（tvroot + probeRW）
+
+通过 `tvroot.cmd` 守护以系统 root 权限加载 `probes/probeRW/probeRW.ko`
+（`op=r32`，Android production build 的普通 `su` 无 CAP_SYS_MODULE），
+成功取得 Android 与 mainline 的同一批寄存器窗口，文件保存在：
+
+```text
+m7642-build/logs/android-gpu-regs.txt
+m7642-build/logs/mainline-gpu-regs.txt
+```
+
+主要差异（Android 活动状态 vs mainline 活动状态）：
+
+```text
+0x1f221030: 0x7       vs 0x0
+0x1f221130: 0xEED9    vs 0xAC7D
+0x1f221134: 0x10EF    vs 0x26D7
+0x1f2211b0: 0x35      vs 0x37
+0x1f2211b4: 0x0FAB    vs 0x4FAB
+0x1f2211b8: 0x17      vs 0x37
+0x1f2211bc: 0x18A0    vs 0x00A0
+0x1f2211c4: 0x3010    vs 0x0010
+0x1f2211cc: 0xC0      vs 0x00
+0x1f2211dc: 0xFFFF    vs 0x0A00
+0x1f2211e0: 0xFFFF    vs 0x0A00
+0x1f2c2070: 0x800     vs 0x808
+0x1f2c2444..450: 0x808 vs 0
+0x1f2c246c: 0x8600    vs 0x8000
+```
+
+随后在 fresh mainline 上直接向这些 PM 地址写入 Android 值再跑
+`weston-simple-egl`：
+
+- `0x1f2211dc/e0`、`0x1f2211b0` 可写并保留；
+- `0x1f2c2070`、`0x1f221030`、`0x1f2211c4`、`0x1f2211cc` 等写入后读回
+  仍是原值/被硬件改写；
+- 不论哪种写入，真实 GPU job 仍然 `AS_ACTIVE bit stuck` / soft reset
+  timeout。
+
+因此问题不是“仅差这几条 PM 寄存器”；下一步需要定位 GPU core/MMU
+为什么不能执行 MMU command，或继续从厂方二进制恢复真正 GPU 时钟/
+power-on 控制（而不是把 Android 活动态寄存器值简单复制过来）。
