@@ -1,6 +1,7 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
 > **2026-12-24 更新。本文是唯一交接入口。**
+> **2026-12-24 13:46 清理旧文件：** `Documentation/mstar/m7642/patches` 下最新 upstream 目录（`upstream-batch-1-v3`、`upstream-wdt-v3`、`emmc-clock-dts`）已移到根 `patches/`；旧 mstar-mci 0001-0042、旧 upstream 迭代、`baseline-artifacts` 及根 `patches/` 下旧快照目录（series/kernel-series/2026-12-05/base003/emmc-speed/usb-mstar-4.9）已删除。`patches/README.md` 已按当前有效目录重写；新布局见 `patches/README.md`。
 > **2026-12-24 13:45 显示移植收尾：** 基础 DRM/KMS（display-base `b93211bd`、镜像 `51d180d7...`）、Debian/Wayland（Weston 14 + Flex Launcher）、AOSP 对齐补丁（display-aosp-full `f72aad79`、镜像 `8a2b1019...`，recovery 已验证）和干净 patch series 均已交付；已知边界（GOP MIXER alpha、AOSP/HWC 用户态暂停、输入/音频独立）见 [53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。
 > **2026-12-24 13:40 显示 patch series 保存：** 已把显示线成果抽成干净系列 `patches/display-series/`（0001 DTS、0002 gflip、0003 pnl、0004 DRM/KMS base、0005 AOSP/MI_OSD alignment）；从 `base006-ns` 顺序应用 0001-0004 与 `display-base` 字节一致，再加 0005 与 `display-aosp-full` 字节一致。Debian/Wayland 用 0001-0004，AOSP/TV 再加 0005。详见 `patches/display-series/README.md`。
 > **2026-12-24 13:33 AOSP patch stack 构建验证：** base tag `b93211bd` 与叠层 tag `f72aad79` 分别构建；AOSP 栈镜像 md5 `8a2b10198c3e894e7d47aa20d0dfdda4` 安装后 recovery/GOP0 fbcon 正常（`aospstack-recovery-20261224-1332.jpg`）。随后恢复 base 镜像 md5 `51d180d7...` 与 stock Android。详见 [52-MSTAR-AOSP-PATCH-STACK-VERIFY-2026-12-24.md](notes/confirm/52-MSTAR-AOSP-PATCH-STACK-VERIFY-2026-12-24.md)。
