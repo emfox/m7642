@@ -74,3 +74,19 @@ vendor `mhal_audio.c` 也拿不到 DSP2 base/size，无法建立 PCM。
 - 当前结论：声音线已从“未知复杂度”缩小到具体的 **MAD DSP2 初始化和
   共享 DRAM/mailbox 启动依赖**；下一步需从厂方用户态/启动脚本或 boot
   路径确认 DSP2 的启动点，再决定最小播放路径或转 HDMI。
+
+## 4. 谁初始化 DSP2（追加）
+
+- Android `/proc/modules` 中没有单独的 audio/MAD 模块；MStar MAD ALSA
+  驱动是 built-in 或厂方镜像内建。
+- Android dmesg 的音频活动主要是用户态 MiTV 中间件：
+  `sitatvservice/audioInit`、`AudioAmpInit`、`_MI_AOUT_*`、`/dev/mik` 等。
+- 当前 mainline 测试通过 mboot `recoverycmd`：
+  `ext4load ... /local/root/boot/our.img; bootm ...`，不是厂方 normal boot
+  路径；厂方 bootloader/早期阶段可能只在 normal boot 时初始化 MAD DSP2。
+- mstar 源码树中 `drivers/mstar2/drv/voice` 只有 Kconfig，没有 DSP2
+  mailbox/固件加载实现；`mhal_audio.c` 初始化只 hook ALSA ops，也不负责
+  DSP2 上电。
+- 因此声音线当前结论：**mainline recoverycmd 启动下 DSP2 未初始化，
+  mailbox 全 0；继续需要厂方 DSP2 启动/固件资料或改走 normal boot 路径；
+  否则转 HDMI 或其他可做项。**
