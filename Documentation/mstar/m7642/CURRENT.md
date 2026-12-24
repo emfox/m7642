@@ -13,7 +13,11 @@
 - **输入（遥控）**：第一批已实现：MStar M7642 RCA IR 接收驱动
   (`patches/input-ir/`)，已通过 evdev 验证 HOME/MUTE/BACK/RIGHT/OK/MENU，并在 Weston/Flex Launcher
   中完成 RIGHT 菜单导航；其余输入设备（蓝牙遥控、MTK keypad 等）和完整键盘映射待做。
-- **声音**：独立移植线，尚未开始；未并入显示基础镜像。
+- **声音 / HDMI / 硬件加速**：已按优先级调研，当前暂缓（见
+  `notes/confirm/55-MSTAR-AUDIO-HDMI-HWACCEL-RESEARCH-2026-12-24.md`）；
+  声音为 MAD DSP/共享内存/mailbox 大工程，HDMI 零源码，GPU 缺 clock/power。
+- **其它 RTC**：已实现 MStar M7642 PM RTC（`patches/rtc-m7642/`），
+  已实测读取 epoch/hctosys；镜像 `out/m7642-rtc.img`（md5 `4b9f7aa9...`）。
 - **当前 TV**：测试后为 stock Android 在线，p26 为 base 显示镜像 `51d180d7...`。
 - 显示线的完整交付与边界见
   [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。
