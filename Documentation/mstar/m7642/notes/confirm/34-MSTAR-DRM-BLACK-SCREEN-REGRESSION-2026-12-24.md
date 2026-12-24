@@ -109,3 +109,10 @@ powercycle，stock Android `sys.boot_completed=1`。
   GOP0 CTRL0=0xC018。
 - 后续任何显示改动必须先做本镜像级视觉回归（recovery+normal 分开拍帧），
   不能只凭亮度或单个寄存器读回。
+
+## 补记（2026-12-24 11:08）
+
+note34 的镜像 `6eae8f55...` 上，overlay 红色 buffer 实为蓝色（R/B 通道交换）；
+根因是 active GOP 的 Android GOP0 额外对齐 `0x4A0/0x4EC/0x4FC`。已删除
+`mstar_gop_align_active_extra()`（提交 `b7da07b5b4af`），红色恢复；详见
+[35-MSTAR-DRM-ACTIVE-EXTRA-COLOR-2026-12-24.md](35-MSTAR-DRM-ACTIVE-EXTRA-COLOR-2026-12-24.md)。
