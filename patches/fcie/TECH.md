@@ -97,5 +97,5 @@ CLKGEN0 index 0x64 的位语义：
   普通 1x/2x 输出；驱动用 clock consumer 关系表达它。
 - 多段/ADMA 在旧 mstar-mci 路径曾不稳定；FCIE 最终 driver 虽然包含 ADMA
   代码，但本板验收以最终枚举/可读行为为准，新增模式必须重新做完整性测试。
-- 该系列依赖前面的 DTS v3（`upstream-batch-1-v3`），不要单独把 eMMC 节点
+- 该系列依赖前面的 DTS v3（`dts`），不要单独把 eMMC 节点
   贴到更老的 M7642 DTS 上。

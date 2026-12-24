@@ -1,8 +1,8 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
 > **2026-12-24 更新。本文是唯一交接入口。**
-> **2026-12-24 14:02 补丁目录技术文档：** 根 `patches/` 每个当前目录新增 `TECH.md`（display-series/display-aosp/fcie/upstream-batch-1-v3/upstream-wdt-v3/emmc-clock-dts），汇总该 patch 的硬件流程、设计原因、已有坑和验证边界；各 README 已链接 TECH.md，不含试错过程。
-> **2026-12-24 13:46 清理旧文件：** `Documentation/mstar/m7642/patches` 下最新 upstream 目录（`upstream-batch-1-v3`、`upstream-wdt-v3`、`emmc-clock-dts`）已移到根 `patches/`；旧 mstar-mci 0001-0042、旧 upstream 迭代、`baseline-artifacts` 及根 `patches/` 下旧快照目录（series/kernel-series/2026-12-05/base003/emmc-speed/usb-mstar-4.9）已删除。`patches/README.md` 已按当前有效目录重写；新布局见 `patches/README.md`。
+> **2026-12-24 14:02 补丁目录技术文档：** 根 `patches/` 每个当前目录新增 `TECH.md`（display-series/display-aosp/fcie/dts/emmc-clock-dts），汇总该 patch 的硬件流程、设计原因、已有坑和验证边界；各 README 已链接 TECH.md，不含试错过程。
+> **2026-12-24 13:46 清理旧文件：** `Documentation/mstar/m7642/patches` 下最新 upstream 目录（`dts`、`emmc-clock-dts`）已移到根 `patches/`；`upstream-wdt-v3` 后来按决定作废删除；旧 mstar-mci 0001-0042、旧 upstream 迭代、`baseline-artifacts` 及根 `patches/` 下旧快照目录（series/kernel-series/2026-12-05/base003/emmc-speed/usb-mstar-4.9）已删除。`patches/README.md` 已按当前有效目录重写；新布局见 `patches/README.md`。
 > **2026-12-24 13:45 显示移植收尾：** 基础 DRM/KMS（display-base `b93211bd`、镜像 `51d180d7...`）、Debian/Wayland（Weston 14 + Flex Launcher）、AOSP 对齐补丁（display-aosp-full `f72aad79`、镜像 `8a2b1019...`，recovery 已验证）和干净 patch series 均已交付；已知边界（GOP MIXER alpha、AOSP/HWC 用户态暂停、输入/音频独立）见 [53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。
 > **2026-12-24 13:40 显示 patch series 保存：** 已把显示线成果抽成干净系列 `patches/display-series/`（0001 DTS、0002 gflip、0003 pnl、0004 DRM/KMS base、0005 AOSP/MI_OSD alignment）；从 `base006-ns` 顺序应用 0001-0004 与 `display-base` 字节一致，再加 0005 与 `display-aosp-full` 字节一致。Debian/Wayland 用 0001-0004，AOSP/TV 再加 0005。详见 `patches/display-series/README.md`。
 > **2026-12-24 13:33 AOSP patch stack 构建验证：** base tag `b93211bd` 与叠层 tag `f72aad79` 分别构建；AOSP 栈镜像 md5 `8a2b10198c3e894e7d47aa20d0dfdda4` 安装后 recovery/GOP0 fbcon 正常（`aospstack-recovery-20261224-1332.jpg`）。随后恢复 base 镜像 md5 `51d180d7...` 与 stock Android。详见 [52-MSTAR-AOSP-PATCH-STACK-VERIFY-2026-12-24.md](notes/confirm/52-MSTAR-AOSP-PATCH-STACK-VERIFY-2026-12-24.md)。
@@ -533,8 +533,8 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 | `linux-full` 分支 `serial-console-20261220` @ `5704c954` | **当前主树分支**；在 fcie-wip 之上加 uart0 okay + `console=ttyS0,115200n8 earlycon`；ser1 用它构建 |
 | 工作区 `work/ser1` | `base005-ns` + `CONFIG_SERIAL_OF_PLATFORM=y`；`out/m7642-ser1.img` md5 `8d20c4af3e639f7a400002e2876d2236`；已上机，串口实测；无显示 |
 | 内核 `ser1` 实测 | `uname` = `7.4.0-rc6+ #2`；dmesg 有 `earlycon: ns16550a0 MMIO32:0x1f201300`、`printk: console [ttyS0] enabled`；串口收到 `m7642w:` |
-| `kernel/linux-up-dts` `upstream-dts-v3` @ `1a4cb3e` | clean；DTS v3 4 封 patch 在 `patches/upstream-batch-1-v3/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency；**2026-12-22 已发** <20261221175942.4-1-emfox@debian.org> |
-| `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | clean；watchdog v3 binding 暂缓，未发；base v3 直接用 msc313e |
+| `kernel/linux-up-dts` `upstream-dts-v3` @ `1a4cb3e` | clean；DTS v3 4 封 patch 在 `patches/dts/`，已 rebase 到 v7.4；实测 CNTFRQ=12MHz，timer 不写 clock-frequency；**2026-12-22 已发** <20261221175942.4-1-emfox@debian.org> |
+| `kernel/linux-up-wdt` `upstream-wdt-v3` @ `9e6e9b07` | 已作废；先期直接使用现有 `mstar,msc313e-wdt`，不再提交 M7642 watchdog binding |
 | `kernel/linux-up-clk` `upstream-clk-v1` @ `a52bcc7` | 已发送的 v1 历史；旧 split v2/clkgen0 分支、tag 和 patch 目录已删除；最新 clock 实现以 13patch 的 5 个 clock commit（v7.4 适配在 base006-ns）为准 |
 | `kernel/linux-up-dts` 分支 `fcie-upstream-v14` @ `ecbfd1e` | **折叠后的最终 7 patches**：`PHY_MODE_MMC` → clock bindings/drivers（含 300 kHz、PHY provider）→ irqchip → FCIE binding/driver（SDR/regulator/SG）→ DTS；patch 档案 `patches/fcie/`（最终 7patch，旧 v* 中间档案已删除）；未发 |
 | `kernel/linux-up-dts` 分支 `emmc-clk-dts-wip` @ `f44f859b9d68` | eMMC PLL + CLKGEN0 两个节点草稿（基于 `upstream-dts-v3`）；patch 在 `patches/emmc-clock-dts/`；未并入 v3/v4 |
@@ -542,7 +542,7 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 - 事故前 leftovers（m7642 仓库）已提交 `660b920`；事故前 FCIE 内核 WIP 已提交 `25594325`。
 - 最近文档/补丁提交：`a7a526b`（v3 补丁 sign-off）、`5d86f13`、`70592f6`、`3390a9a`；
   m7642 仓库仍有 **11 个修改 + 32 个未跟踪**（12-11 之后的恢复期 ftd2xx-shim 等工具，故意没混进故障前提交）。
-- 上游准备目录：`patches/upstream-wdt-v3/`、`patches/upstream-batch-1-v3/`、`patches/emmc-clock-dts/`；旧 `patches/upstream-clk-v2/`、`patches/upstream-clkgen0-v1/` 已删除；**未发送**。
+- 上游准备目录：`patches/dts/`、`patches/emmc-clock-dts/`；`patches/upstream-wdt-v3/` 已按决定作废删除；旧 `patches/upstream-clk-v2/`、`patches/upstream-clkgen0-v1/` 已删除。
 
 ### 上游 M7642 补丁（对照 `linux-kernel/REPORT.md`）
 
@@ -585,10 +585,10 @@ controller），DTS 节点草稿已备，clk v2 两封补丁和 CLKGEN0 clock co
 - FCIE：[FCIE-LEDGER.md](FCIE-LEDGER.md)
 - CLKGEN DTS 参数结论：[notes/clkgenx-dts-parameters.md](notes/clkgenx-dts-parameters.md)
 - CLKGEN 寄存器/实测：[notes/clkgen-registers.md](notes/clkgen-registers.md)
-- 上游 MStar 补丁：[patches/upstream-wdt-v3/README.md](patches/upstream-wdt-v3/README.md)、
+- 上游 MStar 补丁：
   [patches/emmc-clock-dts/README.md](patches/emmc-clock-dts/README.md)、
   [notes/emmc-pll-dts-model.md](notes/emmc-pll-dts-model.md)、
-  [patches/upstream-batch-1-v3/README.md](patches/upstream-batch-1-v3/README.md)、
+  [patches/dts/README.md](patches/dts/README.md)、
   [patches/upstream-clk/README.md](patches/upstream-clk/README.md)
 - 上游状态原始报告：`~/coding/linux-kernel/REPORT.md`（12-19 快照，MBOOT 状态已过期）
 
