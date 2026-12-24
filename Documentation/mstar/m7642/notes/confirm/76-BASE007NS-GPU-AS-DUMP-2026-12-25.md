@@ -79,3 +79,27 @@ m7642-build/logs/gpu-test-base007ns-vendor-transcfg.log
 m7642-build/logs/android-gpu-mmu-regs.txt
 m7642-build/logs/android-gpu-config-regs.txt
 ```
+
+## 4. 重要更正：后续几次“新镜像”实际未重启（2026-12-25 01:53）
+
+在主线上手动把新 Image 拷到 p26 的 `/local/root/boot/our.img` 后执行
+`reboot`，从 dmesg/`/proc/kallsyms` 核对发现：
+
+- 运行中的内核版本时间是 `01:23:21`，仍是 `3342d93` 的 debug 镜像；
+- `/proc/kallsyms` 中没有 `panfrost_pgtable_alloc`（`60ef2bf`/`a1111f2`
+  才有的自定义 allocator 符号）。
+
+也就是说，manual p26 copy + `reboot` **没有实际让 mboot 重新装载新镜像**，
+后面 no-flush、stack、DMA32/ZONE_DMA 候选的测试输出仍来自旧 debug 镜像，
+不能作为新候选的结果。最后改用 `echo b > /proc/sysrq-trigger` 强制重启后，
+电视进入离线状态，未能确认新镜像是否启动。
+
+因此：
+
+- 有效的 AS 现场只来自 debug 镜像 `3342d93`；
+- `2f98443`（跳过空 AS flush）、`60ef2bf`（页表 DMA32）、`a1111f2`
+  （页表 ZONE_DMA + 分配日志）都还是 **未验证**；
+- 后续必须从 Android 用标准 `ws.sh verify` 安装/重启（或将 p26 更新
+  通过 `adb reboot recovery` 触发的真实 recovery 启动），不能再依赖
+  主线 initramfs 里的 `reboot` 命令；每次启动后先核对
+  `/proc/kallsyms` 的新符号和 `/proc/version` 再跑 GPU 测试。
