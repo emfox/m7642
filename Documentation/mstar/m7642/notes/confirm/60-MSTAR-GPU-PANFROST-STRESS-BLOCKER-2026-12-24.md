@@ -115,3 +115,17 @@ panfrost 1f340000.gpu: gpu soft reset timed out, attempting hard reset
 - 镜像（runtime PM 版本）：
   `out/m7642-gpu-rpm.img`，md5 `dcafec85ab54a28dde838a9b34c50268`
 - 本记录：`notes/confirm/60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md`
+
+## 6. Round 2 追加试验
+
+- **NS PTE bit（`IO_PGTABLE_QUIRK_ARM_NS`）**：加上后 EGL 直接无法创建
+  panfrost screen，Weston 退回 `llvmpipe`；已回退，非正确方向。
+- **禁用 autosuspend（delay=3600000）让 GPU 从 probe 起一直保持 active**：
+  `weston-simple-egl` 仍立即触发 `AS_ACTIVE bit stuck` / soft reset timeout，
+  证明失败不是 runtime suspend/resume 的电源往返造成。
+- 尝试在 Android 厂方内核上用 `probeRW.ko` 读 PM 寄存器做对比时，
+  当前 production Android `su` 的 capability bounding set 只有
+  `0xc0`（无 `CAP_SYS_MODULE`），`insmod` 返回 EPERM；Android 侧读 PM
+  寄存器对照暂时受阻，需要其它 root 通道。
+- 当前最终保留的代码仍是 runtime PM 版本（clean commit `07edcf4`），
+  没有把上面的实验性 quirk 留进补丁。
