@@ -89,6 +89,40 @@ kms-overlay [hold] [pixel-alpha|bands] [disable-hold] [plane-alpha]
 工具/日志：`logs/kms-overlay-geom-640x360.log`、`logs/kms-overlay-geom-br.log`、
 `logs/kms-overlay-geom-full.log`。
 
+### 3.1 源裁剪/crop 验证（2026-12-24 08:31-08:35）
+
+`kms-overlay` 增加 `quad` 图案（源 buffer 四象限：左上红、右上绿、左下蓝、右下黄，
+低亮度 0x80）及可选 `src-x src-y` 参数；`quad` 全屏帧
+`logs/camera/quad-full-20261224-0834.jpg` 确认四象限颜色映射正确。
+
+部分窗口固定 `dst=320x180+200+100`，改变源起点：
+
+| 源起点 | 帧 | 窗口区域平均 RGB（相机，含反光） |
+|---|---|---|
+| (0,0) | `logs/camera/quad-dim-tl-20261224-0835.jpg` | 118 / 52 / 77（偏红） |
+| (960,0) | `logs/camera/quad-dim-tr-20261224-0835.jpg` | 72 / 88 / 76（偏绿） |
+| (0,540) | `logs/camera/quad-dim-bl-20261224-0835.jpg` | 78 / 64 / 113（偏蓝） |
+| (960,540) | `logs/camera/quad-dim-br-20261224-0835.jpg` | 101 / 74 / 70（偏黄） |
+
+（为降低相机过曝，这轮 `plane-alpha=0x4000`；颜色受屏幕反光和自动曝光影响，
+但四个源起点已能区分出对应象限。）
+
+源起点 (960,540) 时 window1 寄存器读回：
+
+```text
+W_RBLK_L/H = 0x5700 / 0x7C4F  -> 0x7C4F5700
+  = 0x7C100000 + 540*7680 + 960*4  (MIU bus 地址)
+W_HSTR/HEND = 0x00C8 / 0x0208      (200 / 520)
+W_VSTR/VEND = 0x0064 / 0x0118      (100 / 280)
+W_SIZE_L/H = 0x1800 / 0x0015       -> 0x00151800 (= 7680*180)
+```
+
+说明 `src_x/src_y` 已经折进 `W_RBLK` 地址，目的矩形/尺寸仍由 H/V 和 W_SIZE 控制。
+日志：`logs/kms-overlay-src-*.log`、`logs/kms-overlay-src-dim-*.log`、
+`logs/kms-overlay-src-br-reg.log`。
+
+测试后 08:34 已用 `tools/host/powercycle` 回到 stock Android，`sys.boot_completed=1`。
+
 ## 4. 当前状态与下一步
 
 - 2026-12-24 08:28 已用 `tools/host/powercycle` 回到 stock Android，
