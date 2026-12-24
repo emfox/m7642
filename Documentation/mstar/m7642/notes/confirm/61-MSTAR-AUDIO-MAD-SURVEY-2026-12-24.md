@@ -90,3 +90,20 @@ vendor `mhal_audio.c` 也拿不到 DSP2 base/size，无法建立 PCM。
 - 因此声音线当前结论：**mainline recoverycmd 启动下 DSP2 未初始化，
   mailbox 全 0；继续需要厂方 DSP2 启动/固件资料或改走 normal boot 路径；
   否则转 HDMI 或其他可做项。**
+
+## 5. 追加：Android 符号与启动路径核对
+
+- Android `/proc/kallsyms` 中可确认厂方音频主体是 built-in：
+  `_mdrv_alsa_*`、`_mhal_alsa_*`、`_tlcy_alsa_*` 等符号存在；`/proc/modules`
+  没有独立 audio/MAD 模块。
+- 没有在 kallsyms 中看到明确的 DSP2 固件加载/上电初始化符号；DSP2 启动
+  可能来自厂方内核未在 GPL 树中的部分、厂方 boot 阶段或 Android MiTV
+  用户态音频中间件。
+- mboot 环境：
+  - `stagecmd=mmc read.p 0x30000000 boot 0x2000000`
+  - `recoverycmd=...; run stagecmd; bootm 0x45000000`
+  - 当前 mainline 走 `recoverycmd`，仍会执行 `stagecmd`；但 DSP2 mailbox
+    仍全 0，说明不能仅靠现有 boot 参数得到 DSP2 初始化。
+- 结论：声音线的 ALSA/PCM 代码不是当前主要难点；前置的 **MAD DSP2
+  运行状态/DSP 固件/启动链** 缺失。没有该初始化，无法得到 dsp2_pa/size，
+  也无法建立最小播放路径。下一步按目标要求记录该阻塞并转向 HDMI 评估。
