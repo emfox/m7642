@@ -1,0 +1,4 @@
+0001-arm64-dts-mstar-add-display-memory-and-framebuffer-c.patch
+0002-video-fbdev-mstar-gflip-add-display-support.patch
+0003-video-fbdev-mstar-pnl-add-display-support.patch
+0004-drm-mstar-add-GOP-KMS-base-driver.patch

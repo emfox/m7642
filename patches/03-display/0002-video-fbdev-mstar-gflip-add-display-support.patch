@@ -1,0 +1,918 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 21:54:31 +0800
+Subject: [PATCH 2/4] video: fbdev: mstar-gflip: add display support
+
+---
+ drivers/video/fbdev/Kconfig       |  11 +
+ drivers/video/fbdev/Makefile      |   1 +
+ drivers/video/fbdev/mstar-gflip.c | 866 ++++++++++++++++++++++++++++++
+ 3 files changed, 878 insertions(+)
+ create mode 100644 drivers/video/fbdev/mstar-gflip.c
+
+diff --git a/drivers/video/fbdev/Kconfig b/drivers/video/fbdev/Kconfig
+index e8cd8cb76874..ba7786696a43 100644
+--- a/drivers/video/fbdev/Kconfig
++++ b/drivers/video/fbdev/Kconfig
+@@ -1759,6 +1759,17 @@ config FB_BROADSHEET
+ 	  and could also have been called by other names when coupled with
+ 	  a bridge adapter.
+ 
++config FB_MSTAR_GFLIP
++	tristate "MStar GOP (gflip) display output"
++	depends on FB
++	depends on OF
++	help
++	  Program the MStar/MediaTek GOP display output block to fetch from a
++	  framebuffer provided by simple-framebuffer and hand it to the panel's
++	  OSD mixer.  Say Y if you are bringing up a TV SoC of this family and
++	  want the display to show what Linux draws instead of whatever the
++	  bootloader left on screen.
++
+ config FB_SIMPLE
+ 	tristate "Simple framebuffer support"
+ 	depends on FB
+diff --git a/drivers/video/fbdev/Makefile b/drivers/video/fbdev/Makefile
+index 0b17c878154d..9e646d16d51d 100644
+--- a/drivers/video/fbdev/Makefile
++++ b/drivers/video/fbdev/Makefile
+@@ -120,6 +120,7 @@ obj-$(CONFIG_FB_EFI)              += efifb.o
+ obj-$(CONFIG_FB_VGA16)            += vga16fb.o
+ obj-$(CONFIG_FB_OF)               += offb.o
+ obj-$(CONFIG_FB_SSD1307)	  += ssd1307fb.o
++obj-$(CONFIG_FB_MSTAR_GFLIP)	+= mstar-gflip.o
+ obj-$(CONFIG_FB_SIMPLE)           += simplefb.o
+ 
+ # the test framebuffer is last
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+new file mode 100644
+index 000000000000..9ff305d6c2f5
+--- /dev/null
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -0,0 +1,866 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * mstar-gflip.c - framebuffer driver for the MStar/MediaTek "GOP" display
++ *                 output block (M7642 and relatives)
++ *
++ * The GOP fetches a rectangle from DRAM, scales it and hands it to the OSD
++ * mixer that feeds the panel's timing generator.  This driver owns one GOP
++ * instance and keeps it pointed at the framebuffer.
++ *
++ * Everything programmed here was taken from the vendor's own sources and
++ * binary, not from guesswork:
++ *
++ *   - register layout from TCL's GPL kernel (drivers/mstar2/hal/m7642/
++ *     graphic/mhal_graphic_reg.h, gflip/mhal_gflip_reg.h):
++ *         GOP_REG(off, bank) = RIU_BASE + (0x20200 + bank * 0x100 + off * 2) * 2
++ *     i.e. each instance spans three banks: OFST (globals), OFST+1 (windows),
++ *     OFST+2 (colour conversion).
++ *   - probe order from the vendor's mstar_fb_probe: init, mirror, output
++ *     colour, destination plane, transparent colour, blending, InitGopPart.
++ *   - pan_display from mstar_fb_pan_display: window info, enable, commit.
++ *   - commit variants from MHal_GFLIP_SetFlipToGop: either pulse GOP_FWR
++ *     (bank select bit 9) or raise the per-instance bit (bank select
++ *     bits 12..15 / 4) via MHal_GFLIP_Fire.
++ *
++ * Window registers (stride 0x20 words):
++ *   0x00 CTRL0   bit0 enable, bits 7:4 colour format, bit14 blending
++ *   0x01/0x02    DRAM_RBLK_L/H, the buffer address in 16-bit halves
++ *   0x04 HSTR    0x05 HEND    0x06 VSTR    0x08 VEND
++ *   0x09 pitch   0x0A alpha   0x10/0x11 ring buffer size
++ *
++ * Colour formats (CTRL0 bits 7:4), from the vendor enum:
++ *   4 = I8 palette, 5 = ARGB8888, 6 = ARGB1555, 7 = ABGR8888,
++ *   8 = RGB555, 9 = YUV422, 10 = RGBA5551, 11 = RGBA4444
++ */
++
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/of_reserved_mem.h>
++#include <linux/io.h>
++#include <linux/dma-mapping.h>
++#include <linux/slab.h>
++#include <linux/interrupt.h>
++#include <linux/hrtimer.h>
++#include <linux/ktime.h>
++#include <linux/delay.h>
++
++#define DRIVER_NAME	"mstar-gflip"
++
++/* globals, relative to the instance's global bank */
++#define G_CTRL0		0x00
++#define G_CTRL1		0x01
++#define G_RATE		0x02
++#define G_INT		0x08
++#define G_RDMA_HT	0x0e
++#define G_HS_PIPE	0x0f	/* HS_PIPE = panel HStart + mux * 6 + 0x7c */
++#define G_PIPE_MUX_STEP	6
++#define G_PIPE_PD	0x7c
++#define G_BW		0x19
++#define G_MIU_SEL	0x1f
++#define G_SRAM_BORROW	0x1d
++#define G_STRCH_HSZ	0x30
++#define G_STRCH_VSZ	0x31
++#define G_STRCH_HSTR	0x32
++#define G_STRCH_VSTR	0x34
++#define G_HSTRCH	0x35
++#define G_VSTRCH	0x36
++#define G_OLDADDR	0x3b
++#define G_MULTI_ALPHA	0x3c
++#define G_BANK_FWR	0x50
++#define G_BANK_SEL	0x7f
++
++/* vendor MHal_GRAPHIC_InitGopPart() bits */
++#define G_CTRL0_DISP_EN		BIT(15)
++#define G_OP_VDE_SEL		BIT(10)
++#define G_PIXEL_BASE_EN		BIT(7)
++/* GOP_CKG_REG_BASE + 0x40/0x41 word registers, in byte offsets from RIU */
++#define G_GOP0CLK_OFF	0x1700
++#define G_GOP2CLK_OFF	0x1704
++#define G_G0_DISABLE_CLK	BIT(0)
++#define G_G1_DISABLE_CLK	BIT(8)
++#define G_G2_DISABLE_CLK	BIT(0)
++/*
++ * m7642: word 0x7c is REG_GOP_BANK_SEL_EX *and* REG_GOP_MUX_TRIGGER.
++ * bit 4 commits GOP4 (it does not live in 0x7f), bit 14 is the output-mux
++ * trigger that the vendor insists must be raised together with the window
++ * enable.  Source: reference/m7642-hal/mhal_gflip_reg.h (m7642 GPL drop).
++ */
++#define G_GOP_MUX	0x7e	/* global, 3 x 3-bit fields: which gop serves mux i */
++#define G_BANK_SEL_EX	0x7c
++#define G_MUX_TRIGGER	BIT(14)
++
++/* global registers outside the GOP instance banks, offsets from RIU base */
++#define R_OSD_ENABLE_OFF	0x60018	/* 0x1F260018 */
++#define R_MODE1_OFF		0x6216c	/* 0x1F26216C */
++
++#define G_CTRL0_RST		BIT(0)
++#define G_CTRL0_HVSYNC_RSV	(BIT(1) | BIT(2))
++#define G_CTRL0_RGB_OUT		BIT(10)
++#define G_CTRL0_TRANSPARENT	BIT(11)
++#define G_CTRL0_HSYNC_MASK	BIT(14)
++#define G_CTRL1_DST_OP0		0x2
++#define G_INT_VS_EN		BIT(1)
++
++#define G_BANK_SEL_FWR		BIT(9)
++
++/* window block, relative to the instance's window bank */
++#define W_CTRL0		0x00
++#define W_RBLK_L	0x01
++#define W_RBLK_H	0x02
++#define W_HSTR		0x04
++#define W_HEND		0x05
++#define W_VSTR		0x06
++#define W_VEND		0x08
++#define W_PITCH		0x09
++#define W_ALPHA		0x0a
++#define W_SIZE_L	0x10
++#define W_SIZE_H	0x11
++
++/*
++ * The GOP window address field takes a MIU bus address, not an ARM CPU
++ * physical address.  For the first DRAM window (CPU 0x20200000..) the board
++ * DTS/TZ translation is bus = CPU physical - 0x20000000.  Empirically
++ * verified 2026-12-23: CPU physical 0x2d100000 is scanned at register value
++ * 0x0d100000.  The framebuffer (CPU 0x24e00000) therefore needs 0x04e00000.
++ * Do not write the simplefb physical address directly here: the engine then
++ * scans a different location and our framebuffer writes never appear.
++ */
++#define MIU0_BUS_BASE	0x20000000u
++
++#define W_CTRL0_EN		BIT(0)
++#define W_CTRL0_FMT_SHIFT	4
++#define W_CTRL0_FMT_MASK	(0xf << W_CTRL0_FMT_SHIFT)
++
++/* colour conversion block (third bank) */
++#define C_CSC		0x20
++#define C_CSC_YUV	BIT(4)
++
++/* number of the instance this driver drives, and its window */
++#define GOP_INSTANCE	2	/* the vendor calls this one "1G" */
++#define GOP_WINDOW	0
++
++/*
++ * Software flip rate; 0 = no timer.  Normal framebuffer updates still reach
++ * the screen because the GOP scans the buffer once it is configured.
++ * Default 0 since 2026-12-06: with the boot-path pipeline finally showing our
++ * content, the timer's one-pixel address alternation at 60 Hz is visible as
++ * constant flicker, and a single commit at load is enough for a static test.
++ */
++static unsigned int flips_per_sec;
++
++/*
++ * Which GOP instance to drive.  The bootloader makes only one instance
++ * visible: recovery uses GOP0, the normal boot path uses GOP2.  Keep the
++ * explicit parameter for diagnostics, but default to auto-detecting the
++ * enabled window so the same image can boot both paths.
++ */
++static int gop_instance = -1;
++module_param(gop_instance, int, 0444);
++MODULE_PARM_DESC(gop_instance, "GOP instance to drive; -1 = auto-detect the "
++			       "bootloader-visible enabled window");
++static bool init_gop_part = true;
++module_param(init_gop_part, bool, 0644);
++MODULE_PARM_DESC(init_gop_part, "Apply the vendor MHal_GRAPHIC_InitGopPart() "
++			 "CTRL0/MULTI_ALPHA/BANK_FWR/GOP-clock enables");
++module_param(flips_per_sec, uint, 0644);
++MODULE_PARM_DESC(flips_per_sec, "Software flip rate; 0 disables the timer");
++struct mstar_gflip {
++	struct device		*dev;
++	void __iomem		*riu;
++	unsigned int		bank_global;
++	unsigned int		bank_window;
++	unsigned int		bank_csc;
++	unsigned int		commit_bit;
++	unsigned int		instance;
++	unsigned int		window;
++	unsigned int		mux;
++	u32		addr;		/* CPU physical address of the scanned framebuffer */
++	u32		bpp;
++	struct hrtimer	flip_timer;
++	bool		flipping;
++	bool		flip_alt;	/* alternates so the register really changes */
++
++};
++
++static inline void gop_write16(struct mstar_gflip *g, unsigned int bank,
++			       unsigned int off, u16 val)
++{
++	writew(val, g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++}
++
++static inline u32 mstar_gflip_bus_addr(u32 cpu_addr)
++{
++	return cpu_addr - MIU0_BUS_BASE;
++}
++
++static inline u16 gop_read16(struct mstar_gflip *g, unsigned int bank,
++			     unsigned int off)
++{
++	return readw(g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++}
++
++/*
++ * The bootloader leaves exactly one GOP visible.  Prefer the one that has
++ * both its global display enable and its window0 enable set.  If that is
++ * ambiguous, fall back to the one with an enabled window0.
++ */
++static int mstar_gflip_detect_instance(struct mstar_gflip *g)
++{
++	u16 ctrl[3], wctrl[3];
++	int i, found = -1, n = 0;
++
++	for (i = 0; i < 3; i++) {
++		ctrl[i] = gop_read16(g, 3 * i, G_CTRL0);
++		wctrl[i] = gop_read16(g, 3 * i + 1, W_CTRL0);
++		if ((ctrl[i] & G_CTRL0_DISP_EN) && (wctrl[i] & W_CTRL0_EN)) {
++			found = i;
++			n++;
++		}
++	}
++	if (n == 1)
++		return found;
++
++	n = 0;
++	found = -1;
++	for (i = 0; i < 3; i++) {
++		if (wctrl[i] & W_CTRL0_EN) {
++			found = i;
++			n++;
++		}
++	}
++	return n == 1 ? found : -1;
++}
++
++static inline void gop_set16(struct mstar_gflip *g, unsigned int bank,
++			     unsigned int off, u16 val, u16 mask)
++{
++	u16 old = gop_read16(g, bank, off);
++
++	gop_write16(g, bank, off, (old & ~mask) | (val & mask));
++}
++
++/* MHal_GFLIP_Fire(): raise this instance's bit in the bank select register. */
++static void mstar_gflip_fire(struct mstar_gflip *g)
++{
++	/*
++	 * Read-modify-write: a blind write of BIT(commit_bit) clobbers the other
++	 * instances' ack bits and the FWR state, which the engine needs.  The
++	 * vendor's MHal_GFLIP_Fire does the same OR-in.
++	 */
++	/*
++	 * BAK_SEL/BANK_SEL_EX are global registers in bank 0.  The vendor
++	 * MHal_GFLIP_Fire() writes GOP_REG(REG_GOP_BANK_SEL, 0), not the
++	 * instance's global bank; use that address for every instance.
++	 */
++	if (g->instance < 4) {
++		u16 sel = gop_read16(g, 0, G_BANK_SEL);
++
++		gop_write16(g, 0, G_BANK_SEL, sel | BIT(g->commit_bit));
++	} else {
++		u16 sel = gop_read16(g, 0, G_BANK_SEL_EX);
++
++		gop_write16(g, 0, G_BANK_SEL_EX, sel | BIT(g->commit_bit));
++	}
++}
++
++/*
++ * Vendor: "mux trigger need to effective before enable GWIN".  The register
++ * was unknown when this driver was written, so it was never raised; that alone
++ * is enough to keep the window out of the output mux.
++ */
++static void mstar_gflip_mux_trigger(struct mstar_gflip *g)
++{
++	/*
++	 * Bank 0 on purpose: the vendor writes this one as
++	 * WriteGopReg(0x0, 0x0, REG_GOP_MUX_TRIGGER, BIT(14), BIT(14)), i.e.
++	 * through gop0's global bank, not through the instance we are driving.
++	 * Whether the global bank is aliased across instances is unverified, so
++	 * use the address the vendor actually uses (0x1F2405F0).
++	 */
++	gop_set16(g, 0, G_BANK_SEL_EX, G_MUX_TRIGGER, G_MUX_TRIGGER);
++}
++
++/*
++ * MHal_GRAPHIC_InitGopPart(): enable the OSD mux that this instance serves.
++ * OSD enable bit is (15 - opMux); the gop->mux mapping lives in GOP_MUX.
++ * Without this, a window can be perfectly programmed and still never reach
++ * the panel -- which is exactly what this board has been doing.
++ */
++static void mstar_gflip_osd_mux_enable(struct mstar_gflip *g)
++{
++	unsigned int bit, mux;
++	u16 map = gop_read16(g, 0, G_GOP_MUX);
++
++	for (mux = 0; mux < 3; mux++) {
++		if (((map >> (3 * mux)) & 7) != g->instance)
++			continue;
++		bit = BIT(15 - mux);
++		{
++			u16 v = readw(g->riu + 0x60018);
++			writew(v | bit, g->riu + 0x60018);
++		}
++		dev_info(g->dev, "osd: gop%u serves mux%u, raised bit%u (0x1f260018 |= 0x%x)\n",
++			 g->instance, mux, 15 - mux, bit);
++	}
++}
++
++/* MHal_GFLIP_SetFlipToGop() with the force-write variant. */
++static void mstar_gflip_commit(struct mstar_gflip *g)
++{
++	u16 sel = gop_read16(g, 0, G_BANK_SEL);
++
++	gop_write16(g, 0, G_BANK_SEL, sel & ~G_BANK_SEL_FWR);
++	gop_write16(g, 0, G_BANK_SEL, sel | G_BANK_SEL_FWR);
++	gop_write16(g, 0, G_BANK_SEL, sel & ~G_BANK_SEL_FWR);
++}
++
++/*
++ * _HAL_GOP_Init(): bring the instance out of reset, set the REGDMA interval,
++ * the blink rate and the FIFO burst/threshold, and stop gating its clock.
++ */
++static void mstar_gflip_init(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_RST);
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_HVSYNC_RSV);
++	gop_write16(g, g->bank_global, G_CTRL1, 0x4100);
++	gop_set16(g, g->bank_global, G_CTRL0, G_CTRL0_HSYNC_MASK,
++		  G_CTRL0_HSYNC_MASK);
++	gop_write16(g, g->bank_global, G_RATE, 0x0018);
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_RGB_OUT);
++	gop_set16(g, g->bank_global, G_BW, 0x1f00, 0x1f00);
++	gop_set16(g, g->bank_global, G_BW, 0x00d0, 0x00ff);
++	gop_set16(g, g->bank_global, G_OLDADDR, 0, BIT(0) | BIT(1));
++}
++
++/*
++ * MHal_GOP_SetPipeDelay(): the GOP starts fetching HS_PIPE pixels into the
++ * line, which the vendor derives from the panel's HStart in the timing block
++ * (0x1F262010) plus a per-mux offset and a fixed pipeline delay.
++ */
++static void __maybe_unused mstar_gflip_set_pipe_delay(struct mstar_gflip *g)
++{
++	u16 hstart = readw(g->riu + 0x062010);	/* see the note in scaler() */
++	u16 pipe = hstart + g->mux * G_PIPE_MUX_STEP + G_PIPE_PD;
++
++	gop_write16(g, g->bank_global, G_HS_PIPE, pipe);
++	dev_dbg(g->dev, "HStart %u -> HS_PIPE %u (mux %u)\n", hstart, pipe,
++		g->mux);
++}
++
++/*
++ * _HAL_GOP_GWIN_SetDstPlane(OP0): send the layer to the OSD mixer rather
++ * than to a video input.
++ */
++static void mstar_gflip_set_dst_op0(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_global, G_SRAM_BORROW, 0, BIT(14));
++	gop_set16(g, g->bank_global, G_CTRL1, G_CTRL1_DST_OP0, 0x000f);
++	gop_set16(g, g->bank_global, G_CTRL0, G_CTRL0_HSYNC_MASK,
++		  G_CTRL0_HSYNC_MASK);
++}
++
++/* _HAL_GOP_SetBlending(): explicit off plus an opaque alpha. */
++static void mstar_gflip_blending_off(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_window, W_CTRL0 + GOP_WINDOW * 0x20, 0, BIT(14));
++	gop_set16(g, g->bank_window, W_ALPHA + GOP_WINDOW * 0x20, 0xff, 0xff);
++}
++
++/*
++ * Stock Android's visible GOP0 window has W_CTRL0=0x4051 (blending on) and
++ * W_ALPHA=0x80ff.  Only the instance-0 diagnostic uses this path; instance 2
++ * keeps the older explicit-off behaviour used by the phase-1 experiments.
++ */
++static void mstar_gflip_blending_on(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_window, W_CTRL0 + GOP_WINDOW * 0x20, BIT(14),
++		  BIT(14));
++	gop_write16(g, g->bank_window, W_ALPHA + GOP_WINDOW * 0x20, 0x80ff);
++}
++
++static void mstar_gflip_enable(struct mstar_gflip *g, bool on)
++{
++	unsigned int off = GOP_WINDOW * 0x20;
++
++	/*
++	 * Vendor, mdrv_gflip.c: "because of the GWIN clock is not gated, GOP
++	 * clock is gated -- if we enable GWIN without delay, the GWIN would
++	 * fetch some garbage".  Garbage on screen is exactly what this board
++	 * does, so the millisecond is not optional.
++	 */
++	if (on)
++		mdelay(1);
++
++	gop_set16(g, g->bank_window, W_CTRL0 + off, on ? W_CTRL0_EN : 0,
++		  W_CTRL0_EN);
++	/*
++	 * _HAL_GOP_GWIN_Enable clears CTRL0 bit11 (transparent colour) before it
++	 * enables the window -- it never sets it.  This driver used to set it on
++	 * enable, i.e. the exact opposite; measured 2026-12-06 23:2x: clearing it
++	 * changed nothing on screen, so it was not the blocker, but it still
++	 * should follow the vendor.
++	 */
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_TRANSPARENT);
++}
++
++/*
++ * The framebuffer itself is provided by simple-framebuffer; this driver only
++ * programs the GOP to fetch from it.  Keeping the two apart means fbcon, the
++ * console and any drawing code keep working unchanged, and the display output
++ * becomes something we control rather than something the bootloader left on.
++ */
++static void mstar_gflip_show(struct mstar_gflip *g, u32 addr, u32 width,
++			     u32 height, u32 pitch, u32 bpp)
++{
++	unsigned int off = GOP_WINDOW * 0x20;
++	/*
++	 * _HAL_GOP_SetGwinInfo() rounds the right/bottom edge and the pitch up to
++	 * a 32-bit word: al(v, 32/bpp).  It happens to be a no-op for 1920 at
++	 * 16 bpp (1920 % 16 == 0), but any other geometry would differ.
++	 */
++	u32 unit = bpp ? 32 / bpp : 8;
++	u32 hend = (width + unit - 1) & ~(unit - 1);
++	u32 pitch_a = (pitch + unit - 1) & ~(unit - 1);
++	u32 size = pitch_a * height * bpp;
++	/* Vendor GFLIP_COLOR_TYPE: 1 = RGB565, 5 = ARGB8888, 9 = YUV422. */
++	u32 fmt = (bpp == 2) ? 1 : 5;
++	u32 bus_addr = mstar_gflip_bus_addr(addr);
++
++	gop_set16(g, g->bank_window, W_CTRL0 + off, fmt << W_CTRL0_FMT_SHIFT,
++		  W_CTRL0_FMT_MASK);
++	gop_write16(g, g->bank_window, W_RBLK_L + off, bus_addr & 0xffff);
++	gop_write16(g, g->bank_window, W_RBLK_H + off, bus_addr >> 16);
++	gop_write16(g, g->bank_window, W_PITCH + off, pitch_a);
++	gop_write16(g, g->bank_window, W_HSTR + off, 0);
++	gop_write16(g, g->bank_window, W_HEND + off, hend);
++	gop_write16(g, g->bank_window, W_VSTR + off, 0);
++	gop_write16(g, g->bank_window, W_VEND + off, height);
++	gop_write16(g, g->bank_window, W_SIZE_L + off, size & 0xffff);
++	gop_write16(g, g->bank_window, W_SIZE_H + off, size >> 16);
++	/*
++	 * Stock Android's GOP0 snapshot had CSC control 0x30, but with the
++	 * ARGB8888 test framebuffer that value rendered white as magenta.
++	 * Setting 0x0d (the GOP2 RGB value) produced correct grayscale on the
++	 * same window (2026-12-23 on-board test).  The remaining CSC matrix
++	 * programming is not done here yet.
++	 */
++	gop_set16(g, g->bank_csc, C_CSC, 0x000d, 0xffff);
++
++	g->addr = addr;
++	g->bpp = bpp;
++}
++
++/*
++ * Bring-up refresh.  At probe the bootloader may still be scanning its own
++ * frame, and its latched address differs from our bus address.  Moving the
++ * address 64 KiB inside the same buffer and immediately restoring it changes
++ * the high address word twice and makes the engine latch the framebuffer.
++ * Once the display is running, ordinary /dev/fb0 writes are picked up without
++ * further address changes (verified 2026-12-23 with flips_per_sec=0).
++ */
++static void mstar_gflip_first_frame(struct mstar_gflip *g, u32 fb_size)
++{
++	unsigned int off = GOP_WINDOW * 0x20;
++	u32 bus = mstar_gflip_bus_addr(g->addr);
++
++	if (fb_size <= 0x10000)
++		return;
++
++	gop_write16(g, g->bank_window, W_RBLK_L + off,
++		    (bus + 0x10000) & 0xffff);
++	gop_write16(g, g->bank_window, W_RBLK_H + off,
++		    (bus + 0x10000) >> 16);
++	mstar_gflip_fire(g);
++	mdelay(2);
++	gop_write16(g, g->bank_window, W_RBLK_L + off, bus & 0xffff);
++	gop_write16(g, g->bank_window, W_RBLK_H + off, bus >> 16);
++	mstar_gflip_fire(g);
++	mstar_gflip_commit(g);
++	dev_info(g->dev, "GOP%u initial frame: CPU %#x bus %#x\n",
++		 g->instance, g->addr, bus);
++}
++
++/*
++ * MHal_GOP_SetStretchWin()/SetHScale()/SetVScale(): the scaler's *source*
++ * window and its step ratios.  Leaving STRCH_HSZ/VSZ at zero stops the output
++ * completely (measured) -- the bootloader programs 360/576 on the normal boot
++ * path, and nothing on the recovery path, which is part of why the recovery
++ * road never shows anything.
++ *
++ * The ratios are 12-bit fixed point; ceil(src * 4096 / panel_active) enlarges
++ * 1920 -> 3840 by exactly 2x, which is what the panel needs.
++ */
++static void mstar_gflip_scaler(struct mstar_gflip *g, u32 width, u32 height)
++{
++	/*
++	 * The timing block sits at 0x1F262010.. but this driver maps the RIU
++	 * window from 0x1F200000, so the offset is 0x62010 -- not 0x262010.
++	 * Using the absolute offset here addresses 0x1F462010, outside the
++	 * mapped resource, and the resulting bus error hangs the machine before
++	 * networking comes up.  That is what killed both earlier attempts.
++	 */
++	u16 h0 = readw(g->riu + 0x062010), h1 = readw(g->riu + 0x062014);
++	u16 v0 = readw(g->riu + 0x062018), v1 = readw(g->riu + 0x06201c);
++	u32 panel_w = ((u32)h1 + 1 - h0) & 0xffff;
++	u32 panel_h = ((u32)v1 + 1 - v0) & 0xffff;
++	u32 hr = panel_w ? DIV_ROUND_UP(width * 4096, panel_w) : 4096;
++	u32 vr = panel_h ? DIV_ROUND_UP(height * 4096, panel_h) : 4096;
++
++	gop_write16(g, g->bank_global, G_STRCH_HSZ, width / 2);
++	gop_write16(g, g->bank_global, G_STRCH_VSZ, height);
++	gop_write16(g, g->bank_global, G_STRCH_HSTR, 0);
++	gop_write16(g, g->bank_global, G_STRCH_VSTR, 0);
++	gop_write16(g, g->bank_global, G_HSTRCH, hr);
++	gop_write16(g, g->bank_global, G_VSTRCH, vr);
++	dev_info(g->dev, "scaler %ux%u -> %ux%u (ratios 0x%x/0x%x)\n",
++		 width, height, panel_w, panel_h, hr, vr);
++}
++
++/*
++ * Optional software flip timer.  Once the GOP window is configured, ordinary
++ * /dev/fb0 writes are picked up without extra register writes (verified
++ * 2026-12-23 with the timer off).  The timer is retained only as a fallback
++ * test knob: it alternates DRAM_RBLK by one pixel so the register value changes
++ * and fires the instance.  The one-pixel offset is intentional.
++ */
++static enum hrtimer_restart mstar_gflip_flip_tick(struct hrtimer *t)
++{
++	struct mstar_gflip *g = container_of(t, struct mstar_gflip, flip_timer);
++	unsigned int off = GOP_WINDOW * 0x20;
++	u32 a = g->flip_alt ? (g->addr ^ (g->bpp == 2 ? 2 : 4)) : g->addr;
++	u32 bus = mstar_gflip_bus_addr(a);
++
++	g->flip_alt = !g->flip_alt;
++
++	/* Vendor MHal_GFLIP_SetFlipToGop(): write the new address first, then
++	 * raise this instance's WR_ACK bit in bank0 BAK_SEL. */
++	gop_write16(g, g->bank_window, W_RBLK_L + off, bus & 0xffff);
++	gop_write16(g, g->bank_window, W_RBLK_H + off, bus >> 16);
++	mstar_gflip_fire(g);
++
++	hrtimer_forward_now(t, ms_to_ktime(1000 / flips_per_sec));
++	return HRTIMER_RESTART;
++}
++
++static void mstar_gflip_flip_start(struct mstar_gflip *g)
++{
++	if (g->flipping || !flips_per_sec)
++		return;
++	hrtimer_setup(&g->flip_timer, mstar_gflip_flip_tick,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	hrtimer_start(&g->flip_timer, ms_to_ktime(1000 / flips_per_sec),
++		      HRTIMER_MODE_REL);
++	g->flipping = true;
++}
++
++static void mstar_gflip_flip_stop(struct mstar_gflip *g)
++{
++	if (!g->flipping)
++		return;
++	hrtimer_cancel(&g->flip_timer);
++	g->flipping = false;
++}
++
++/*
++ * Vendor MHal_GRAPHIC_InitGopPart(): enable the instance-level display and
++ * pixel-base mode and ungated delay the GOP clock.  The source is the M7642
++ * HAL in Documentation/mstar/m7642/reference/m7642-hal/mhal_graphic.c.
++ */
++static void mstar_gflip_init_gop_part(struct mstar_gflip *g)
++{
++	u16 clk;
++	void __iomem *clk_reg;
++
++	gop_set16(g, g->bank_global, G_CTRL0, G_CTRL0_DISP_EN,
++		  G_CTRL0_DISP_EN);
++	gop_set16(g, g->bank_global, G_MULTI_ALPHA, G_OP_VDE_SEL,
++		  G_OP_VDE_SEL);
++	gop_set16(g, g->bank_global, G_BANK_FWR, G_PIXEL_BASE_EN,
++		  G_PIXEL_BASE_EN);
++
++	switch (g->instance) {
++	case 0:
++		clk_reg = g->riu + G_GOP0CLK_OFF;
++		clk = readw(clk_reg) & ~G_G0_DISABLE_CLK;
++		break;
++	case 1:
++		clk_reg = g->riu + G_GOP0CLK_OFF;
++		clk = readw(clk_reg) & ~G_G1_DISABLE_CLK;
++		break;
++	case 2:
++		clk_reg = g->riu + G_GOP2CLK_OFF;
++		clk = readw(clk_reg) & ~G_G2_DISABLE_CLK;
++		break;
++	default:
++		return;
++	}
++	writew(clk, clk_reg);
++	dev_info(g->dev, "InitGopPart: gop%u CTRL0 bit15, VDE, pixel-base, clock enabled\n",
++		 g->instance);
++}
++
++/*
++ * Register readback for the target-A diagnostic.  Everything is read-only
++ * except the values the probe has already programmed; this log is the evidence
++ * for the first GOP0 comparison against the stock-Android snapshot.
++ */
++static void mstar_gflip_dump_regs(struct mstar_gflip *g, const char *tag)
++{
++	unsigned int off = GOP_WINDOW * 0x20;
++	u32 rblk = ((u32)gop_read16(g, g->bank_window,
++				    W_RBLK_H + off) << 16) |
++		   gop_read16(g, g->bank_window, W_RBLK_L + off);
++	u32 size = ((u32)gop_read16(g, g->bank_window,
++				    W_SIZE_H + off) << 16) |
++		   gop_read16(g, g->bank_window, W_SIZE_L + off);
++
++	dev_info(g->dev,
++		 "%s: inst=%u banks=%u/%u/%u G_CTRL0=%04x G_CTRL1=%04x HS_PIPE=%04x GOP_MUX=%04x OSD_EN=%04x MODE1=%04x W_CTRL0=%04x W_RBLK=%08x W_HEND=%04x W_VEND=%04x W_PITCH=%04x W_ALPHA=%04x W_SIZE=%08x C_CSC=%04x BANK_SEL=%04x\n",
++		 tag, g->instance, g->bank_global, g->bank_window,
++		 g->bank_csc,
++		 gop_read16(g, g->bank_global, G_CTRL0),
++		 gop_read16(g, g->bank_global, G_CTRL1),
++		 gop_read16(g, g->bank_global, G_HS_PIPE),
++		 gop_read16(g, 0, G_GOP_MUX),
++		 readw(g->riu + R_OSD_ENABLE_OFF),
++		 readw(g->riu + R_MODE1_OFF),
++		 gop_read16(g, g->bank_window, W_CTRL0 + off),
++		 rblk,
++		 gop_read16(g, g->bank_window, W_HEND + off),
++		 gop_read16(g, g->bank_window, W_VEND + off),
++		 gop_read16(g, g->bank_window, W_PITCH + off),
++		 gop_read16(g, g->bank_window, W_ALPHA + off),
++		 size,
++		 gop_read16(g, g->bank_csc, C_CSC),
++		 gop_read16(g, 0, G_BANK_SEL));
++}
++
++/*
++ * Find the framebuffer that simple-framebuffer set up and take over the
++ * output side.  This kernel no longer carries the fb notifier API, and it is
++ * not needed: the GOP scans the framebuffer continuously, so pointing it once
++ * at the right memory is enough for the console to appear and stay.
++ */
++static int mstar_gflip_attach_fb(struct mstar_gflip *g)
++{
++	struct device_node *np, *mem;
++	struct reserved_mem *rmem;
++	const char *fmt;
++	u32 width = 0, height = 0, stride = 0;
++	int ret;
++
++	np = of_find_compatible_node(NULL, NULL, "simple-framebuffer");
++	if (!np) {
++		dev_err(g->dev, "no simple-framebuffer node found\n");
++		return -ENODEV;
++	}
++
++	mem = of_parse_phandle(np, "memory-region", 0);
++	if (!mem) {
++		dev_err(g->dev, "framebuffer node has no memory-region\n");
++		of_node_put(np);
++		return -ENODEV;
++	}
++	rmem = of_reserved_mem_lookup(mem);
++	of_node_put(mem);
++	if (!rmem) {
++		dev_err(g->dev, "framebuffer node has no reserved memory\n");
++		of_node_put(np);
++		return -ENODEV;
++	}
++
++	ret = of_property_read_u32(np, "width", &width);
++	if (ret)
++		ret = of_property_read_u32(np, "height", &height) ?: 0;
++	if (!ret)
++		of_property_read_u32(np, "height", &height);
++	if (of_property_read_u32(np, "stride", &stride))
++		stride = width * 4;
++	if (of_property_read_string(np, "format", &fmt))
++		fmt = "a8r8g8b8";
++
++	of_node_put(np);
++
++	dev_info(g->dev, "framebuffer %ux%u stride %u at %pa, format %s\n",
++		 width, height, stride, &rmem->base, fmt);
++
++	{
++		u32 bpp = width ? stride / width : 4;
++
++		mstar_gflip_osd_mux_enable(g);
++		mstar_gflip_show(g, (u32)rmem->base, width, height, width, bpp);
++		mstar_gflip_scaler(g, width, height);
++	}
++	mstar_gflip_enable(g, true);
++	mstar_gflip_commit(g);
++	mstar_gflip_mux_trigger(g);
++	mstar_gflip_fire(g);
++	mstar_gflip_first_frame(g, (u32)stride * height);
++	mstar_gflip_flip_start(g);
++
++	return 0;
++}
++
++static int mstar_gflip_probe(struct platform_device *pdev)
++{
++	struct mstar_gflip *g;
++	struct resource *res;
++	const char *inst_src;
++	int ret;
++
++	g = devm_kzalloc(&pdev->dev, sizeof(*g), GFP_KERNEL);
++	if (!g)
++		return -ENOMEM;
++	g->dev = &pdev->dev;
++
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	/*
++	 * platform_device_register_simple() already inserts this memory
++	 * resource into the resource tree.  devm_ioremap_resource() would
++	 * request the same region again and fail with -EBUSY; map it without
++	 * double-claiming it, as mstar-pnl does.
++	 */
++	g->riu = devm_ioremap(&pdev->dev, res->start, resource_size(res));
++	if (!g->riu)
++		return -ENOMEM;
++
++	/*
++	 * The device is registered by hand (see the comment above
++	 * mstar_gflip_pdev), so dev.of_node is NULL and a DT property can never
++	 * be read here -- that is why the instance used to be a hard 2.  Take it
++	 * from a module parameter instead, so switching instances does not need
++	 * a rebuild.
++	 */
++	if (gop_instance >= 0) {
++		g->instance = gop_instance;
++		inst_src = "module parameter";
++	} else {
++		int detected = mstar_gflip_detect_instance(g);
++
++		if (detected >= 0) {
++			g->instance = detected;
++			inst_src = "auto-detected";
++		} else {
++			/* Preserve the old default when nothing is visible. */
++			g->instance = 2;
++			inst_src = "auto fallback";
++		}
++	}
++	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-window",
++				 &g->window))
++		g->window = 0;
++	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-mux", &g->mux))
++		g->mux = 0;
++	dev_info(g->dev, "GOP instance %u (%s)\n", g->instance, inst_src);
++	g->bank_global = 3 * g->instance;
++	g->bank_window = 3 * g->instance + 1;
++	g->bank_csc    = 3 * g->instance + 2;
++	/* MHal_GFLIP_Fire(): GOP0..3 use bits 12..15, GOP4 uses bit 4 */
++	g->commit_bit  = g->instance < 4 ? 12 + g->instance : 4;
++
++	platform_set_drvdata(pdev, g);
++
++	mstar_gflip_init(g);
++	/*
++	 * Deliberately NOT calling mstar_gflip_set_pipe_delay() here.
++	 * The vendor formula (HStart + mux*6 + 0x7c) computes 0x124 on this
++	 * board, while the bootloader's own HS_PIPE is 0x1FF2 on the normal
++	 * boot path and 0x011c on the recovery path -- i.e. it is not a value
++	 * derivable from HStart.  Writing our value hung the machine before
++	 * networking came up, twice (2026-12-06).  Leave the bootloader's.
++	 */
++	mstar_gflip_set_dst_op0(g);
++	if (g->instance == 0)
++		mstar_gflip_blending_on(g);
++	else
++		mstar_gflip_blending_off(g);
++	if (init_gop_part)
++		mstar_gflip_init_gop_part(g);
++	gop_set16(g, g->bank_global, G_INT, G_INT_VS_EN, G_INT_VS_EN);
++	/*
++	 * The vendor raises the mux trigger through gop0's global bank.  This
++	 * used to be an inline write to g->bank_global, i.e. gop2's bank
++	 * (0x1f2411f0) rather than the vendor's 0x1f2405f0 -- same word, wrong
++	 * instance.  Go through the helper so there is exactly one copy.
++	 */
++	mstar_gflip_mux_trigger(g);
++
++	ret = mstar_gflip_attach_fb(g);
++	if (ret)
++		dev_warn(&pdev->dev, "display not attached: %d\n", ret);
++
++	mstar_gflip_dump_regs(g, "readback");
++
++	dev_info(&pdev->dev, "GOP %u window %u at %pR (banks %u/%u/%u)\n",
++		 g->instance, g->window, res, g->bank_global, g->bank_window,
++		 g->bank_csc);
++	return 0;
++}
++
++static void mstar_gflip_remove(struct platform_device *pdev)
++{
++	struct mstar_gflip *g = platform_get_drvdata(pdev);
++
++	mstar_gflip_flip_stop(g);
++	mstar_gflip_enable(g, false);
++}
++
++static const struct of_device_id mstar_gflip_of_match[] = {
++	{ .compatible = "mstar,m7642-gflip" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mstar_gflip_of_match);
++
++static struct platform_driver mstar_gflip_driver = {
++	.probe	= mstar_gflip_probe,
++	.remove	= mstar_gflip_remove,
++	.driver	= {
++		.name		= DRIVER_NAME,
++		.of_match_table	= mstar_gflip_of_match,
++	},
++};
++/*
++ * The board's device tree comes from the bootloader rather than from anything
++ * we build, so a DT node would not reach the kernel yet.  Register the device
++ * directly instead: the RIU window is at a fixed address on this SoC and the
++ * instance we drive is the one the bootloader leaves enabled.
++ */
++static struct platform_device *mstar_gflip_pdev;
++
++static bool enable;
++module_param(enable, bool, 0444);
++MODULE_PARM_DESC(enable, "Take over the GOP at boot (default off: a wrong "
++			 "register value here hangs the machine before the "
++			 "network comes up)");
++
++static int __init mstar_gflip_module_init(void)
++{
++	if (!enable) {
++		pr_info("mstar-gflip: not enabled, pass mstar-gflip.enable=1\n");
++		return 0;
++	}
++
++	struct resource res = {
++		.start	= 0x1f200000,
++		.end	= 0x1f27ffff,
++		.flags	= IORESOURCE_MEM,
++	};
++	int ret;
++
++	mstar_gflip_pdev = platform_device_register_simple(DRIVER_NAME, -1,
++							   &res, 1);
++	if (IS_ERR(mstar_gflip_pdev))
++		return PTR_ERR(mstar_gflip_pdev);
++
++	ret = platform_driver_register(&mstar_gflip_driver);
++	if (ret)
++		platform_device_unregister(mstar_gflip_pdev);
++
++	return ret;
++}
++device_initcall(mstar_gflip_module_init);
++
++MODULE_DESCRIPTION("MStar GOP (gflip) framebuffer driver");
++MODULE_LICENSE("GPL");

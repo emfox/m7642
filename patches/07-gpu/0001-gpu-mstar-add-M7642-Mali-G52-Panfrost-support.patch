@@ -1,0 +1,288 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 23:38:53 +0800
+Subject: [PATCH] gpu: mstar: add M7642 Mali-G52 Panfrost support
+
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi    |  27 ++++
+ drivers/clk/mstar/Kconfig               |   9 ++
+ drivers/clk/mstar/Makefile              |   1 +
+ drivers/clk/mstar/clk-m7642-gpu.c       | 178 ++++++++++++++++++++++++
+ drivers/gpu/drm/panfrost/panfrost_drv.c |   8 ++
+ 5 files changed, 223 insertions(+)
+ create mode 100644 drivers/clk/mstar/clk-m7642-gpu.c
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index b4bf3194aca6..348b8a653081 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -156,6 +156,33 @@ ir: ir@1f007b00 {
+ 		interrupts = <0 2 IRQ_TYPE_LEVEL_HIGH>;
+ 	};
+ 
++	gpu_clk: gpu-clock@1f000000 {
++		compatible = "mstar,m7642-gpu-clock";
++		reg = <0x0 0x1f000000 0x0 0x800000>;
++		#clock-cells = <0>;
++		clock-output-names = "gpu";
++	};
++
++	gpu_reg: gpu-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "gpu";
++		regulator-min-microvolt = <800000>;
++		regulator-max-microvolt = <800000>;
++		regulator-always-on;
++	};
++
++	gpu: gpu@1f340000 {
++		compatible = "mstar,m7642-mali", "arm,mali-bifrost";
++		reg = <0x0 0x1f340000 0x0 0x4000>;
++		interrupt-parent = <&gic>;
++		interrupts = <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "job", "mmu", "gpu";
++		clocks = <&gpu_clk>;
++		mali-supply = <&gpu_reg>;
++	};
++
+ 	watchdog: watchdog@1f006000 {
+ 		compatible = "mstar,msc313e-wdt";
+ 		reg = <0x0 0x1f006000 0x0 0x40>;
+diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
+index fc245aa66ecc..7dad74ab00d0 100644
+--- a/drivers/clk/mstar/Kconfig
++++ b/drivers/clk/mstar/Kconfig
+@@ -36,3 +36,12 @@ config MSTAR_M7642_CLKGEN0
+ 	  Without it the eMMC controller has no clock on this SoC.
+ 
+ 	  Say M or Y here if you have an M7642 based board.
++
++config MSTAR_M7642_GPU_CLK
++	tristate "MStar M7642 Mali GPU clock/power control"
++	depends on ARCH_MSTAR || COMPILE_TEST
++
++	help
++	  Power and clock control for the Mali GPU in the MStar M7642 PM
++	  register bank.  It is needed before the panfrost driver can
++	  access the GPU registers.
+diff --git a/drivers/clk/mstar/Makefile b/drivers/clk/mstar/Makefile
+index b17c5e87f28e..21ea5171d878 100644
+--- a/drivers/clk/mstar/Makefile
++++ b/drivers/clk/mstar/Makefile
+@@ -7,3 +7,4 @@ obj-$(CONFIG_MSTAR_MSC313_CPUPLL) += clk-msc313-cpupll.o
+ obj-$(CONFIG_MSTAR_MSC313_MPLL) += clk-msc313-mpll.o
+ obj-$(CONFIG_MSTAR_M7642_EMMC_PLL) += clk-m7642-emmc-pll.o
+ obj-$(CONFIG_MSTAR_M7642_CLKGEN0) += clk-m7642-clkgen0.o
++obj-$(CONFIG_MSTAR_M7642_GPU_CLK) += clk-m7642-gpu.o
+diff --git a/drivers/clk/mstar/clk-m7642-gpu.c b/drivers/clk/mstar/clk-m7642-gpu.c
+new file mode 100644
+index 000000000000..c1c86fe059e0
+--- /dev/null
++++ b/drivers/clk/mstar/clk-m7642-gpu.c
+@@ -0,0 +1,178 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar M7642 Mali GPU power/clock control.
++ *
++ * The GPU shares the MStar PM register bank and needs the vendor PM
++ * programming sequence before the first register access, plus a power-on
++ * sequence around runtime PM.  The clock API gives panfrost a clock that
++ * runs these sequences before it touches the GPU registers.
++ */
++#include <linux/clk-provider.h>
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++
++#define MSTAR_GPU_CLK_HZ	552000000
++#define MIU1_BUS_BASE		0xA0000000U
++
++struct mstar_gpu_clk {
++	struct clk_hw hw;
++	void __iomem *pm;
++	bool initialised;
++};
++
++static struct mstar_gpu_clk mstar_gpu_clk;
++
++static u16 mstar_gpu_read(struct mstar_gpu_clk *clk, u32 off)
++{
++	return readw(clk->pm + off);
++}
++
++static void mstar_gpu_write(struct mstar_gpu_clk *clk, u32 off, u16 val)
++{
++	writew(val, clk->pm + off);
++}
++
++static void mstar_gpu_rmw(struct mstar_gpu_clk *clk, u32 off,
++			  u16 clear, u16 set)
++{
++	u16 v = mstar_gpu_read(clk, off);
++
++	v &= ~clear;
++	v |= set;
++	mstar_gpu_write(clk, off, v);
++}
++
++static void mstar_gpu_init_registers(struct mstar_gpu_clk *clk)
++{
++	u16 v, nibble;
++
++	mstar_gpu_rmw(clk, 0x2c1e0c, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x2c1e10, 0x00ff, 0x002e);
++	udelay(10);
++
++	mstar_gpu_write(clk, 0x2211d4, 0x0200);
++
++	nibble = (mstar_gpu_read(clk, 0x2025a4) >> 12) & 0xf;
++	v = 0x0200;
++	if (nibble)
++		v |= 1U << nibble;
++	mstar_gpu_write(clk, 0x2211d8, v);
++
++	mstar_gpu_write(clk, 0x2211dc, MIU1_BUS_BASE >> 20);
++
++	nibble = (mstar_gpu_read(clk, 0x200da4) >> 12) & 0xf;
++	v = MIU1_BUS_BASE >> 20;
++	if (nibble)
++		v |= 1U << nibble;
++	mstar_gpu_write(clk, 0x2211e0, v);
++
++	mstar_gpu_rmw(clk, 0x2211a8, BIT(0), BIT(0));
++	mstar_gpu_rmw(clk, 0x221180, 0x0700, 0x0400);
++	mstar_gpu_rmw(clk, 0x221184, 0x00e0, 0x0080);
++	mstar_gpu_rmw(clk, 0x221104, 0x0007, 0);
++
++	if (((mstar_gpu_read(clk, 0x202404) >> 8) & 3) == 3)
++		mstar_gpu_rmw(clk, 0x2066fc, 0x0300, 0x0200);
++
++	mstar_gpu_rmw(clk, 0x22112c, 0x0100, 0x0100);
++	mstar_gpu_rmw(clk, 0x206680, BIT(0), 0);
++	udelay(1);
++
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), BIT(0));
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
++	udelay(1);
++
++	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), 0);
++	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), BIT(8));
++	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), 0);
++	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), BIT(8));
++
++	clk->initialised = true;
++}
++
++static void mstar_gpu_power_on(struct mstar_gpu_clk *clk)
++{
++	mstar_gpu_rmw(clk, 0x627184, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x206680, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x22110c, BIT(3), 0);
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
++	udelay(1);
++	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), 0);
++	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), BIT(8));
++	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), 0);
++	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), BIT(8));
++}
++
++static void mstar_gpu_power_off(struct mstar_gpu_clk *clk)
++{
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), BIT(0));
++	mstar_gpu_rmw(clk, 0x22110c, BIT(3), BIT(3));
++	mstar_gpu_rmw(clk, 0x206680, BIT(0), BIT(0));
++	udelay(1);
++}
++
++static int mstar_gpu_clk_enable(struct clk_hw *hw)
++{
++	struct mstar_gpu_clk *clk = container_of(hw, struct mstar_gpu_clk, hw);
++
++	if (!clk->initialised)
++		mstar_gpu_init_registers(clk);
++	mstar_gpu_power_on(clk);
++	return 0;
++}
++
++static void mstar_gpu_clk_disable(struct clk_hw *hw)
++{
++	struct mstar_gpu_clk *clk = container_of(hw, struct mstar_gpu_clk, hw);
++
++	mstar_gpu_power_off(clk);
++}
++
++static unsigned long mstar_gpu_clk_recalc_rate(struct clk_hw *hw,
++					       unsigned long parent_rate)
++{
++	return MSTAR_GPU_CLK_HZ;
++}
++
++static const struct clk_ops mstar_gpu_clk_ops = {
++	.enable = mstar_gpu_clk_enable,
++	.disable = mstar_gpu_clk_disable,
++	.recalc_rate = mstar_gpu_clk_recalc_rate,
++};
++
++static const struct clk_init_data mstar_gpu_clk_init_data = {
++	.name = "mstar-m7642-gpu",
++	.ops = &mstar_gpu_clk_ops,
++};
++
++static void __init mstar_gpu_clk_of_init(struct device_node *np)
++{
++	struct mstar_gpu_clk *clk = &mstar_gpu_clk;
++	int ret;
++
++	clk->pm = of_iomap(np, 0);
++	if (!clk->pm) {
++		pr_err("mstar-gpu-clk: failed to map PM registers\n");
++		return;
++	}
++
++	clk->hw.init = &mstar_gpu_clk_init_data;
++	ret = clk_hw_register(NULL, &clk->hw);
++	if (ret) {
++		pr_err("mstar-gpu-clk: failed to register clock: %d\n", ret);
++		iounmap(clk->pm);
++		return;
++	}
++
++	ret = of_clk_add_hw_provider(np, of_clk_hw_simple_get, &clk->hw);
++	if (ret) {
++		pr_err("mstar-gpu-clk: failed to add provider: %d\n", ret);
++		clk_hw_unregister(&clk->hw);
++		iounmap(clk->pm);
++	}
++}
++CLK_OF_DECLARE(mstar_m7642_gpu_clk, "mstar,m7642-gpu-clock",
++	       mstar_gpu_clk_of_init);
+diff --git a/drivers/gpu/drm/panfrost/panfrost_drv.c b/drivers/gpu/drm/panfrost/panfrost_drv.c
+index eeda113037fe..57c412e1061b 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_drv.c
++++ b/drivers/gpu/drm/panfrost/panfrost_drv.c
+@@ -914,6 +914,13 @@ static const struct panfrost_compatible amlogic_data = {
+ 	.vendor_quirk = panfrost_gpu_amlogic_quirk,
+ };
+ 
++static const struct panfrost_compatible mstar_m7642_data = {
++	.num_supplies = ARRAY_SIZE(default_supplies) - 1,
++	.supply_names = default_supplies,
++	.num_pm_domains = 1,
++	.pm_features = BIT(GPU_PM_RT),
++};
++
+ static const char * const mediatek_pm_domains[] = { "core0", "core1", "core2",
+ 						    "core3", "core4" };
+ /*
+@@ -982,6 +989,7 @@ static const struct of_device_id dt_match[] = {
+ 	{ .compatible = "amlogic,meson-g12a-mali",
+ 	  .data = &amlogic_data, },
+ 	{ .compatible = "renesas,r9a08g046-mali", .data = &default_pm_rt_data },
++	{ .compatible = "mstar,m7642-mali", .data = &mstar_m7642_data },
+ 	{ .compatible = "renesas,r9a09g047-mali", .data = &default_pm_rt_data },
+ 	{ .compatible = "arm,mali-t604", .data = &default_data, },
+ 	{ .compatible = "arm,mali-t624", .data = &default_data, },

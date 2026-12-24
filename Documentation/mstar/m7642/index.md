@@ -15,7 +15,7 @@
   - 基础 DRM/KMS：tag `display-base = b93211bd11b5`，镜像 `51d180d7...`
   - Debian/Wayland：Weston 14.0.2 + Flex Launcher 2.2 已实机显示
   - AOSP 对齐：tag `display-aosp-full = f72aad79146a`，镜像 `8a2b1019...`
-  - 补丁：根 `patches/display-series/`（0001-0004 基础，0005 AOSP）
+  - 补丁：根 `patches/03-display/`（基础 4 patch）+ `patches/08-display-aosp/`（可选 AOSP 层）
 - **当前基线**：`base006-ns`（no-storage，initramfs SSH）和 `base006`（Debian rw）。
 - **输入（遥控）和声音**：独立移植线，不在当前显示基础镜像里。
 - **AOSP/HWC 用户态**：按用户要求暂停；当前只有内核级 AOSP 对齐 patch。

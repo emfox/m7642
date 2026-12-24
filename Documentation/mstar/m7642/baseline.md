@@ -14,7 +14,7 @@
 | **`base006`** | 2026-12-21 | Debian rw 根系统基线 | Linux 7.4 final `87b69755`，308 patches，UART0 console | Debian 13.8，eth0 up，串口 115200 |
 
 当前显示工作区 `display-phase1` 基于 `base006-ns`（显示补丁前起点
-`0b6104d661ee`）；显示 patch 见 `patches/display-series/`。
+`0b6104d661ee`）；显示 patch 见 `patches/03-display/`（累计栈 01→08，AOSP 可选层 `08-display-aosp/`）。
 
 ## base007-ns（当前）
 
@@ -64,10 +64,10 @@ cd baseline/base006-ns       # 或 base006
 
 ```sh
 cd m7642-build/kernel/display-phase1
-git apply ../../patches/display-series/0001-*.patch
+# 累计补丁栈从 v7.4 开始：01-dts → 02-fcie → 03-display → ...
 ...
-git apply ../../patches/display-series/0004-drm-mstar-gop-kms-base.patch
-# AOSP/TV 再加 0005
+git apply ../../patches/03-display/0004-drm-mstar-add-GOP-KMS-base-driver.patch
+# AOSP/TV 可选层见 patches/08-display-aosp/
 ```
 
 ## 历史
