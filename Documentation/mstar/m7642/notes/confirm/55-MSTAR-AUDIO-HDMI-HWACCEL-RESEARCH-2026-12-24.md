@@ -50,3 +50,17 @@
 | HDMI | ⏸ 零源码、暂缓 |
 | 硬件加速 GPU/视频 | ⏸ 缺 clock/power/DSP 先决，暂缓 |
 | 其它 RTC | ✅ 实现并验证 |
+
+## 6. 其它候选的快速 triage（做完 RTC 后）
+
+- **PWM/背光**：vendor `mstar_backlight` 依赖通用 PWM provider，但 vendor 树
+  `drivers/mstar2/drv/pwm/` 只有 Kconfig、没有 MStar PWM 控制器实现；背光还
+  牵涉 PM51/面板控制。暂缓。
+- **I2C**：mainline 没有 M7642 I2C controller driver；vendor IIC 是私有
+  寄存器块，当前没有立即要用的板上外设，暂缓，等需要 tuner/DDC 时再做。
+- **LED/PM51 mailbox**：走 PM51 MCU 命令队列，属于电源/PM51 线，不是当前
+  可直接独立完成的小驱动。
+- **Watchdog**：mainline 已有 `mstar,msc313e-wdt` 驱动，本机 DTS 已使用；
+  属于已有能力，不需要重复实现。
+- **其它可做的下一步**：RTC alarm/wakeup IRQ（需要接 PM sleep interrupt），
+  或在需要时把输入 IR 的物理遥控全键盘表补全。
