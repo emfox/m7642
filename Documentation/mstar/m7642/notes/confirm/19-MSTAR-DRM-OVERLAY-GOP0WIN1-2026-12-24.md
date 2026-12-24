@@ -1,5 +1,11 @@
 # 19 · 2026-12-24 GOP0 第二 GWIN 的 DRM overlay（ARGB）
 
+> **⚠ 2026-12-24 11:40 更正：** 本文的 alpha/透明度结论是在黑屏/空控制台背景下得出的，
+> 只能说明 overlay 对黑色背景的亮度变化；在可见 fbcon 文字背景上复测，文字始终不透出，
+> overlay 没有与 primary/window0 做窗口间半透明合成。详见
+> [36-MSTAR-DRM-ALPHA-WINDOW-MIX-2026-12-24.md](36-MSTAR-DRM-ALPHA-WINDOW-MIX-2026-12-24.md)。
+
+
 > 状态：**GOP0 window1 作为 DRM overlay plane 已在板上通过 KMS SETPLANE 验证。**
 > primary=window0，overlay=window1；全屏 opaque overlay、关闭恢复 primary 均正常。
 > 已启用 GOP new-alpha-mode（W_ALPHA bit15）：alpha=0 overlay 会透明；中间 alpha 已由 [21-MSTAR-DRM-PLANE-ALPHA-2026-12-24.md](21-MSTAR-DRM-PLANE-ALPHA-2026-12-24.md) 的 plane alpha/pixel alpha 扫描量化，DRM plane alpha 属性已实现。

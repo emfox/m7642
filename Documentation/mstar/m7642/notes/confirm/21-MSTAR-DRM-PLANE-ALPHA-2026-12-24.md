@@ -1,5 +1,11 @@
 # 21 · 2026-12-24 mstar-drm 标准 plane alpha / blend mode 属性
 
+> **⚠ 2026-12-24 11:40 更正：** 本文的 alpha/透明度结论是在黑屏/空控制台背景下得出的，
+> 只能说明 overlay 对黑色背景的亮度变化；在可见 fbcon 文字背景上复测，文字始终不透出，
+> overlay 没有与 primary/window0 做窗口间半透明合成。详见
+> [36-MSTAR-DRM-ALPHA-WINDOW-MIX-2026-12-24.md](36-MSTAR-DRM-ALPHA-WINDOW-MIX-2026-12-24.md)。
+
+
 > 状态：**GOP overlay 的 DRM `alpha` 与 `pixel blend mode` 属性已接入并在板验证。**
 > GOP 全局 alpha（`W_ALPHA` 低字节）与逐像素 ARGB alpha（bit15 new-alpha-mode）
 > 都能连续影响输出；0 透明、0xffff 不透明，中间值可见混合。
