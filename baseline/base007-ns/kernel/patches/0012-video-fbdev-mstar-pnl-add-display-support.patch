@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 20:27:51 +0800
+Subject: [PATCH 12/13] video: fbdev: mstar-pnl: add display support
+
+---
+ drivers/video/fbdev/mstar-pnl.c | 84 +++++++++++++++++++++++++++++++--
+ 1 file changed, 81 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/video/fbdev/mstar-pnl.c b/drivers/video/fbdev/mstar-pnl.c
+index 9a68987e7e1a..4829e510499c 100644
+--- a/drivers/video/fbdev/mstar-pnl.c
++++ b/drivers/video/fbdev/mstar-pnl.c
+@@ -30,6 +30,18 @@
+ static void __iomem *riu;
+ static struct platform_device *pnl_pdev;
+ static struct hrtimer pnl_timer;
++static struct hrtimer status_timer;
++static u16 status_last[3];
++static u32 status_changes[3];
++static u32 status_samples;
++static ktime_t status_last_time;
++static bool status_probe;
++module_param(status_probe, bool, 0644);
++MODULE_PARM_DESC(status_probe, "Log GOP0/GOP2/STGEN activity every second for UART no-eye tests");
++
++static const unsigned long status_addrs[3] = {
++	0x1f240420, 0x1f241020, 0x1f262148,
++};
+ 
+ 
+ static void apply(const char *name, const struct pnl_write *t, unsigned int n)
+@@ -47,7 +59,7 @@ static void apply(const char *name, const struct pnl_write *t, unsigned int n)
+ 		}
+ 		writew(v, p);
+ 	}
+-	pr_info(DRIVER_NAME ": applied %s (%u ops)\n", name, n);
++	pr_debug(DRIVER_NAME ": applied %s (%u ops)\n", name, n);
+ }
+ 
+ static enum hrtimer_restart pnl_tick(struct hrtimer *t)
+@@ -57,11 +69,48 @@ static enum hrtimer_restart pnl_tick(struct hrtimer *t)
+ 	return HRTIMER_RESTART;
+ }
+ 
++static enum hrtimer_restart status_tick(struct hrtimer *t)
++{
++	unsigned int i;
++
++	for (i = 0; i < 3; i++) {
++		u16 v = readw(riu + (status_addrs[i] - RIU_PA));
++
++		if (v != status_last[i]) {
++			status_changes[i]++;
++			status_last[i] = v;
++		}
++	}
++	if (++status_samples >= 1000) {
++		ktime_t now = ktime_get();
++		u32 ms = ktime_ms_delta(now, status_last_time);
++		u32 hz0 = ms ? status_changes[0] * 1000 / ms : 0;
++		u32 hz1 = ms ? status_changes[1] * 1000 / ms : 0;
++		u32 hz2 = ms ? status_changes[2] * 1000 / ms : 0;
++
++		pr_info("mstar-pnl: status GOP0=0x%04x GOP2=0x%04x STGEN=0x%04x changes=%u/%u/%u ms=%u hz=%u/%u/%u\n",
++			status_last[0], status_last[1], status_last[2],
++			status_changes[0], status_changes[1], status_changes[2], ms,
++			hz0, hz1, hz2);
++		status_changes[0] = status_changes[1] = status_changes[2] = 0;
++		status_samples = 0;
++		status_last_time = now;
++	}
++	hrtimer_forward_now(t, ms_to_ktime(1));
++	return HRTIMER_RESTART;
++}
++
+ /* 0 = everything except the clock table, 1 = clock too */
+ static uint apply_clock;
+ module_param(apply_clock, uint, 0444);
+ MODULE_PARM_DESC(apply_clock, "Also replay MHal_PNL_Init_XC_Clk; it hung the "
+ 		 "board once when run alone, so it is off by default");
++static bool apply_3d = true;
++module_param(apply_3d, bool, 0644);
++MODULE_PARM_DESC(apply_3d, "Replay MDrv_XC_3D_LoadReg; set 0 to keep the bootloader timing registers");
++static bool start_tg;
++module_param(start_tg, bool, 0644);
++MODULE_PARM_DESC(start_tg, "Set 0x1F262094 bit7 to start STGEN after timing/sw_db replay");
+ 
+ static int __init mstar_pnl_init(void)
+ {
+@@ -86,11 +135,18 @@ static int __init mstar_pnl_init(void)
+ 	pr_info(DRIVER_NAME ": GOP_INT before 0x%04x\n",
+ 		readw(riu + (0x1f240420 - RIU_PA)));
+ 
++	if (apply_clock) {
++		apply("MHal_PNL_Init_XC_Clk", tbl_mhal_pnl_init_xc_clk,
++		      ARRAY_SIZE(tbl_mhal_pnl_init_xc_clk));
++		pr_info(DRIVER_NAME ": applied panel XC clock table\n");
++	}
++
+ 	apply("Hal_SC_ip_Init_for_internal_timing",
+ 	      tbl_hal_sc_ip_init_for_internal_timing,
+ 	      ARRAY_SIZE(tbl_hal_sc_ip_init_for_internal_timing));
+-	apply("MDrv_XC_3D_LoadReg", tbl_mdrv_xc_3d_loadreg,
+-	      ARRAY_SIZE(tbl_mdrv_xc_3d_loadreg));
++	if (apply_3d)
++		apply("MDrv_XC_3D_LoadReg", tbl_mdrv_xc_3d_loadreg,
++		      ARRAY_SIZE(tbl_mdrv_xc_3d_loadreg));
+ 	/*
+ 	 * sw_db is the software double-buffer commit.  A single commit makes the
+ 	 * timing generator run only briefly; the vendor keeps its display alive
+@@ -98,8 +154,29 @@ static int __init mstar_pnl_init(void)
+ 	 * Do the same here: commit periodically.
+ 	 */
+ 	apply("Hal_SC_sw_db", tbl_hal_sc_sw_db, ARRAY_SIZE(tbl_hal_sc_sw_db));
++	if (start_tg) {
++		void __iomem *p = riu + (0x1f262094 - RIU_PA);
++		u16 v = readw(p) | 0x0080;
++
++		writew(v, p);
++		pr_info(DRIVER_NAME ": start_tg 0x1f262094=0x%04x\n", v);
++	}
+ 	hrtimer_setup(&pnl_timer, pnl_tick, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	hrtimer_start(&pnl_timer, ms_to_ktime(16), HRTIMER_MODE_REL);
++	if (status_probe) {
++		unsigned int i;
++
++		for (i = 0; i < 3; i++) {
++			status_last[i] = readw(riu + (status_addrs[i] - RIU_PA));
++			status_changes[i] = 0;
++		}
++		hrtimer_setup(&status_timer, status_tick, CLOCK_MONOTONIC,
++			      HRTIMER_MODE_REL);
++		status_last_time = ktime_get();
++		hrtimer_start(&status_timer, ms_to_ktime(1), HRTIMER_MODE_REL);
++	}
++	pr_info(DRIVER_NAME ": replay loaded (status_probe=%d)\n",
++		status_probe);
+ 
+ 	pr_info(DRIVER_NAME ": GOP_INT after  0x%04x\n",
+ 		readw(riu + (0x1f240420 - RIU_PA)));
+@@ -109,6 +186,7 @@ static int __init mstar_pnl_init(void)
+ 
+ static void __exit mstar_pnl_exit(void)
+ {
++	hrtimer_cancel(&status_timer);
+ 	hrtimer_cancel(&pnl_timer);
+ 	/* devm releases the mapping when the device goes away */
+ 	if (pnl_pdev)

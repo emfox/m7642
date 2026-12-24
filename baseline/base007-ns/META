@@ -1,0 +1,17 @@
+tag: base007-ns
+date: 2026-12-24
+purpose: |
+  New base007-ns: feature-reorganized base006-ns (9 squash commits) +
+  display-base 4 patches + the display configuration and display initramfs
+  state that was tested with Debian/Wayland/Flex Launcher.
+boot: unverified-no-tv (TV in use; local build only so far)
+kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
+kernel_tip: TODO
+kernel_patches: 13
+commits: 13
+derived_from: |
+  base006-ns-reorg (9 feature commits) + patches/display-series/0001-0004
+  (display-base tag b93211bd11b5 tree). Config derived from base006-ns plus
+  the no-input display configuration used by display-base image
+  51d180d7ddbdb9dbdfa617a08ef38cbe. Initramfs uses display-base's test
+  init.c (auto mstar-gflip when no DRM card, fbcon banner).

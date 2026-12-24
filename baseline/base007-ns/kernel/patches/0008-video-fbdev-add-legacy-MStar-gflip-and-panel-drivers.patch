@@ -1,0 +1,2173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 20:21:25 +0800
+Subject: [PATCH 08/13] video: fbdev: add legacy MStar gflip and panel drivers
+
+---
+ drivers/video/fbdev/Kconfig            |   20 +
+ drivers/video/fbdev/Makefile           |    2 +
+ drivers/video/fbdev/mstar-gflip.c      |  647 ++++++++++++
+ drivers/video/fbdev/mstar-pnl-tables.h | 1326 ++++++++++++++++++++++++
+ drivers/video/fbdev/mstar-pnl.c        |  122 +++
+ 5 files changed, 2117 insertions(+)
+ create mode 100644 drivers/video/fbdev/mstar-gflip.c
+ create mode 100644 drivers/video/fbdev/mstar-pnl-tables.h
+ create mode 100644 drivers/video/fbdev/mstar-pnl.c
+
+diff --git a/drivers/video/fbdev/Kconfig b/drivers/video/fbdev/Kconfig
+index e8cd8cb76874..760b79649bd9 100644
+--- a/drivers/video/fbdev/Kconfig
++++ b/drivers/video/fbdev/Kconfig
+@@ -1759,6 +1759,26 @@ config FB_BROADSHEET
+ 	  and could also have been called by other names when coupled with
+ 	  a bridge adapter.
+ 
++config FB_MSTAR_PNL
++	tristate "MStar M7642 panel/timing init replay"
++	depends on FB
++	help
++	  Replay the panel and timing-generator init sequences that the vendor
++	  keeps in its loadable modules (utpa2k.ko), extracted by disassembly.
++	  Loading this module is what takes REG_GOP_INT's vsync status bit from
++	  idle to a 60 Hz toggle on this board.
++
++config FB_MSTAR_GFLIP
++	tristate "MStar GOP (gflip) display output"
++	depends on FB
++	depends on OF
++	help
++	  Program the MStar/MediaTek GOP display output block to fetch from a
++	  framebuffer provided by simple-framebuffer and hand it to the panel's
++	  OSD mixer.  Say Y if you are bringing up a TV SoC of this family and
++	  want the display to show what Linux draws instead of whatever the
++	  bootloader left on screen.
++
+ config FB_SIMPLE
+ 	tristate "Simple framebuffer support"
+ 	depends on FB
+diff --git a/drivers/video/fbdev/Makefile b/drivers/video/fbdev/Makefile
+index 0b17c878154d..891639e677ff 100644
+--- a/drivers/video/fbdev/Makefile
++++ b/drivers/video/fbdev/Makefile
+@@ -120,6 +120,8 @@ obj-$(CONFIG_FB_EFI)              += efifb.o
+ obj-$(CONFIG_FB_VGA16)            += vga16fb.o
+ obj-$(CONFIG_FB_OF)               += offb.o
+ obj-$(CONFIG_FB_SSD1307)	  += ssd1307fb.o
++obj-$(CONFIG_FB_MSTAR_GFLIP)	+= mstar-gflip.o
++obj-$(CONFIG_FB_MSTAR_PNL)	+= mstar-pnl.o
+ obj-$(CONFIG_FB_SIMPLE)           += simplefb.o
+ 
+ # the test framebuffer is last
+diff --git a/drivers/video/fbdev/mstar-gflip.c b/drivers/video/fbdev/mstar-gflip.c
+new file mode 100644
+index 000000000000..9620c99f645c
+--- /dev/null
++++ b/drivers/video/fbdev/mstar-gflip.c
+@@ -0,0 +1,647 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * mstar-gflip.c - framebuffer driver for the MStar/MediaTek "GOP" display
++ *                 output block (M7642 and relatives)
++ *
++ * The GOP fetches a rectangle from DRAM, scales it and hands it to the OSD
++ * mixer that feeds the panel's timing generator.  This driver owns one GOP
++ * instance and keeps it pointed at the framebuffer.
++ *
++ * Everything programmed here was taken from the vendor's own sources and
++ * binary, not from guesswork:
++ *
++ *   - register layout from TCL's GPL kernel (drivers/mstar2/hal/m7642/
++ *     graphic/mhal_graphic_reg.h, gflip/mhal_gflip_reg.h):
++ *         GOP_REG(off, bank) = RIU_BASE + (0x20200 + bank * 0x100 + off * 2) * 2
++ *     i.e. each instance spans three banks: OFST (globals), OFST+1 (windows),
++ *     OFST+2 (colour conversion).
++ *   - probe order from the vendor's mstar_fb_probe: init, mirror, output
++ *     colour, destination plane, transparent colour, blending, InitGopPart.
++ *   - pan_display from mstar_fb_pan_display: window info, enable, commit.
++ *   - commit variants from MHal_GFLIP_SetFlipToGop: either pulse GOP_FWR
++ *     (bank select bit 9) or raise the per-instance bit (bank select
++ *     bits 12..15 / 4) via MHal_GFLIP_Fire.
++ *
++ * Window registers (stride 0x20 words):
++ *   0x00 CTRL0   bit0 enable, bits 7:4 colour format, bit14 blending
++ *   0x01/0x02    DRAM_RBLK_L/H, the buffer address in 16-bit halves
++ *   0x04 HSTR    0x05 HEND    0x06 VSTR    0x08 VEND
++ *   0x09 pitch   0x0A alpha   0x10/0x11 ring buffer size
++ *
++ * Colour formats (CTRL0 bits 7:4), from the vendor enum:
++ *   4 = I8 palette, 5 = ARGB8888, 6 = ARGB1555, 7 = ABGR8888,
++ *   8 = RGB555, 9 = YUV422, 10 = RGBA5551, 11 = RGBA4444
++ */
++
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/of_reserved_mem.h>
++#include <linux/io.h>
++#include <linux/dma-mapping.h>
++#include <linux/slab.h>
++#include <linux/interrupt.h>
++#include <linux/hrtimer.h>
++#include <linux/ktime.h>
++#include <linux/delay.h>
++
++#define DRIVER_NAME	"mstar-gflip"
++
++/* globals, relative to the instance's global bank */
++#define G_CTRL0		0x00
++#define G_CTRL1		0x01
++#define G_RATE		0x02
++#define G_INT		0x08
++#define G_RDMA_HT	0x0e
++#define G_HS_PIPE	0x0f	/* HS_PIPE = panel HStart + mux * 6 + 0x7c */
++#define G_PIPE_MUX_STEP	6
++#define G_PIPE_PD	0x7c
++#define G_BW		0x19
++#define G_MIU_SEL	0x1f
++#define G_SRAM_BORROW	0x1d
++#define G_STRCH_HSZ	0x30
++#define G_STRCH_VSZ	0x31
++#define G_STRCH_HSTR	0x32
++#define G_STRCH_VSTR	0x34
++#define G_HSTRCH	0x35
++#define G_VSTRCH	0x36
++#define G_OLDADDR	0x3b
++#define G_BANK_SEL	0x7f
++/*
++ * m7642: word 0x7c is REG_GOP_BANK_SEL_EX *and* REG_GOP_MUX_TRIGGER.
++ * bit 4 commits GOP4 (it does not live in 0x7f), bit 14 is the output-mux
++ * trigger that the vendor insists must be raised together with the window
++ * enable.  Source: reference/m7642-hal/mhal_gflip_reg.h (m7642 GPL drop).
++ */
++#define G_GOP_MUX	0x7e	/* global, 3 x 3-bit fields: which gop serves mux i */
++#define G_BANK_SEL_EX	0x7c
++#define G_MUX_TRIGGER	BIT(14)
++
++#define G_CTRL0_RST		BIT(0)
++#define G_CTRL0_HVSYNC_RSV	(BIT(1) | BIT(2))
++#define G_CTRL0_RGB_OUT		BIT(10)
++#define G_CTRL0_TRANSPARENT	BIT(11)
++#define G_CTRL0_HSYNC_MASK	BIT(14)
++#define G_CTRL1_DST_OP0		0x2
++#define G_INT_VS_EN		BIT(1)
++
++#define G_BANK_SEL_FWR		BIT(9)
++
++/* window block, relative to the instance's window bank */
++#define W_CTRL0		0x00
++#define W_RBLK_L	0x01
++#define W_RBLK_H	0x02
++#define W_HSTR		0x04
++#define W_HEND		0x05
++#define W_VSTR		0x06
++#define W_VEND		0x08
++#define W_PITCH		0x09
++#define W_ALPHA		0x0a
++#define W_SIZE_L	0x10
++#define W_SIZE_H	0x11
++
++#define W_CTRL0_EN		BIT(0)
++#define W_CTRL0_FMT_SHIFT	4
++#define W_CTRL0_FMT_MASK	(0xf << W_CTRL0_FMT_SHIFT)
++
++/* colour conversion block (third bank) */
++#define C_CSC		0x20
++#define C_CSC_YUV	BIT(4)
++
++/* number of the instance this driver drives, and its window */
++#define GOP_INSTANCE	2	/* the vendor calls this one "1G" */
++#define GOP_WINDOW	0
++
++/*
++ * Software flip rate; 0 = no timer (the panel keeps its latched frame).
++ * Default 0 since 2026-12-06: with the boot-path pipeline finally showing our
++ * content, the timer's one-pixel address alternation at 60 Hz is visible as
++ * constant flicker, and a single commit at load is enough for a static test.
++ */
++static unsigned int flips_per_sec;
++
++/*
++ * Which GOP instance to drive.  Android's visible layer is 0; the bootloader's
++ * logo on the boot path sits on 2.  Default 0 since 2026-12-07: match the
++ * instance that is actually wired to the panel on Android.
++ */
++static unsigned int gop_instance = 2;
++module_param(gop_instance, uint, 0444);
++MODULE_PARM_DESC(gop_instance, "GOP instance to drive (0 = Android's visible one)");
++module_param(flips_per_sec, uint, 0644);
++MODULE_PARM_DESC(flips_per_sec, "Software flip rate; 0 disables the timer");
++struct mstar_gflip {
++	struct device		*dev;
++	void __iomem		*riu;
++	unsigned int		bank_global;
++	unsigned int		bank_window;
++	unsigned int		bank_csc;
++	unsigned int		commit_bit;
++	unsigned int		instance;
++	unsigned int		window;
++	unsigned int		mux;
++	u32		addr;		/* DRAM_RBLK as currently programmed */
++	u32		bpp;
++	struct hrtimer	flip_timer;
++	bool		flipping;
++	bool		flip_alt;	/* alternates so the register really changes */
++
++};
++
++static inline void gop_write16(struct mstar_gflip *g, unsigned int bank,
++			       unsigned int off, u16 val)
++{
++	writew(val, g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++}
++
++static inline u16 gop_read16(struct mstar_gflip *g, unsigned int bank,
++			     unsigned int off)
++{
++	return readw(g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++}
++
++static inline void gop_set16(struct mstar_gflip *g, unsigned int bank,
++			     unsigned int off, u16 val, u16 mask)
++{
++	u16 old = gop_read16(g, bank, off);
++
++	gop_write16(g, bank, off, (old & ~mask) | (val & mask));
++}
++
++/* MHal_GFLIP_Fire(): raise this instance's bit in the bank select register. */
++static void mstar_gflip_fire(struct mstar_gflip *g)
++{
++	/*
++	 * Read-modify-write: a blind write of BIT(commit_bit) clobbers the other
++	 * instances' ack bits and the FWR state, which the engine needs.  The
++	 * vendor's MHal_GFLIP_Fire does the same OR-in.
++	 */
++	if (g->instance < 4) {
++		u16 sel = gop_read16(g, g->bank_global, G_BANK_SEL);
++
++		gop_write16(g, g->bank_global, G_BANK_SEL, sel | BIT(g->commit_bit));
++	} else {
++		u16 sel = gop_read16(g, g->bank_global, G_BANK_SEL_EX);
++
++		gop_write16(g, g->bank_global, G_BANK_SEL_EX, sel | BIT(g->commit_bit));
++	}
++}
++
++/*
++ * Vendor: "mux trigger need to effective before enable GWIN".  The register
++ * was unknown when this driver was written, so it was never raised; that alone
++ * is enough to keep the window out of the output mux.
++ */
++static void mstar_gflip_mux_trigger(struct mstar_gflip *g)
++{
++	/*
++	 * Bank 0 on purpose: the vendor writes this one as
++	 * WriteGopReg(0x0, 0x0, REG_GOP_MUX_TRIGGER, BIT(14), BIT(14)), i.e.
++	 * through gop0's global bank, not through the instance we are driving.
++	 * Whether the global bank is aliased across instances is unverified, so
++	 * use the address the vendor actually uses (0x1F2405F0).
++	 */
++	gop_set16(g, 0, G_BANK_SEL_EX, G_MUX_TRIGGER, G_MUX_TRIGGER);
++}
++
++/*
++ * MHal_GRAPHIC_InitGopPart(): enable the OSD mux that this instance serves.
++ * OSD enable bit is (15 - opMux); the gop->mux mapping lives in GOP_MUX.
++ * Without this, a window can be perfectly programmed and still never reach
++ * the panel -- which is exactly what this board has been doing.
++ */
++static void mstar_gflip_osd_mux_enable(struct mstar_gflip *g)
++{
++	unsigned int bit, mux;
++	u16 map = gop_read16(g, 0, G_GOP_MUX);
++
++	for (mux = 0; mux < 3; mux++) {
++		if (((map >> (3 * mux)) & 7) != g->instance)
++			continue;
++		bit = BIT(15 - mux);
++		{
++			u16 v = readw(g->riu + 0x60018);
++			writew(v | bit, g->riu + 0x60018);
++		}
++		dev_info(g->dev, "osd: gop%u serves mux%u, raised bit%u (0x1f260018 |= 0x%x)\n",
++			 g->instance, mux, 15 - mux, bit);
++	}
++}
++
++/* MHal_GFLIP_SetFlipToGop() with the force-write variant. */
++static void mstar_gflip_commit(struct mstar_gflip *g)
++{
++	u16 sel = gop_read16(g, g->bank_global, G_BANK_SEL);
++
++	gop_write16(g, g->bank_global, G_BANK_SEL, sel & ~G_BANK_SEL_FWR);
++	gop_write16(g, g->bank_global, G_BANK_SEL, sel | G_BANK_SEL_FWR);
++	gop_write16(g, g->bank_global, G_BANK_SEL, sel & ~G_BANK_SEL_FWR);
++}
++
++/*
++ * _HAL_GOP_Init(): bring the instance out of reset, set the REGDMA interval,
++ * the blink rate and the FIFO burst/threshold, and stop gating its clock.
++ */
++static void mstar_gflip_init(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_RST);
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_HVSYNC_RSV);
++	gop_write16(g, g->bank_global, G_CTRL1, 0x4100);
++	gop_set16(g, g->bank_global, G_CTRL0, G_CTRL0_HSYNC_MASK,
++		  G_CTRL0_HSYNC_MASK);
++	gop_write16(g, g->bank_global, G_RATE, 0x0018);
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_RGB_OUT);
++	gop_set16(g, g->bank_global, G_BW, 0x1f00, 0x1f00);
++	gop_set16(g, g->bank_global, G_BW, 0x00d0, 0x00ff);
++	gop_set16(g, g->bank_global, G_OLDADDR, 0, BIT(0) | BIT(1));
++}
++
++/*
++ * MHal_GOP_SetPipeDelay(): the GOP starts fetching HS_PIPE pixels into the
++ * line, which the vendor derives from the panel's HStart in the timing block
++ * (0x1F262010) plus a per-mux offset and a fixed pipeline delay.
++ */
++static void __maybe_unused mstar_gflip_set_pipe_delay(struct mstar_gflip *g)
++{
++	u16 hstart = readw(g->riu + 0x062010);	/* see the note in scaler() */
++	u16 pipe = hstart + g->mux * G_PIPE_MUX_STEP + G_PIPE_PD;
++
++	gop_write16(g, g->bank_global, G_HS_PIPE, pipe);
++	dev_dbg(g->dev, "HStart %u -> HS_PIPE %u (mux %u)\n", hstart, pipe,
++		g->mux);
++}
++
++/*
++ * _HAL_GOP_GWIN_SetDstPlane(OP0): send the layer to the OSD mixer rather
++ * than to a video input.
++ */
++static void mstar_gflip_set_dst_op0(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_global, G_SRAM_BORROW, 0, BIT(14));
++	gop_set16(g, g->bank_global, G_CTRL1, G_CTRL1_DST_OP0, 0x000f);
++	gop_set16(g, g->bank_global, G_CTRL0, G_CTRL0_HSYNC_MASK,
++		  G_CTRL0_HSYNC_MASK);
++}
++
++/* _HAL_GOP_SetBlending(): explicit off plus an opaque alpha. */
++static void mstar_gflip_blending_off(struct mstar_gflip *g)
++{
++	gop_set16(g, g->bank_window, W_CTRL0 + GOP_WINDOW * 0x20, 0, BIT(14));
++	gop_set16(g, g->bank_window, W_ALPHA + GOP_WINDOW * 0x20, 0xff, 0xff);
++}
++
++static void mstar_gflip_enable(struct mstar_gflip *g, bool on)
++{
++	unsigned int off = GOP_WINDOW * 0x20;
++
++	/*
++	 * Vendor, mdrv_gflip.c: "because of the GWIN clock is not gated, GOP
++	 * clock is gated -- if we enable GWIN without delay, the GWIN would
++	 * fetch some garbage".  Garbage on screen is exactly what this board
++	 * does, so the millisecond is not optional.
++	 */
++	if (on)
++		mdelay(1);
++
++	gop_set16(g, g->bank_window, W_CTRL0 + off, on ? W_CTRL0_EN : 0,
++		  W_CTRL0_EN);
++	/*
++	 * _HAL_GOP_GWIN_Enable clears CTRL0 bit11 (transparent colour) before it
++	 * enables the window -- it never sets it.  This driver used to set it on
++	 * enable, i.e. the exact opposite; measured 2026-12-06 23:2x: clearing it
++	 * changed nothing on screen, so it was not the blocker, but it still
++	 * should follow the vendor.
++	 */
++	gop_set16(g, g->bank_global, G_CTRL0, 0, G_CTRL0_TRANSPARENT);
++}
++
++/*
++ * The framebuffer itself is provided by simple-framebuffer; this driver only
++ * programs the GOP to fetch from it.  Keeping the two apart means fbcon, the
++ * console and any drawing code keep working unchanged, and the display output
++ * becomes something we control rather than something the bootloader left on.
++ */
++static void mstar_gflip_show(struct mstar_gflip *g, u32 addr, u32 width,
++			     u32 height, u32 pitch, u32 bpp)
++{
++	unsigned int off = GOP_WINDOW * 0x20;
++	/*
++	 * _HAL_GOP_SetGwinInfo() rounds the right/bottom edge and the pitch up to
++	 * a 32-bit word: al(v, 32/bpp).  It happens to be a no-op for 1920 at
++	 * 16 bpp (1920 % 16 == 0), but any other geometry would differ.
++	 */
++	u32 unit = bpp ? 32 / bpp : 8;
++	u32 hend = (width + unit - 1) & ~(unit - 1);
++	u32 pitch_a = (pitch + unit - 1) & ~(unit - 1);
++	u32 size = pitch_a * height * bpp;
++	u32 fmt = (bpp == 2) ? 9 : 5;	/* 9 = the bootloader's 16 bpp choice */
++
++	gop_set16(g, g->bank_window, W_CTRL0 + off, fmt << W_CTRL0_FMT_SHIFT,
++		  W_CTRL0_FMT_MASK);
++	gop_write16(g, g->bank_window, W_RBLK_L + off, addr & 0xffff);
++	gop_write16(g, g->bank_window, W_RBLK_H + off, addr >> 16);
++	gop_write16(g, g->bank_window, W_PITCH + off, pitch_a);
++	gop_write16(g, g->bank_window, W_HSTR + off, 0);
++	gop_write16(g, g->bank_window, W_HEND + off, hend);
++	gop_write16(g, g->bank_window, W_VSTR + off, 0);
++	gop_write16(g, g->bank_window, W_VEND + off, height);
++	gop_write16(g, g->bank_window, W_SIZE_L + off, size & 0xffff);
++	gop_write16(g, g->bank_window, W_SIZE_H + off, size >> 16);
++	/*
++	 * Android's gop2 CSC control word is 0x0D (bit4 = 0, i.e. not YUV).
++	 * Clearing bit4 alone left the rest at zero and the RGB565 data came out
++	 * pink; match the whole word instead.
++	 */
++	gop_set16(g, g->bank_csc, C_CSC, 0x000d, 0xffff);
++
++	g->addr = addr;
++	g->bpp = bpp;
++}
++
++/*
++ * MHal_GOP_SetStretchWin()/SetHScale()/SetVScale(): the scaler's *source*
++ * window and its step ratios.  Leaving STRCH_HSZ/VSZ at zero stops the output
++ * completely (measured) -- the bootloader programs 360/576 on the normal boot
++ * path, and nothing on the recovery path, which is part of why the recovery
++ * road never shows anything.
++ *
++ * The ratios are 12-bit fixed point; ceil(src * 4096 / panel_active) enlarges
++ * 1920 -> 3840 by exactly 2x, which is what the panel needs.
++ */
++static void mstar_gflip_scaler(struct mstar_gflip *g, u32 width, u32 height)
++{
++	/*
++	 * The timing block sits at 0x1F262010.. but this driver maps the RIU
++	 * window from 0x1F200000, so the offset is 0x62010 -- not 0x262010.
++	 * Using the absolute offset here addresses 0x1F462010, outside the
++	 * mapped resource, and the resulting bus error hangs the machine before
++	 * networking comes up.  That is what killed both earlier attempts.
++	 */
++	u16 h0 = readw(g->riu + 0x062010), h1 = readw(g->riu + 0x062014);
++	u16 v0 = readw(g->riu + 0x062018), v1 = readw(g->riu + 0x06201c);
++	u32 panel_w = ((u32)h1 + 1 - h0) & 0xffff;
++	u32 panel_h = ((u32)v1 + 1 - v0) & 0xffff;
++	u32 hr = panel_w ? DIV_ROUND_UP(width * 4096, panel_w) : 4096;
++	u32 vr = panel_h ? DIV_ROUND_UP(height * 4096, panel_h) : 4096;
++
++	gop_write16(g, g->bank_global, G_STRCH_HSZ, width / 2);
++	gop_write16(g, g->bank_global, G_STRCH_VSZ, height);
++	gop_write16(g, g->bank_global, G_STRCH_HSTR, 0);
++	gop_write16(g, g->bank_global, G_STRCH_VSTR, 0);
++	gop_write16(g, g->bank_global, G_HSTRCH, hr);
++	gop_write16(g, g->bank_global, G_VSTRCH, vr);
++	dev_info(g->dev, "scaler %ux%u -> %ux%u (ratios 0x%x/0x%x)\n",
++		 width, height, panel_w, panel_h, hr, vr);
++}
++
++/*
++ * Software flip.  Nothing in this SoC keeps the GOP fetching on its own: the
++ * GOP only produces a frame when the window registers change (measured: 1.27M
++ * register samples over 2 s, zero changes; and a hand-written window address
++ * produced exactly one frame per write).  Android keeps it alive from
++ * userspace, one flip per frame.
++ *
++ * So we flip from a timer: rewrite DRAM_RBLK every period, alternating by one
++ * pixel so that the value really changes, then pulse FWR.  The one-pixel
++ * alternating offset is the price of software-triggered frames; it is
++ * invisible at 16 bpp on a 4K panel.
++ */
++static enum hrtimer_restart mstar_gflip_flip_tick(struct hrtimer *t)
++{
++	struct mstar_gflip *g = container_of(t, struct mstar_gflip, flip_timer);
++	unsigned int off = GOP_WINDOW * 0x20;
++	u32 a = g->flip_alt ? (g->addr ^ (g->bpp == 2 ? 2 : 4)) : g->addr;
++
++	g->flip_alt = !g->flip_alt;
++
++	/* vendor order, decoded from MHal_GFLIP_SetFlipToGop: FWR pulse first,
++	 * then the address words, then this instance's ack bit. */
++	mstar_gflip_commit(g);
++	gop_write16(g, g->bank_window, W_RBLK_L + off, a & 0xffff);
++	gop_write16(g, g->bank_window, W_RBLK_H + off, a >> 16);
++	mstar_gflip_fire(g);
++
++	hrtimer_forward_now(t, ms_to_ktime(1000 / flips_per_sec));
++	return HRTIMER_RESTART;
++}
++
++static void mstar_gflip_flip_start(struct mstar_gflip *g)
++{
++	if (g->flipping || !flips_per_sec)
++		return;
++	hrtimer_setup(&g->flip_timer, mstar_gflip_flip_tick,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	hrtimer_start(&g->flip_timer, ms_to_ktime(1000 / flips_per_sec),
++		      HRTIMER_MODE_REL);
++	g->flipping = true;
++}
++
++static void mstar_gflip_flip_stop(struct mstar_gflip *g)
++{
++	if (!g->flipping)
++		return;
++	hrtimer_cancel(&g->flip_timer);
++	g->flipping = false;
++}
++
++/*
++ * Find the framebuffer that simple-framebuffer set up and take over the
++ * output side.  This kernel no longer carries the fb notifier API, and it is
++ * not needed: the GOP scans the framebuffer continuously, so pointing it once
++ * at the right memory is enough for the console to appear and stay.
++ */
++static int mstar_gflip_attach_fb(struct mstar_gflip *g)
++{
++	struct device_node *np, *mem;
++	struct reserved_mem *rmem;
++	const char *fmt;
++	u32 width = 0, height = 0, stride = 0;
++	int ret;
++
++	np = of_find_compatible_node(NULL, NULL, "simple-framebuffer");
++	if (!np) {
++		dev_err(g->dev, "no simple-framebuffer node found\n");
++		return -ENODEV;
++	}
++
++	mem = of_parse_phandle(np, "memory-region", 0);
++	if (!mem) {
++		dev_err(g->dev, "framebuffer node has no memory-region\n");
++		of_node_put(np);
++		return -ENODEV;
++	}
++	rmem = of_reserved_mem_lookup(mem);
++	of_node_put(mem);
++	if (!rmem) {
++		dev_err(g->dev, "framebuffer node has no reserved memory\n");
++		of_node_put(np);
++		return -ENODEV;
++	}
++
++	ret = of_property_read_u32(np, "width", &width);
++	if (ret)
++		ret = of_property_read_u32(np, "height", &height) ?: 0;
++	if (!ret)
++		of_property_read_u32(np, "height", &height);
++	if (of_property_read_u32(np, "stride", &stride))
++		stride = width * 4;
++	if (of_property_read_string(np, "format", &fmt))
++		fmt = "a8r8g8b8";
++
++	of_node_put(np);
++
++	dev_info(g->dev, "framebuffer %ux%u stride %u at %pa, format %s\n",
++		 width, height, stride, &rmem->base, fmt);
++
++	{
++		u32 bpp = width ? stride / width : 4;
++
++		mstar_gflip_osd_mux_enable(g);
++		mstar_gflip_show(g, (u32)rmem->base, width, height, width, bpp);
++		mstar_gflip_scaler(g, width, height);
++	}
++	mstar_gflip_enable(g, true);
++	mstar_gflip_commit(g);
++	mstar_gflip_mux_trigger(g);
++	mstar_gflip_fire(g);
++	mstar_gflip_flip_start(g);
++
++	return 0;
++}
++
++static int mstar_gflip_probe(struct platform_device *pdev)
++{
++	struct mstar_gflip *g;
++	struct resource *res;
++	int ret;
++
++	g = devm_kzalloc(&pdev->dev, sizeof(*g), GFP_KERNEL);
++	if (!g)
++		return -ENOMEM;
++	g->dev = &pdev->dev;
++
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	g->riu = devm_ioremap_resource(&pdev->dev, res);
++	if (IS_ERR(g->riu))
++		return PTR_ERR(g->riu);
++
++	/*
++	 * The device is registered by hand (see the comment above
++	 * mstar_gflip_pdev), so dev.of_node is NULL and a DT property can never
++	 * be read here -- that is why the instance used to be a hard 2.  Take it
++	 * from a module parameter instead, so switching instances does not need
++	 * a rebuild.
++	 */
++	g->instance = gop_instance;
++	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-instance",
++				 &g->instance))
++		g->instance = gop_instance;
++	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-window",
++				 &g->window))
++		g->window = 0;
++	if (of_property_read_u32(pdev->dev.of_node, "mstar,gop-mux", &g->mux))
++		g->mux = 0;
++	g->bank_global = 3 * g->instance;
++	g->bank_window = 3 * g->instance + 1;
++	g->bank_csc    = 3 * g->instance + 2;
++	/* MHal_GFLIP_Fire(): GOP0..3 use bits 12..15, GOP4 uses bit 4 */
++	g->commit_bit  = g->instance < 4 ? 12 + g->instance : 4;
++
++	platform_set_drvdata(pdev, g);
++
++	mstar_gflip_init(g);
++	/*
++	 * Deliberately NOT calling mstar_gflip_set_pipe_delay() here.
++	 * The vendor formula (HStart + mux*6 + 0x7c) computes 0x124 on this
++	 * board, while the bootloader's own HS_PIPE is 0x1FF2 on the normal
++	 * boot path and 0x011c on the recovery path -- i.e. it is not a value
++	 * derivable from HStart.  Writing our value hung the machine before
++	 * networking came up, twice (2026-12-06).  Leave the bootloader's.
++	 */
++	mstar_gflip_set_dst_op0(g);
++	mstar_gflip_blending_off(g);
++	gop_set16(g, g->bank_global, G_INT, G_INT_VS_EN, G_INT_VS_EN);
++	/*
++	 * The vendor raises the mux trigger through gop0's global bank.  This
++	 * used to be an inline write to g->bank_global, i.e. gop2's bank
++	 * (0x1f2411f0) rather than the vendor's 0x1f2405f0 -- same word, wrong
++	 * instance.  Go through the helper so there is exactly one copy.
++	 */
++	mstar_gflip_mux_trigger(g);
++
++	ret = mstar_gflip_attach_fb(g);
++	if (ret)
++		dev_warn(&pdev->dev, "display not attached: %d\n", ret);
++
++	dev_info(&pdev->dev, "GOP %u window %u at %pR (banks %u/%u/%u)\n",
++		 g->instance, g->window, res, g->bank_global, g->bank_window,
++		 g->bank_csc);
++	return 0;
++}
++
++static void mstar_gflip_remove(struct platform_device *pdev)
++{
++	struct mstar_gflip *g = platform_get_drvdata(pdev);
++
++	mstar_gflip_flip_stop(g);
++	mstar_gflip_enable(g, false);
++}
++
++static const struct of_device_id mstar_gflip_of_match[] = {
++	{ .compatible = "mstar,m7642-gflip" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mstar_gflip_of_match);
++
++static struct platform_driver mstar_gflip_driver = {
++	.probe	= mstar_gflip_probe,
++	.remove	= mstar_gflip_remove,
++	.driver	= {
++		.name		= DRIVER_NAME,
++		.of_match_table	= mstar_gflip_of_match,
++	},
++};
++/*
++ * The board's device tree comes from the bootloader rather than from anything
++ * we build, so a DT node would not reach the kernel yet.  Register the device
++ * directly instead: the RIU window is at a fixed address on this SoC and the
++ * instance we drive is the one the bootloader leaves enabled.
++ */
++static struct platform_device *mstar_gflip_pdev;
++
++static bool enable;
++module_param(enable, bool, 0444);
++MODULE_PARM_DESC(enable, "Take over the GOP at boot (default off: a wrong "
++			 "register value here hangs the machine before the "
++			 "network comes up)");
++
++static int __init mstar_gflip_module_init(void)
++{
++	if (!enable) {
++		pr_info("mstar-gflip: not enabled, pass mstar-gflip.enable=1\n");
++		return 0;
++	}
++
++	struct resource res = {
++		.start	= 0x1f200000,
++		.end	= 0x1f27ffff,
++		.flags	= IORESOURCE_MEM,
++	};
++	int ret;
++
++	mstar_gflip_pdev = platform_device_register_simple(DRIVER_NAME, -1,
++							   &res, 1);
++	if (IS_ERR(mstar_gflip_pdev))
++		return PTR_ERR(mstar_gflip_pdev);
++
++	ret = platform_driver_register(&mstar_gflip_driver);
++	if (ret)
++		platform_device_unregister(mstar_gflip_pdev);
++
++	return ret;
++}
++device_initcall(mstar_gflip_module_init);
++
++MODULE_DESCRIPTION("MStar GOP (gflip) framebuffer driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/video/fbdev/mstar-pnl-tables.h b/drivers/video/fbdev/mstar-pnl-tables.h
+new file mode 100644
+index 000000000000..55828c5622ba
+--- /dev/null
++++ b/drivers/video/fbdev/mstar-pnl-tables.h
+@@ -0,0 +1,1326 @@
++/* generated by tools/host/export_tables.py from utpa2k.ko -- do not edit */
++#ifndef MSTAR_PNL_TABLES_H
++#define MSTAR_PNL_TABLES_H
++
++/* op: 0=SET 1=AND 2=OR */
++struct pnl_write { unsigned int addr; unsigned short op; unsigned short val; };
++
++/* MHal_PNL_Init_XC_Clk: 93 ops */
++static const struct pnl_write tbl_mhal_pnl_init_xc_clk[] = {
++	{ 0x1f20174c, 1, 0xfffe },
++	{ 0x1f20174c, 0, 0xfffd },
++	{ 0x1f20174c, 2, 0x0004 },
++	{ 0x1f20174c, 0, 0xffe7 },
++	{ 0x1f201510, 1, 0xffe0 },
++	{ 0x1f201510, 2, 0x0004 },
++	{ 0x1f201760, 1, 0xfff0 },
++	{ 0x1f201760, 2, 0x0001 },
++	{ 0x1f20174c, 1, 0xfffe },
++	{ 0x1f20174c, 0, 0xffe7 },
++	{ 0x1f20174c, 0, 0xfffd },
++	{ 0x1f20174c, 2, 0x0004 },
++	{ 0x1f20174c, 1, 0xffffffe7 },
++	{ 0x1f20174c, 2, 0x0008 },
++	{ 0x1f201510, 1, 0xffe0 },
++	{ 0x1f201510, 2, 0x000c },
++	{ 0x1f201760, 1, 0xfff0 },
++	{ 0x1f201760, 0, 0xfffd },
++	{ 0x1f201510, 2, 0x0002 },
++	{ 0x1f20174c, 0, 0xffef },
++	{ 0x1f20174c, 0, 0xffdf },
++	{ 0x1f20174c, 2, 0x0040 },
++	{ 0x1f20174c, 0, 0xffdf },
++	{ 0x1f20174c, 1, 0xfffffe7f },
++	{ 0x1f20174c, 2, 0x0080 },
++	{ 0x1f20174c, 0, 0xffdf },
++	{ 0x1f20175c, 1, 0xfff0 },
++	{ 0x1f20178c, 0, 0x1000 },
++	{ 0x1f201424, 0, 0x1000 },
++	{ 0x1f2017f8, 1, 0xffffff03 },
++	{ 0x1f2017f8, 2, 0x0010 },
++	{ 0x1f20174c, 1, 0xffe0 },
++	{ 0x1f2017f8, 1, 0xffffe0ff },
++	{ 0x1f2017f8, 2, 0x0100 },
++	{ 0x1f2017f8, 1, 0xfff8 },
++	{ 0x1f2017f8, 2, 0x0003 },
++	{ 0x1f20175c, 1, 0xfff0 },
++	{ 0x1f20175c, 2, 0x000c },
++	{ 0x1f201424, 0, 0x0800 },
++	{ 0x1f201758, 1, 0xffffff0f },
++	{ 0x1f201758, 2, 0x0010 },
++	{ 0x1f201758, 0, 0x0800 },
++	{ 0x1f20178c, 0, 0x1001 },
++	{ 0x1f201768, 0, 0x0a00 },
++	{ 0x1f201768, 0, 0x0800 },
++	{ 0x1f20175c, 2, 0x0002 },
++	{ 0x1f2017f8, 1, 0xffffff03 },
++	{ 0x1f2017f8, 2, 0x0030 },
++	{ 0x1f2017f8, 2, 0x000f },
++	{ 0x1f20174c, 1, 0xffe0 },
++	{ 0x1f20174c, 1, 0xffffe0ff },
++	{ 0x1f20174c, 2, 0x0100 },
++	{ 0x1f20174c, 1, 0xffc0 },
++	{ 0x1f20174c, 2, 0x0001 },
++	{ 0x1f20174c, 1, 0xfff8 },
++	{ 0x1f20174c, 2, 0x0003 },
++	{ 0x1f20174c, 1, 0xfffe },
++	{ 0x1f20174c, 0, 0x1015 },
++	{ 0x1f20174c, 0, 0xfffd },
++	{ 0x1f20174c, 2, 0x0004 },
++	{ 0x1f20174c, 2, 0x0018 },
++	{ 0x1f201510, 1, 0xffe0 },
++	{ 0x1f201510, 2, 0x001c },
++	{ 0x1f20175c, 1, 0xfff0 },
++	{ 0x1f20175c, 2, 0x0008 },
++	{ 0x1f2017f8, 1, 0xffffff03 },
++	{ 0x1f201768, 0, 0x0900 },
++	{ 0x1f20174c, 1, 0xfffe },
++	{ 0x1f20174c, 0, 0x0104 },
++	{ 0x1f20174c, 0, 0xfffd },
++	{ 0x1f20174c, 2, 0x0004 },
++	{ 0x1f20174c, 0, 0xffe7 },
++	{ 0x1f201510, 1, 0xffe0 },
++	{ 0x1f201510, 2, 0x0004 },
++	{ 0x1f201760, 1, 0xfff0 },
++	{ 0x1f201760, 0, 0xffe7 },
++	{ 0x1f201510, 2, 0x0001 },
++	{ 0x1f20175c, 1, 0xfff0 },
++	{ 0x1f20175c, 2, 0x0001 },
++	{ 0x1f201758, 1, 0xffffff0f },
++	{ 0x1f201758, 2, 0x0040 },
++	{ 0x1f20178c, 0, 0x1100 },
++	{ 0x1f20178c, 0, 0x1001 },
++	{ 0x1f20175c, 1, 0xff00 },
++	{ 0x1f20175c, 2, 0x0008 },
++	{ 0x1f201758, 1, 0xff00 },
++	{ 0x1f201758, 2, 0x0010 },
++	{ 0x1f201424, 0, 0x0800 },
++	{ 0x1f201758, 2, 0x0001 },
++	{ 0x1f20174c, 2, 0x0004 },
++	{ 0x1f201758, 1, 0xffc0 },
++	{ 0x1f201758, 2, 0x0001 },
++	{ 0x1f201760, 1, 0xffc0 },
++};
++
++/* MApi_PNL_Exit: 129 ops */
++static const struct pnl_write tbl_mapi_pnl_exit[] = {
++	{ 0x1f262034, 1, 0xe000 },
++	{ 0x1f262034, 0, 0x0000 },
++	{ 0x1f262010, 1, 0xc000 },
++	{ 0x1f262010, 0, 0x0000 },
++	{ 0x1f262014, 1, 0xc000 },
++	{ 0x1f262014, 0, 0x0000 },
++	{ 0x1f262018, 1, 0xe000 },
++	{ 0x1f262018, 0, 0x0000 },
++	{ 0x1f26201c, 1, 0xe000 },
++	{ 0x1f26201c, 0, 0x0000 },
++	{ 0x1f262030, 1, 0xc000 },
++	{ 0x1f262030, 0, 0x0000 },
++	{ 0x1f262034, 2, 0x1fff },
++	{ 0x1f262034, 0, 0x0000 },
++	{ 0x1f262010, 1, 0xc000 },
++	{ 0x1f262010, 1, 0x3fff },
++	{ 0x1f262014, 1, 0xc000 },
++	{ 0x1f262014, 0, 0x0000 },
++	{ 0x1f262018, 1, 0xe000 },
++	{ 0x1f262018, 0, 0x0000 },
++	{ 0x1f262010, 1, 0x1fff },
++	{ 0x1f26201c, 1, 0xe000 },
++	{ 0x1f26201c, 0, 0x0000 },
++	{ 0x1f262020, 1, 0xc000 },
++	{ 0x1f262024, 1, 0xc000 },
++	{ 0x1f262028, 1, 0xe000 },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f26201c, 1, 0x00ff },
++	{ 0x1f262004, 1, 0xff00 },
++	{ 0x1f262004, 0, 0x0000 },
++	{ 0x1f262004, 1, 0x1000 },
++	{ 0x1f262008, 0, 0x0000 },
++	{ 0x1f26200c, 1, 0xe000 },
++	{ 0x1f262040, 2, 0xffff8000 },
++	{ 0x1f262040, 0, 0x0000 },
++	{ 0x1f262040, 2, 0x4000 },
++	{ 0x1f262040, 0, 0x0000 },
++	{ 0x1f26208c, 2, 0x0080 },
++	{ 0x1f26208c, 0, 0x0000 },
++	{ 0x1f262084, 0, 0xe800 },
++	{ 0x1f262088, 1, 0xff00 },
++	{ 0x1f262088, 0, 0xe800 },
++	{ 0x1f262088, 1, 0xff00 },
++	{ 0x1f26208c, 2, 0x0080 },
++	{ 0x1f26208c, 1, 0x3fff },
++	{ 0x1f262030, 1, 0xc000 },
++	{ 0x1f262030, 0, 0x0000 },
++	{ 0x1f262088, 1, 0x3fff },
++	{ 0x1f262088, 1, 0xc000 },
++	{ 0x1f262088, 1, 0x3fff },
++	{ 0x1f262014, 1, 0xc000 },
++	{ 0x1f262014, 0, 0x0000 },
++	{ 0x1f262088, 1, 0x1fff },
++	{ 0x1f262088, 1, 0xe000 },
++	{ 0x1f262088, 1, 0x1fff },
++	{ 0x1f26201c, 1, 0xe000 },
++	{ 0x1f26201c, 0, 0x0000 },
++	{ 0x1f262088, 1, 0x3fff },
++	{ 0x1f262088, 1, 0xc000 },
++	{ 0x1f26201c, 1, 0x3fff },
++	{ 0x1f262024, 1, 0xc000 },
++	{ 0x1f262024, 0, 0x0000 },
++	{ 0x1f262088, 1, 0x1fff },
++	{ 0x1f262088, 1, 0xe000 },
++	{ 0x1f262024, 1, 0x1fff },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f26202c, 0, 0x0000 },
++	{ 0x1f262004, 1, 0xff00 },
++	{ 0x1f262004, 0, 0xe800 },
++	{ 0x1f262008, 0, 0x0000 },
++	{ 0x1f26202c, 1, 0x1fff },
++	{ 0x1f26200c, 1, 0xe000 },
++	{ 0x1f26200c, 0, 0x0000 },
++	{ 0x1f262088, 1, 0xff00 },
++	{ 0x1f262088, 0, 0x0011 },
++	{ 0x1f262118, 0, 0x0011 },
++	{ 0x1f26211c, 1, 0xff00 },
++	{ 0x1f26211c, 0, 0x0011 },
++	{ 0x1f26211c, 2, 0x0080 },
++	{ 0x1f26211c, 2, 0x0080 },
++	{ 0x1f26211c, 2, 0x4000 },
++	{ 0x1f26211c, 2, 0xffff8000 },
++	{ 0x1f26211c, 1, 0xe000 },
++	{ 0x1f26202c, 1, 0x1000 },
++	{ 0x1f26211c, 1, 0x00ff },
++	{ 0x1f26211c, 1, 0xff00 },
++	{ 0x1f26211c, 1, 0xe000 },
++	{ 0x1f26211c, 1, 0xe000 },
++	{ 0x1f26211c, 1, 0xc000 },
++	{ 0x1f26211c, 1, 0xc000 },
++	{ 0x1f26200c, 1, 0xe000 },
++	{ 0x1f26200c, 1, 0xe000 },
++	{ 0x1f26200c, 1, 0xc000 },
++	{ 0x1f26200c, 1, 0xc000 },
++	{ 0x1f26211c, 1, 0x1fff },
++	{ 0x1f26211c, 1, 0xe000 },
++	{ 0x1f26211c, 1, 0xff00 },
++	{ 0x1f26211c, 1, 0x1fff },
++	{ 0x1f26211c, 1, 0xe000 },
++	{ 0x1f26200c, 1, 0xe000 },
++	{ 0x1f26211c, 1, 0x3fff },
++	{ 0x1f26211c, 1, 0xc000 },
++	{ 0x1f26211c, 1, 0xc000 },
++	{ 0x1f26211c, 2, 0x1fff },
++	{ 0x1f26211c, 1, 0x3fff },
++	{ 0x1f26211c, 1, 0xc000 },
++	{ 0x1f26211c, 1, 0xff00 },
++	{ 0x1f26202c, 1, 0x1fff },
++	{ 0x1f262028, 1, 0xe000 },
++	{ 0x1f262028, 0, 0x0000 },
++	{ 0x1f26211c, 1, 0x1fff },
++	{ 0x1f26211c, 1, 0xe000 },
++	{ 0x1f262028, 1, 0x3fff },
++	{ 0x1f262020, 1, 0xc000 },
++	{ 0x1f262020, 0, 0x0000 },
++	{ 0x1f26211c, 1, 0x3fff },
++	{ 0x1f26211c, 1, 0xc000 },
++	{ 0x1f26211c, 1, 0x1fff },
++	{ 0x1f262018, 1, 0xe000 },
++	{ 0x1f262018, 0, 0x0000 },
++	{ 0x1f26211c, 1, 0x1fff },
++	{ 0x1f26211c, 1, 0xe000 },
++	{ 0x1f26211c, 1, 0x3fff },
++	{ 0x1f262010, 1, 0xc000 },
++	{ 0x1f262010, 0, 0x0000 },
++	{ 0x1f26211c, 1, 0x3fff },
++	{ 0x1f26211c, 1, 0xc000 },
++	{ 0x1f262010, 1, 0x1fff },
++	{ 0x1f26200c, 1, 0xe000 },
++};
++
++/* Hal_SC_ip_Init_for_internal_timing: 35 ops */
++static const struct pnl_write tbl_hal_sc_ip_init_for_internal_timing[] = {
++	{ 0x1f260608, 0, 0x0104 },
++	{ 0x1f26060c, 0, 0x0890 },
++	{ 0x1f260684, 1, 0xfffc },
++	{ 0x1f260684, 2, 0x0001 },
++	{ 0x1f260638, 2, 0xffff8000 },
++	{ 0x1f260610, 0, 0x0020 },
++	{ 0x1f260614, 0, 0x0050 },
++	{ 0x1f260618, 0, 0x03f8 },
++	{ 0x1f26061c, 0, 0x06e0 },
++	{ 0x1f262538, 0, 0x0800 },
++	{ 0x1f26253c, 0, 0x06e0 },
++	{ 0x1f262558, 0, 0x0800 },
++	{ 0x1f26255c, 0, 0x06e0 },
++	{ 0x1f260638, 1, 0xfffc },
++	{ 0x1f260638, 2, 0x0001 },
++	{ 0x1f260638, 2, 0xffff8000 },
++	{ 0x1f262438, 0, 0x0800 },
++	{ 0x1f26243c, 0, 0x06e0 },
++	{ 0x1f262458, 0, 0x0800 },
++	{ 0x1f260618, 0, 0x01c0 },
++	{ 0x1f26061c, 0, 0x0280 },
++	{ 0x1f262438, 0, 0x0800 },
++	{ 0x1f26243c, 0, 0x0460 },
++	{ 0x1f262458, 0, 0x0800 },
++	{ 0x1f26245c, 0, 0x0460 },
++	{ 0x1f260638, 2, 0xffff8000 },
++	{ 0x1f260638, 1, 0xfffc },
++	{ 0x1f260638, 2, 0x0001 },
++	{ 0x1f26245c, 0, 0x06e0 },
++	{ 0x1f260618, 0, 0x0290 },
++	{ 0x1f26061c, 0, 0x0460 },
++	{ 0x1f262538, 0, 0x0800 },
++	{ 0x1f26253c, 0, 0x0460 },
++	{ 0x1f262558, 0, 0x0800 },
++	{ 0x1f26255c, 0, 0x0460 },
++};
++
++/* Hal_SC_sw_db: 237 ops */
++static const struct pnl_write tbl_hal_sc_sw_db[] = {
++	{ 0x1f262564, 1, 0xffe0 },
++	{ 0x1f262564, 2, 0xffff8000 },
++	{ 0x1f260810, 0, 0x9002 },
++	{ 0x1f260814, 0, 0x9002 },
++	{ 0x1f260820, 0, 0x9002 },
++	{ 0x1f260824, 0, 0x9002 },
++	{ 0x1f262560, 0, 0xfdff },
++	{ 0x1f262568, 0, 0xfdff },
++	{ 0x1f26256c, 0, 0xfdff },
++	{ 0x1f262520, 0, 0xfdff },
++	{ 0x1f262524, 0, 0xfdff },
++	{ 0x1f262538, 0, 0xfdff },
++	{ 0x1f26253c, 0, 0xfdff },
++	{ 0x1f262540, 0, 0xfdff },
++	{ 0x1f262544, 0, 0xfdff },
++	{ 0x1f262548, 0, 0xfdff },
++	{ 0x1f26254c, 0, 0xfdff },
++	{ 0x1f262558, 0, 0xfdff },
++	{ 0x1f26255c, 0, 0xfdff },
++	{ 0x1f262564, 1, 0x3000 },
++	{ 0x1f262564, 1, 0xffffcfff },
++	{ 0x1f260610, 0, 0xfdff },
++	{ 0x1f260614, 0, 0xfdff },
++	{ 0x1f260618, 0, 0xfdff },
++	{ 0x1f26061c, 0, 0xfdff },
++	{ 0x1f261e1c, 0, 0xfdff },
++	{ 0x1f261e20, 0, 0xfdff },
++	{ 0x1f261e24, 0, 0xfdff },
++	{ 0x1f261e28, 0, 0xfdff },
++	{ 0x1f262570, 1, 0xe000 },
++	{ 0x1f262570, 0, 0xfdff },
++	{ 0x1f262570, 1, 0x8000 },
++	{ 0x1f262564, 2, 0x0010 },
++	{ 0x1f262480, 0, 0x1840 },
++	{ 0x1f262484, 0, 0x1840 },
++	{ 0x1f262488, 0, 0x4040 },
++	{ 0x1f26248c, 0, 0x1040 },
++	{ 0x1f262490, 0, 0x0040 },
++	{ 0x1f2624a8, 0, 0x1840 },
++	{ 0x1f2624ac, 1, 0xff00 },
++	{ 0x1f2624ac, 2, 0x0040 },
++	{ 0x1f2624ac, 0, 0x0200 },
++	{ 0x1f2624ac, 1, 0x1fff },
++	{ 0x1f2624ac, 1, 0x1fff },
++	{ 0x1f2624ac, 1, 0x4000 },
++	{ 0x1f262460, 0, 0x0000 },
++	{ 0x1f262468, 0, 0x0000 },
++	{ 0x1f26246c, 0, 0x0000 },
++	{ 0x1f262420, 0, 0x0000 },
++	{ 0x1f262424, 0, 0x0000 },
++	{ 0x1f262438, 0, 0x0000 },
++	{ 0x1f262570, 1, 0xfffffff8 },
++	{ 0x1f26243c, 0, 0x0000 },
++	{ 0x1f262440, 0, 0x0000 },
++	{ 0x1f262444, 0, 0x0000 },
++	{ 0x1f262448, 0, 0x0000 },
++	{ 0x1f26244c, 0, 0x0000 },
++	{ 0x1f262458, 0, 0x0000 },
++	{ 0x1f262570, 1, 0xfff8 },
++	{ 0x1f26245c, 0, 0x0000 },
++	{ 0x1f261650, 1, 0xe000 },
++	{ 0x1f2624ac, 1, 0x1fff },
++	{ 0x1f261650, 0, 0x0002 },
++	{ 0x1f261654, 1, 0xe000 },
++	{ 0x1f2624ac, 1, 0x1fff },
++	{ 0x1f261654, 0, 0x0002 },
++	{ 0x1f2624ac, 1, 0x1fff },
++	{ 0x1f262368, 1, 0xe000 },
++	{ 0x1f262368, 0, 0x0002 },
++	{ 0x1f2624ac, 1, 0x001f },
++	{ 0x1f262464, 1, 0xffe0 },
++	{ 0x1f262464, 0, 0x0002 },
++	{ 0x1f2624ac, 1, 0xffffe0ff },
++	{ 0x1f262570, 1, 0x7fff },
++	{ 0x1f26221c, 2, 0x1000 },
++	{ 0x1f26221c, 0, 0x0002 },
++	{ 0x1f267c04, 1, 0xffc0 },
++	{ 0x1f267c04, 0, 0x0000 },
++	{ 0x1f262464, 2, 0x0001 },
++	{ 0x1f262368, 1, 0x1fff },
++	{ 0x1f267c04, 1, 0xe000 },
++	{ 0x1f267c04, 1, 0x1fff },
++	{ 0x1f267c04, 1, 0xe000 },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f260594, 0, 0x0000 },
++	{ 0x1f260594, 1, 0x6000 },
++	{ 0x1f260594, 2, 0x8000 },
++	{ 0x1f260594, 1, 0x6000 },
++	{ 0x1f26221c, 2, 0x8000 },
++	{ 0x1f26221c, 1, 0x1fff },
++	{ 0x1f262368, 1, 0xe000 },
++	{ 0x1f267c04, 1, 0xffc0 },
++	{ 0x1f267c04, 2, 0x0020 },
++	{ 0x1f267c04, 0, 0x000c },
++	{ 0x1f267c04, 1, 0x1fff },
++	{ 0x1f260594, 1, 0xfffffff8 },
++	{ 0x1f260594, 1, 0xfffffff8 },
++	{ 0x1f267c04, 1, 0x1ffe },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f26236c, 0, 0x0001 },
++	{ 0x1f260410, 0, 0x002c },
++	{ 0x1f260414, 0, 0x002c },
++	{ 0x1f260420, 0, 0x002c },
++	{ 0x1f260424, 0, 0x002c },
++	{ 0x1f267c04, 1, 0x4000 },
++	{ 0x1f260594, 1, 0x7fff },
++	{ 0x1f260594, 1, 0x001f },
++	{ 0x1f260594, 1, 0xffe0 },
++	{ 0x1f267c04, 1, 0x1ffe },
++	{ 0x1f26221c, 0, 0xefff },
++	{ 0x1f267c04, 2, 0xffff8000 },
++	{ 0x1f267c04, 1, 0x1fff },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f26236c, 0, 0xffef },
++	{ 0x1f260594, 2, 0x0001 },
++	{ 0x1f26221c, 2, 0xffff8000 },
++	{ 0x1f26236c, 1, 0x1fff },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f26236c, 1, 0x1fff },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f260594, 1, 0xfffffff8 },
++	{ 0x1f26236c, 1, 0x0fff },
++	{ 0x1f26236c, 1, 0xf000 },
++	{ 0x1f26236c, 1, 0x1fff },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f260594, 1, 0xff00 },
++	{ 0x1f26236c, 1, 0x0300 },
++	{ 0x1f26236c, 1, 0xfffffcff },
++	{ 0x1f260594, 1, 0xff00 },
++	{ 0x1f260594, 1, 0x00ff },
++	{ 0x1f26221c, 1, 0xff00 },
++	{ 0x1f26221c, 1, 0x1fff },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f26236c, 2, 0x0001 },
++	{ 0x1f26236c, 1, 0x3fff },
++	{ 0x1f26236c, 1, 0xc000 },
++	{ 0x1f26236c, 2, 0x8000 },
++	{ 0x1f260438, 0, 0x0001 },
++	{ 0x1f26236c, 1, 0x8000 },
++	{ 0x1f260594, 2, 0x0020 },
++	{ 0x1f262020, 0, 0xc222 },
++	{ 0x1f262024, 0, 0xc222 },
++	{ 0x1f262028, 0, 0xc222 },
++	{ 0x1f26202c, 0, 0xc222 },
++	{ 0x1f260594, 1, 0xfffe },
++	{ 0x1f26236c, 2, 0x3fff },
++	{ 0x1f26236c, 2, 0xffff8000 },
++	{ 0x1f260438, 0, 0x0001 },
++	{ 0x1f260594, 1, 0xff00 },
++	{ 0x1f260594, 2, 0x0040 },
++	{ 0x1f260594, 1, 0x1fff },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f260594, 1, 0x1fff },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f260594, 1, 0x3000 },
++	{ 0x1f260594, 1, 0xffffcfff },
++	{ 0x1f26221c, 1, 0x6000 },
++	{ 0x1f26221c, 2, 0x8000 },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f26236c, 1, 0x1fff },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f26236c, 1, 0x1fff },
++	{ 0x1f26236c, 1, 0xe000 },
++	{ 0x1f260594, 1, 0xff00 },
++	{ 0x1f260594, 1, 0x0300 },
++	{ 0x1f260594, 1, 0xfffffcff },
++	{ 0x1f260594, 1, 0xff00 },
++	{ 0x1f260594, 1, 0x1fff },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f26221c, 1, 0x6000 },
++	{ 0x1f26236c, 2, 0x8000 },
++	{ 0x1f260594, 1, 0x1fff },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f260594, 1, 0x0fff },
++	{ 0x1f260594, 1, 0xf000 },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f26221c, 1, 0x1fff },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f262414, 2, 0x0080 },
++	{ 0x1f262414, 0, 0x0001 },
++	{ 0x1f262414, 0, 0xff7f },
++	{ 0x1f260594, 1, 0x4000 },
++	{ 0x1f260594, 1, 0xffc0 },
++	{ 0x1f260594, 2, 0xffff8000 },
++	{ 0x1f262414, 1, 0x001f },
++	{ 0x1f262414, 1, 0xffe0 },
++	{ 0x1f262414, 2, 0x0010 },
++	{ 0x1f260594, 1, 0x00ff },
++	{ 0x1f262414, 1, 0xff00 },
++	{ 0x1f260594, 1, 0xffc0 },
++	{ 0x1f260594, 2, 0x0020 },
++	{ 0x1f260594, 1, 0x7fff },
++	{ 0x1f260594, 1, 0x7fff },
++	{ 0x1f260594, 1, 0xffffe0ff },
++	{ 0x1f260594, 2, 0x1000 },
++	{ 0x1f260594, 2, 0xffff8000 },
++	{ 0x1f260594, 2, 0xffff8000 },
++	{ 0x1f260594, 2, 0x8000 },
++	{ 0x1f260594, 1, 0x3fff },
++	{ 0x1f260594, 1, 0xc000 },
++	{ 0x1f260594, 2, 0x0001 },
++	{ 0x1f260594, 2, 0x3fff },
++	{ 0x1f260594, 1, 0xfffe },
++	{ 0x1f260594, 1, 0x1fff },
++	{ 0x1f260594, 1, 0xe000 },
++	{ 0x1f260594, 1, 0xfffffff8 },
++	{ 0x1f26236c, 1, 0xf000 },
++	{ 0x1f262414, 1, 0x0fff },
++	{ 0x1f262414, 1, 0xfffffffe },
++	{ 0x1f262020, 0, 0xffef },
++	{ 0x1f262414, 1, 0xfffffffe },
++	{ 0x1f262024, 0, 0xffef },
++	{ 0x1f262028, 0, 0xffef },
++	{ 0x1f26202c, 0, 0xffef },
++	{ 0x1f262818, 1, 0x1ffe },
++	{ 0x1f262818, 1, 0x1ffe },
++	{ 0x1f262818, 1, 0x0fff },
++	{ 0x1f262818, 1, 0x4000 },
++	{ 0x1f262414, 1, 0xe000 },
++	{ 0x1f262414, 2, 0x0080 },
++	{ 0x1f262818, 1, 0x1fff },
++	{ 0x1f262818, 1, 0xe000 },
++	{ 0x1f262818, 1, 0x1fff },
++	{ 0x1f262818, 1, 0xe000 },
++	{ 0x1f262818, 2, 0x0080 },
++	{ 0x1f262818, 1, 0xfffffffe },
++	{ 0x1f262414, 1, 0xfffffffe },
++	{ 0x1f262818, 1, 0x1fff },
++	{ 0x1f262818, 1, 0xe000 },
++	{ 0x1f262818, 1, 0x1fff },
++	{ 0x1f262818, 1, 0xe000 },
++	{ 0x1f262818, 1, 0xe000 },
++	{ 0x1f262818, 2, 0x0080 },
++	{ 0x1f262000, 1, 0x1fff },
++	{ 0x1f262000, 1, 0xe000 },
++};
++
++/* MDrv_XC_3D_LoadReg: 804 ops */
++static const struct pnl_write tbl_mdrv_xc_3d_loadreg[] = {
++	{ 0x1f2624c0, 1, 0xfffe },
++	{ 0x1f2624c0, 0, 0xfffd },
++	{ 0x1f2624cc, 0, 0xfffd },
++	{ 0x1f2624cc, 1, 0x7fff },
++	{ 0x1f260588, 0, 0x0000 },
++	{ 0x1f2605bc, 0, 0x0000 },
++	{ 0x1f2624c0, 0, 0xffef },
++	{ 0x1f2624cc, 0, 0xffef },
++	{ 0x1f262414, 1, 0xfffffcff },
++	{ 0x1f262414, 2, 0x0200 },
++	{ 0x1f262464, 0, 0xfffb },
++	{ 0x1f262418, 0, 0xf0ff },
++	{ 0x1f2600d0, 1, 0x7fff },
++	{ 0x1f2600d0, 0, 0xfdff },
++	{ 0x1f2624c0, 0, 0xfeff },
++	{ 0x1f262414, 2, 0x0800 },
++	{ 0x1f262414, 2, 0x1fff },
++	{ 0x1f262414, 2, 0x1fff },
++	{ 0x1f262414, 2, 0x3fff },
++	{ 0x1f262414, 2, 0x3fff },
++	{ 0x1f2610c0, 0, 0xbfff },
++	{ 0x1f262420, 0, 0xbfff },
++	{ 0x1f262424, 0, 0xbfff },
++	{ 0x1f262440, 0, 0xbfff },
++	{ 0x1f262444, 0, 0xbfff },
++	{ 0x1f2600d0, 1, 0xe000 },
++	{ 0x1f262414, 1, 0x1fff },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f262414, 1, 0x1fff },
++	{ 0x1f262414, 1, 0xfffe },
++	{ 0x1f262414, 1, 0x1fff },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f262414, 1, 0x1ffe },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f262414, 1, 0x1fff },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f262414, 1, 0x1ffe },
++	{ 0x1f262414, 2, 0x0004 },
++	{ 0x1f262414, 2, 0x0001 },
++	{ 0x1f2605ac, 0, 0xfffa },
++	{ 0x1f2605b4, 0, 0xffff8000 },
++	{ 0x1f2605b8, 0, 0x4000 },
++	{ 0x1f2605bc, 0, 0x0105 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0xfffa },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0xfffa },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f262460, 0, 0x0000 },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262460, 0, 0xfffa },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f262460, 0, 0xfffa },
++	{ 0x1f2624cc, 2, 0x0800 },
++	{ 0x1f2624cc, 0, 0xfffa },
++	{ 0x1f262540, 0, 0x0001 },
++	{ 0x1f262544, 0, 0x0001 },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f2624cc, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f2624cc, 1, 0x0fff },
++	{ 0x1f261004, 1, 0x0001 },
++	{ 0x1f261004, 2, 0x0002 },
++	{ 0x1f261004, 0, 0xfffa },
++	{ 0x1f2610c0, 2, 0x4000 },
++	{ 0x1f2610c0, 0, 0xfffa },
++	{ 0x1f2610c0, 2, 0x0004 },
++	{ 0x1f2610c0, 1, 0x1fff },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f262438, 0, 0xfffa },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f2610c0, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0xfffa },
++	{ 0x1f2610c0, 1, 0x1fff },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f262458, 0, 0xfffa },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f2610c0, 1, 0x1fff },
++	{ 0x1f26245c, 0, 0xfffa },
++	{ 0x1f2610c0, 1, 0x1fff },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f262558, 0, 0xfffa },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f2610c0, 1, 0x1fff },
++	{ 0x1f26255c, 0, 0xfffa },
++	{ 0x1f2624cc, 2, 0x0800 },
++	{ 0x1f2624cc, 0, 0xfffa },
++	{ 0x1f2624cc, 0, 0xfbff },
++	{ 0x1f2624cc, 0, 0xfeff },
++	{ 0x1f2624cc, 2, 0x0800 },
++	{ 0x1f2624cc, 0, 0xfffa },
++	{ 0x1f262540, 0, 0xfeff },
++	{ 0x1f262544, 0, 0xfeff },
++	{ 0x1f2624cc, 1, 0x0fff },
++	{ 0x1f262558, 1, 0xf000 },
++	{ 0x1f2624cc, 1, 0xf000 },
++	{ 0x1f2624cc, 1, 0x0fff },
++	{ 0x1f26204c, 2, 0x0400 },
++	{ 0x1f26204c, 0, 0xfffa },
++	{ 0x1f26204c, 2, 0xffff8000 },
++	{ 0x1f261004, 1, 0x7fff },
++	{ 0x1f2624cc, 1, 0xfffe },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f26204c, 2, 0x0020 },
++	{ 0x1f26204c, 2, 0x4000 },
++	{ 0x1f2624cc, 2, 0xffff8000 },
++	{ 0x1f26204c, 2, 0x0800 },
++	{ 0x1f262020, 1, 0xc000 },
++	{ 0x1f26204c, 1, 0x3fff },
++	{ 0x1f262020, 0, 0x0001 },
++	{ 0x1f262024, 1, 0xc000 },
++	{ 0x1f26204c, 1, 0x3fff },
++	{ 0x1f262024, 0, 0x0001 },
++	{ 0x1f262028, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1fff },
++	{ 0x1f262028, 0, 0x0001 },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1fff },
++	{ 0x1f26202c, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0100 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f26202c, 1, 0xf000 },
++	{ 0x1f2624c0, 1, 0x0fff },
++	{ 0x1f2624c0, 2, 0x0002 },
++	{ 0x1f2624cc, 1, 0x7fff },
++	{ 0x1f2605ac, 0, 0xf7ff },
++	{ 0x1f2605ac, 1, 0x7fff },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f2624c0, 1, 0x1fff },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f2624c0, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f2624c0, 1, 0x1fff },
++	{ 0x1f262458, 0, 0x0001 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f2624c0, 1, 0x1fff },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f2624c0, 1, 0x1fff },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f2624c0, 1, 0x1fff },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0004 },
++	{ 0x1f2624cc, 1, 0x3fff },
++	{ 0x1f261e1c, 1, 0xc000 },
++	{ 0x1f261e1c, 0, 0x0001 },
++	{ 0x1f261e20, 1, 0xc000 },
++	{ 0x1f2624cc, 1, 0x3fff },
++	{ 0x1f261e20, 0, 0x0001 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f261e24, 1, 0xe000 },
++	{ 0x1f261e24, 0, 0x0001 },
++	{ 0x1f261e28, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f261e28, 0, 0x0001 },
++	{ 0x1f2624cc, 1, 0x3fff },
++	{ 0x1f262020, 1, 0xc000 },
++	{ 0x1f262020, 0, 0x0001 },
++	{ 0x1f262024, 1, 0xc000 },
++	{ 0x1f2624cc, 1, 0x3fff },
++	{ 0x1f262024, 0, 0x0001 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262028, 1, 0xe000 },
++	{ 0x1f262028, 0, 0x0001 },
++	{ 0x1f262028, 1, 0x1fff },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f26202c, 0, 0xff7d },
++	{ 0x1f2605ac, 1, 0x3fff },
++	{ 0x1f2605ac, 1, 0xc000 },
++	{ 0x1f262024, 1, 0xc000 },
++	{ 0x1f26202c, 1, 0x3fff },
++	{ 0x1f262024, 0, 0x0001 },
++	{ 0x1f262028, 1, 0xe000 },
++	{ 0x1f26202c, 1, 0x1fff },
++	{ 0x1f262028, 0, 0x0001 },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f26202c, 1, 0x1fff },
++	{ 0x1f26202c, 0, 0x0001 },
++	{ 0x1f26202c, 1, 0x3fff },
++	{ 0x1f262024, 1, 0xc000 },
++	{ 0x1f262024, 0, 0x0001 },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f26202c, 1, 0x1fff },
++	{ 0x1f26202c, 0, 0x0001 },
++	{ 0x1f262014, 1, 0xc000 },
++	{ 0x1f26202c, 1, 0x3fff },
++	{ 0x1f262014, 0, 0x0001 },
++	{ 0x1f26201c, 1, 0xe000 },
++	{ 0x1f26202c, 1, 0x1fff },
++	{ 0x1f26201c, 0, 0x0001 },
++	{ 0x1f262414, 0, 0xfdff },
++	{ 0x1f260590, 0, 0x0237 },
++	{ 0x1f262414, 2, 0x0100 },
++	{ 0x1f262414, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262418, 1, 0xfffff0ff },
++	{ 0x1f262418, 0, 0x0001 },
++	{ 0x1f262418, 2, 0x0004 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f262418, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f262418, 1, 0x1fff },
++	{ 0x1f262458, 0, 0x0001 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f262418, 1, 0x1fff },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f262418, 1, 0x1fff },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f262418, 1, 0x1fff },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f260590, 0, 0x0011 },
++	{ 0x1f260590, 2, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262418, 1, 0xfffff0ff },
++	{ 0x1f262418, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0400 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f260590, 2, 0x0400 },
++	{ 0x1f260590, 1, 0x0fff },
++	{ 0x1f260590, 1, 0xf000 },
++	{ 0x1f260590, 1, 0x0fff },
++	{ 0x1f260590, 1, 0xf000 },
++	{ 0x1f260590, 2, 0x0800 },
++	{ 0x1f260590, 0, 0x0011 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262458, 0, 0x0001 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f262418, 1, 0xfffff0ff },
++	{ 0x1f262418, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f260590, 1, 0xfffe },
++	{ 0x1f260590, 1, 0xfffffcff },
++	{ 0x1f260590, 2, 0x0200 },
++	{ 0x1f260590, 1, 0x7fff },
++	{ 0x1f260590, 2, 0x3fff },
++	{ 0x1f260590, 2, 0x3fff },
++	{ 0x1f260590, 2, 0x0800 },
++	{ 0x1f260590, 2, 0x1fff },
++	{ 0x1f260590, 2, 0x1fff },
++	{ 0x1f2624cc, 2, 0x0400 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0100 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 2, 0x0800 },
++	{ 0x1f260590, 1, 0x0001 },
++	{ 0x1f261004, 0, 0xfffd },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262458, 0, 0x0001 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f260588, 2, 0x0030 },
++	{ 0x1f260588, 0, 0x0001 },
++	{ 0x1f260590, 2, 0x4000 },
++	{ 0x1f260590, 2, 0x0020 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 1, 0x1fff },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260590, 2, 0x0100 },
++	{ 0x1f260590, 1, 0x3fff },
++	{ 0x1f260590, 1, 0xc000 },
++	{ 0x1f260590, 1, 0xfffe },
++	{ 0x1f260590, 1, 0x3fff },
++	{ 0x1f260590, 1, 0xc000 },
++	{ 0x1f260590, 1, 0x0fff },
++	{ 0x1f260590, 1, 0xf000 },
++	{ 0x1f260590, 2, 0x0004 },
++	{ 0x1f260590, 1, 0xe000 },
++	{ 0x1f260588, 1, 0x1fff },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f260588, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262438, 1, 0xfffe },
++	{ 0x1f262438, 1, 0x1fff },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f262458, 0, 0xfecf },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f262458, 1, 0x1fff },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f260590, 1, 0xfffe },
++	{ 0x1f260590, 1, 0x1ffe },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f26245c, 0, 0xfbff },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f26245c, 1, 0x1ffe },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f262460, 0, 0x0001 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 0, 0x0001 },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f262460, 0, 0x0001 },
++	{ 0x1f260424, 2, 0x1000 },
++	{ 0x1f260424, 0, 0x0001 },
++	{ 0x1f262460, 1, 0xfffffffd },
++	{ 0x1f2624cc, 0, 0xf7ff },
++	{ 0x1f262450, 0, 0xffff8000 },
++	{ 0x1f262540, 0, 0xf7ff },
++	{ 0x1f262544, 0, 0xf7ff },
++	{ 0x1f2624cc, 1, 0xf000 },
++	{ 0x1f260424, 1, 0x0fff },
++	{ 0x1f2624cc, 1, 0xf000 },
++	{ 0x1f260424, 1, 0x0fff },
++	{ 0x1f26204c, 2, 0x0400 },
++	{ 0x1f26204c, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0400 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262020, 1, 0xc000 },
++	{ 0x1f2624cc, 1, 0x3fff },
++	{ 0x1f262020, 0, 0x0001 },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f262460, 2, 0x4000 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f262460, 2, 0x0400 },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f2624c0, 1, 0x1fff },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f262438, 1, 0xfffffffe },
++	{ 0x1f262460, 2, 0x0400 },
++	{ 0x1f262460, 2, 0x0004 },
++	{ 0x1f26204c, 2, 0x0400 },
++	{ 0x1f26204c, 0, 0x0001 },
++	{ 0x1f2624cc, 0, 0xf7ff },
++	{ 0x1f262450, 0, 0xffff8000 },
++	{ 0x1f262540, 0, 0xffff8000 },
++	{ 0x1f262544, 0, 0xffff8000 },
++	{ 0x1f2624cc, 1, 0xf000 },
++	{ 0x1f26204c, 1, 0x0fff },
++	{ 0x1f2624cc, 1, 0xf000 },
++	{ 0x1f26204c, 1, 0x0fff },
++	{ 0x1f26204c, 2, 0xffff8000 },
++	{ 0x1f26204c, 1, 0xffffffef },
++	{ 0x1f26204c, 1, 0x0003 },
++	{ 0x1f2624cc, 0, 0xfbff },
++	{ 0x1f2624cc, 0, 0xfeff },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1fff },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1ffe },
++	{ 0x1f262458, 0, 0x0001 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1ffe },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1ffe },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f26204c, 1, 0x1ffe },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f262460, 0, 0x0001 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 0, 0x0001 },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f262460, 0, 0x0001 },
++	{ 0x1f266504, 2, 0x0080 },
++	{ 0x1f266504, 0, 0x0001 },
++	{ 0x1f260424, 2, 0x1000 },
++	{ 0x1f260424, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0400 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0100 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262460, 2, 0x0004 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262458, 0, 0x0001 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f260424, 2, 0x1000 },
++	{ 0x1f260424, 0, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f26255c, 2, 0x0200 },
++	{ 0x1f2600d0, 2, 0xffff8000 },
++	{ 0x1f2600d0, 0, 0x0001 },
++	{ 0x1f262460, 1, 0xfffff0ff },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262020, 1, 0xc000 },
++	{ 0x1f2600d0, 1, 0x3fff },
++	{ 0x1f262020, 0, 0x0001 },
++	{ 0x1f262024, 1, 0xc000 },
++	{ 0x1f2600d0, 1, 0x3fff },
++	{ 0x1f262024, 0, 0x0001 },
++	{ 0x1f262028, 1, 0xe000 },
++	{ 0x1f2600d0, 1, 0x1fff },
++	{ 0x1f262028, 0, 0x0001 },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f2600d0, 1, 0x1fff },
++	{ 0x1f26202c, 0, 0x0001 },
++	{ 0x1f26201c, 1, 0xe000 },
++	{ 0x1f2600d0, 1, 0x1fff },
++	{ 0x1f26201c, 0, 0x0001 },
++	{ 0x1f2600d0, 1, 0x0fff },
++	{ 0x1f26201c, 1, 0xf000 },
++	{ 0x1f2600d0, 1, 0x0ffe },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0xfffff0ff },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f261e1c, 1, 0xc000 },
++	{ 0x1f2600d0, 1, 0x3fff },
++	{ 0x1f261e1c, 0, 0x0001 },
++	{ 0x1f261e20, 1, 0xc000 },
++	{ 0x1f2600d0, 1, 0x3fff },
++	{ 0x1f261e20, 0, 0x0001 },
++	{ 0x1f261e24, 1, 0xe000 },
++	{ 0x1f2600d0, 1, 0x1fff },
++	{ 0x1f261e24, 0, 0x0001 },
++	{ 0x1f261e28, 1, 0xe000 },
++	{ 0x1f2600d0, 1, 0x1fff },
++	{ 0x1f261e28, 0, 0x0001 },
++	{ 0x1f26201c, 1, 0xe000 },
++	{ 0x1f2600d0, 1, 0x1fff },
++	{ 0x1f26201c, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0800 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262540, 0, 0x0000 },
++	{ 0x1f262544, 0, 0x0000 },
++	{ 0x1f2624cc, 1, 0x0fff },
++	{ 0x1f26201c, 1, 0xf000 },
++	{ 0x1f26201c, 1, 0xf000 },
++	{ 0x1f260590, 0, 0xffcf },
++	{ 0x1f262460, 2, 0x0100 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 2, 0x0002 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 2, 0x0030 },
++	{ 0x1f262460, 2, 0x0800 },
++	{ 0x1f262460, 2, 0x0002 },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f26201c, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f26202c, 1, 0xe000 },
++	{ 0x1f26202c, 0, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0x0400 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0x0400 },
++	{ 0x1f2624cc, 1, 0xfffffffe },
++	{ 0x1f262460, 1, 0xfffffffe },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262438, 1, 0xe000 },
++	{ 0x1f262438, 0, 0x0001 },
++	{ 0x1f26243c, 1, 0xe000 },
++	{ 0x1f262438, 1, 0x1fff },
++	{ 0x1f26243c, 0, 0x0001 },
++	{ 0x1f262458, 1, 0xe000 },
++	{ 0x1f262438, 1, 0x1fff },
++	{ 0x1f262458, 0, 0x0001 },
++	{ 0x1f26245c, 1, 0xe000 },
++	{ 0x1f262438, 1, 0x1fff },
++	{ 0x1f26245c, 0, 0x0001 },
++	{ 0x1f262558, 1, 0xe000 },
++	{ 0x1f262438, 1, 0x1fff },
++	{ 0x1f262558, 0, 0x0001 },
++	{ 0x1f26255c, 1, 0xe000 },
++	{ 0x1f262438, 1, 0x1fff },
++	{ 0x1f26255c, 0, 0x0001 },
++	{ 0x1f262438, 2, 0x0004 },
++	{ 0x1f2605ac, 0, 0x0005 },
++	{ 0x1f2605b4, 0, 0xffff8000 },
++	{ 0x1f2605b8, 0, 0x4000 },
++	{ 0x1f2605bc, 0, 0x0109 },
++	{ 0x1f2624c0, 2, 0x0001 },
++	{ 0x1f2624c0, 0, 0x0001 },
++	{ 0x1f2624cc, 2, 0x0080 },
++	{ 0x1f2624cc, 0, 0x0001 },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f262460, 0, 0x0000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 0, 0x0001 },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f262460, 2, 0x0200 },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f26201c, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0x0800 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x3fff },
++	{ 0x1f262460, 1, 0xc000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 2, 0x0100 },
++	{ 0x1f262460, 1, 0xfffff0ff },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f2624cc, 1, 0xfffffffe },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f262460, 2, 0x1000 },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f2624cc, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f2624cc, 1, 0xe000 },
++	{ 0x1f262460, 2, 0xffff8000 },
++	{ 0x1f262460, 2, 0x0400 },
++	{ 0x1f260424, 2, 0x1000 },
++	{ 0x1f260424, 0, 0x0001 },
++	{ 0x1f260424, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0004 },
++	{ 0x1f262460, 2, 0x0100 },
++	{ 0x1f262460, 2, 0x0400 },
++	{ 0x1f260424, 2, 0x1000 },
++	{ 0x1f260424, 0, 0x0001 },
++	{ 0x1f262460, 2, 0x0004 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x7fff },
++	{ 0x1f262460, 2, 0x0080 },
++	{ 0x1f262460, 2, 0x0001 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1ffe },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f260424, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x1fff },
++	{ 0x1f262460, 1, 0xe000 },
++	{ 0x1f262460, 1, 0x0ffe },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0x0800 },
++	{ 0x1f262460, 1, 0x0fff },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0x1000 },
++	{ 0x1f262460, 1, 0xf000 },
++	{ 0x1f262460, 2, 0x1000 },
++	{ 0x1f262460, 2, 0x1000 },
++};
++
++#endif
+diff --git a/drivers/video/fbdev/mstar-pnl.c b/drivers/video/fbdev/mstar-pnl.c
+new file mode 100644
+index 000000000000..9a68987e7e1a
+--- /dev/null
++++ b/drivers/video/fbdev/mstar-pnl.c
+@@ -0,0 +1,122 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * mstar-pnl.c - replay the vendor's panel/timing init sequences on M7642.
++ *
++ * The vendor keeps its display driver in loadable modules (utpa2k.ko, mik.ko)
++ * rather than in vmlinux, so nothing in this kernel starts the GOP's vsync.
++ * The sequences below were extracted from utpa2k.ko by
++ * Documentation/mstar/m7642/notes/display-android-flow.md section 44 and
++ * tools/host/ko-writes.py: Hal_SC_ip_Init_for_internal_timing (35 ops) starts
++ * the timing generator, Hal_SC_sw_db (237 ops) commits it, and both were
++ * verified on hardware to take REG_GOP_INT bit 0x100 from idle to a 60 Hz
++ * toggle.
++ *
++ * Nothing here is guessed: every address/value pair came out of the vendor
++ * binary's disassembly, including the AND/OR read-modify-write shape.
++ */
++#include <linux/module.h>
++#include <linux/io.h>
++#include <linux/platform_device.h>
++#include <linux/delay.h>
++#include <linux/hrtimer.h>
++#include <linux/ktime.h>
++
++#define DRIVER_NAME "mstar-pnl"
++#define RIU_PA      0x1f200000UL
++#define RIU_SPAN    0x80000UL
++
++#include "mstar-pnl-tables.h"
++
++static void __iomem *riu;
++static struct platform_device *pnl_pdev;
++static struct hrtimer pnl_timer;
++
++
++static void apply(const char *name, const struct pnl_write *t, unsigned int n)
++{
++	unsigned int i;
++
++	for (i = 0; i < n; i++) {
++		void __iomem *p = riu + (t[i].addr - RIU_PA);
++		u16 v;
++
++		switch (t[i].op) {
++		case 1: v = readw(p) & t[i].val; break;
++		case 2: v = readw(p) | t[i].val; break;
++		default: v = t[i].val; break;
++		}
++		writew(v, p);
++	}
++	pr_info(DRIVER_NAME ": applied %s (%u ops)\n", name, n);
++}
++
++static enum hrtimer_restart pnl_tick(struct hrtimer *t)
++{
++	apply("Hal_SC_sw_db", tbl_hal_sc_sw_db, ARRAY_SIZE(tbl_hal_sc_sw_db));
++	hrtimer_forward_now(t, ms_to_ktime(16));
++	return HRTIMER_RESTART;
++}
++
++/* 0 = everything except the clock table, 1 = clock too */
++static uint apply_clock;
++module_param(apply_clock, uint, 0444);
++MODULE_PARM_DESC(apply_clock, "Also replay MHal_PNL_Init_XC_Clk; it hung the "
++		 "board once when run alone, so it is off by default");
++
++static int __init mstar_pnl_init(void)
++{
++	struct resource res = {
++		.start = RIU_PA,
++		.end   = RIU_PA + RIU_SPAN - 1,
++		.flags = IORESOURCE_MEM,
++	};
++	struct platform_device *pdev;
++	int ret;
++
++	pnl_pdev = platform_device_register_simple(DRIVER_NAME, -1, &res, 1);
++	if (IS_ERR(pnl_pdev))
++		return PTR_ERR(pnl_pdev);
++	pdev = pnl_pdev;
++	riu = devm_ioremap(&pdev->dev, RIU_PA, RIU_SPAN);
++	if (!riu) {
++		platform_device_unregister(pdev);
++		return -ENOMEM;
++	}
++
++	pr_info(DRIVER_NAME ": GOP_INT before 0x%04x\n",
++		readw(riu + (0x1f240420 - RIU_PA)));
++
++	apply("Hal_SC_ip_Init_for_internal_timing",
++	      tbl_hal_sc_ip_init_for_internal_timing,
++	      ARRAY_SIZE(tbl_hal_sc_ip_init_for_internal_timing));
++	apply("MDrv_XC_3D_LoadReg", tbl_mdrv_xc_3d_loadreg,
++	      ARRAY_SIZE(tbl_mdrv_xc_3d_loadreg));
++	/*
++	 * sw_db is the software double-buffer commit.  A single commit makes the
++	 * timing generator run only briefly; the vendor keeps its display alive
++	 * by committing again every frame from userspace (one flip per frame).
++	 * Do the same here: commit periodically.
++	 */
++	apply("Hal_SC_sw_db", tbl_hal_sc_sw_db, ARRAY_SIZE(tbl_hal_sc_sw_db));
++	hrtimer_setup(&pnl_timer, pnl_tick, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	hrtimer_start(&pnl_timer, ms_to_ktime(16), HRTIMER_MODE_REL);
++
++	pr_info(DRIVER_NAME ": GOP_INT after  0x%04x\n",
++		readw(riu + (0x1f240420 - RIU_PA)));
++	ret = 0;
++	return ret;
++}
++
++static void __exit mstar_pnl_exit(void)
++{
++	hrtimer_cancel(&pnl_timer);
++	/* devm releases the mapping when the device goes away */
++	if (pnl_pdev)
++		platform_device_unregister(pnl_pdev);
++	riu = NULL;
++}
++
++module_init(mstar_pnl_init);
++module_exit(mstar_pnl_exit);
++MODULE_DESCRIPTION("MStar M7642 panel/timing init replay");
++MODULE_LICENSE("GPL");

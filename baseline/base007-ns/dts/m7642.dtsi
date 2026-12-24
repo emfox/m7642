@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * MStar m7642, marketed by MediaTek as the MT9652.
+ *
+ * UART0 on this SoC has an eight-byte register stride, which reg-shift
+ * describes below.
+ */
+
+#include <dt-bindings/clock/mstar-m7642-clkgen0.h>
+#include <dt-bindings/clock/mstar-m7642-emmc-pll.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/ {
+	compatible = "mstar,m7642";
+	#address-cells = <2>;
+	#size-cells = <2>;
+	interrupt-parent = <&gic>;
+
+	psci {
+		compatible = "arm,psci-0.2";
+		method = "smc";
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x0>;
+			enable-method = "psci";
+		};
+
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x1>;
+			enable-method = "psci";
+		};
+
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x2>;
+			enable-method = "psci";
+		};
+
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x3>;
+			enable-method = "psci";
+		};
+	};
+
+	gic: interrupt-controller@16001000 {
+		compatible = "arm,gic-400";
+		reg = <0x0 0x16001000 0x0 0x1000>,	/* GICD */
+		      <0x0 0x16002000 0x0 0x2000>;	/* GICC */
+		interrupt-controller;
+		#interrupt-cells = <3>;
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>;
+	};
+
+	/* The 12 MHz crystal. */
+	xtal: clock-12m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <12000000>;
+		clock-output-names = "xtal";
+	};
+
+	/*
+	 * The eMMC PLL is programmed from a table of enumerated rates.  The mux
+	 * that selects it and the gate that feeds the eMMC controller are in
+	 * CLKGEN0 and belong to the M7642 clock controller, not to this block.
+	 */
+	emmc_pll: clock-controller@1f247e00 {
+		compatible = "mstar,m7642-emmc-pll";
+		reg = <0x0 0x1f247e00 0x0 0x200>;
+		clocks = <&xtal>;
+		#clock-cells = <1>;
+		#phy-cells = <0>;
+	};
+
+	/*
+	 * CLKGEN0 owns the mux and gate for the eMMC controller clock.  The
+	 * driver models the clock generator's fixed-rate sources internally.
+	 */
+	clkgen0: clock-controller@1f201600 {
+		compatible = "mstar,m7642-clkgen0";
+		reg = <0x0 0x1f201600 0x0 0x200>;
+		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
+			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>,
+			 <&emmc_pll 2>;
+		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x",
+			      "emmc_pll_300k";
+		#clock-cells = <1>;
+	};
+
+	/*
+	 * Legacy interrupt gate between the peripherals and the GIC.  The child
+	 * lines are SPI numbers; mask registers are at 0x34 + spi/16.
+	 */
+	mst_intc: interrupt-controller@1f2032d0 {
+		compatible = "mstar,mst-intc";
+		interrupt-controller;
+		#interrupt-cells = <3>;
+		interrupt-parent = <&gic>;
+		reg = <0x0 0x1f2032d0 0x0 0x30>;
+		mstar,irqs-map-range = <0 63>;
+	};
+
+	/*
+	 * The FCIE controller uses the CLKGEN0 FCIE output and the MStar
+	 * interrupt gate.  It is disabled until the board enables it.
+	 */
+	fcie_dma_window: fcie-dma-bus {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
+
+		fcie: mmc@1f222600 {
+			compatible = "mstar,m7642-fcie";
+			reg = <0x0 0x1f222600 0x0 0x1000>;
+			interrupt-parent = <&mst_intc>;
+			interrupts = <0 5 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
+			clock-names = "card";
+			phys = <&emmc_pll>;
+			phy-names = "emmc";
+			status = "disabled";
+		};
+	};
+
+	/*
+	 * USB port 3 carries the MT7663 WiFi module.  The controller has no
+	 * view of CPU physical addresses above 0x20000000; describe the DMA
+	 * translation on a bus node and keep its URB pool in low DRAM.
+	 */
+	usb_dma_window: usb-dma-window {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
+
+		ehci3: usb@1f022600 {
+			compatible = "mstar,m7642-ehci";
+			reg = <0x0 0x1f022600 0x0 0x100>;
+			interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+			phys = <&usb_phy3>;
+			memory-region = <&usb_dma_pool>;
+			status = "disabled";
+		};
+	};
+
+	usb_phy3: phy@1f022900 {
+		compatible = "mstar,m7642-usb2-phy";
+		reg = <0x0 0x1f022900 0x0 0x100>,
+		      <0x0 0x1f022400 0x0 0x100>,
+		      <0x0 0x1f022600 0x0 0x100>,
+		      <0x0 0x1f022000 0x0 0x100>;
+		reg-names = "utmi", "usbc", "uhc", "bc";
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	watchdog: watchdog@1f006000 {
+		compatible = "mstar,msc313e-wdt";
+		reg = <0x0 0x1f006000 0x0 0x40>;
+		clocks = <&xtal>;
+	};
+
+	uart0: serial@1f201300 {
+		compatible = "ns16550a";
+		reg = <0x0 0x1f201300 0x0 0x100>;
+		clock-frequency = <123000000>;
+		reg-shift = <3>;
+		reg-io-width = <4>;
+		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
+		status = "disabled";
+	};
+};
