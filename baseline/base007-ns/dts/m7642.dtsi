@@ -119,6 +119,16 @@
 		mstar,irqs-map-range = <0 63>;
 	};
 
+	/* FIQ expansion lines 32..63 use the +0x26 word mask window. */
+	mst_intc_fiq: interrupt-controller@1f203298 {
+		compatible = "mstar,mst-intc";
+		interrupt-controller;
+		#interrupt-cells = <3>;
+		interrupt-parent = <&gic>;
+		reg = <0x0 0x1f203298 0x0 0x30>;
+		mstar,irqs-map-range = <96 159>;
+	};
+
 	/*
 	 * The FCIE controller uses the CLKGEN0 FCIE output and the MStar
 	 * interrupt gate.  It is disabled until the board enables it.
@@ -143,6 +153,13 @@
 		};
 	};
 
+	ir: ir@1f007b00 {
+		compatible = "mstar,m7642-ir";
+		reg = <0x0 0x1f007b00 0x0 0x100>;
+		interrupt-parent = <&mst_intc_fiq>;
+		interrupts = <0 2 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
 	watchdog: watchdog@1f006000 {
 		compatible = "mstar,msc313e-wdt";
 		reg = <0x0 0x1f006000 0x0 0x40>;
@@ -157,6 +174,16 @@
 		reg-io-width = <4>;
 		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
 		status = "disabled";
+	};
+
+	rtc: rtc@1f002400 {
+		compatible = "mstar,m7642-rtc";
+		reg = <0x0 0x1f002400 0x0 0x40>,
+		      <0x0 0x1f001c88 0x0 0x2>,
+		      <0x0 0x1f001c20 0x0 0x2>;
+		reg-names = "rtc", "pm-ckg", "pm-wk";
+		interrupt-parent = <&mst_intc>;
+		interrupts = <0 1 IRQ_TYPE_LEVEL_HIGH>;
 	};
 
 	/*

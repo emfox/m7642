@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 24 Dec 2026 21:32:41 +0800
-Subject: [PATCH 05/19] phy: add PHY_MODE_MMC for MMC timing selection
+Subject: [PATCH 05/22] phy: add PHY_MODE_MMC for MMC timing selection
 
 Allow a generic PHY provider to receive the MMC timing value as the
 set_mode() submode.  This is needed by the Mstar M7642 eMMC PHY, where

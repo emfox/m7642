@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 24 Dec 2026 21:20:17 +0800
-Subject: [PATCH 01/19] arm64: dts: mstar: add M7642 SoC and FFALCON 65S535D
+Subject: [PATCH 01/22] arm64: dts: mstar: add M7642 SoC and FFALCON 65S535D
  Pro
 
 Add the M7642 SoC and FFALCON 65S535D Pro board device trees, together
