@@ -19,7 +19,7 @@
   `notes/confirm/55-MSTAR-AUDIO-HDMI-HWACCEL-RESEARCH-2026-12-24.md`）；
   声音为 MAD DSP/共享内存/mailbox 大工程，HDMI 零源码，GPU 缺 clock/power。
 - **其它 RTC**：已实现 MStar M7642 PM RTC（`patches/rtc-m7642/`），
-  已实测读取 epoch/hctosys；镜像 `out/m7642-rtc.img`（md5 `4b9f7aa9...`）。
+  已实测读取 epoch/hctosys，并完成 RTC alarm/wakealarm/PM IRQ；镜像 `out/m7642-rtc-alarm.img`（md5 `66dc0c7f...`）。
 - **当前 TV**：测试后为 stock Android 在线，p26 为 base 显示镜像 `51d180d7...`。
 - 显示线的完整交付与边界见
   [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。

@@ -13,8 +13,12 @@ Current verified support:
 - read RTC seconds (`/sys/class/rtc/rtc0/since_epoch`);
 - set RTC seconds (`hwclock`/`RTC_SET_TIME`);
 - initialisation of the 12 MHz clock mux and counter;
-- `hctosys` reads the hardware clock at boot.
+- `hctosys` reads the hardware clock at boot;
+- alarm/wakealarm (`/sys/class/rtc/rtc0/wakealarm`) through the PM sleep IRQ
+  (GIC 33 / `mst_intc` child 1);
+- RTC IRQ handler and alarm clear.
 
-Not included yet: alarm interrupt, PM sleep wakeup IRQ, suspend/resume.
+Not included yet: system suspend/resume state management and wake-source
+policy (`device_init_wakeup` is enabled, IRQ is wired).
 
 Technical details and pitfalls: [TECH.md](TECH.md).

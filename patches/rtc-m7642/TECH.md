@@ -38,9 +38,16 @@
   separate compatible/driver is used.
 - The PM clock mux must be switched to 12 MHz; otherwise the counter timebase
   is wrong.
-- No alarm IRQ is described yet.  `rtc_read_alarm`/`set_alarm` are not
-  implemented; adding alarm wakeup needs the PM sleep interrupt routing
-  (`GIC 34`/PM sleep line in the board DTS) and is separate work.
+- Alarm IRQ: RTC shares the PM sleep interrupt line, GIC 33, via
+  `mst_intc` child 1 (`interrupts = <0 1 IRQ_TYPE_LEVEL_HIGH>`).  Request it
+  with `IRQF_SHARED`; the alarm handler checks CTRL bit 9 and clears bit 7.
+- Before enabling, clear the alarm status and clear `CTRL` bit 5; the PM
+  wake mask at `0x1f001c20` bit 7 must also be cleared.  Disable does the
+  inverse.  The match registers are low at `0x1c/0x20`, high at `0x24/0x28`.
+- `wakealarm` sysfs appears only if both `RTC_FEATURE_ALARM` is set **and**
+  the parent device is wakeup-capable (`device_init_wakeup(pdev, true)`).
+  Without either one the file does not exist even though the driver has
+  alarm callbacks.
 
 ## 4. Verification
 
@@ -62,3 +69,26 @@ dmesg: setting system clock to 2026-12-24T07:21:47 UTC
 
 The epoch advances at one second per second and is consistent with the
 elapsed wall time from the Android reading.
+
+## 5. Alarm / wakealarm verification
+
+After `device_init_wakeup(pdev, true)` and `RTC_FEATURE_ALARM`:
+
+```text
+/sys/class/rtc/rtc0/wakealarm: 0644 root root
+echo 0 > wakealarm
+echo +6 > wakealarm
+alarm=1798098581
+```
+
+After 8 seconds:
+
+```text
+/proc/interrupts:
+  15: 1 ... mst-intc 1 Level mstar-rtc
+wakealarm: (empty, alarm cleared)
+```
+
+So RTC alarm match, PM interrupt delivery, IRQ handler and alarm clear are
+verified.  The image is `out/m7642-rtc-alarm.img`
+(md5 `66dc0c7f56c966ec45e60fb18b2bc6e8`).
