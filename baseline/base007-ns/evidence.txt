@@ -64,3 +64,14 @@ Post-removal onboard test 2026-12-24:
   TV restored to stock Android; tv-quiz still paused.
   Note: m7642-logdump's periodic logdump beacon and panic timer remain
   intentionally (separate debug instrumentation in commit 15).
+
+Standard ws.sh workflow test 2026-12-24:
+  commands: ws.sh build base007ns; ws.sh image base007ns; ws.sh verify base007ns
+  source: linux-full detached at 3e6f3557340c (default ws.sh source)
+  image md5 a1b7e20e4e5b3a69540afb3af45f54d0
+  kimage md5 1af8f1e5dc2302b67d44bc64ff60f8d9
+  run dir: work/base007ns/runs/20261224-222742
+  wait-boot: debian 192.168.10.61 (initramfs SSH)
+  SSH: 7.4.0+ #12; cmdline correct
+  display: /dev/dri/card0, renderD128, /dev/fb0=mstar-drmdrmfb; GOP0 init
+  FCIE: insmod mstar-fcie.ko; mmc0 BJTD4R; 26 partitions; mmcblk0p26

@@ -364,9 +364,10 @@ verify)
 			timeout 6 $ADB connect 192.168.10.61:5555 >/dev/null 2>&1
 			timeout 6 $ADB shell 'true' >/dev/null 2>&1 && break; done; }
 	timeout 90 $ADB push "$img" /data/local/tmp/our.img >/dev/null 2>&1
-	timeout 30 $ADB shell 'su -c "cp /data/local/tmp/our.img /data/local/root/boot/our.img"' >/dev/null 2>&1
-	timeout 20 $ADB shell 'su -c "printf boot-recovery | /vendor/bin/busybox dd of=/dev/block/by-name/misc bs=1 conv=notrunc 2>/dev/null; /vendor/bin/busybox sync"' >/dev/null 2>&1
-	timeout 60 "$REPO/tools/host/powercycle" >/dev/null 2>&1
+	timeout 30 $ADB shell 'su -p -c "cp /data/local/tmp/our.img /data/local/root/boot/our.img"' >/dev/null 2>&1
+	# Android's SELinux denies direct writes to /dev/block/by-name/misc from
+	# the adb shell domain; let Android's own reboot service set the BCB.
+	timeout 20 $ADB shell reboot recovery >/dev/null 2>&1
 	r=$(timeout 250 "$REPO/tools/host/wait-boot.sh" 240)
 	echo "wait-boot: $r" | tee "$run/wait-boot.txt"
 	ip=$(echo "$r" | awk '{print $2}')

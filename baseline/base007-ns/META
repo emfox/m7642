@@ -6,7 +6,7 @@ purpose: |
   display initramfs state that was tested with Debian/Wayland/Flex Launcher.
   On-device verified 2026-12-24 with local image ba486889482ba1a36b254d07b965fb45:
   boot, DRM/fb0, FCIE 26 partitions, Weston DRM/Flex Launcher active.
-boot: verified-onboard 2026-12-24 on 19-patch image d45a45ad3009103664f09bbe06b6ac4d (beacon/mark/kernel-wdt removed)
+boot: verified-onboard 2026-12-24 with standard ws.sh verify on image a1b7e20e4e5b3a69540afb3af45f54d0
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
 kernel_tip: 3e6f3557340c31046a9b1d38a52f6edde3b68b83
 kernel_patches: 19
@@ -109,3 +109,16 @@ onboard_test: |
   Launcher ran; active dmesg 0 flip/commit-wait timeouts; kallsyms contains
   none of m7642_beacon/m7642_mark/m7642_kwdt.  TV restored to stock Android;
   tv-quiz paused.  Earlier 21-patch image ba486 logs remain preserved.
+
+standard_verify: |
+  2026-12-24 standard workflow run:
+    tools/host/ws.sh build base007ns
+    tools/host/ws.sh image base007ns
+    tools/host/ws.sh verify base007ns
+  Default linux-full source detached at base007-ns commit 3e6f3557340c.
+  Image a1b7e20e4e5b3a69540afb3af45f54d0, kimage
+  1af8f1e5dc2302b67d44bc64ff60f8d9.
+  wait-boot returned debian 192.168.10.61; SSH 7.4.0+ #12;
+  display card0/renderD128/fb0=mstar-drmdrmfb/GOP0 OK; FCIE 26 partitions
+  and /dev/mmcblk0p26 OK. Run record:
+  work/base007ns/runs/20261224-222742.  TV restored to Android.

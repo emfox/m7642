@@ -1,0 +1,9 @@
+standard ws.sh verify + SSH/FCIE/DRM display check
+- image a1b7e20e4e5b3a69540afb3af45f54d0 (standard ws.sh build/image)
+- wait-boot: debian 192.168.10.61 (base007-ns initramfs SSH)
+- ssh: 7.4.0+ #12; cmdline correct
+- display: /dev/dri/card0, renderD128, /dev/fb0=mstar-drmdrmfb;
+  mstar-drm GOP0/fb0 initialized (display module built-in active)
+- fcie: insmod mstar-fcie.ko; mmc0 BJTD4R; 26 partitions from mboot;
+  /dev/mmcblk0p26 present
+Details in ssh-fcie-display.txt.

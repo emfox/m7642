@@ -1,0 +1,35 @@
+Warning: Permanently added '192.168.10.61' (ED25519) to the list of known hosts.
+===ssh
+Linux (none) 7.4.0+ #12 SMP PREEMPT Thu Dec 24 22:24:46 CST 2026 aarch64 GNU/Linux
+===cmdline
+console=tty0 console=ttyS0,115200n8 earlycon m7642_emac_late cma=32M
+===display_dev
+crw-------    1 root     root       29,   0 Jan  1 00:00 /dev/fb0
+
+/dev/dri:
+total 0
+crw-------    1 root     root      226,   0 Jan  1 00:00 card0
+crw-------    1 root     root      226, 128 Jan  1 00:00 renderD128
+0 mstar-drmdrmfb
+===display_dmesg
+[    0.420284] mstar-drm chosen:framebuffer@24e00000: mstar-drm: GOP instance 0 (2 GWIN)
+[    0.420877] [drm] Initialized mstar-drm 1.0.0 for chosen:framebuffer@24e00000 on minor 0
+[    0.426190] mstar-drm chosen:framebuffer@24e00000: DRM CRTC enable: GOP0
+[    0.426202] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 HS_PIPE=0x11c, DISP_EN set
+[    0.426209] mstar-drm chosen:framebuffer@24e00000: InitGopPart: gop0 VDE, pixel-base, clock enabled
+[    0.426214] mstar-drm chosen:framebuffer@24e00000: osd: gop0 serves mux1, raised bit14 (0x1f260018 |= 0x4000)
+[    0.426221] mstar-drm chosen:framebuffer@24e00000: scaler 1920x1080 -> 3840x2160 (ratios 0x800/0x800)
+[    0.426228] mstar-drm chosen:framebuffer@24e00000: GOP0 window1 overlay available above window0
+[    0.427240] mstar-drm chosen:framebuffer@24e00000: plane0: dst 1920x1080+0+0 src 1920x1080+0+0 pitch 7680 dma 0x9b900000 bus 0x7b900000
+[    0.429252] mstar-drm chosen:framebuffer@24e00000: GOP0 win0 initial frame: CPU 0x9b900000 bus 0x7b900000
+[    0.429258] mstar-drm chosen:framebuffer@24e00000: plane0 alpha 0xffff -> W_ALPHA 0xff (blend 0, pixel 0)
+[    0.468038] mstar-drm chosen:framebuffer@24e00000: [drm] fb0: mstar-drmdrmfb frame buffer device
+===fcie
+[   49.609010] mmc0: new high speed MMC card at address 0001
+[   49.610907] mmcblk0: mmc0:0001 BJTD4R 29.1 GiB
+[   49.628803] mstar: 26 partitions from the mboot table
+[   49.629763]  mmcblk0: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26
+[   49.631719] mmcblk0boot0: mmc0:0001 BJTD4R 4.00 MiB
+[   49.636996] mmcblk0boot1: mmc0:0001 BJTD4R 4.00 MiB
+[   49.644550] mmcblk0rpmb: mmc0:0001 BJTD4R 4.00 MiB, chardev (251:0)
+/dev/mmcblk0p26
