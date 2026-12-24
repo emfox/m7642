@@ -12,6 +12,7 @@
 | `rtc-m7642/` | 当前其它线 | MStar M7642 PM RTC 驱动（读/设时间、alarm/wakealarm） |
 | `watchdog-m7642/` | 当前其它线 | M7642 watchdog 启用（复用 msc313e_wdt） |
 | `dts/` | 最新已上游发送 | arm64 DTS v3（2026-12-22 发送） |
+| `display-upstream-dts/` | 显示线上游化第一批 | 基于 v7.4 的 4 个 DTS/binding 基座 + display memory/framebuffer/fbcon 补丁，共 5 patch + cover letter |
 | `emmc-clock-dts/` | 待定草稿 | eMMC PLL/CLKGEN0 DTS 草稿（2026-12-21） |
 
 说明：
