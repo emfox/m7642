@@ -20,8 +20,8 @@
 | 输入（遥控/红外） | 🟡 第一批完成 | MStar M7642 RCA IR 接收驱动已实现；IRQ 路径经 mst-intc FIQ 扩展验证，evdev 和 Weston/Flex Launcher 导航通过；其余输入待做 |
 | 声音 | ⏸ 已调研，暂缓 | 厂方 MAD DSP 8k 行驱动/共享 DRAM/mailbox，非短周期可移植 |
 | HDMI | ⏸ 已调研，暂缓 | RX/TX 零源码，见 `notes/hdmi.md` |
-| 硬件加速 GPU/视频 | ✅ GPU / ⏸ 视频解码 | Mali-G52 panfrost + M7642 clock/power 已跑通（Mesa `GL renderer: Mali-G52 r1 (Panfrost)`）；视频解码仍属 MAD/voc |
-| 硬件加速：GPU | ✅ 初期打通 | `patches/gpu-m7642/`；Panfrost probe + Mesa GL renderer 已验证 |
+| 硬件加速 GPU/视频 | 🟡 GPU 初始化/runtime PM 已通，真实 job 待修 | Panfrost probe + Mesa EGL init + runtime PM 已验证；`weston-simple-egl` 实际 job 报 `AS_ACTIVE bit stuck`/reset timeout；视频解码仍属 MAD/voc |
+| 硬件加速：GPU | 🟡 初始化/runtime PM ✅，真实 job ❌ | `patches/gpu-m7642/`；见 `notes/confirm/60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md` |
 | 其它：RTC | ✅ 已实现 | `patches/rtc-m7642/`；读取/设置时间、hctosys、alarm/wakealarm 已实测 |
 | 其它：Watchdog | ✅ 已启用验证 | `patches/watchdog-m7642/`；msc313e_wdt 驱动、ping/timeout/magic close 实测 |
 | Android TV | 暂缓 | 当前版本只做内核级 AOSP 对齐 patch |

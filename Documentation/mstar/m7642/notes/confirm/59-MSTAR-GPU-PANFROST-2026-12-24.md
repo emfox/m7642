@@ -106,3 +106,11 @@ md5 3917a7cb5c09f3dd38a6c91b40c18319
 - 无 OPP/devfreq/thermal/电压调节；固定 552 MHz。
 - 只验证了 Weston headless GL / EGL 渲染上下文；真实 3D 应用压测、
   suspend/resume、runtime PM 反复开关还需后续验证。
+
+
+## 5. 后续更正（2026-12-24 17:24）
+
+继续 stress 后发现真实 GL job 仍失败（`AS_ACTIVE bit stuck` / reset timeout）。
+本记录中的 Mesa `GL renderer: Mali-G52 r1 (Panfrost)` 只证明 EGL/GL 初始化，
+不能作为完整硬件渲染验收。已补做 runtime PM 验证，详见
+[60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md](60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md)。

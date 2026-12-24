@@ -26,9 +26,20 @@ CONFIG_MSTAR_M7642_GPU_CLK=y
 CONFIG_DRM_PANFROST=y
 CONFIG_REGULATOR=y
 CONFIG_REGULATOR_FIXED_VOLTAGE=y
+CONFIG_PM=y
+```
+`CONFIG_PM=y` is required for the runtime suspend/resume power sequencing.
+```text
 ```
 
 Verified result: panfrost probes the Mali-G52 (`id 0x7402`, one shader
 core), exposes `/dev/dri/card1` + `/dev/dri/renderD129`, and Mesa 25.0.7
 reports `GL renderer: Mali-G52 r1 (Panfrost)` (OpenGL ES 3.1) under Weston
-headless.  Details and reverse-engineered register notes: [TECH.md](TECH.md).
+headless.  Runtime PM power-off/on is enabled through `"mstar,m7642-mali"`
++ `GPU_PM_RT`.
+
+**Important known issue:** a real GL workload (`weston-simple-egl`) still
+fails with `AS_ACTIVE bit stuck` / `gpu soft reset timed out`; only probe
+and EGL/GL renderer initialization are currently proven.  See
+`Documentation/mstar/m7642/notes/confirm/60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md`.
+Details and reverse-engineered register notes: [TECH.md](TECH.md).

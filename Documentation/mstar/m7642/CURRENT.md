@@ -20,11 +20,13 @@
 - **声音 / HDMI**：已按优先级调研，当前暂缓（见
   `notes/confirm/55-MSTAR-AUDIO-HDMI-HWACCEL-RESEARCH-2026-12-24.md`）；
   声音为 MAD DSP/共享内存/mailbox 大工程，HDMI 零源码。
-- **硬件加速 GPU**：已打通 MStar M7642 Mali-G52 + Panfrost
-  （`patches/gpu-m7642/`）；GPU clock/power 序列从 vendor `mali_kbase.ko`
-  恢复，Panfrost probe 成功，Mesa Weston headless 报告
-  `GL renderer: Mali-G52 r1 (Panfrost)`、OpenGL ES 3.1。镜像
-  `out/m7642-gpu.img`（md5 `3917a7cb...`）。DVFS/thermal/视频解码未做。
+- **硬件加速 GPU**：MStar M7642 Mali-G52 + Panfrost 的 probe、clock/power、
+  EGL/GL renderer 初始化及 runtime PM 已验证（`patches/gpu-m7642/`）；
+  但真实 `weston-simple-egl` GPU job 仍报 `AS_ACTIVE bit stuck` /
+  `gpu soft reset timed out`，**不能算渲染打通**。当前镜像
+  `out/m7642-gpu-rpm.img`（md5 `dcafec85...`）；见
+  `notes/confirm/60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md`。
+  DVFS/thermal/视频解码未做。
 - **其它 RTC**：已实现 MStar M7642 PM RTC（`patches/rtc-m7642/`），
   已实测读取 epoch/hctosys，并完成 RTC alarm/wakealarm/PM IRQ；镜像 `out/m7642-rtc-alarm.img`（md5 `66dc0c7f...`）。
 - **其它 Watchdog**：已启用 `msc313e_wdt` 做 ARCH_MSTAR 兼容（`patches/watchdog-m7642/`），

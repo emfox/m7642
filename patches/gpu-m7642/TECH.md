@@ -87,7 +87,20 @@ No `operating-points-v2` table is provided, so panfrost skips devfreq and
 uses the fixed 552 MHz clock.  `power-domains` is omitted (single optional
 domain); the explicit clock enable does the power sequence instead.
 
-## 4. Verification
+## 4. Runtime PM power sequencing
+
+The high-level clock enable at probe does not exercise `power_off`/`power_on`
+during runtime suspend.  To make panfrost call them, a `mstar,m7642-mali`
+compatible entry is wired to `mstar_m7642_data` with `BIT(GPU_PM_RT)`, and
+the clock provider no longer sets `CLK_IS_CRITICAL`.  With `CONFIG_PM=y`:
+
+- idle suspend invokes `power_off` -> PM register `0x1f221000=0x0101`,
+  `0x1f22110c` bit 3 set;
+- runtime resume invokes `power_on` -> `0x1f221000=0x0100`;
+- forcing `power/control=on`, reading regs, then `auto` verifies the round
+  trip.
+
+## 4.1 Verification
 
 Kernel:
 
@@ -125,7 +138,18 @@ removed after the test and the TV was restored to stock Android.
 
 Image: `out/m7642-gpu.img`, md5 `3917a7cb5c09f3dd38a6c91b40c18319`.
 
-## 5. Limitations / next work
+## 5. Known blocker: real GPU jobs fail
+
+A real GL workload (`weston-simple-egl`) triggers
+`AS_ACTIVE bit stuck` / `gpu soft reset timed out`; panfrost GPU IRQ count
+stays 0.  EGL context/GL renderer initialization alone is not sufficient
+proof of working rendering.  Tested variants (no dma-ranges, dma-ranges +
+coherent, coherent-only, Amlogic G52 power override quirk, forced AArch64
+page tables, and an experimental bus-offset page-table patch that oopsed
+and was reverted) all fail.  See
+`notes/confirm/60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md`.
+
+## 6. Limitations / next work
 
 - GPU clock is fixed at 552 MHz; no OPP/DVFS/thermal/voltage control.
 - Power sequence is reverse-engineered from the vendor module, not

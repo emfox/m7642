@@ -1,5 +1,5 @@
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
-index f88b80e8bd53..087d0a987389 100644
+index f88b80e8bd53..d9832f823f84 100644
 --- a/arch/arm64/boot/dts/mstar/m7642.dtsi
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
 @@ -165,6 +165,33 @@ ehci3: usb@1f022600 {
@@ -22,7 +22,7 @@ index f88b80e8bd53..087d0a987389 100644
 +	};
 +
 +	gpu: gpu@1f340000 {
-+		compatible = "arm,mali-bifrost";
++		compatible = "mstar,m7642-mali", "arm,mali-bifrost";
 +		reg = <0x0 0x1f340000 0x0 0x4000>;
 +		interrupt-parent = <&gic>;
 +		interrupts = <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>,
@@ -64,10 +64,10 @@ index b17c5e87f28e..21ea5171d878 100644
 +obj-$(CONFIG_MSTAR_M7642_GPU_CLK) += clk-m7642-gpu.o
 diff --git a/drivers/clk/mstar/clk-m7642-gpu.c b/drivers/clk/mstar/clk-m7642-gpu.c
 new file mode 100644
-index 000000000000..69ad763f0997
+index 000000000000..c1c86fe059e0
 --- /dev/null
 +++ b/drivers/clk/mstar/clk-m7642-gpu.c
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,178 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MStar M7642 Mali GPU power/clock control.
@@ -216,7 +216,6 @@ index 000000000000..69ad763f0997
 +static const struct clk_init_data mstar_gpu_clk_init_data = {
 +	.name = "mstar-m7642-gpu",
 +	.ops = &mstar_gpu_clk_ops,
-+	.flags = CLK_IS_CRITICAL,
 +};
 +
 +static void __init mstar_gpu_clk_of_init(struct device_node *np)
@@ -247,3 +246,29 @@ index 000000000000..69ad763f0997
 +}
 +CLK_OF_DECLARE(mstar_m7642_gpu_clk, "mstar,m7642-gpu-clock",
 +	       mstar_gpu_clk_of_init);
+diff --git a/drivers/gpu/drm/panfrost/panfrost_drv.c b/drivers/gpu/drm/panfrost/panfrost_drv.c
+index eeda113037fe..57c412e1061b 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_drv.c
++++ b/drivers/gpu/drm/panfrost/panfrost_drv.c
+@@ -914,6 +914,13 @@ static const struct panfrost_compatible amlogic_data = {
+ 	.vendor_quirk = panfrost_gpu_amlogic_quirk,
+ };
+ 
++static const struct panfrost_compatible mstar_m7642_data = {
++	.num_supplies = ARRAY_SIZE(default_supplies) - 1,
++	.supply_names = default_supplies,
++	.num_pm_domains = 1,
++	.pm_features = BIT(GPU_PM_RT),
++};
++
+ static const char * const mediatek_pm_domains[] = { "core0", "core1", "core2",
+ 						    "core3", "core4" };
+ /*
+@@ -982,6 +989,7 @@ static const struct of_device_id dt_match[] = {
+ 	{ .compatible = "amlogic,meson-g12a-mali",
+ 	  .data = &amlogic_data, },
+ 	{ .compatible = "renesas,r9a08g046-mali", .data = &default_pm_rt_data },
++	{ .compatible = "mstar,m7642-mali", .data = &mstar_m7642_data },
+ 	{ .compatible = "renesas,r9a09g047-mali", .data = &default_pm_rt_data },
+ 	{ .compatible = "arm,mali-t604", .data = &default_data, },
+ 	{ .compatible = "arm,mali-t624", .data = &default_data, },
