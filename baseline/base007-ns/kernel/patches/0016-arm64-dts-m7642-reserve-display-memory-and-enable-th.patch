@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 24 Dec 2026 20:27:50 +0800
-Subject: [PATCH 18/21] arm64: dts: m7642: reserve display memory and enable
+Subject: [PATCH 16/19] arm64: dts: m7642: reserve display memory and enable
  the framebuffer console
 
 ---

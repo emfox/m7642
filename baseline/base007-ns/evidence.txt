@@ -45,3 +45,11 @@ on-device (2026-12-24):
     produced timeout messages during teardown (logs preserved under onboard-2026-12-24/)
   - p26 our.img: ba486889482ba1a36b254d07b965fb45
   - TV restored to stock Android, sys.boot_completed=1; tv-quiz paused
+
+19-patch reorg local build (2026-12-24, no TV test yet):
+  HEAD e8f86c56b1e2
+  image md5 8a215e1ccca2dc3f41e1fce2d92397a0
+  kimage md5 6744393b2aa4d70fa1a400f09afcb279
+  MCI source/core-quirk removal and fbdev base fold compiled successfully.
+  Previous onboard section above was for the 21-patch image ba486 (MCI
+  already disabled in config; only unbuilt MCI source was removed).

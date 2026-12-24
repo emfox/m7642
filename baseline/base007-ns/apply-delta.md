@@ -44,3 +44,11 @@
 - `mmc: mstar-mci: add legacy vendor MCI bring-up driver and M7642 core quirks`
 
 前 6 个按 patches/fcie 的干净系列；MCI 与 MMC core quirks 单独留下本地。
+
+## 2026-12-24 19-patch 重排
+
+- 去掉 legacy MCI commit（`mstar-mci/*`、`drivers/mmc/core/*` quirks、MCI Kconfig/Makefile）。
+- 分区解析从 WiFi 后移到 FCIE host 与 EMAC 之间。
+- 去掉独立的 legacy fbdev base commit：gflip 基座并入 `mstar-gflip` display
+  commit，pnl 基座并入 `mstar-pnl` display commit。
+- 最终树相比 21-patch 版本只少了 MCI 相关文件/改动。

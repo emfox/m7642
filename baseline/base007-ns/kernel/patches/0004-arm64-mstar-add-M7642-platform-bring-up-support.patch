@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 24 Dec 2026 21:20:19 +0800
-Subject: [PATCH 04/21] arm64: mstar: add M7642 platform bring-up support
+Subject: [PATCH 04/19] arm64: mstar: add M7642 platform bring-up support
 
 Add the M7642-specific arm64 early bring-up, spin-table SMP, built-in
 DTB, restart/watchdog/handover helpers, and the remaining platform

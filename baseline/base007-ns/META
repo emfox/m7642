@@ -6,11 +6,11 @@ purpose: |
   display initramfs state that was tested with Debian/Wayland/Flex Launcher.
   On-device verified 2026-12-24 with local image ba486889482ba1a36b254d07b965fb45:
   boot, DRM/fb0, FCIE 26 partitions, Weston DRM/Flex Launcher active.
-boot: verified-onboard 2026-12-24 (boot/DRM/Weston/Flex; Android restored)
+boot: local-build-only after 19-patch reorg; prior onboard test on 21-patch image ba486 (MCI was already disabled, MCI source only removed)
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: ce70eeb289f199e740094e19e2d1af4fbcbaf845
-kernel_patches: 21
-commits: 21
+kernel_tip: e8f86c56b1e22f7668e7862cbc81bf4021ae93b4
+kernel_patches: 19
+commits: 19
 derived_from: |
   branch base006-ns-reorg @ 9da821a9b86d (9 feature commits squashing base006-ns)
   followed by the 4 display patches from patches/display-series applied to it.
@@ -110,3 +110,12 @@ onboard_test: |
   flip_done/commit-wait timeouts.  Earlier active-kill teardown run logged
   timeout messages (kept in onboard-2026-12-24/display-teardown-timeouts.txt).
   TV restored to stock Android; tv-quiz still paused.
+
+sequence_19: |
+  Current 19-patch sequence:
+    - MCI legacy patch removed; MMC core quirks reverted with it.
+    - partition parser moved between FCIE host and EMAC.
+    - standalone legacy-fbdev base commit removed; its base content is folded
+      into the gflip and pnl display-support commits.
+  Final tree differs from previous 21-patch tree exactly by removal of the MCI
+  commit (mstar-mci/*, core quirks, MCI Kconfig/Makefile entries).
