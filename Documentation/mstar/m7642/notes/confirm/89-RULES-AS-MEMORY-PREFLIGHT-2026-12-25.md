@@ -69,3 +69,44 @@ verify not 'n' / upgrade_mode not null
 - 当前 TV 状态：Android 可达（最近一次 ADB up），serial 可用；
 - 下一步先按 RULES 修/核对 preflight 的 env、boot/dtb、tvstate，
   确认 `preflight: OK` 后才制作下一张 shader power/clock 候选镜像。
+
+## 5. preflight 的 boot/dtb 空读：tvsh root 包装问题
+
+`preflight.sh` 用 `tools/host/tvsh.sh`，它调用 `su -c '...'` 读块设备。
+当前 Android（production su）在 `adb shell` UID 2000 下执行 `su -c id`
+仍返回 UID 2000，因此 `tvsh.sh` 里的根权限读取失败，`busybox dd` 输出
+空串，preflight 于是显示：
+
+```text
+boot[0:16 MiB] == d41d8cd9... (empty)
+dtb[0:32 KiB]  == d41d8cd9... (empty)
+```
+
+直接 adb shell 读同样地址（不做 su）实际得到：
+
+```text
+boot[0:16 MiB] md5 = 6b50fbbfb544143b8e21a8abbde9b5dd
+dtb[0:32 KiB]  md5 = 4b23091dbed40507cbb2c5f9df5c5c77
+```
+
+它们不等于旧 base006 的 `BOOT_FP/DTB_FP`（6734c79f... / d47f1ef1...），
+说明两件事：
+
+1. preflight 的 boot/dtb 空 verder 是 tvsh root 包装问题，也不必把它当
+的好奇“分区被清空”；
+2. 当前 Android 的 boot/dtb 指纹确实已不是通用 Polsce 2026-11-27 的值，
+   pre便是 preflight 的旧基线指纹 + 旧 base006 tree/net75 检查都已经
+   过期；它不是单靠修 tvsh 就能全绿。
+
+厂方 Android 上有一个现成的 root 循环（PID 3259）：
+
+```text
+sh -c while true; do if [ -f /data/local/tmp/tvroot.cmd ]; then
+  /system/bin/sh /data/local/tmp/tvroot.cmd > /data/local/tmp/tvroot.out 2>&1;
+  echo DONE >> /data/local/tmp/tvroot.out;
+  rm -f /data/local/tmp/tvroot.cmd; fi; sleep 2; done
+```
+
+本轮 read AS 数据就通过这个 root 循环完成；若要让 preflight 的 tvstate
+真正读到块设备，应让 tvsh 走该 root 通道或重新提供可用 root 入口，并在
+base007 下同步 boot/dtb/env 指纹，而不是绕过 preflight。
