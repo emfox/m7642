@@ -11,8 +11,10 @@
 - **当前基线**：`base006-ns`（no-storage initramfs SSH）和 `base006`（Debian rw）；
   显示工作树 `m7642-build/kernel/display-phase1` 基于 `base006-ns`。
 - **输入（遥控）**：第一批已实现：MStar M7642 RCA IR 接收驱动
-  (`patches/input-ir/`)，已通过 evdev 验证 HOME/MUTE/BACK/RIGHT/OK/MENU，并在 Weston/Flex Launcher
-  中完成 RIGHT 菜单导航；其余输入设备（蓝牙遥控、MTK keypad 等）和完整键盘映射待做。
+  (`patches/input-ir/`)，已改为硬件 IRQ（`mst_intc_fiq` child 2 → GIC 130），通过 evdev 验证
+  HOME/MUTE/BACK/RIGHT/OK/MENU，并在 Weston/Flex Launcher 中完成 RIGHT 菜单
+  导航；其余输入设备（蓝牙遥控、MTK keypad 等）和完整键盘映射待做。
+  输入 IRQ 镜像 `out/m7642-input-irq.img` md5 `c48534a29272027567cd6ff134dd280b`。
 - **声音 / HDMI / 硬件加速**：已按优先级调研，当前暂缓（见
   `notes/confirm/55-MSTAR-AUDIO-HDMI-HWACCEL-RESEARCH-2026-12-24.md`）；
   声音为 MAD DSP/共享内存/mailbox 大工程，HDMI 零源码，GPU 缺 clock/power。

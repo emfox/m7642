@@ -32,11 +32,14 @@ The driver is `drivers/input/misc/mstar-ir.c`, DT compatible
    - `IR_GLHRM_NUM = 0x1804`
    - `IR_SEPR_BIT_FIFO_CTRL` bits for 16-entry FIFO and SW FIFO enable
    - drain any residual FIFO entries.
-2. A 1 ms hrtimer polls `SHOT_CNT_H_FIFO_STATUS`.
+2. The receiver IRQ drains `SHOT_CNT_H_FIFO_STATUS`.
+   - IRQ path: FIQ expansion `mst_intc_fiq` at `0x1f203298`, range
+     `<96 159>`, child 2 maps to GIC SPI 98 (hardware IRQ 130).
    - Empty = bit 9.
    - duration = `((status & 0xf) << 16) | SHOT_CNT_L`
    - space/pulse from bit 4.
    - every read advances the FIFO with `FIFO_RD_PULSE |= 1`.
+   - a 200 ms timer reports key-up after the last repeated frame.
 3. State machine:
    - detect header pulse 2.5–5.5 ms;
    - detect header space 2.5–5.5 ms;
@@ -73,14 +76,14 @@ volume/channel, etc.) as a fallback for the physical TCL remote family.
   state machine.
 - **Drain the whole FIFO each poll.** Reading only one entry per timer loses
   the bit stream; FIFO depth is 16 entries and one frame has ~51 transitions.
-- **Do not use the vendor FIQ interrupt route blindly.** Vendor uses GIC IRQ
-  130 (`FIQ34`); this first implementation avoids IRQ routing and polls. An
-  IRQ conversion must map the FIQ expansion line correctly and unmask the
-  MST interrupt controller.
+- **Do not wire the IR line directly to GIC.** The receiver comes from the FIQ
+  expansion block; add an `mstar,mst-intc` node at `0x1f203298` with
+  `mstar,irqs-map-range = <96 159>` and child 2. Without this controller the
+  direct GIC line is masked and no IRQ arrives.
+- **Do not read the FIQ expansion mask at `0x1f203290`.** That is the
+  FIQ0..31 window; the IR line uses the expansion window at `0x1f203298`.
 - **The IR block is not enabled at mainline boot.** The bootloader leaves it
   with `IR_EN=0`; the driver must program the raw decode path explicitly.
-- **IRQ vs polling:** 1 ms polling is simple and verified, but costs periodic
-  wakeups. Replace it with an IRQ once the FIQ/GIC mapping is validated.
 - **Address/inverse validation:** reject malformed frames; accept the actual
   address (0 on this TV) with inverse check rather than hardcoding a vendor
   constant.

@@ -26,9 +26,12 @@
   - `drivers/input/misc/mstar-ir.c`
   - `CONFIG_INPUT_MSTAR_IR`
   - DTS 节点 `ir@1f007b00` / `mstar,m7642-ir`
+  - FIQ expansion 中断控制器 `mst_intc_fiq` @ `0x1f203298`，range `<96 159>`
 - 驱动将 IR 块配置为 raw SW decode，compatible 由输入系统注册
   `MStar M7642 IR Receiver`，通过 evdev 上报 Linux keycode。
-- 当前用 1 ms hrtimer 轮询 FIFO；FIFO 每次必须全部 drain，否则会丢位。
+- IRQ 路径：`mst-intc` child 2 → GIC SPI 98（硬件 IRQ 130）；不直接接 GIC。
+  中断计数和 evdev 按键均已验证。
+- FIFO 在 IRQ 中一次 drain 完，否则会丢位；按键释放用 200 ms timer。
 - 关键技术点：不要配置 NEC full decode；必须走 raw FIFO + RCA 状态机。
 
 ## 3. 验证
@@ -55,7 +58,8 @@ type=1 code=139 value=1  # MENU
 
 ## 4. 边界
 
-- 还没有改成硬件 IRQ，仍是 1 ms 轮询；FIQ34/GIC 130 的 mainline 路由还未接。
+- 已改为硬件 IRQ：`mst_intc_fiq` child 2 → GIC 130；`/proc/interrupts` 行
+  `mst-intc 2 Level mstar-ir`，实测 210 次中断。
 - 还没有完整物理遥控全键盘映射；RC199 表作为兼容 fallback 保留。
 - 蓝牙遥控、MTK keypad 等其它输入设备属于后续。
 - 本批没有改变数学/显示基础镜像；输入驱动单独在 `patches/input-ir/`。
@@ -79,3 +83,11 @@ type=1 code=139 value=1  # MENU
 
 至此输入线第一个可交付：MStar M7642 RCA IR → Linux input/evdev → Weston/
 libinput → Flex Launcher 导航，已端到端打通。
+
+## 6. IRQ 验证补充
+
+- `/proc/interrupts`：`mst-intc 2 Level mstar-ir`，发送 RIGHT/OK 后计数增加
+  （实测 210）。
+- evdev：`RIGHT=106`、`OK=28` 的 down/up 事件正常。
+- 输入镜像：`out/m7642-input-irq.img`，
+  md5 `c48534a29272027567cd6ff134dd280b`。

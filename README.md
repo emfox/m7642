@@ -17,7 +17,7 @@
 | eMMC / FCIE | ✅ 最终 7-patch | `patches/fcie/`；当前 no-storage 基线 `base006-ns` |
 | Debian 根系统 | ✅ 基线 | `base006`；当前测试用 `base006-ns`（initramfs SSH） |
 | WiFi / 以太网 / USB | ✅ 已有成果 | 基线中保留；详见 `CURRENT.md` 与各子系统笔记 |
-| 输入（遥控/红外） | 🟡 第一批完成 | MStar M7642 RCA IR 接收驱动已实现；evdev 验证 HOME/MUTE/BACK/RIGHT/OK/MENU，并已在 Weston/Flex Launcher 中完成 RIGHT 菜单导航；其余输入待做 |
+| 输入（遥控/红外） | 🟡 第一批完成 | MStar M7642 RCA IR 接收驱动已实现；IRQ 路径经 mst-intc FIQ 扩展验证，evdev 和 Weston/Flex Launcher 导航通过；其余输入待做 |
 | 声音 | ⏸ 已调研，暂缓 | 厂方 MAD DSP 8k 行驱动/共享 DRAM/mailbox，非短周期可移植 |
 | HDMI | ⏸ 已调研，暂缓 | RX/TX 零源码，见 `notes/hdmi.md` |
 | 硬件加速 GPU/视频 | ⏸ 已调研，暂缓 | Mali-G52 panfrost 缺 clock/power；视频解码同 MAD/voc |
