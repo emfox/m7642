@@ -60,6 +60,21 @@
 		#size-cells = <2>;
 		ranges;
 
+		bootlogo: bootlogo@24e00000 {
+			reg = <0x0 0x24e00000 0x0 0x1000000>;
+			no-map;
+		};
+
+		gop_rb: gop-rb@2d100000 {
+			reg = <0x0 0x2d100000 0x0 0x1000000>;
+			no-map;
+		};
+
+		gop_fb: gop-fb@30244000 {
+			reg = <0x0 0x30244000 0x0 0x7e9000>;
+			no-map;
+		};
+
 		/*
 		 * The local kernel logdump timer writes fixed DRAM pages here;
 		 * keep them out of the page allocator so a dump cannot corrupt
@@ -76,21 +91,6 @@
 		 */
 		usb_dma_pool: m7642-usb-dma@23400000 {
 			reg = <0x0 0x23400000 0x0 0x400000>;
-			no-map;
-		};
-
-		bootlogo: bootlogo@24e00000 {
-			reg = <0x0 0x24e00000 0x0 0x1000000>;
-			no-map;
-		};
-
-		gop_rb: gop-rb@2d100000 {
-			reg = <0x0 0x2d100000 0x0 0x1000000>;
-			no-map;
-		};
-
-		gop_fb: gop-fb@30244000 {
-			reg = <0x0 0x30244000 0x0 0x7e9000>;
 			no-map;
 		};
 	};

@@ -23,3 +23,10 @@
 4. 其它 bring-up 和杂项：arch/arm64 早期 bring-up、最终 platform Kconfig/MAINTAINERS。
 
 最终树仍为 `7af05e68b9e8020fdb1d0aa885f5f5647715d188`（与原 base007-ns 一致）。
+
+## 本地私有节点顺序调整
+
+- `m7642.dtsi` 的 USB WiFi 私有节点移到 watchdog/uart0 之后；
+- board reserved-memory 中 display 节点排在本地私有 `m7642-channel`/
+  `usb_dma_pool` 之前；
+- 仅调整顺序，不改变节点内容、引用和功能。

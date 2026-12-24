@@ -34,3 +34,18 @@ base007-ns tree: 7af05e68b9e8020fdb1d0aa885f5f5647715d188
 - `base007-ns` 分支已更新为该 16-commit 历史；旧历史保存为
   `base007-ns-before-split` 分支以便对照。
 - 未做 TV 操作；`tv-quiz` 仍暂停，TV 为 Android 在线。
+
+## 追加：本地私有 DTS 节点尽量后置
+
+在不改变任何属性/引用和格式的前提下，调整了 DTS 内部节点顺序：
+
+- `m7642.dtsi`：`usb_dma_window` / `ehci3` / `usb_phy3` 私有节点移到
+  `watchdog`、`uart0` 之后（根节点末尾）；
+- `m7642-ffalcon-65s535d-pro.dts` 的 `reserved-memory`：display 的
+  `bootlogo/gop_rb/gop_fb` 排在前面，本地私有 `m7642-channel` 和
+  `usb_dma_pool` 移到末尾；
+- 私有 `&usb_phy3` / `&ehci3` overlay 保持在文件最后。
+
+未改变 phandle 引用关系/功能；本地 DTB 编译通过。
+
+新 tip：`5eb516ec80f9`（16 commits）。

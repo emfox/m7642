@@ -107,7 +107,7 @@ index 558512aa4669..6f4a721520a3 100644
 +	status = "okay";
 +};
 diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
-index faa2914e5387..f88b80e8bd53 100644
+index faa2914e5387..24df55d27eb9 100644
 --- a/arch/arm64/boot/dts/mstar/m7642.dtsi
 +++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
 @@ -119,6 +119,10 @@ mst_intc: interrupt-controller@1f2032d0 {
@@ -121,10 +121,11 @@ index faa2914e5387..f88b80e8bd53 100644
  	fcie_dma_window: fcie-dma-bus {
  		compatible = "simple-bus";
  		#address-cells = <2>;
-@@ -139,6 +143,39 @@ fcie: mmc@1f222600 {
- 		};
+@@ -154,4 +158,37 @@ uart0: serial@1f201300 {
+ 		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
+ 		status = "disabled";
  	};
- 
++
 +	/*
 +	 * USB port 3 carries the MT7663 WiFi module.  The controller has no
 +	 * view of CPU physical addresses above 0x20000000; describe the DMA
@@ -157,7 +158,4 @@ index faa2914e5387..f88b80e8bd53 100644
 +		#phy-cells = <0>;
 +		status = "disabled";
 +	};
-+
- 	watchdog: watchdog@1f006000 {
- 		compatible = "mstar,msc313e-wdt";
- 		reg = <0x0 0x1f006000 0x0 0x40>;
+ };

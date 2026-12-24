@@ -8,7 +8,7 @@ purpose: |
   no on-device install or boot.
 boot: unverified-no-tv (local build only; TV in use and untouched)
 kernel_base: 87b69755cfd30f028f8f8822a7f1ea88036f7d88 (v7.4)
-kernel_tip: b823c4d77893138dbb0c1b193cd44972cfa072a7
+kernel_tip: 5eb516ec80f9c4467e92d4f4d45ad600810d3df7
 kernel_patches: 16
 commits: 16
 derived_from: |
@@ -50,8 +50,8 @@ local_build:
   - workspace base007ns, MSTAR_SRC=kernel/base007-ns
   - Image size 13492736 (0xd80000), System.map 2245205
   - modules mstar-fcie.ko, mstar-gflip.ko
-  - image md5  7cd11e43c5f72c608539c427ec07e9fb
-  - kimage md5 fa7989729b2c1277c01197e5ba5ca890
+  - image md5  fd9c2be07dd26e0c20db2837b972a1d1
+  - kimage md5 md5
   - config md5 5ed579bb660434d3b93386e4fe3a6dee (archive config.used)
   - init md5   7d776ea9555dcee30381a8168a36c0f2
   - no on-device verification (TV in use); display behavior reference remains
@@ -77,3 +77,10 @@ history_split: |
   Final tree is unchanged: 7af05e68b9e8020fdb1d0aa885f5f5647715d188.
   Note: the FCIE DTS commit references clock dt-binding headers added by
   the following clk commit; complete series builds identically.
+
+dts_order: |
+  Local private DTS nodes moved as far as practical to the end of the files:
+    - m7642.dtsi: USB WiFi (ehci3/usb_phy3) nodes after watchdog/uart0
+    - board DTS reserved-memory: display bootlogo/gop regions before the
+      local private logdump (m7642-channel) and USB DMA pool nodes.
+  Node order only; references/format unchanged.
