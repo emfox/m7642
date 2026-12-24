@@ -1,5 +1,11 @@
 # 36 · 2026-12-24 overlay alpha 只淡化自身、不与 primary 合成
 
+> **补充（2026-12-24 11:45）：** `utpa2k` 的 GOP MIXER 在本 build 是空桩
+> （`HAL_GOP_MIXER_EnableOldBlendMode` 返回 9），所以同 GOP 两个 GWIN 无法做
+> window0/window1 真 alpha 合成；见
+> [37-MSTAR-DRM-GOP-MIXER-STUB-2026-12-24.md](37-MSTAR-DRM-GOP-MIXER-STUB-2026-12-24.md)。
+
+
 > 状态：**用户指出“两张透明度图里文字没透出来，但颜色变淡了”后重新做了可见
 > fbcon 背景上的 alpha 扫描，确认：`W_ALPHA` 会改变 overlay 的亮度，但 overlay
 > 没有与 primary/window0 做半透明合成，文字始终不透出。**

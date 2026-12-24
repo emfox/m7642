@@ -1,5 +1,11 @@
 # 21 · 2026-12-24 mstar-drm 标准 plane alpha / blend mode 属性
 
+> **补充（2026-12-24 11:45）：** `utpa2k` 的 GOP MIXER 在本 build 是空桩
+> （`HAL_GOP_MIXER_EnableOldBlendMode` 返回 9），所以同 GOP 两个 GWIN 无法做
+> window0/window1 真 alpha 合成；见
+> [37-MSTAR-DRM-GOP-MIXER-STUB-2026-12-24.md](37-MSTAR-DRM-GOP-MIXER-STUB-2026-12-24.md)。
+
+
 > **⚠ 2026-12-24 11:40 更正：** 本文的 alpha/透明度结论是在黑屏/空控制台背景下得出的，
 > 只能说明 overlay 对黑色背景的亮度变化；在可见 fbcon 文字背景上复测，文字始终不透出，
 > overlay 没有与 primary/window0 做窗口间半透明合成。详见
