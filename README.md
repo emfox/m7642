@@ -22,6 +22,7 @@
 | HDMI | ⏸ 已调研，暂缓 | RX/TX 零源码，见 `notes/hdmi.md` |
 | 硬件加速 GPU/视频 | ⏸ 已调研，暂缓 | Mali-G52 panfrost 缺 clock/power；视频解码同 MAD/voc |
 | 其它：RTC | ✅ 已实现 | `patches/rtc-m7642/`；读取/设置时间、hctosys、alarm/wakealarm 已实测 |
+| 其它：Watchdog | ✅ 已启用验证 | `patches/watchdog-m7642/`；msc313e_wdt 驱动、ping/timeout/magic close 实测 |
 | Android TV | 暂缓 | 当前版本只做内核级 AOSP 对齐 patch |
 
 当前基础显示镜像：
