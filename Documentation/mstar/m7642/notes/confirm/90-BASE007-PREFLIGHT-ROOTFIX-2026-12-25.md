@@ -102,3 +102,27 @@ Android 同期读数为：
 PLL/clock 的状态或受保护控制值，不能像普通可写寄存器一样直接覆盖；
 仍需找到厂方 GPU PLL/clock manager 的初始化序列，而不是简单写 Android
 活动态数值。
+
+## 6. Round 26：base007 mainline 的 preflight 入口与 #60
+
+- `preflight.sh` 增加 base007 mainline 分支：SSH 到运行中的 base007-ns
+  7.4.0+ 内核并读 `/proc/version`，检查 BCB；不再要求 `/etc/debian_version`
+  （base007-ns initramfs 没有该文件）；
+- 该分支下 preflight 再次 `OK`；
+- 新增 GPU 候选 `984c43fac490`：按 vendor `mstar_pm_resume`
+  的顺序，在**每次 runtime clock enable** 都执行
+  `mstar_gpu_init_registers()` 再 `mstar_gpu_power_on()`；
+- 镜像 md5 `0890bcc962eaef178d0115f1ec390e64`，通过标准
+  `ws.sh verify base007ns` 上机为 `#60`；
+- GPU 测试仍为：
+
+```text
+job status=0x8 ACTIVE
+config=0x7b00 / 0x7300
+GPU_INT raw=0x600
+JOB_INT_RAWSTAT=0
+pwr sh=0x0 tr=0x0 l2=0x1 tiler=0x0
+job map PA 低 4GB
+```
+
+因此“resume 时重跑 init_registers”不能解决 job 挂起。

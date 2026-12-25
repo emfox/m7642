@@ -148,6 +148,16 @@ elif $SSH 'head -1 /etc/debian_version' 2>/dev/null | grep -q '^13\.'; then
 		echo "== preflight: STOP (device)"
 		exit 2
 	fi
+elif $SSH 'head -1 /proc/version' 2>/dev/null | grep -q '^Linux version 7\.4\.0'; then
+	MODE=base007
+	BCB=$($SSH 'dd if=/dev/mmcblk0p6 bs=1 count=16 2>/dev/null | od -An -tx1' 2>/dev/null | tr -d ' \n')
+	if [ -z "$BCB" ] || [ "$BCB" = "00000000000000000000000000000000" ]; then
+		ok "base007-ns image up (7.4.0+ via SSH, BCB empty)"
+	else
+		bad "base007 BCB" "misc not empty: $BCB"
+		echo "== preflight: STOP (device)"
+		exit 2
+	fi
 else
 	bad "device up" "neither Android nor our Debian is reachable"
 	echo "== preflight: STOP (device)"
