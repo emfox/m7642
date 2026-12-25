@@ -34,3 +34,17 @@ insmod probeRW.ko addr=0x1f221000 len=0x200 op=r32 -> 0
 
 注：交互式无 `-c` 的 su 尚未做完整 PTY/stdin relay；`su -p -c` 完整可用。
 TV 当前 Android，full-cap root 可用。
+
+## 补充：factory/su 为什么每次变回 toybox
+
+原厂 `/init.rc` 已有规则：
+
+```text
+on property:sys.boot_completed=1
+    rm /factory/su
+    copy /system/bin/sh /factory/su
+    chown root root /factory/su
+```
+
+所以每次启动后 `/factory/su` 都会被还原成 toybox（`/system/bin/sh`）。
+我们在同一属性后追加的 `/factory/su` 软链规则在它之后执行，实测最终生效。
