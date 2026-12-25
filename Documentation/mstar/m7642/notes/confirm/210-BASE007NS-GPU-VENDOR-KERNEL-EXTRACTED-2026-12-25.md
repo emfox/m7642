@@ -3,7 +3,7 @@
 按用户提示，本地完整升级包：
 
 ```text
-/homemfox/coding/m7642-build/firmware/V8-T652T03-LF1V147.bin (46MB)
+/home/emfox/coding/m7642-build/firmware/V8-T652T03-LF1V147.bin (46MB)
 ```
 
 中有两个 `ANDROID!` 容器：
