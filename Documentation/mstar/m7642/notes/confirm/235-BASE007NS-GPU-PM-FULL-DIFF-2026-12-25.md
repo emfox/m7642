@@ -1,0 +1,36 @@
+# 235 · vendor vs mainline PM 0x1f221000 完整 0x200 diff
+
+通过 full-cap su + probeRW 抓取 vendor 当前 PM 0x200，和
+`analysis/gpu/mainline-pm221000-0x200.bin` 比较，共 15 个差异字：
+
+```text
+0x1f221000  vendor=0x101   mainline=0x100
+0x1f221030  vendor=0x0     mainline=0x3
+0x1f22110c  vendor=0x8     mainline=0x0
+0x1f221130  vendor=0xf00b  mainline=0xd8f1
+0x1f221134  vendor=0x7a64  mainline=0xafde
+0x1f221178  vendor=0x1     mainline=0x11
+0x1f2211ac  vendor=0x2f40  mainline=0x2fe0
+0x1f2211b0  vendor=0x37    mainline=0x35
+0x1f2211b4  vendor=0xfab   mainline=0x4fbb
+0x1f2211b8  vendor=0x17    mainline=0x37
+0x1f2211c4  vendor=0x7814  mainline=0x10
+0x1f2211c8  vendor=0x500   mainline=0x560
+0x1f2211cc  vendor=0x1e0   mainline=0x0
+0x1f2211dc  vendor=0xffff  mainline=0xa00
+0x1f2211e0  vendor=0xffff  mainline=0xa00
+```
+
+这些是 PM/clock 状态（CPU/GPU/DRAM 频率等 runtime 状态），未发现新的
+GPU IRQ route/mux 位。
+
+vendor 其它窗口：
+
+```text
+0x1f203000 len 0x100: 全 0
+0x1f201000 len 0x100: 前 0x50 字节有 GPIO/PM 配置，未显示 GPU IRQ route
+```
+
+因此 route/mux 仍未定位；需要 vendor MStar PM/IRQ 源码或资料。
+
+TV 当前 Android，full-cap su 可用。
