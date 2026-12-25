@@ -33,7 +33,7 @@ SHADER_PWRACTIVE 仍为 0。
 ## 3. 其它状态
 
 - 在 mainline #60 上尝试 `power/control=auto` 触发 GPU runtime suspend，并在
-  重新上电前写 `GPU_INT_CLEAR`；试验期间电视失联，later 经一次冷
+  重新上电前写 `GPU_INT_CLEAR`；试验期间电视失联，随后经一次冷
   powercycle 恢复到 Android，未得到可解释的结果。
 - ESP32 串口入口 `192.168.10.66:2323` 在本轮后段变为超时（ESP32 仍能
   ping 通），暂时无法作为观测通道；网络 SSH/ADB 可用。
