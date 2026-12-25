@@ -24,7 +24,7 @@ SHADER_PWRACTIVE=0。
 重跑 init、power-on 前 key/override、Android GPU_INT_MASK）：
 
 ```text
-kernel 0e6550d08e78d? -> 实际 e6550d08e78d
+kernel e6550d08e78d
 image md5 df580b22f8e33985f0d4bc5581c8e629
 ```
 
