@@ -1,3 +1,5 @@
+> **2026-12-26 Android idle 0x240000+raw（note 408）：** idle 0x1f240000 276非零；idle-active 12差（含240604 idle4000/active2000、240608、240a0c、240a20），idle-mainline 236差。写idle 0x240全部2048word+after 0x266/242/260全窗口+CMA基址+clock11f，dip_raw仍0 0；242c30=0,240664=0,266980=3,CMA全0,de=1。active/idle状态都不能启动DIP，缺Init/Enable硬件序列及VOP/SC显示输入。TV #304 de=1，goal active rev11。当前 #304。
+
 > **2026-12-26 0x240000窗口+raw全量状态（note 407）：** Android active 0x1f240000窗口275非零、mainline差235；新增dip_raw(仅SWReset/Cpature2/轮询)提交690d917ef0db，镜像md5 6da63e53949fb60063683689d2678d81 #304。写入active 0x240全部2048 word+after SetWinProperty 0x266/242/260全窗口+CMA基址+clock11f，dip_raw仍0 0；242c30=0,240664=0,266980=3,CMA全0,de=1。说明不是缺可写寄存器，而是DIP引擎启动/显示输入缺失。TV #304 de=1，goal active rev11。当前 #304。
 
 > **2026-12-26 HAL SetWinProperty after状态（note 406）：** Android perf得instance, xc_callwin调用HAL_XC_DIP_SetWinProperty(g_done=1)；与active对比266000 47差、242000 21差、260000 22差；代表值266810=1/814=8004/820=1/824=8002/980=3/984=1/9fc=6004/c08=488/c0c=800/c20=fe/242c30=7fc。把86个after差异写mainline后242c30仍0、240664=0、de=1，恢复。说明242c30是DIP硬件状态不是配置，DIP仍缺VOP/SC显示输入或Init/Enable启动。TV #302 de=1，goal active rev11。当前 #302。
