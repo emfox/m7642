@@ -1,28 +1,27 @@
-From 55cc425be48f985b7355ccdbb1a9f4a13d1a55a1 Mon Sep 17 00:00:00 2001
+From ca9b1466bb4ac432db88a3130d69c889fd6f7c94 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 18:39:43 +0800
+Date: Sat, 26 Dec 2026 19:15:41 +0800
 Subject: [PATCH v1 0/4] drm/mstar: add the M7642 GOP DRM/KMS driver
 
 Add a DRM/KMS driver for the MStar M7642 GOP display controller.
 
 The driver moves out of drm/sysfb, binds to the mstar,m7642-gop DT node,
-uses the fixed mode from display-timings, and exposes a standard GEM DMA
-primary plane, overlay plane, CRTC and connector.  Framebuffer allocation
-and fbdev emulation are handled by DRM.
-
-The binding and board DTS describe the GOP register window and its
-1920x1080 timing.  The simple-framebuffer fallback is removed because the
-GOP driver owns scanout.
+maps the GOP bank, OSD mixer and STGEN/scaler register windows separately,
+takes the fixed mode from display-timings, and exposes standard GEM DMA
+primary/overlay planes, CRTC and connector.  Framebuffer allocation and
+fbdev emulation are handled by DRM.
 
 Validation:
- - DTB builds and dt-validate reports no display node errors
- - the driver builds with DRM_MSTAR and VIDEOMODE_HELPERS
- - real hardware: GOP0 with two GWINs, scaler 1920x1080 to 3840x2160,
+ - DTB builds and dt-validate reports no display/GOP/timing node errors
+ - driver builds with DRM_MSTAR and VIDEOMODE_HELPERS
+ - real hardware (disp6): GOP0/2 GWIN, scaler 1920x1080 to 3840x2160,
    fb0 mstar-drmdrmfb, connector connected/enabled
+ - register ownership verified: gop/osd/stgen windows are exclusive and do
+   not overlap UART or CLKGEN0 children
+ - tested without loading local gflip/pnl/simplefb fallbacks
 
-Local-only gflip, pnl timing replay and Android MI_OSD patches are not
-part of this upstream series.  The new DRM path was verified without
-loading those local fallbacks.
+Local-only gflip, pnl timing replay and Android MI_OSD patches are not part
+of this upstream series.
 
 This series was prepared with AI assistance (DeepSeek coding assistant).
 The human submitter is responsible for reviewing the changes and adding
@@ -34,19 +33,19 @@ Emfox Zhou (4):
   drm/mstar: add the M7642 GOP KMS driver
   MAINTAINERS: add the MStar M7642 GOP display driver
 
- .../bindings/display/mstar,m7642-gop.yaml     |  59 +++++
+ .../bindings/display/mstar,m7642-gop.yaml     |  71 +++++
  MAINTAINERS                                   |   2 +
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  34 ++-
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  37 ++-
  drivers/gpu/drm/Kconfig                       |   1 +
  drivers/gpu/drm/Makefile                      |   1 +
  drivers/gpu/drm/mstar/Kconfig                 |  12 +
  drivers/gpu/drm/mstar/Makefile                |   1 +
- drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c  | 238 +++++++-----------
- drivers/gpu/drm/sysfb/Kconfig                 |  14 --
+ drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c  | 276 ++++++------------
+ drivers/gpu/drm/sysfb/Kconfig                 |  14 -
  drivers/gpu/drm/sysfb/Makefile                |   1 -
- 10 files changed, 187 insertions(+), 176 deletions(-)
+ 10 files changed, 210 insertions(+), 206 deletions(-)
  create mode 100644 Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
  create mode 100644 drivers/gpu/drm/mstar/Kconfig
  create mode 100644 drivers/gpu/drm/mstar/Makefile
- rename drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c (83%)
+ rename drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c (81%)
 

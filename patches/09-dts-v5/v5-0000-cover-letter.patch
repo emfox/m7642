@@ -1,6 +1,6 @@
-From df9acf9dd1e71775d6aecd15339cd23aee73e123 Mon Sep 17 00:00:00 2001
+From 78fdb1d760d9224b6f2af6f615a3f7bd73d95c4f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 18:42:16 +0800
+Date: Sat, 26 Dec 2026 19:16:55 +0800
 Subject: [PATCH v5 00/13] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642 (MediaTek MT9652) and the
@@ -14,6 +14,7 @@ USB and logdump bring-up nodes and earlycon/cma bootargs remain excluded.
 
 Changes in v5:
  - add the MStar M7642 GOP display controller binding and board node
+ - describe the GOP, OSD and STGEN register windows separately
  - drop the display memory/simple-framebuffer nodes
  - update MAINTAINERS for the display binding and drm/mstar driver
 
@@ -45,7 +46,7 @@ Emfox Zhou (13):
  .../bindings/clock/mstar,m7642-clkgen0.yaml   |  66 ++++++
  .../bindings/clock/mstar,m7642-emmc-pll.yaml  |  63 ++++++
  .../bindings/clock/mstar,m7642-gpu-clk.yaml   |  45 ++++
- .../bindings/display/mstar,m7642-gop.yaml     |  59 +++++
+ .../bindings/display/mstar,m7642-gop.yaml     |  71 ++++++
  .../bindings/gpu/arm,mali-bifrost.yaml        |   1 +
  .../bindings/input/mstar,m7642-ir.yaml        |  47 ++++
  .../devicetree/bindings/mmc/mstar,fcie.yaml   |  89 ++++++++
@@ -55,11 +56,11 @@ Emfox Zhou (13):
  arch/arm64/Kconfig.platforms                  |  12 +
  arch/arm64/boot/dts/Makefile                  |   1 +
  arch/arm64/boot/dts/mstar/Makefile            |   2 +
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  76 +++++++
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  79 +++++++
  arch/arm64/boot/dts/mstar/m7642.dtsi          | 211 ++++++++++++++++++
  .../dt-bindings/clock/mstar-m7642-clkgen0.h   |   7 +
  .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |   8 +
- 18 files changed, 772 insertions(+)
+ 18 files changed, 787 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-gpu-clk.yaml

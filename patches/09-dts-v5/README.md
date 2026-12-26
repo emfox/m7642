@@ -6,8 +6,8 @@ is replaced by the GOP display controller and timing nodes.
 v5 changes relative to v4:
 
 - drop the display memory reservation and simple-framebuffer nodes;
-- add the `mstar,m7642-gop` binding and board `display@1f200000` node with
-  1920x1080 `display-timings`;
+- add the `mstar,m7642-gop` binding and board node with GOP/OSD/STGEN
+  register windows and 1920x1080 `display-timings`;
 - update MAINTAINERS for the display binding and drm/mstar driver.
 
 Validation:

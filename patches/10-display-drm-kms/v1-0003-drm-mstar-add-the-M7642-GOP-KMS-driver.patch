@@ -1,25 +1,24 @@
-From 78cd1e906d868e39977507cebb8276f0be3f1d77 Mon Sep 17 00:00:00 2001
+From 2f35706d5e66bc0e7be327a70edb2040c74dd660 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 18:38:53 +0800
+Date: Sat, 26 Dec 2026 19:15:34 +0800
 Subject: [PATCH v1 3/4] drm/mstar: add the M7642 GOP KMS driver
 
 Move the GOP KMS driver out of drm/sysfb.  Bind it to the mstar,m7642-gop
-node, take the mode from display-timings, use a standard GEM DMA primary
-plane and connector mode list, and drop the sysfb shadow-plane helpers.
-The driver leaves framebuffer allocation to DRM and provides fbdev through
-DRM fbdev emulation.
+node, map the GOP, OSD and STGEN register windows, take the mode from
+display-timings, and use standard GEM DMA planes with a standard CRTC,
+connector and DRM fbdev emulation.
 ---
  drivers/gpu/drm/Kconfig                      |   1 +
  drivers/gpu/drm/Makefile                     |   1 +
  drivers/gpu/drm/mstar/Kconfig                |  12 +
  drivers/gpu/drm/mstar/Makefile               |   1 +
- drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c | 238 +++++++------------
- drivers/gpu/drm/sysfb/Kconfig                |  14 --
+ drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c | 276 +++++++------------
+ drivers/gpu/drm/sysfb/Kconfig                |  14 -
  drivers/gpu/drm/sysfb/Makefile               |   1 -
- 7 files changed, 103 insertions(+), 165 deletions(-)
+ 7 files changed, 111 insertions(+), 195 deletions(-)
  create mode 100644 drivers/gpu/drm/mstar/Kconfig
  create mode 100644 drivers/gpu/drm/mstar/Makefile
- rename drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c (83%)
+ rename drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c (81%)
 
 diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
 index 61111d50b1c6..09193b96120f 100644
@@ -71,10 +70,10 @@ index 000000000000..afb862ea9319
 @@ -0,0 +1 @@
 +obj-$(CONFIG_DRM_MSTAR) += mstar_drm.o
 diff --git a/drivers/gpu/drm/sysfb/mstar_drm.c b/drivers/gpu/drm/mstar/mstar_drm.c
-similarity index 83%
+similarity index 81%
 rename from drivers/gpu/drm/sysfb/mstar_drm.c
 rename to drivers/gpu/drm/mstar/mstar_drm.c
-index d153bc2a4de6..eb27750b52e6 100644
+index d153bc2a4de6..8ab923a31424 100644
 --- a/drivers/gpu/drm/sysfb/mstar_drm.c
 +++ b/drivers/gpu/drm/mstar/mstar_drm.c
 @@ -1,35 +1,26 @@
@@ -136,7 +135,24 @@ index d153bc2a4de6..eb27750b52e6 100644
  
  #define DRIVER_NAME	"mstar-drm"
  #define DRIVER_DESC	"MStar M7642 GOP DRM/KMS display driver"
-@@ -137,8 +128,6 @@
+@@ -97,8 +88,6 @@
+ #define G_CTRL1_DST_OP0		0x2
+ #define G_INT_VS_EN		BIT(1)
+ 
+-#define G_GOP0CLK_OFF	0x1700
+-#define G_GOP2CLK_OFF	0x1704
+ #define G_G0_DISABLE_CLK	BIT(0)
+ #define G_G1_DISABLE_CLK	BIT(8)
+ #define G_G2_DISABLE_CLK	BIT(0)
+@@ -108,7 +97,6 @@
+ #define G_MUX_TRIGGER	BIT(14)
+ #define G_BANK_SEL_FWR	BIT(9)
+ 
+-#define R_OSD_ENABLE_OFF	0x60018
+ 
+ /* GOP window block */
+ #define GOP_WINDOW	0
+@@ -137,12 +125,12 @@
   */
  #define MIU0_BUS_BASE	0x20000000u
  
@@ -145,7 +161,14 @@ index d153bc2a4de6..eb27750b52e6 100644
  
  struct mstar_gop {
  	struct device	*dev;
-@@ -153,20 +142,13 @@ struct mstar_gop {
+-	void __iomem	*riu;
++	void __iomem	*gop;
++	void __iomem	*osd;
++	void __iomem	*stgen;
+ 	unsigned int	instance;
+ 	unsigned int	bank_global;
+ 	unsigned int	bank_window;
+@@ -153,20 +141,13 @@ struct mstar_gop {
  };
  
  struct mstar_drm_device {
@@ -169,7 +192,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  
  	struct drm_plane primary_plane;
  	struct drm_plane overlay_plane;
-@@ -178,7 +160,6 @@ struct mstar_drm_device {
+@@ -178,7 +159,6 @@ struct mstar_drm_device {
  	struct hrtimer vblank_timer;
  	ktime_t vblank_interval;
  	bool vblank_running;
@@ -177,7 +200,81 @@ index d153bc2a4de6..eb27750b52e6 100644
  };
  
  /*
-@@ -573,76 +554,32 @@ static void mstar_gop_plane_disable(struct mstar_drm_device *mdev,
+@@ -188,13 +168,13 @@ struct mstar_drm_device {
+ static inline void gop_write16(struct mstar_gop *g, unsigned int bank,
+ 			       unsigned int off, u16 val)
+ {
+-	writew(val, g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++	writew(val, g->gop + 0x400 + bank * 0x200 + off * 4);
+ }
+ 
+ static inline u16 gop_read16(struct mstar_gop *g, unsigned int bank,
+ 			     unsigned int off)
+ {
+-	return readw(g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++	return readw(g->gop + 0x400 + bank * 0x200 + off * 4);
+ }
+ 
+ static inline void gop_set16(struct mstar_gop *g, unsigned int bank,
+@@ -281,9 +261,9 @@ static void mstar_gop_osd_mux_enable(struct mstar_gop *g)
+ 			continue;
+ 		bit = BIT(15 - mux);
+ 		{
+-			u16 v = readw(g->riu + R_OSD_ENABLE_OFF);
++			u16 v = readw(g->osd + 0x18);
+ 
+-			writew(v | bit, g->riu + R_OSD_ENABLE_OFF);
++			writew(v | bit, g->osd + 0x18);
+ 		}
+ 		dev_info(g->dev,
+ 			 "osd: gop%u serves mux%u, raised bit%u (0x1f260018 |= 0x%x)\n",
+@@ -414,8 +394,8 @@ static void mstar_gop_first_frame(struct mstar_gop *g, unsigned int win,
+ 
+ static void mstar_gop_scaler(struct mstar_gop *g, u32 width, u32 height)
+ {
+-	u16 h0 = readw(g->riu + 0x062010), h1 = readw(g->riu + 0x062014);
+-	u16 v0 = readw(g->riu + 0x062018), v1 = readw(g->riu + 0x06201c);
++	u16 h0 = readw(g->stgen + 0x10), h1 = readw(g->stgen + 0x14);
++	u16 v0 = readw(g->stgen + 0x18), v1 = readw(g->stgen + 0x1c);
+ 	u32 panel_w = ((u32)h1 + 1 - h0) & 0xffff;
+ 	u32 panel_h = ((u32)v1 + 1 - v0) & 0xffff;
+ 	u32 hr = panel_w ? DIV_ROUND_UP(width * 4096, panel_w) : 4096;
+@@ -433,8 +413,6 @@ static void mstar_gop_scaler(struct mstar_gop *g, u32 width, u32 height)
+ 
+ static void mstar_gop_init_gop_part(struct mstar_gop *g)
+ {
+-	u16 clk;
+-	void __iomem *clk_reg;
+ 
+ 	/*
+ 	 * Vendor MHal_GRAPHIC_InitGopPart only runs when IsInit() is false
+@@ -459,24 +437,7 @@ static void mstar_gop_init_gop_part(struct mstar_gop *g)
+ 	gop_set16(g, g->bank_global, G_BANK_FWR, G_PIXEL_BASE_EN,
+ 		  G_PIXEL_BASE_EN);
+ 
+-	switch (g->instance) {
+-	case 0:
+-		clk_reg = g->riu + G_GOP0CLK_OFF;
+-		clk = readw(clk_reg) & ~G_G0_DISABLE_CLK;
+-		break;
+-	case 1:
+-		clk_reg = g->riu + G_GOP0CLK_OFF;
+-		clk = readw(clk_reg) & ~G_G1_DISABLE_CLK;
+-		break;
+-	case 2:
+-		clk_reg = g->riu + G_GOP2CLK_OFF;
+-		clk = readw(clk_reg) & ~G_G2_DISABLE_CLK;
+-		break;
+-	default:
+-		return;
+-	}
+-	writew(clk, clk_reg);
+-	dev_info(g->dev, "InitGopPart: gop%u VDE, pixel-base, clock enabled\n",
++	dev_info(g->dev, "InitGopPart: gop%u VDE, pixel-base enabled\n",
+ 		 g->instance);
+ }
+ 
+@@ -573,76 +534,32 @@ static void mstar_gop_plane_disable(struct mstar_drm_device *mdev,
   * DRM setup
   */
  
@@ -270,7 +367,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  
  	return 0;
  }
-@@ -885,8 +822,16 @@ static const struct drm_plane_helper_funcs mstar_overlay_plane_helper_funcs = {
+@@ -885,8 +802,16 @@ static const struct drm_plane_helper_funcs mstar_overlay_plane_helper_funcs = {
  	.atomic_disable = mstar_overlay_plane_atomic_disable,
  };
  
@@ -288,7 +385,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  };
  
  static const struct drm_plane_helper_funcs mstar_primary_plane_helper_funcs = {
-@@ -906,7 +851,6 @@ static const struct drm_plane_funcs mstar_primary_plane_funcs = {
+@@ -906,7 +831,6 @@ static const struct drm_plane_funcs mstar_primary_plane_funcs = {
  };
  
  static const struct drm_crtc_helper_funcs mstar_crtc_helper_funcs = {
@@ -296,7 +393,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  	.atomic_begin = mstar_drm_crtc_atomic_begin,
  	.atomic_flush = mstar_crtc_atomic_flush,
  	.atomic_enable = mstar_drm_crtc_atomic_enable,
-@@ -914,27 +858,49 @@ static const struct drm_crtc_helper_funcs mstar_crtc_helper_funcs = {
+@@ -914,27 +838,49 @@ static const struct drm_crtc_helper_funcs mstar_crtc_helper_funcs = {
  };
  
  static const struct drm_crtc_funcs mstar_crtc_funcs = {
@@ -353,7 +450,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  };
  
  static const struct drm_mode_config_helper_funcs mstar_mode_config_helper = {
-@@ -964,23 +930,21 @@ static int mstar_drm_probe(struct platform_device *pdev)
+@@ -964,23 +910,21 @@ static int mstar_drm_probe(struct platform_device *pdev)
  	struct drm_crtc *crtc;
  	struct drm_encoder *encoder;
  	struct drm_connector *connector;
@@ -380,28 +477,26 @@ index d153bc2a4de6..eb27750b52e6 100644
  	mdev->gop.dev = dev;
  
  	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
-@@ -989,9 +953,17 @@ static int mstar_drm_probe(struct platform_device *pdev)
+@@ -989,9 +933,15 @@ static int mstar_drm_probe(struct platform_device *pdev)
  		return ret;
  	}
  
 -	mdev->gop.riu = devm_ioremap(dev, MDEV_RIU_BASE, MDEV_RIU_SIZE);
 -	if (!mdev->gop.riu)
 -		return -ENOMEM;
-+	{
-+		struct resource *res;
-+
-+		res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
-+		if (!res)
-+			return -ENODEV;
-+		mdev->gop.riu = devm_ioremap(dev, res->start,
-+					     resource_size(res));
-+		if (!mdev->gop.riu)
-+			return -ENOMEM;
-+	}
++	mdev->gop.gop = devm_platform_ioremap_resource_byname(pdev, "gop");
++	if (IS_ERR(mdev->gop.gop))
++		return PTR_ERR(mdev->gop.gop);
++	mdev->gop.osd = devm_platform_ioremap_resource_byname(pdev, "osd");
++	if (IS_ERR(mdev->gop.osd))
++		return PTR_ERR(mdev->gop.osd);
++	mdev->gop.stgen = devm_platform_ioremap_resource_byname(pdev, "stgen");
++	if (IS_ERR(mdev->gop.stgen))
++		return PTR_ERR(mdev->gop.stgen);
  
  	instance = mstar_gop_detect_instance(&mdev->gop);
  	if (instance < 0) {
-@@ -1006,62 +978,28 @@ static int mstar_drm_probe(struct platform_device *pdev)
+@@ -1006,62 +956,28 @@ static int mstar_drm_probe(struct platform_device *pdev)
  	dev_info(dev, "mstar-drm: GOP instance %d%s\n", instance,
  		 mdev->has_overlay ? " (2 GWIN)" : " (1 GWIN)");
  
@@ -469,7 +564,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  				       mstar_primary_plane_format_modifiers,
  				       DRM_PLANE_TYPE_PRIMARY, NULL);
  	if (ret)
-@@ -1093,7 +1031,7 @@ static int mstar_drm_probe(struct platform_device *pdev)
+@@ -1093,7 +1009,7 @@ static int mstar_drm_probe(struct platform_device *pdev)
  		ret = drm_universal_plane_init(drm, &mdev->overlay_plane,
  					       drm_crtc_mask(crtc),
  					       &mstar_primary_plane_funcs,
@@ -478,7 +573,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  					       mstar_primary_plane_format_modifiers,
  					       DRM_PLANE_TYPE_OVERLAY, NULL);
  		if (ret)
-@@ -1136,7 +1074,7 @@ static int mstar_drm_probe(struct platform_device *pdev)
+@@ -1136,7 +1052,7 @@ static int mstar_drm_probe(struct platform_device *pdev)
  	if (ret)
  		return ret;
  
@@ -487,7 +582,7 @@ index d153bc2a4de6..eb27750b52e6 100644
  	return 0;
  }
  
-@@ -1144,11 +1082,11 @@ static void mstar_drm_remove(struct platform_device *pdev)
+@@ -1144,11 +1060,11 @@ static void mstar_drm_remove(struct platform_device *pdev)
  {
  	struct mstar_drm_device *mdev = platform_get_drvdata(pdev);
  

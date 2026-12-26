@@ -2,8 +2,10 @@
 
 - Clean upstream DTS follows v4's discontiguous memory model, but no longer
   describes simple-framebuffer/display memory;
-- GOP node: `compatible = "mstar,m7642-gop"`, `reg = 0x1f200000 0x80000`,
-  child `display-timings` with 1920x1080 timing;
+- GOP node: `compatible = "mstar,m7642-gop"` with three register windows
+  (`0x1f240000+0x3000` GOP banks, `0x1f260000+0x1000` OSD mixer,
+  `0x1f262000+0x1000` STGEN/scaler) and child `display-timings` with
+  1920x1080 timing;
 - The GOP DRM/KMS driver allocates framebuffer memory via DRM/GEM DMA and uses
   the timing node as its mode;
 - The bootloader ECAM/USB/logdump bring-up nodes and earlycon/cma bootargs

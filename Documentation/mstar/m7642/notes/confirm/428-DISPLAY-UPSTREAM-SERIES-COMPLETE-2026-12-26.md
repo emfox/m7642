@@ -1,5 +1,10 @@
 # 428 · Display 上游系列收尾与最终验证
 
+> **Correction (note 429):** the shared `devm_ioremap` workaround was only a
+> bring-up stopgap and is not upstream.  The final driver uses three exclusive
+> GOP/OSD/STGEN reg windows and does not touch the CLKGEN0 clock gates.
+
+
 ## 1. 最终产物
 
 Display 独立 series：`patches/10-display-drm-kms/`

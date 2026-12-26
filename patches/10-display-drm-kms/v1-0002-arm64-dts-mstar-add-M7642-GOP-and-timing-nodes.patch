@@ -1,26 +1,29 @@
-From cfcd74ef89231377d475e8177e48e696123c61fe Mon Sep 17 00:00:00 2001
+From aba1761929dcd9f7d16dcbf1a97efb43975a4976 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 18:38:53 +0800
+Date: Sat, 26 Dec 2026 19:15:34 +0800
 Subject: [PATCH v1 2/4] arm64: dts: mstar: add M7642 GOP and timing nodes
 
-Describe the M7642 GOP display controller and its fixed 1920x1080 timing.
-Drop the simple-framebuffer fallback now that the GOP DRM/KMS driver owns
-scanout.
+Describe the M7642 GOP display controller with its GOP, OSD and STGEN
+register windows and its fixed 1920x1080 timing.  The GOP DRM/KMS driver
+owns scanout, so no simple-framebuffer fallback is needed.
 ---
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 34 +++++++++++++------
- 1 file changed, 23 insertions(+), 11 deletions(-)
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 37 +++++++++++++------
+ 1 file changed, 26 insertions(+), 11 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
-index 34c6ed223fbb..e285d91d9f1c 100644
+index 34c6ed223fbb..7ef5ce903d5c 100644
 --- a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
 +++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
-@@ -24,20 +24,32 @@ aliases {
+@@ -24,20 +24,35 @@ aliases {
  		serial0 = &uart0;
  	};
  
 +	display: display@1f200000 {
 +		compatible = "mstar,m7642-gop";
-+		reg = <0x0 0x1f200000 0x0 0x80000>;
++		reg = <0x0 0x1f240000 0x0 0x3000>,
++		      <0x0 0x1f260000 0x0 0x1000>,
++		      <0x0 0x1f262000 0x0 0x1000>;
++		reg-names = "gop", "osd", "stgen";
 +
 +		display-timings {
 +			native-mode = <&timing0>;
