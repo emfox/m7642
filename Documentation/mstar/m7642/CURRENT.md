@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 MPool 映射表（note 316）：** `HAL_MsOS_MPool_PA2BA/BA2PA` 为 `+/-0x20000000`；`MsOS_MPool_Add_PA2VARange` 维护最多 0xc8 个 0x48 字节映射表项，Mapping/Mapping_v2 通过内部函数建表。DIP 的 BA 需要 MPool 表项；mainline 仍需实现 MPool 或 MI_DISP/XC 路径。当前 mainline #290 de=1。
+
 > **2026-12-26 MI_CAP 后 DIP BA 仍无写入（note 315）：** 先执行 `micap_server --once`（成功 20ms 抓帧），再运行 DIP BA 探针：API 全 1，但 PA 0x42300000 仍全 0；历史 probe 的 RIU2 映射无效。DIP 不是简单物理/BA buffer 路径，必须走 MI_DISP/XC + MPool/MMA。当前 mainline #290 de=1。
 
 > **2026-12-26 MPool PA2BA 线性但 DIP BA 仍无写入（note 314）：** `HAL_MsOS_MPool_PA2BA=PA+0x20000000`/`BA2PA=BA-0x20000000`；把 DIP probe 目标改为 BA 0x62300000 后所有 API 仍返回 1，但 PA 0x42300000 读取 1024 words 全 0。DIP 仍需 MPool Mapping 表注册或 MI_DISP/XC 路径。当前 mainline #290 de=1。
