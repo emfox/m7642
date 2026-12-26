@@ -1,3 +1,5 @@
+> **2026-12-26 VOP/MVOP缺口（note 411）：** vendor utpa2k有MDrv_MVOP_Enable_V2/SubEnable_V2/HAL_MVOP_Enable/Init；反汇编显示操作MVOP私有状态(+1592/1596/2104/2108等)和OSAL互斥，不是直接RIU；mainline无VOP驱动。DIP idle 0x242c30=7fc/active7f8/mainline0，所有可写状态已试仍0；缺VOP/SC显示输入。TV #304 de=1，无帧，goal active rev11。当前 #304。
+
 > **2026-12-26 DIMode/PDNRMode性质（note 410）：** HAL_XC_DIP_SetDIMode(0x210530)/SetPDNRMode(0x2109d0)只改UtopiaResourceGetPrivate软件状态(+32/128/260/1584、855/856)，不写RIU硬件；MDrv_XC_DIP_Init链中DWIN函数为软件/信号量+sw_db，HAL Init硬件主要是SetOutputCapture（已实现）。故Init模式函数不会启动DIP引擎，缺VOP/SC显示输入。TV #304 de=1，goal active rev11。当前 #304。
 
 > **2026-12-26 HAL_XC_DIP_Enable/0x267808（note 409）：** HAL_XC_DIP_Enable(0x210158)只由MDrv_XC_DIP_ConfigPipe_U2用于pipe2/3；根据DeviceOffset写0x266c08/0x267608/0x267808 |=0x400，pipe0不走。mainline 0x267808/7608/c08前为400，驱动后90；置位仍无帧。MDrv_XC_DIP_Init(0x171c80)完整链：DWIN DisableInputSource/init_swdb/Disable_IPM/EnableIPAutoCoast+HAL_XC_DIP_Init(0x210eb0,含SetOutputCapture/SetDIMode/SetPDNRMode)，mainline尚未移植。TV #304 de=1，goal active rev11。当前 #304。
