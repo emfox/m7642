@@ -1,3 +1,5 @@
+> **2026-12-26 DIP 中断寄存器实测（note 374）：** GetIntrStatus pipe0 读 `_XC_RIU_BASE+0x240664`（.data+d0d80+16=0x120332*2），EnableIntr 写 0x1f266c20，ClearIntr 写 0x1f266c24。mainline 设 enable0xff/clear0xff、SWReset 0x1f2669fc 脉冲、触发0x267c14=2，轮询0x1f240664 100次全0；CMA nz32=0、de=1；恢复后de=1。地址对，缺 DIP Init/Cpature2 完整写序列。TV #290，cma_probe loaded PA=0x9c100000。当前 #290。
+
 > **2026-12-26 DIP 中断函数反汇编（note 373）：** GetIntrStatus(pipe0)读内部缓存[x1+852]，否则经 utpa2k 全局/P[203540]字段+_XC_RIU_BASE 取硬件状态并缓存；ClearIntr/EnableIntr 通过 0x3610/0x3b10 等 SC 辅助写，EnableIntr 用 [global]<<8+0x133610 0xff 掩码。完整链 SWReset→Cpature2→最多100次 GetIntrStatus/Delay(1)/ClearIntr，另需 EnableIntr/EnableCaptureStream。之前mainline缺EnableIntr/poll/clear与Cpature2写序列。TV #290 de=1，cma_probe未加载，无帧。下一步反汇编 EnableIntr/GetIntrStatus 全局字段并提取 pipe0 写序列。当前 #290。
 
 > **2026-12-26 DIP 捕获完整时序（note 372）：** 反汇编 MDrv_XC_DIP_CaptureOneFrame：SWReset→CpatureOneFrame2→最多100次 GetIntrStatus/延时1/ClearIntr；之前 mainline 只写触发位，缺完整轮询/清中断与 Cpature2 写序列。调用 SetBase0(x1=0x26b3a000) 后 0x1f266c40/44=0x9d00/0x0135（PA/0x20），确认地址算法正确。TV #290 de=1，cma_probe未加载，无帧。下一步从 HAL_XC_DIP_CpatureOneFrame2 提取 pipe0 写序列并补齐完整捕获流程。当前 #290。
