@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 逐条核实（note 301）：** Android 侧 `libmtal`/VSS 符号齐全但 UAL `libmstar_vss_server` 运行会重启 Android；**`libmi3.so` 的 MI_CAP 路线成功**：UAL `micap_capture_server --once` 在 M7642 抓到 480×270 帧（29ms），IR `INPUT`→下×3→`OK` 选 HDMI3 后可抓到电视盒子画面；仍需 stock Android/`libmi3`/vendor kernel，**不是 mainline**。MST3367 为外置 I2C 子设备、TM9700 源码付费且非 Linux、Rockchip/Synopsys 不兼容。当前 TV 已恢复 mainline #290，de_stable=1。
+
 > **2026-12-26 HDMI RX 全功能剩余阻塞：** 控制/PHY 路径已在 mainline #290 自动完成（HPD/EDID/默认 vendor EDID/PHY/PM 初始化、真实 HDMI3 盒子 port0 DE-stable=1）；**视频输入捕获仍必须依赖闭源 4.9 `dtv_driver`/`MTGVSS`/`MTGVDECEX_HDMI` + `mik`/`MI_CAP`/`MI_DISP` 栈**，mainline 无源码/等价实现，Android PHY/PM 读取会重启。解除需 vendor 源码/文档或接受仅控制路径交付。见 `notes/confirm/300`。
 
 > **2026-12-26 HDMI RX 自动 EDID/HPD（#290）：** 内嵌 TV vendor 1080p EDID（md5 f489189...），驱动启动时加载并做 HPD low/high 边沿；内核提交 `c8440ac12d36`，镜像 `59834ea5...`、#290 启动自动 `de0=0x24/de=1`，sysfs EDID 读回 md5 与原文件一致。仍缺 timing/packet/HDCP 与 `dtv_driver`/`MTGVSS`/`MI_CAP` 视频捕获。见 `notes/confirm/299`。
