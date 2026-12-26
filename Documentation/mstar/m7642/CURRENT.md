@@ -2,7 +2,7 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
-> **2026-12-26 HDMI RX 启动阶段：** 已用 Unicorn 模拟 `utpa2k.ko` 的 `Hal_HDMI_init`，提取 1122 个 16-bit RIU/PHY/MAC 写序列并在 mainline #280 上做 `/dev/mem` 回放；回放无崩溃，与 Android `0x1f2e7000` 快照相比 50/3072 差异，36 个不在 `Hal_HDMI_init` 写范围，说明还需要 HPD/EDID/时钟/其它初始化路径。详见 `notes/confirm/288-BASE007NS-HDMI-INIT-EMULATION-REPLAY-2026-12-26.md`；尚无 mainline HDMI 驱动。
+> **2026-12-26 HDMI RX 启动阶段：** 已用 Unicorn 模拟 `utpa2k.ko` 的 `Hal_HDMI_init`，提取 1122 个 16-bit RIU/PHY/MAC 写序列并在 mainline #280 上做 `/dev/mem` 回放；零初始态回放无崩溃，与 Android `0x1f2e7000` 快照相比 50/3072 差异，36 个不在 `Hal_HDMI_init` 写范围。**安全注意：** 恢复 Android snapshot 后再做 snapshot 写序列会导致 TV 失联，已通过 powercycle + Android `su reboot recovery` 恢复；后续需增量/可恢复测试，详见 `notes/confirm/288`、`289`。尚无 mainline HDMI 驱动。
 
 > **2026-12-24 16:06 I2C/DDCR 调研暂缓：** M7642 HWI2C port3/DDCR 可初始化（物理基址 `0x1f223600`、DDCR pad `0x1f203d5c`、CFG=0x6c），但 0x50 EDID 读在无 HDMI source 时 NACK；port2 也无已确认 ACK 从设备。bus1 是 SWI2C GPIO。暂不提交无法验证的 I2C 驱动，保留 `m7642-build/display-tools/hwi2c-*` 原型和 [58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md](notes/confirm/58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md)。
 
