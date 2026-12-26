@@ -1,3 +1,5 @@
+> **2026-12-26 HAL_XC_DIP_Enable/0x267808（note 409）：** HAL_XC_DIP_Enable(0x210158)只由MDrv_XC_DIP_ConfigPipe_U2用于pipe2/3；根据DeviceOffset写0x266c08/0x267608/0x267808 |=0x400，pipe0不走。mainline 0x267808/7608/c08前为400，驱动后90；置位仍无帧。MDrv_XC_DIP_Init(0x171c80)完整链：DWIN DisableInputSource/init_swdb/Disable_IPM/EnableIPAutoCoast+HAL_XC_DIP_Init(0x210eb0,含SetOutputCapture/SetDIMode/SetPDNRMode)，mainline尚未移植。TV #304 de=1，goal active rev11。当前 #304。
+
 > **2026-12-26 Android idle 0x240000+raw（note 408）：** idle 0x1f240000 276非零；idle-active 12差（含240604 idle4000/active2000、240608、240a0c、240a20），idle-mainline 236差。写idle 0x240全部2048word+after 0x266/242/260全窗口+CMA基址+clock11f，dip_raw仍0 0；242c30=0,240664=0,266980=3,CMA全0,de=1。active/idle状态都不能启动DIP，缺Init/Enable硬件序列及VOP/SC显示输入。TV #304 de=1，goal active rev11。当前 #304。
 
 > **2026-12-26 0x240000窗口+raw全量状态（note 407）：** Android active 0x1f240000窗口275非零、mainline差235；新增dip_raw(仅SWReset/Cpature2/轮询)提交690d917ef0db，镜像md5 6da63e53949fb60063683689d2678d81 #304。写入active 0x240全部2048 word+after SetWinProperty 0x266/242/260全窗口+CMA基址+clock11f，dip_raw仍0 0；242c30=0,240664=0,266980=3,CMA全0,de=1。说明不是缺可写寄存器，而是DIP引擎启动/显示输入缺失。TV #304 de=1，goal active rev11。当前 #304。
