@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 HDMI RX 自动 EDID/HPD（#290）：** 内嵌 TV vendor 1080p EDID（md5 f489189...），驱动启动时加载并做 HPD low/high 边沿；内核提交 `c8440ac12d36`，镜像 `59834ea5...`、#290 启动自动 `de0=0x24/de=1`，sysfs EDID 读回 md5 与原文件一致。仍缺 timing/packet/HDCP 与 `dtv_driver`/`MTGVSS`/`MI_CAP` 视频捕获。见 `notes/confirm/299`。
+
 > **2026-12-26 HDMI RX 自动 init 成功：** init 表（1122 `Hal_HDMI_init` + 24 PM + 179 PHY 差异）已集成进 `drivers/misc/mstar_hdmi_rx.c`，内核提交 `ebba0dac6aef`；镜像 `a048f9ffd8fce5411edc5048a9929913`（#288）**启动即自动**得到 HDMI3 盒子 port0 DE-stable（en=0x800f、mode=0x7000、de0=0x24、de=1，连续 3 次），TV alive，无需手工 replay。视频捕获/ timing/packet/HDCP 仍未完成。见 `notes/confirm/298`。
 
 > **2026-12-26 HDMI3 真实盒子 DE-lock 突破：** mainline #286 用 HDMI3 外接盒子，在 port0 加载 vendor EDID/HPD 后，执行零初态 `Hal_HDMI_init` + PM 差异 24 项 + PHY 差异 179 项，**port0 DE-stable 首次成立**（`0x1f2e20c0=0x24` bit5=1，de_stable=1，连续 5 次），TV alive。当前是手动 runtime replay，尚未集成进驱动；视频捕获仍缺 `dtv_driver`/`MTGVSS`/`MI_CAP`。见 `notes/confirm/297`。读取 Android PHY/PM 会触发 Android 重启但可拿到块数据，之后避免再读。
