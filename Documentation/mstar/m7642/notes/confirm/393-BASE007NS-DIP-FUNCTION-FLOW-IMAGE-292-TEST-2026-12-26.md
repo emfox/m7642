@@ -89,3 +89,23 @@ HPD/EDID/DE 通路，但仍无 DIP status/帧。
 - cma_probe 已加载，CMA PA=0x9c100000，`nz32=0`；
 - `dip_capture` sysfs 存在且函数流执行返回 `0 0`；
 - 无 DIP 帧；goal 保持 active。
+
+## 5. fcie/eMMC 验证
+
+用户提醒 mainline initramfs 未自动加载 eMMC 驱动。实际执行：
+
+```text
+insmod /lib/modules/7.4.0+/mstar-fcie.ko
+```
+
+结果：
+
+```text
+mmc0: new high speed MMC card
+mmcblk0: 29.1 GiB
+26 partitions p1..p26
+/dev/mmcblk0p1 ... p26
+```
+
+`de=1`、`hpd=1` 保持不变。后续若 TV 停在 mainline，可直接挂载 p26，
+替换 `/local/root/boot/our.img`，无需先进入 Android。
