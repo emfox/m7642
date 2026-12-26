@@ -1,3 +1,5 @@
+> **2026-12-26 Display DRM/KMS 重构设计（note 423）：** 新目标：display 按完整 DRM/KMS 上游化重构，gflip/pnl/fbdev 尽量上游，不能则本地 patch，功能覆盖不变。盘点：mstar_drm 1168行，已是 GOP KMS（plane/CRTC/connector/atomic/GEM DMA/fbdev）但匹配 simple-framebuffer、mode/fb来自 simplefb、无 panel/timing；mstar-gflip 866行 fbdev 平台驱动 mstar,m7642-gflip 无 binding；mstar-pnl 200行 module_init 硬编码 timing replay。已建 analysis/display-drm-kms worktree（690d917）。下一步 GOP binding/DTS + 驱动迁移；pnl timing 先本地 patch。当前 #304 未变。
+
 > **2026-12-26 HDMI RX checkpoint（note 422）：** 当前#304，镜像md5 6da63e53949fb60063683689d2678d81，kernel git 690d917ef0db，TV de=1 port=0，无DIP帧；goal blocked rev12/roundsStarted137。已完成HPD/DDC/EDID、DIP函数层、CMA/SetBase0、DWIN sw_db、active/idle/after状态、pipe0确认、VOP基址、HDMI3 source/port分析。阻塞：mainline无VOP/MVOP显示输入驱动，vendor MVOP需board MMIO/OSAL/私有上下文；源选择未实现且单独写源寄存器不足。下一步确认HDMI1/HDMI3 source/port并继续VOP/MVOP。当前 #304。
 
 > **2026-12-26 源切换寄存器差异（note 421）：** HDMI1 vs HDMI3：SCIP 52差、VOP 0差、HDMI RX 2差(0x1f000210:62e→23ee,0x1f001830:11→10)。补写HDMI3 SCIP+0x210/0x1830+clock123后dip_capture仍0 0；242c30=0,240664=0,CMA全0,de=1恢复。源选择是驱动缺口但非唯一阻塞，仍缺VOP/DIP启动。TV #304，goal active rev11。当前 #304。
