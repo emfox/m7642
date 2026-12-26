@@ -1,3 +1,5 @@
+> **2026-12-26 DVI mux 真实寄存器（note 338；修正 note 330）：** Hal_SC_mux_set_dvi_mux 实际用 `_XC_RIU_BASE+0x2e7000/0x2e6000/0x6c3000`：寄存器 0x1f2e7204/7218/7220/732c/73a0/0x1f2e6608/0x1f6c3808。HDMI3 E_MUX_INPUTPORT 0x53→索引3，case3 置低2位=3、+0x73a0|=0x700、+0x7218|=0xc0、+0x6608/+0x6c3808 bit15 脉冲、清 +0x7204 bit14。MHal_XC_SetDviMux 对 EXT 0xdf30 RMW（w1、w1<<2，mask 3/0xc）。mainline #290 de=1。
+
 > **2026-12-26 SC mux HDMI 0x50..0x53 分支（note 337）：** Hal_SC_mux_dispatch(w1=input port,w2=output port)；0x50..0x53 分支令 w3=w22-0x50（HDMI3 port 0x53→索引3），调 MHal_XC_SetDviMux(w1=3)、Hal_SC_mux_set_dvi_mux(w1=3,w2=dest)，再按 dest=1/0xa/0x64/2 调 mainwin/subwin/dipwin/SC2 setter。部分路径经查表取 w2。mainwin setter 参数最终映射/编码需调用实证；当前 #290 de=1。
 
 > **2026-12-26 E_MUX_INPUT/OUTPUT 枚举（note 336）：** `drvXC_IOPort.h` 确认 INPUT_PORT_DVI0..3=0x50..0x53（HDMI3=0x53），MVOP=0x64；OUTPUT_PORT_SCALER_MAIN_WINDOW=1、SUB_WINDOW1=0x0a、CVBS1/2=0x14/0x15、HDMI1=0x3c、OFFLINE_DETECT=0x50、DWIN=0x64。故 0x20 是 source id 候选，实际 HDMI3 port 为 0x53；DIP/DWIN 输出=0x64。需确认 setter 如何编码 0x53/端口索引 3。当前 #290 de=1。
