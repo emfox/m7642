@@ -1,3 +1,5 @@
+> **2026-12-26 HDMI 逆向第二阶段（note 326）：** 已逆 `KDrv_HDMI_RX_FireCfd/UpdateCfdSetting/CheckHdrMetadata/HdrSeamlessHandler` 调用链、`KDrv_XC_CFD_Fire/SetMainCtrl`、`KHal_XC_*HDMI*`、`MApi_XC_EX_Set/DisableInputSource`（UtopiaIoctl cmd 0x17）、`MDrv_HDMI_AssignSourceSelect`（UtopiaIoctl cmd 0x20）、`MDrv_XC_DisableInputSource`（MLoad/FSS/SetOfflineSource）和 `MDrv_XC_mux_dispatch`。`mdrv_hdmi.c` 78 个 HDMI/HDCP 函数生成 `source_binary_map.tsv`：61 个简单名匹配，其余待逐个核验（内联/静态/改名）。仍未完成全部逆向和 mainline 视频捕获。当前 #290 de=1。
+
 > **2026-12-26 HDMI 相关函数逆向第一阶段（note 325）：** 启动路线 3。`kdrv_xc-7.4.ko` HDMI 符号 65 条、`utpa2k.ko` HDMI/HDCP/DIP 清单 860 条；已反汇编 KDrv_HDMI_RX_Init/UpdateHDMIInfo/GetColorFormat/GetColorRange/GetColorDepth/QueryPacketReceiveStatus/GetEmPacket/CFD 等及 KHal/MHal 寄存器访问。确认 `mstar_pm_base=0x1f000000`，MHal_XC_R2BYTE(addr)=0x1f000000+2*addr；KHal_HDMI_RX_Init 写 6 个 XC 寄存器(bit15)，GetInputPort 读 0x1f67be60 bits[3:2]，GetHDMIVersion 端口基址表等。另有 TCL mt9653 公开 mdrv_hdmi.c（78 个 HDMI/HDCP 函数，MStar 版权）与 drvXC_HDMI_Internal.h 可作源码对照；`mdrv_hdmirx.h`/`drvXC_HDMI_if.h` 在公开树缺失。尚未完成全部逆向/主line 视频通路，goal active。
 
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
