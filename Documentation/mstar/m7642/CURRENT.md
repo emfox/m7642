@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 DIP output-capture 寄存器（note 306）：** `HAL_XC_DIP_SetOutputCapture` 直接写 RIU：`0x1f261f5c` bit11；结合 note 303 的 `0x1f266c04/0x1f267604/0x1f267804`，确认 DIP HAL 可直接从 utpa2k 提取。尚未定位 buffer/窗口字段与 MI_DISP/XC 输入路由；mainline #290 de=1，视频捕获未完成。
+
 > **2026-12-26 DIP 更多窗口（note 305）：** MI_CAP active/idle 对比：`0x1f067000`、`0x1f607000` 无差异；`0x1f242000` 有 7 个 `0x7fc->0x7f8` 控制位（`0x1f242c30..cf0`，步长 0x20）。尚未定位 DIPR buffer/DMA 和输入源。当前 TV mainline #290 de=1，视频捕获仍未实现。
 
 > **2026-12-26 DIP 运行态快照（note 304）：** Android MI_CAP stream 活动时，DIP `0x1f266000..0x1f267fff` 与 idle 相比仅 9 个 32-bit 控制/状态变化（`0x1f26613c`、`0x1f267c14/c60/c68/d14/d24/d44/dcc/dec`）；`HAL_XC_DIP_SelectSourceScanType` 的 0x1f266c04/0x1f267604/0x1f267804 在 idle/active 均为 0。buffer/DMA/源配置需继续查其他 DIP 窗口和 MI_DISP/XC。当前 mainline #290 de=1，视频捕获仍未实现。
