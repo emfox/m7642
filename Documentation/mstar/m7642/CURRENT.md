@@ -1,3 +1,5 @@
+> **2026-12-26 UART0 reg-shift实测（note 447）：** 本板DT reg-shift=3/reg-io-width=4；8-bit LSR@0x1f201328/32c=0x60；IIR/MCR/MSR在+0x10/+0x20/+0x30；vendor uartclk=123MHz。v4保持reg-shift=3和123MHz；dtbs_check限制来自dtschema reg.yaml，需dtschema/UART绑定方案，不改事实。
+
 > **2026-12-26 MAINTAINERS收窄（note 446）：** 移除mstar目录/共享mstar.yaml通配；条目改名ARM/MSTAR M7642 TV SoC SUPPORT，仅F m7642.dtsi和m7642-ffalcon-65s*；其它MStar mxxx不匹配；M7642 binding仍在共享mstar.yaml，由Daniel/DT review。
 
 > **2026-12-26 MAINTAINERS绑定路径（note 445）：** v4 MAINTAINERS加入F: Documentation/devicetree/bindings/arm/mstar/；get_maintainer对DTS/binding均列Emfox+DT+lists。M:意味着未来patch会Cc并期望review/ack，但非硬门槛；arm-soc/DT仍可apply。
