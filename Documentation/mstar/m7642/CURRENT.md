@@ -1,3 +1,5 @@
+> **2026-12-26 DIP SetBase0 候选窗口测试（note 357）：** mainline/CMA PA0x9c100000；追加候选 1f266c40/44、1f266e40/e44、1f267040/44=0x8000/0x4e0，配合 DIP idle/active、HDMI3 DVI/SC、clock 和 0x267c14=2；CMA nz32仍0、DIP状态0、de=1；恢复后de=1。候选offset不适用或触发序列不完整。当前 #290 de=1，cma_probe loaded。
+
 > **2026-12-26 DIP SetBase0 运行时 offset（note 356）：** Android kptr_restrict=2/echo无效，/proc/kcore不存在；.bss VA=0xffffff80022dc000；kallsyms 可见 HAL_XC_DIP_SetBase0=0xffffff8001334ff8。_XC_Device_Offset/_XC_RIU_BASE 均为 BSS，运行时值；SetBase0 最终地址取决于它，候选 offset0→0x1f266c40/44（Android active 为0）。cma_probe 已重载 PA=0x9c100000，nz32=0，de=1。当前 #290。
 
 > **2026-12-26 DIP 捕获缓冲区地址纠正（note 355）：** MI_CAP ftrace 中无 HAL_XC_DIP_SetBuffer；Android 0x1f667038/3c/98/9c idle/active 均0；0x1f133/607/067 全0；帧地址未出现在 DIP 快照。故此前 CMA 地址写 0x667038 无效，非正确目标；捕获目标由 SetWindow→SetBase0 / SetDIPRProperty（+MPool/MMA）设置。需解析 SetBase0 实际 0x133xxx 窗口/SetDIPRProperty 地址寄存器。TV #290 de=1，cma_probe 已加载 PA=0x9c100000，无帧。当前 #290。
