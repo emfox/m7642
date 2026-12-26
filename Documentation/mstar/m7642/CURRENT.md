@@ -1,3 +1,5 @@
+> **2026-12-26 DTS v4 final（note 442）：** 按v3+watchdog Kconfig生成5-patch v4：两个Conor Acked binding+watchdog Kconfig+SoC/board DTS；cover/all patch含Emfox Signed-off；SEND.md含arm-soc/watchdog最终To/Cc。旧v4 base 11归档；未发送。
+
 > **2026-12-26 v4 base/display v1拆分（note 441）：** 上游只发过v3；本地v4/v5未发送。现拆为09-dts-v4=11 patches（无display memory/GOP）和11-display-dts-v1=4 patches（GOP IDs/binding/DTS/MAINTAINERS），10-display=2 driver patches。v4 base与display v1的dtbs_check都只剩serial警告；旧v4/v5归档superseded。
 
 > **2026-12-26 拆分+gate-only落地（note 440）：** 09-dts-v5=14 patches（bindings+DTS）；10-display-drm-kms=2 patches（clk gate+DRM driver）。GOP gate改root/unparented，source mux不建模；disp8实机通过，dtbs_check仅既有serial警告；TV恢复disp7。

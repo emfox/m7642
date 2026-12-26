@@ -1,0 +1,25 @@
+From e17de6fe718c3c085d80d88ec3e462144618bd7a Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 21:53:14 +0800
+Subject: [PATCH v4 3/5] watchdog: msc313e: allow building on ARCH_MSTAR
+
+The M7642 uses ARCH_MSTAR while the MSC313e watchdog driver only allowed ARCH_MSTARV7. Allow ARCH_MSTAR so the existing M7642 watchdog node can bind.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/watchdog/Kconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index 9123f72b2fae..c56bba8d8329 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -1150,7 +1150,7 @@ config VISCONTI_WATCHDOG
+ 
+ config MSC313E_WATCHDOG
+ 	tristate "MStar MSC313e watchdog"
+-	depends on ARCH_MSTARV7 || COMPILE_TEST
++	depends on ARCH_MSTARV7 || ARCH_MSTAR || COMPILE_TEST
+ 	select WATCHDOG_CORE
+ 	help
+ 	  Say Y here to include support for the Watchdog timer embedded

@@ -1,11 +1,5 @@
 v4-0001-dt-bindings-vendor-prefixes-add-FFalcon-Technolog.patch
 v4-0002-dt-bindings-arm-mstar-add-the-M7642-and-the-FFALC.patch
-v4-0003-dt-bindings-clock-add-the-MStar-M7642-eMMC-PLL-an.patch
-v4-0004-dt-bindings-mmc-add-the-MStar-M7642-FCIE-controll.patch
-v4-0005-dt-bindings-input-add-the-MStar-M7642-RCA-IR-rece.patch
-v4-0006-dt-bindings-rtc-add-the-MStar-M7642-PM-RTC.patch
-v4-0007-dt-bindings-clock-add-the-MStar-M7642-GPU-clock.patch
-v4-0008-dt-bindings-gpu-arm-mali-bifrost-add-the-MStar-M7.patch
-v4-0009-arm64-dts-mstar-add-the-M7642-SoC.patch
-v4-0010-arm64-dts-mstar-add-the-FFALCON-65S535D-Pro.patch
-v4-0011-MAINTAINERS-add-MStar-M7642-bindings.patch
+v4-0003-watchdog-msc313e-allow-building-on-ARCH_MSTAR.patch
+v4-0004-arm64-dts-mstar-add-the-M7642-SoC.patch
+v4-0005-arm64-dts-mstar-add-the-FFALCON-65S535D-Pro.patch

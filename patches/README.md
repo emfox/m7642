@@ -13,8 +13,8 @@
 | `06-watchdog/` | 05-rtc | 复用 MSC313e watchdog，增加 `ARCH_MSTAR` Kconfig 依赖（1 patch） |
 | `07-gpu/` | 06-watchdog | M7642 Mali-G52 Panfrost clock/power + DTS + panfrost match（1 patch） |
 | `08-display-aosp/` | 07-gpu | 可选 Android TV/MI_OSD 对齐层（1 patch） |
-| `09-dts-v4/` | 01-dts v3 / 02-07 的 DTS+binding | **v4 base**：eMMC PLL/CLKGEN0/FCIE、IR/RTC/GPU binding 与节点；不含 display、display memory、simple-framebuffer、GOP |
-| `11-display-dts-v1/` | 09-dts-v4 | **display v1**：CLKGEN0 GOP clock IDs、GOP display binding、GOP+timing 节点、MAINTAINERS；不建模 GOP source mux |
+| `09-dts-v4/` | 01-dts v3 | **v4 final**：v3 4 patches + watchdog Kconfig；两个 Conor Acked board/vendor binding；不含 display/eMMC/FCIE/IR/RTC/GPU |
+| `11-display-dts-v1/` | old v4 base | display draft；当前基于已被取代的 v4 base，需在 clock 前置系列后重做 |
 | `10-display-drm-kms/` | 当前累积 MStar base | **driver-only**：CLKGEN0 GOP gate driver + drm/mstar GOP KMS driver；gate 为 root/unparented，source 不伪造；gflip/pnl/AOSP 保留本地 |
 | `09-dts-v4-superseded/`、`09-dts-v5-superseded/` | — | 内部历史快照，不再发送 |
 
