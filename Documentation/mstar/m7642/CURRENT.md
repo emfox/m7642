@@ -1,3 +1,5 @@
+> **2026-12-26 DIP MPool BA 假设（note 362）：** CMA PA=0x9c100000，BA假设0xbc100000/0x20=0x5e08000（低8000高5e0）；写 1f667038/3c/98/9c、1f266c40/44、1f266e40/e44、1f267040/44 为 BA 值，配合 idle/active、DVI/SC、clock、触发0x267c14=2；CMA nz32仍0、DIP状态0、de=1；恢复 de=1。简单BA映射+候选寄存器不足。当前 #290，cma_probe loaded。
+
 > **2026-12-26 XC 全局实测（note 361）：** Android 读数：_XC_Device_Offset=0、_XC_RIU_BASE=0xffffff800a000000、literal地址0xffffff80026ffbe8；utpa2k base 0xffffff800112c000（随boot变）。SetBase0 offset0对应 0x1f266c40/44，已测无帧，故基址非唯一障碍；更可能是完整 CpatureOneFrame2 序列或 MPool/IOMMU/CMA 目标地址。TV 已恢复 mainline #290 de=1，cma_probe 未加载，无帧。当前 #290。
 
 > **2026-12-26 utpa2k 运行基址与 literal（note 360）：** Android kptr=0，utpa2k text=0xffffff800112e000、.bss=0xffffff80022de000（随 boot 变化）。xc_read 用 base 读重定位 literal：text0=0x910003fda9ba7bfd，lit738=0xffffff8002701348，lit740=0xffffff8002701be8(_XC_Device_Offset)，lit748=0xffffff8002702ee0(_XC_RIU_BASE)。xc_read3 参数缺失未读到值；TV 已恢复 #290 de=1，cma_probe 未加载。下一步最小模块读这两个地址值。当前 #290。
