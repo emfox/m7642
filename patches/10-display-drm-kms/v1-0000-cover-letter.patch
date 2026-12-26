@@ -1,6 +1,6 @@
-From c79e170b22caf63e65c82e20401c1bb1023d75df Mon Sep 17 00:00:00 2001
+From c18033f86a7435c1b01e86c6b97db407a3ae6147 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:45:03 +0800
+Date: Sat, 26 Dec 2026 19:51:47 +0800
 Subject: [PATCH v1 0/6] drm/mstar: add the M7642 GOP DRM/KMS driver
 
 Add a DRM/KMS driver for the MStar M7642 GOP display controller.

@@ -1,4 +1,4 @@
-From f565ff57ff840dcc078e0452b04a88ae86c4e562 Mon Sep 17 00:00:00 2001
+From ea21f962b1bd614ba8c10d8751a6c9315fb24ff6 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Sat, 26 Dec 2026 19:44:49 +0800
 Subject: [PATCH v1 5/6] drm/mstar: add the M7642 GOP KMS driver
@@ -46,13 +46,13 @@ index 2c6bc093a923..3335eb96ed84 100644
  obj-$(CONFIG_DRM_TVE200) += tve200/
 diff --git a/drivers/gpu/drm/mstar/Kconfig b/drivers/gpu/drm/mstar/Kconfig
 new file mode 100644
-index 000000000000..5f09ae404fae
+index 000000000000..3b30382a3f24
 --- /dev/null
 +++ b/drivers/gpu/drm/mstar/Kconfig
 @@ -0,0 +1,12 @@
 +config DRM_MSTAR
 +	tristate "MStar M7642 GOP DRM display driver"
-+	depends on DRM && MMU && OF && (ARCH_MSTAR || COMPILE_TEST)
++	depends on DRM && MMU && OF && COMMON_CLK && (ARCH_MSTAR || COMPILE_TEST)
 +	select DRM_CLIENT_SELECTION
 +	select DRM_GEM_DMA_HELPER
 +	select DRM_KMS_HELPER
