@@ -1,3 +1,5 @@
+> **2026-12-26 DIP SWReset 脉冲（note 348）：** HAL_XC_DIP_SWReset pipe0 置/清 0x1f2669fc bit0（A004→A005→A004）；mainline 关键 stream 候选 2669b8=0、266c0c=10、267808=400、2669fc=a004 与 Android idle 一致；脉冲后 DIP 状态 1f242c30.. 仍0、de=1；恢复 clock 0x121、de=1。需 HAL_XC_DIP_EnableCaptureStream 真使能/触发。当前 #290。
+
 > **2026-12-26 完整 DIP idle 写入仍不运行（note 347）：** 写入 clock 0x11f + HDMI3 DVI/SC + dip-idle 343 个非零初始化寄存器（保存旧值）后，DIP 状态 0x1f242c30..cf0 仍0；de=1；已全部恢复（clock=0x121, de=1）。仅状态/初始化字段不足，缺 SWReset / EnableCaptureStream / DIPIoctl 复位使能序列。当前 #290。
 
 > **2026-12-26 DIP active 控制写入（note 346）：** mainline 基线全0；写 clock 0x123 + active 控制 1f26613c=5000、1f267c60=1e、c68=27、d14=11f、d24/44/dcc=811f、dec=11f 可回读；1f267c14 写2被清；DIP 状态 1f242c30..cf0 仍0，de=1；恢复后 de=1。控制可写但 DIP 未运行，需 DVI/SC HDMI3 路由 + capture stream/触发。当前 #290。
