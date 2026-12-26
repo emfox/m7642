@@ -1,3 +1,5 @@
+> **2026-12-26 DIP enable 已置但 pipe 未初始化（note 345）：** mainline 读 0x1f266c08/267608/267808=0x400、0x1f201764=0x121、0x1f242c30=0，使能位已置；Android DIP idle/active 0x1f242c30..=0x7fc/0x7f8。仅设 enable 位/时钟/写状态不足，需 DIPIoctl→ConfigPipe/EnableCaptureStream/HAL_XC_DIP_EnableCaptureStream 初始化及 DMA 缓冲。当前 #290 de=1。
+
 > **2026-12-26 DIP clock bit 测试（note 344）：** `Hal_SC_EnableCLK_for_DIP` 置 0x1f201764 bit1/bit0；mainline 0x121→0x123 成功回读，但 DIP 0x1f242c30/c50/c70/c90=0x7f8 仍回读0，de=1；恢复0x121后de=1。仅 clock bit不足，还需 HAL_XC_DIP_Enable(bit0x400)/ConfigPipe 或 DIP 使能/初始化。当前 #290 de=1。
 
 > **2026-12-26 mainline 无 DIP clock（note 343）：** mainline drm/mstar-4.9/mboot 均无 DIP clock 初始化；DIP 写 0x1f242c30/c50/c70/c90=0x7f8 回读0。DIP 使能入口：DIPIoctl→MDrv_XC_DIP_EnableCaptureStream→HAL_XC_DIP_EnableCaptureStream；MDrv_XC_DIP_ConfigPipe_U2(pipe2/3)→HAL_XC_DIP_Enable(w1=0/1)置DIP bit0x400；HAL_XC_DIP_SetPowerState是stub；MFD MVOPDIP_Enable非MI_CAP。需补 DIP clock/power、HAL enable、capture/缓冲区。当前 #290 de=1。
