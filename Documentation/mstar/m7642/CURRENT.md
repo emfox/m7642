@@ -1,3 +1,5 @@
+> **2026-12-26 Display剩余clock证据（note 432）：** vendor-runtime-fdt.dtb无clocks属性；utpa2k.ko只有ODCLK/IDCLK函数名无父/速率；Android clk_summary空；GOP source mux/UART/IR/RTC gate/CLKGEN2/reset/power无证据，保持未建模。已补GOP gates、COMMON_CLK、MAINTAINERS；disp7实机通过。
+
 > **2026-12-26 Display上游缺口补齐（note 431）：** GOP gate/CLKGEN0 clock provider、GOP binding/DTS clocks、COMMON_CLK 依赖、MAINTAINERS clock/driver路径已补；disp7源码/镜像实机通过。剩余仅有证据缺口：GOP ODCLK/IDCLK1/IDCLK2父速率、UART/IR/RTC gate、CLKGEN2/1、reset/power/panel；无vendor资料不虚构。
 
 > **2026-12-26 Display上游剩余缺口审计（note 431）：** COMMON_CLK依赖补充；GOP clock gate/source审计中，已确认UART/IR/RTC无M7642 gate证据、GOP ODCLK/IDCLK1/IDCLK2父速率无证据，不臆造；CLKGEN2 FCIE_SYN/CLKGEN1及reset/power-domain同样留待vendor资料。当前TV disp7；display series 6 patches。
