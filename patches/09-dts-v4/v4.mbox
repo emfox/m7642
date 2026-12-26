@@ -1,6 +1,6 @@
-From 64355677726a24694ad4fe4352cb7e2a180cff20 Mon Sep 17 00:00:00 2001
+From c2af7072eaafac746e6a11bf612b86a1e599690f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 22:06:58 +0800
+Date: Sat, 26 Dec 2026 22:24:15 +0800
 Subject: [PATCH v4 0/5] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
@@ -17,12 +17,13 @@ built for ARCH_MSTAR.
 Changes in v4:
  - add the watchdog Kconfig patch for ARCH_MSTAR
  - drop the misplaced UART0 register-stride comment from the SoC DTS
+ - add the arm/mstar binding path to MAINTAINERS
 
 The display support is a separate series and is not part of this base
 series.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
----
+
 Emfox Zhou (5):
   dt-bindings: vendor-prefixes: add FFalcon Technology
   dt-bindings: arm: mstar: add the M7642 and the FFALCON
@@ -32,14 +33,14 @@ Emfox Zhou (5):
 
  .../devicetree/bindings/arm/mstar/mstar.yaml  |  6 ++
  .../devicetree/bindings/vendor-prefixes.yaml  |  2 +
- MAINTAINERS                                   |  6 ++
+ MAINTAINERS                                   |  7 ++
  arch/arm64/Kconfig.platforms                  | 12 +++
  arch/arm64/boot/dts/Makefile                  |  1 +
  arch/arm64/boot/dts/mstar/Makefile            |  2 +
  .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 46 ++++++++++
  arch/arm64/boot/dts/mstar/m7642.dtsi          | 88 +++++++++++++++++++
  drivers/watchdog/Kconfig                      |  2 +-
- 9 files changed, 164 insertions(+), 1 deletion(-)
+ 9 files changed, 165 insertions(+), 1 deletion(-)
  create mode 100644 arch/arm64/boot/dts/mstar/Makefile
  create mode 100644 arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
  create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
@@ -131,7 +132,7 @@ index 9123f72b2fae..c56bba8d8329 100644
  	select WATCHDOG_CORE
  	help
  	  Say Y here to include support for the Watchdog timer embedded
-From 229f00e9c697de82d4c8166a2a8b10a37deda042 Mon Sep 17 00:00:00 2001
+From 91730f538e25f060fabda3bbcf72c941f26899b8 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v4 4/5] arm64: dts: mstar: add the M7642 SoC
@@ -143,20 +144,20 @@ the watchdog, which uses the existing mstar,msc313e-wdt compatible.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 ---
- MAINTAINERS                          |  6 ++
+ MAINTAINERS                          |  7 +++
  arch/arm64/Kconfig.platforms         | 12 ++++
  arch/arm64/boot/dts/Makefile         |  1 +
  arch/arm64/boot/dts/mstar/Makefile   |  1 +
  arch/arm64/boot/dts/mstar/m7642.dtsi | 88 ++++++++++++++++++++++++++++
- 5 files changed, 108 insertions(+)
+ 5 files changed, 109 insertions(+)
  create mode 100644 arch/arm64/boot/dts/mstar/Makefile
  create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 108f16c465a4..76a069bc5e2d 100644
+index 108f16c465a4..4da80f1d16aa 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -3340,6 +3340,12 @@ F:	drivers/watchdog/msc313e_wdt.c
+@@ -3340,6 +3340,13 @@ F:	drivers/watchdog/msc313e_wdt.c
  F:	include/dt-bindings/clock/mstar-*
  F:	include/dt-bindings/gpio/msc313-gpio.h
  
@@ -164,6 +165,7 @@ index 108f16c465a4..76a069bc5e2d 100644
 +M:	Emfox Zhou <emfox@debian.org>
 +L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
 +S:	Maintained
++F:	Documentation/devicetree/bindings/arm/mstar/
 +F:	arch/arm64/boot/dts/mstar/
 +
  ARM/NOMADIK/Ux500 ARCHITECTURES
@@ -305,7 +307,7 @@ index 000000000000..fd37537bdf3b
 +		status = "disabled";
 +	};
 +};
-From 64355677726a24694ad4fe4352cb7e2a180cff20 Mon Sep 17 00:00:00 2001
+From c2af7072eaafac746e6a11bf612b86a1e599690f Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
 Subject: [PATCH v4 5/5] arm64: dts: mstar: add the FFALCON 65S535D Pro

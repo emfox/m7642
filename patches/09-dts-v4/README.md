@@ -15,7 +15,8 @@ Patches:
 Changes from v3:
 
 - add the watchdog Kconfig patch for ARCH_MSTAR;
-- drop the misplaced UART0 register-stride comment from the SoC DTS.
+- drop the misplaced UART0 register-stride comment from the SoC DTS;
+- add the arm/mstar binding path to MAINTAINERS.
 
 The SoC DTS keeps the existing `mstar,msc313e-wdt` watchdog node; the
 Kconfig patch is a separate driver patch.  Display is a separate series.
