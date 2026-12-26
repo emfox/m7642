@@ -1,3 +1,5 @@
+> **2026-12-26 DIP时钟121/123（note 415）：** Android idle 0x1f201748=0（170MHz）、0x1f201764=0x121；mainline基线同0x121。此前配置写11c/11f改写bits2-4/5；按EnableCLK只OR bits0/1，测试0x123，dip_capture仍0 0；242c30=0,240664=0,0x1f201764=123,CMA全0,de=1，恢复。时钟值非缺口，仍缺VOP/SC/MVOP。TV #304 de=1，goal active rev11。当前 #304。
+
 > **2026-12-26 VOP基址候选测试（note 414）：** Android /proc/iomem/device-tree无vop/mvop；MDrv_MVOP_SetMMIOMapBase经UtopiaIoctl注册board映射，[global+8]为ioremap虚拟0xffffff800a200000。按候选base 0x1f2e0000/0x1f000000写base+0x2000+0x638/63c/838/83c=0x200，dip_capture仍0 0、242c30=0、240664=0、CMA全0；de=1恢复。TV #304，goal active rev11。当前 #304。
 
 > **2026-12-26 VOP/IPM捕获路径（note 413）：** 发现MApi_XC_ReadVOPData(0x17680c)->MApi_XC_Rerout_for_Capture_VOP_Data(0x1ade78)->Hal_SC_set_freezeimg/GetCurrentSetting/GetFramebufInfo/SetNewSetting/HAL_SC_set_IPM_capture_start；后者写UtopiaInstanceGetPrivate的[x1,#1032]bit15，依赖vendor SC私有上下文。还有MApi_XC_OP2VOPDESel_U2/SetVOPNBL_U2。当前DIP仍无状态/帧，缺VOP/SC输入。TV #304 de=1，goal active rev11。当前 #304。
