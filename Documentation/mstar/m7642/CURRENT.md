@@ -1,3 +1,5 @@
+> **2026-12-26 Web搜索（note 436）：** 找到MST786同族datasheet确认CKG_GOPG0 source名字（odclk_p/idclk2_p_gate/idclk1_p_gate/XTAL），但无M7642/MT9652 parent/rate表；公开M7642资料只有eMMC PLL等补丁。不能用MST786表冒充M7642；GOP source mux仍不可安全建模。
+
 > **2026-12-26 MBOOT反汇编（note 435）：** MBOOT 5MB、ARM32（0x2400向量/0x2460 reset）；0x1f201700/0x1f201600引用是eMMC/CLKGEN代码，无GOP ODCLK/IDCLK父速率表；MBOOT只有GOP函数名字符串。rates仍不可得。
 
 > **2026-12-26 在板二进制反汇编（note 434）：** utpa2k HAL_GOP_SetGOPClk只写source index/0xb80/0xb82；mik/misck/pm_kara无clock manager；Android kallsyms无MDrv_CKG/CLKM；vendor-boot.img提取19.7MB ARM64 kernel字符串无ODCLK/IDCLK表。结论同note433：rates在关闭源码/bootloader，无法从可见二进制恢复。
