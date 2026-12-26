@@ -1,3 +1,5 @@
+> **2026-12-26 DIP clock bit 测试（note 344）：** `Hal_SC_EnableCLK_for_DIP` 置 0x1f201764 bit1/bit0；mainline 0x121→0x123 成功回读，但 DIP 0x1f242c30/c50/c70/c90=0x7f8 仍回读0，de=1；恢复0x121后de=1。仅 clock bit不足，还需 HAL_XC_DIP_Enable(bit0x400)/ConfigPipe 或 DIP 使能/初始化。当前 #290 de=1。
+
 > **2026-12-26 mainline 无 DIP clock（note 343）：** mainline drm/mstar-4.9/mboot 均无 DIP clock 初始化；DIP 写 0x1f242c30/c50/c70/c90=0x7f8 回读0。DIP 使能入口：DIPIoctl→MDrv_XC_DIP_EnableCaptureStream→HAL_XC_DIP_EnableCaptureStream；MDrv_XC_DIP_ConfigPipe_U2(pipe2/3)→HAL_XC_DIP_Enable(w1=0/1)置DIP bit0x400；HAL_XC_DIP_SetPowerState是stub；MFD MVOPDIP_Enable非MI_CAP。需补 DIP clock/power、HAL enable、capture/缓冲区。当前 #290 de=1。
 
 > **2026-12-26 DIP 写入被忽略/使能入口（note 342）：** mainline 写 0x1f242c30/c50/c70/c90=0x7f8 后回读仍0，de=1；说明 DIP clock/power未开。DIPIoctl→MDrv_XC_DIP_EnableCaptureStream(0x172970)→HAL_XC_DIP_EnableCaptureStream(0x2135a8)；MDrv_XC_DIP_ConfigPipe_U2 对 w3=2/3 调 HAL_XC_DIP_Enable(0x210158,w1=0/1)，HAL_XC_DIP_Enable 置 DIP 寄存器 bit0x400；HAL_XC_DIP_SetPowerState 是 stub。HAL_MFD_MVOPDIP_Enable 属 MFD 路径。需查 DIP enable/clock 真实寄存器。当前 #290 de=1。
