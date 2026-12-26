@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 INFO_BUFFER PA/VA 均 ret=3（note 323）：** 用 NDK r28c 重编译 UAL server；INFO_BUFFER=0 抓帧成功(0x26b3a000)，INFO_BUFFER=0x42300000(PA) 与 malloc VA 均 `MI_CAP_CaptureOne ret=3`。MI_CAP 确实使用/校验该字段但要求 MMA/MPool 注册地址；不能用普通 PA/VA 绕过 MMA。当前 mainline #290 de=1。
+
 > **2026-12-26 memset marker 证明 preload 未生效（note 322）：** 带 `[memset-f0]` 标记的 ARM32 preload 在 micap_server 运行后 stderr 无标记，说明 0xf0 字节 memset 被编译器内联、libc memset 未被调用；此前 INFO_BUFFER preload 失败结论无效。需 NDK native caller、dlsym hook 或二进制补丁验证。当前 mainline #290 de=1。
 
 > **2026-12-26 INFO_BUFFER 验证边界（note 321）：** `micap_server` Thumb 反汇编无显式 0xb0 store（可能 memset 后优化）；memset preload 无效果、最小 caller 在 LD_PRELOAD constructor 阶段崩溃。INFO_BUFFER 语义仍未验证；需 native NDK caller、server patch 或先验证 preload 是否生效。当前 mainline #290 de=1。
