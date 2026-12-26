@@ -1,3 +1,5 @@
+> **2026-12-26 VOP基址候选测试（note 414）：** Android /proc/iomem/device-tree无vop/mvop；MDrv_MVOP_SetMMIOMapBase经UtopiaIoctl注册board映射，[global+8]为ioremap虚拟0xffffff800a200000。按候选base 0x1f2e0000/0x1f000000写base+0x2000+0x638/63c/838/83c=0x200，dip_capture仍0 0、242c30=0、240664=0、CMA全0；de=1恢复。TV #304，goal active rev11。当前 #304。
+
 > **2026-12-26 VOP/IPM捕获路径（note 413）：** 发现MApi_XC_ReadVOPData(0x17680c)->MApi_XC_Rerout_for_Capture_VOP_Data(0x1ade78)->Hal_SC_set_freezeimg/GetCurrentSetting/GetFramebufInfo/SetNewSetting/HAL_SC_set_IPM_capture_start；后者写UtopiaInstanceGetPrivate的[x1,#1032]bit15，依赖vendor SC私有上下文。还有MApi_XC_OP2VOPDESel_U2/SetVOPNBL_U2。当前DIP仍无状态/帧，缺VOP/SC输入。TV #304 de=1，goal active rev11。当前 #304。
 
 > **2026-12-26 MVOP基址/c08时序（note 412）：** HAL_MVOP_Enable用global .bss+51da58，[global+8]=base；HAL_MVOP_RegSetBase只写传入基址；Android global=0xffffff80027f9a58,[+0]=0xffffff800ae01000(private),+8=0xffffff800a200000(ioremap VOP base)，mainline无MVOP上下文。0x266c08 Android idle/active=0x400，mainline驱动后0x90；vendor Cpature2也清0x700，trace EnableCaptureStream在Capture后设回，0x400非捕获前使能。TV #304 de=1，无帧，缺VOP/MVOP驱动。goal active rev11。当前 #304。
