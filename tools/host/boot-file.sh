@@ -112,8 +112,12 @@ echo "== state $ST, image $(basename "$SRC") md5 $(md5sum "$SRC" | cut -d' ' -f1
 
 case "$ST" in
 debian)
-	scp -F /dev/null -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
-		"$SRC" root@$BOARD:/root/our.img >/dev/null 2>&1 || { echo "scp failed"; exit 1; }
+	if ! scp -F /dev/null -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
+		"$SRC" root@$BOARD:/root/our.img >/dev/null 2>&1; then
+		# minimal initramfs Debian images have neither sftp-server nor scp;
+		# stream the image over the existing ssh connection instead.
+		$SSH 'cat > /root/our.img' < "$SRC" || { echo "scp/ssh copy failed"; exit 1; }
+	fi
 	got=$($SSH 'mkdir -p /boot && cp /root/our.img /boot/our.img && sync && md5sum /boot/our.img | cut -d" " -f1; rm -f /root/our.img') ;;
 android)
 	timeout 60 "$ADB" push "$SRC" /data/local/tmp/our.img >/dev/null 2>&1 || { echo "adb push failed"; exit 1; }
