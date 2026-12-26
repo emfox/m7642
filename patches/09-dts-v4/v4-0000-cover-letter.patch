@@ -1,37 +1,14 @@
-From 74e7d24e4102f2936e52b7431cd0c2e07dff09ac Mon Sep 17 00:00:00 2001
+From a0dd86f929099af822805a708ead19de61e5e4b0 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 17:38:41 +0800
-Subject: [PATCH v4 00/12] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
+Date: Sat, 26 Dec 2026 21:21:42 +0800
+Subject: [PATCH v4 00/11] arm64: dts: mstar: add M7642 SoC and FFALCON 65S535D Pro base
 
-This adds arm64 support for the MStar M7642, which MediaTek sells as the
-MT9652, and for the FFALCON 65S535D Pro television built on it.
+This is the v4 base series after the sent v3: it adds the M7642 eMMC
+PLL/CLKGEN0, FCIE, RCA IR, PM RTC, GPU clock and Mali bindings, plus the
+M7642 SoC and FFALCON 65S535D Pro DTS.  Display support is intentionally not
+part of this base; it is sent separately as display v1 after this series.
 
-v4 absorbs the upstreamable DTS and DT-binding parts of the later M7642
-series: eMMC PLL/CLKGEN0 and FCIE bindings and nodes, display memory and
-simple-framebuffer, the RCA IR receiver, the PM RTC and the Mali GPU clock
-and GPU node.  Driver patches remain in their own series.  Bring-up-only
-EMAC, USB and logdump nodes and the earlycon/cma bootargs are deliberately
-not part of this upstream series.
-
-Changes in v4:
- - include the eMMC PLL/CLKGEN0 and FCIE bindings and DTS nodes
- - include display memory and the simple-framebuffer node, without bootargs
- - include IR, RTC and GPU DTS nodes and add the missing bindings
- - add MAINTAINERS entries for the new bindings
- - keep only upstreamable nodes; no EMAC/USB/logdump bring-up nodes
-
-Validation:
- - DTB built with ARCH_MSTAR=y
- - dt-validate passes with only the existing reg-shift=3 warning for UART
- - the new bindings pass dt-doc-validate
-
-This series was prepared with AI assistance (DeepSeek coding assistant)
-from the earlier M7642 patch series.  The human submitter is responsible
-for reviewing the changes and adding their own Signed-off-by.
-
-Link: https://lore.kernel.org/all/20261221175942.4-1-emfox@debian.org/
-
-Emfox Zhou (12):
+Emfox Zhou (11):
   dt-bindings: vendor-prefixes: add FFalcon Technology
   dt-bindings: arm: mstar: add the M7642 and the FFALCON
   dt-bindings: clock: add the MStar M7642 eMMC PLL and CLKGEN0
@@ -42,7 +19,6 @@ Emfox Zhou (12):
   dt-bindings: gpu: arm,mali-bifrost: add the MStar M7642 Mali
   arm64: dts: mstar: add the M7642 SoC
   arm64: dts: mstar: add the FFALCON 65S535D Pro
-  arm64: dts: mstar: add display memory for the FFALCON 65S535D Pro
   MAINTAINERS: add MStar M7642 bindings
 
  .../devicetree/bindings/arm/mstar/mstar.yaml  |   6 +
@@ -58,11 +34,11 @@ Emfox Zhou (12):
  arch/arm64/Kconfig.platforms                  |  12 +
  arch/arm64/boot/dts/Makefile                  |   1 +
  arch/arm64/boot/dts/mstar/Makefile            |   2 +
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  85 +++++++
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  53 +++++
  arch/arm64/boot/dts/mstar/m7642.dtsi          | 211 ++++++++++++++++++
  .../dt-bindings/clock/mstar-m7642-clkgen0.h   |   7 +
  .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |   8 +
- 17 files changed, 720 insertions(+)
+ 17 files changed, 688 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-gpu-clk.yaml

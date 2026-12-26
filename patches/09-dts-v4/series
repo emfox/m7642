@@ -8,5 +8,4 @@ v4-0007-dt-bindings-clock-add-the-MStar-M7642-GPU-clock.patch
 v4-0008-dt-bindings-gpu-arm-mali-bifrost-add-the-MStar-M7.patch
 v4-0009-arm64-dts-mstar-add-the-M7642-SoC.patch
 v4-0010-arm64-dts-mstar-add-the-FFALCON-65S535D-Pro.patch
-v4-0011-arm64-dts-mstar-add-display-memory-for-the-FFALCO.patch
-v4-0012-MAINTAINERS-add-MStar-M7642-bindings.patch
+v4-0011-MAINTAINERS-add-MStar-M7642-bindings.patch

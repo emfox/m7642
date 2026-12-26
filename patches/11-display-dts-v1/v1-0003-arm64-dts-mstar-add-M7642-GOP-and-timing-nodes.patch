@@ -1,0 +1,50 @@
+From 1bfea87de2fd258b1b17dc0c252184dd1453b48f Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 21:11:41 +0800
+Subject: [PATCH v1 3/4] arm64: dts: mstar: add M7642 GOP and timing nodes
+
+---
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 30 +++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+index 558512aa4669..5e346f2954ba 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+@@ -21,6 +21,36 @@ aliases {
+ 		serial0 = &uart0;
+ 	};
+ 
++	display: display@1f200000 {
++		compatible = "mstar,m7642-gop";
++		reg = <0x0 0x1f240000 0x0 0x3000>,
++		      <0x0 0x1f260000 0x0 0x1000>,
++		      <0x0 0x1f262000 0x0 0x1000>;
++		reg-names = "gop", "osd", "stgen";
++		clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_GOP0>,
++			 <&clkgen0 MSTAR_M7642_CLKGEN0_GOP1>,
++			 <&clkgen0 MSTAR_M7642_CLKGEN0_GOP2>;
++		clock-names = "gop0", "gop1", "gop2";
++
++		display-timings {
++			native-mode = <&timing0>;
++
++			timing0: timing0 {
++				clock-frequency = <148500000>;
++				hactive = <1920>;
++				vactive = <1080>;
++				hfront-porch = <88>;
++				hsync-len = <44>;
++				hback-porch = <148>;
++				vfront-porch = <4>;
++				vsync-len = <5>;
++				vback-porch = <36>;
++				hsync-active = <1>;
++				vsync-active = <1>;
++			};
++		};
++	};
++
+ 	chosen {
+ 		stdout-path = "serial0:115200n8";
+ 	};

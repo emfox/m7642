@@ -1,0 +1,29 @@
+From d5c7a7cf01759329903481a524e1999c3337f0fe Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 21:11:41 +0800
+Subject: [PATCH v1 4/4] MAINTAINERS: add MStar M7642 GOP display entries
+
+Add the GOP display binding and the clk/mstar and drm/mstar driver paths to
+the ARM/MSTAR ARM64 TV SoC SUPPORT entry.
+---
+ MAINTAINERS | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index d605b59284c2..8467224b850c 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -3348,10 +3348,13 @@ F:	Documentation/devicetree/bindings/arm/mstar/*
+ F:	Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+ F:	Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+ F:	Documentation/devicetree/bindings/clock/mstar,m7642-gpu-clk.yaml
++F:	Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
+ F:	Documentation/devicetree/bindings/input/mstar,m7642-ir.yaml
+ F:	Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+ F:	Documentation/devicetree/bindings/rtc/mstar,m7642-rtc.yaml
+ F:	arch/arm64/boot/dts/mstar/
++F:	drivers/clk/mstar/
++F:	drivers/gpu/drm/mstar/
+ 
+ ARM/NOMADIK/Ux500 ARCHITECTURES
+ M:	Linus Walleij <linusw@kernel.org>

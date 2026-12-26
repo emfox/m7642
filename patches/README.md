@@ -7,15 +7,16 @@
 |---|---|---|
 | `01-dts/` | Linux 7.4 | arm64 DTS v3：vendor prefix、MStar/FFALCON binding、M7642 SoC、FFALCON 65S535D Pro |
 | `02-fcie/` | 01-dts | M7642 eMMC PLL/CLKGEN0、MST_IRQ、FCIE host binding/driver + DTS（7 patches） |
-| `03-display/` | 02-fcie | 旧 display-memory/fbdev/GOP 基线；现仅 mstar-gflip/mstar-pnl 留本地，新显示栈见 09-dts-v5 / 10-display-drm-kms |
+| `03-display/` | 02-fcie | 旧 display-memory/fbdev/GOP 基线；现仅 mstar-gflip/mstar-pnl 留本地，新显示栈见 11-display-dts-v1 / 10-display-drm-kms |
 | `04-input-ir/` | 03-display | MStar M7642 RCA IR remote receiver（1 patch） |
 | `05-rtc/` | 04-input-ir | MStar M7642 PM RTC（1 patch） |
 | `06-watchdog/` | 05-rtc | 复用 MSC313e watchdog，增加 `ARCH_MSTAR` Kconfig 依赖（1 patch） |
 | `07-gpu/` | 06-watchdog | M7642 Mali-G52 Panfrost clock/power + DTS + panfrost match（1 patch） |
 | `08-display-aosp/` | 07-gpu | 可选 Android TV/MI_OSD 对齐层（1 patch） |
-| `09-dts-v4/` | 01-dts v3 / 02-07 的 DTS+binding | 上游化 DTS v4：吸收 eMMC PLL/CLKGEN0/FCIE、display memory/framebuffer、IR/RTC/GPU binding 与节点；不含驱动/EMAC/USB/logdump/bootargs |
-| `09-dts-v5/` | 01-dts v3 / 02-07 的 DTS+binding | 上游化 DTS v5：v4 基础上加入 CLKGEN0 GOP clock IDs、display GOP binding、GOP+timing 节点，去掉 display memory/simple-framebuffer |
-| `10-display-drm-kms/` | display branch（基于当前累积树） | 上游 display：CLKGEN0 GOP clock gates、GOP binding/DTS、drm/mstar GOP KMS、DRM fbdev；gflip/pnl/AOSP 保留本地 |
+| `09-dts-v4/` | 01-dts v3 / 02-07 的 DTS+binding | **v4 base**：eMMC PLL/CLKGEN0/FCIE、IR/RTC/GPU binding 与节点；不含 display、display memory、simple-framebuffer、GOP |
+| `11-display-dts-v1/` | 09-dts-v4 | **display v1**：CLKGEN0 GOP clock IDs、GOP display binding、GOP+timing 节点、MAINTAINERS；不建模 GOP source mux |
+| `10-display-drm-kms/` | 当前累积 MStar base | **driver-only**：CLKGEN0 GOP gate driver + drm/mstar GOP KMS driver；gate 为 root/unparented，source 不伪造；gflip/pnl/AOSP 保留本地 |
+| `09-dts-v4-superseded/`、`09-dts-v5-superseded/` | — | 内部历史快照，不再发送 |
 
 每个目录都有 `series` 文件（仅列实际要应用的 patch，不含 cover letter）。
 

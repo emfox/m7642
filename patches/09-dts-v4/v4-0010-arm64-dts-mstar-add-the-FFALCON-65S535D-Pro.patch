@@ -1,7 +1,7 @@
 From a12ceeeb5354586d56e90a74f983d1e30b2ba039 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Sat, 26 Dec 2026 17:38:37 +0800
-Subject: [PATCH v4 10/12] arm64: dts: mstar: add the FFALCON 65S535D Pro
+Subject: [PATCH v4 10/11] arm64: dts: mstar: add the FFALCON 65S535D Pro
 
 Add the FFALCON 65S535D Pro television, including its three memory
 windows, UART console and enabled eMMC controller.

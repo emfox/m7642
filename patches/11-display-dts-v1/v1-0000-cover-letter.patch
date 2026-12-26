@@ -1,0 +1,27 @@
+From d5c7a7cf01759329903481a524e1999c3337f0fe Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 21:21:49 +0800
+Subject: [PATCH v1 0/4] arm64: dts: mstar: add M7642 GOP display nodes
+
+This is a separate display v1 series on top of the v4 base.  It adds the
+GOP0/GOP1/GOP2 clock gate IDs, the GOP display controller binding and the
+board GOP/timing node, plus MAINTAINERS entries.
+
+The GOP source mux is firmware-selected and is not modeled; the DTS only
+describes the GOP clock gates.  The DRM/KMS driver is in the separate
+10-display-drm-kms series.
+
+Emfox Zhou (4):
+  dt-bindings: clock: add MStar M7642 GOP clock gates
+  dt-bindings: display: add the MStar M7642 GOP display controller
+  arm64: dts: mstar: add M7642 GOP and timing nodes
+  MAINTAINERS: add MStar M7642 GOP display entries
+
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   | 13 +--
+ .../bindings/display/mstar,m7642-gop.yaml     | 87 +++++++++++++++++++
+ MAINTAINERS                                   |  3 +
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 30 +++++++
+ .../dt-bindings/clock/mstar-m7642-clkgen0.h   |  3 +
+ 5 files changed, 131 insertions(+), 5 deletions(-)
+ create mode 100644 Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
+

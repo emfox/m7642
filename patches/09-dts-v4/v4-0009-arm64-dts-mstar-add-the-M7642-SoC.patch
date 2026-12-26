@@ -1,7 +1,7 @@
 From ab0162023936c99004d7833b2fbe4c573a62eb27 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Sat, 26 Dec 2026 17:38:37 +0800
-Subject: [PATCH v4 09/12] arm64: dts: mstar: add the M7642 SoC
+Subject: [PATCH v4 09/11] arm64: dts: mstar: add the M7642 SoC
 
 Describe the MStar M7642 (MediaTek MT9652) SoC: four Cortex-A73
 cores, GIC-400, architected timer, 8250 UART with an eight-byte

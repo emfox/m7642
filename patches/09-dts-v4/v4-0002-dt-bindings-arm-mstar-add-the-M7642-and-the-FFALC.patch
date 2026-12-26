@@ -1,7 +1,7 @@
 From 706f0a6d3bf6da953a8674dade3ab2374c713cdf Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Thu, 10 Dec 2026 20:44:19 +0800
-Subject: [PATCH v4 02/12] dt-bindings: arm: mstar: add the M7642 and the
+Subject: [PATCH v4 02/11] dt-bindings: arm: mstar: add the M7642 and the
  FFALCON
 
 The m7642 is a TV SoC that MediaTek markets as the MT9652. The 65S535D

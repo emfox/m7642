@@ -1,7 +1,7 @@
 From c936f5c5c0f66a9360b66bad678afd80d28e0e8e Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
 Date: Sat, 26 Dec 2026 17:38:37 +0800
-Subject: [PATCH v4 08/12] dt-bindings: gpu: arm,mali-bifrost: add the MStar
+Subject: [PATCH v4 08/11] dt-bindings: gpu: arm,mali-bifrost: add the MStar
  M7642 Mali
 
 Add mstar,m7642-mali as a Bifrost compatible.  The MStar M7642

@@ -1,0 +1,4 @@
+v1-0001-dt-bindings-clock-add-MStar-M7642-GOP-clock-gates.patch
+v1-0002-dt-bindings-display-add-the-MStar-M7642-GOP-displ.patch
+v1-0003-arm64-dts-mstar-add-M7642-GOP-and-timing-nodes.patch
+v1-0004-MAINTAINERS-add-MStar-M7642-GOP-display-entries.patch
