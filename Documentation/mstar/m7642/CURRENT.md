@@ -1,3 +1,5 @@
+> **2026-12-26 DIMode/PDNRMode性质（note 410）：** HAL_XC_DIP_SetDIMode(0x210530)/SetPDNRMode(0x2109d0)只改UtopiaResourceGetPrivate软件状态(+32/128/260/1584、855/856)，不写RIU硬件；MDrv_XC_DIP_Init链中DWIN函数为软件/信号量+sw_db，HAL Init硬件主要是SetOutputCapture（已实现）。故Init模式函数不会启动DIP引擎，缺VOP/SC显示输入。TV #304 de=1，goal active rev11。当前 #304。
+
 > **2026-12-26 HAL_XC_DIP_Enable/0x267808（note 409）：** HAL_XC_DIP_Enable(0x210158)只由MDrv_XC_DIP_ConfigPipe_U2用于pipe2/3；根据DeviceOffset写0x266c08/0x267608/0x267808 |=0x400，pipe0不走。mainline 0x267808/7608/c08前为400，驱动后90；置位仍无帧。MDrv_XC_DIP_Init(0x171c80)完整链：DWIN DisableInputSource/init_swdb/Disable_IPM/EnableIPAutoCoast+HAL_XC_DIP_Init(0x210eb0,含SetOutputCapture/SetDIMode/SetPDNRMode)，mainline尚未移植。TV #304 de=1，goal active rev11。当前 #304。
 
 > **2026-12-26 Android idle 0x240000+raw（note 408）：** idle 0x1f240000 276非零；idle-active 12差（含240604 idle4000/active2000、240608、240a0c、240a20），idle-mainline 236差。写idle 0x240全部2048word+after 0x266/242/260全窗口+CMA基址+clock11f，dip_raw仍0 0；242c30=0,240664=0,266980=3,CMA全0,de=1。active/idle状态都不能启动DIP，缺Init/Enable硬件序列及VOP/SC显示输入。TV #304 de=1，goal active rev11。当前 #304。
