@@ -1,3 +1,5 @@
+> **2026-12-26 Android 无 /dev/mem、无 kcore（note 359）：** Android /dev/mem 不存在；CONFIG_PROC_KCORE 未启用；CONFIG_STRICT_DEVMEM 未启用但无接口；kallsyms 目标地址0。无法读模块 BSS _XC_Device_Offset；需 perf breakpoint/Android内核模块/ftrace MPool。TV #290 de=1，cma_probe 已重载 PA=0x9c100000，nz32=0，无帧。当前 #290。
+
 > **2026-12-26 DIP 可能依赖 MPool/IOMMU（note 358）：** mainline 无 MStar DIP/MPool/MMA 驱动；通用 IOMMU 仅默认 translated，/sys/class/iommu 空。MI_CAP 使用 MI_OS_AllocateIommuMemory/MPool，DIP 目标可能为 BA/IOMMU 地址，非 CMA PA；此前 0x667038/0x266c40 候选无效可能因此。cma_probe loaded PA=0x9c100000，TV #290 de=1，无帧。下一步反推 MPool/IOMMU 映射或 PA 模式。当前 #290。
 
 > **2026-12-26 DIP SetBase0 候选窗口测试（note 357）：** mainline/CMA PA0x9c100000；追加候选 1f266c40/44、1f266e40/e44、1f267040/44=0x8000/0x4e0，配合 DIP idle/active、HDMI3 DVI/SC、clock 和 0x267c14=2；CMA nz32仍0、DIP状态0、de=1；恢复后de=1。候选offset不适用或触发序列不完整。当前 #290 de=1，cma_probe loaded。
