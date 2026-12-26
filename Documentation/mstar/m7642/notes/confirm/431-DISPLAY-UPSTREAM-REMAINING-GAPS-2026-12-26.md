@@ -6,6 +6,8 @@
 - GOP0/GOP1/GOP2 gate 注册进 CLKGEN0，GOP binding/DTS clocks 接入，
   driver 用 `devm_clk_get_enabled()`；
 - DRM_MSTAR Kconfig 增加 `COMMON_CLK` 依赖；
+- MAINTAINERS 增加 `drivers/clk/mstar/`、`drivers/gpu/drm/mstar/` 和
+  `mstar,m7642-clkgen0.yaml`；
 - disp7 实机验证：GOP0、fb0 mstar-drmdrmfb、connector connected/enabled，
   `/proc/iomem` 显示 GOP 三个窗口与 UART/CLKGEN0 不重叠；
 - 本地 gflip/pnl/AOSP 保持本地 patch，不进上游 series。

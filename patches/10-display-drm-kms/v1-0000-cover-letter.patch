@@ -1,6 +1,6 @@
-From c18033f86a7435c1b01e86c6b97db407a3ae6147 Mon Sep 17 00:00:00 2001
+From d781143dc228b15056501e5779bc1b874ada9445 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:51:47 +0800
+Date: Sat, 26 Dec 2026 19:52:14 +0800
 Subject: [PATCH v1 0/6] drm/mstar: add the M7642 GOP DRM/KMS driver
 
 Add a DRM/KMS driver for the MStar M7642 GOP display controller.
@@ -41,7 +41,7 @@ Emfox Zhou (6):
 
  .../bindings/clock/mstar,m7642-clkgen0.yaml   |  11 +-
  .../bindings/display/mstar,m7642-gop.yaml     |  87 ++++++
- MAINTAINERS                                   |   2 +
+ MAINTAINERS                                   |   4 +
  .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  41 ++-
  drivers/clk/mstar/clk-m7642-clkgen0.c         |  43 ++-
  drivers/gpu/drm/Kconfig                       |   1 +
@@ -52,7 +52,7 @@ Emfox Zhou (6):
  drivers/gpu/drm/sysfb/Kconfig                 |  14 -
  drivers/gpu/drm/sysfb/Makefile                |   1 -
  .../dt-bindings/clock/mstar-m7642-clkgen0.h   |   3 +
- 13 files changed, 298 insertions(+), 214 deletions(-)
+ 13 files changed, 300 insertions(+), 214 deletions(-)
  create mode 100644 Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
  create mode 100644 drivers/gpu/drm/mstar/Kconfig
  create mode 100644 drivers/gpu/drm/mstar/Makefile

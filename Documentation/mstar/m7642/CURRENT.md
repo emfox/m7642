@@ -1,3 +1,5 @@
+> **2026-12-26 Display上游缺口补齐（note 431）：** GOP gate/CLKGEN0 clock provider、GOP binding/DTS clocks、COMMON_CLK 依赖、MAINTAINERS clock/driver路径已补；disp7源码/镜像实机通过。剩余仅有证据缺口：GOP ODCLK/IDCLK1/IDCLK2父速率、UART/IR/RTC gate、CLKGEN2/1、reset/power/panel；无vendor资料不虚构。
+
 > **2026-12-26 Display上游剩余缺口审计（note 431）：** COMMON_CLK依赖补充；GOP clock gate/source审计中，已确认UART/IR/RTC无M7642 gate证据、GOP ODCLK/IDCLK1/IDCLK2父速率无证据，不臆造；CLKGEN2 FCIE_SYN/CLKGEN1及reset/power-domain同样留待vendor资料。当前TV disp7；display series 6 patches。
 
 > **2026-12-26 Display GOP clock gate补齐（note 430）：** CLKGEN0新增GOP0/1/2 gate IDs与gate注册；GOP binding/DTS加clocks/clock-names；mstar_drm用devm_clk_get_enabled启用；gate source mux仍保留bootloader选择。disp7 md5 21a5a97847cc2ea2adbb675e83d625e2 实机：GOP0、scaler、fb0 mstar-drmdrmfb、connector connected，无clock/display error；UART/IR/RTC仍未建模clocks，未臆造。当前TV运行disp7。
