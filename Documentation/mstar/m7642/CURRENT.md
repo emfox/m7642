@@ -1,3 +1,5 @@
+> **2026-12-26 CaptureOneFrame x2 内存 dump（note 371）：** x2=0xffffffc043bc4e80；64qword 显示 __param/.rodata/模块指针等元数据，不是DIP窗口/帧几何; 无法还原。TV恢复 #290 de=1，cma_probe未加载，无帧。下一步用模块 ioremap DIP RIU 搜索 0x26b3a000/480/270 定位捕获目标，或抓 SetWinProperty全部参数。当前 #290。
+
 > **2026-12-26 捕获上下文前4 qword（note 370）：** MDrv_XC_DIP_CaptureOneFrame x2=0xffffffc022908e80；memread 读 v0=0x300000000, v1-v3=0，未含帧PA/窗口; 需读更多偏移或抓 SetWinProperty全部参数。TV #290 de=1，cma_probe未加载，无帧。下一步继续 perf/模块还原 DIP capture 序列。当前 #290。
 
 > **2026-12-26 perf 捕获函数参数（note 369）：** HAL_XC_DIP_CpatureOneFrame2 x1=0(pipe0),x2=0,x3=0xffffff8001246100,x6=0xffffffc06ac00000；MDrv_XC_DIP_CaptureOneFrame x1=0(pipe0),x2=0xffffffc03475e680(context),x3=0xffffff8001246100。确认MI_CAP用pipe0，SetBase0走pipe0分支。TV #290 de=1，cma_probe未加载，无帧。下一步同boot读取x2结构。当前 #290。
