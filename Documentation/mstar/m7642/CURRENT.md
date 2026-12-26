@@ -4,6 +4,8 @@
 
 > **2026-12-26 HDMI3 真实盒子：** TV 的 HDMI3 已外接电视盒子；Android 带盒子读数确认 **HDMI3→port0/0x50**（HPD enable=0x800f、mode=0x7000、port0 reg=0x160、DE0=0x1d24 bit5=1；port1/2=0x1d04）。mainline 设置 HPD mode/端口、恢复 Android 带盒子 `0x2e7` 块快照（diff=14）、执行零初态 `Hal_HDMI_init` 后 port0 DE 仍为 0x1d0a/0x0004；缺 HDMI RX PHY/clock/XC 初始化与 `dtv_driver`/`MTGVSS`/`MI_CAP` 视频栈。见 `notes/confirm/294`。当前 TV mainline #284，HPD mode=0x7000，port0..2 HPD high。
 
+> **2026-12-26 HDMI3 真实盒子：** TV 的 HDMI3 已外接电视盒子；Android 带盒子读数确认 **HDMI3→port0/0x50**（HPD enable=0x800f、mode=0x7000、port0 reg=0x160、DE0=0x1d24 bit5=1；port1/2=0x1d04）。树内驱动新增 `port`/`de_stable` 并修正 `hpd_enable`（true 保持低字节 0x0f），内核提交 `b75e73819bde`，镜像 `da89c430...`、#286。mainline port0 加载 vendor EDID/HPD high 后 DE 仍 0x1d0a；执行零初态 `Hal_HDMI_init` 后为 0x0004；Android `0x2e7` 快照恢复也未锁定。Android 宽范围 PHY dump 导致 Android 重启，禁用宽读。见 `notes/confirm/294/295`。当前 TV mainline #286。
+
 > **2026-12-26 HDMI RX 视频路径定位：** Android kallsyms 确认 HDMI RX 视频输入捕获走 `dtv_driver` 模块的 `MTGVSS_*` / `MTGVDECEX_HDMI_*`，并依赖闭源 `MI_CAP`/`MI_DISP`/`mik`/`utpa2k` 栈；此前 `DIP OP_CAPTURE` 是 display-output capture，不能当 HDMI RX 捕获。Android `dumpsys tv_input` 当前 `mConnections`/`mHdmiDeviceList` 为空（无外接 HDMI source）。mainline 尚无 `dtv_driver`/MI_CAP 移植。详见 `notes/confirm/293`。**当前 TV mainline #282；HPD/EDID 树内原型可用。**
 
 > **2026-12-26 HDMI RX HPD/EDID 树内原型：** `mstar_hdmi_rx` 已进入 `drivers/misc`，提交 `c9d1f5b6aeb6`；#282 镜像 `3d58de84b96be3416cf0d332a30a5c1a` 启动后自动提供 `/sys/kernel/mstar_hdmi_rx/{hpd_enable,hpd,edid}`，HPD=1、EDID 256/256 md5 匹配，TV alive。详见 `notes/confirm/292`。**边界：** 视频捕获、PHY/MAC 状态机、真实 source DDC/HDCP 尚未实现；historical DIP OP_CAPTURE 不是已证实的 HDMI RX 捕获路径。**安全注意：** snapshot 全量恢复+写回曾导致失联，后续避免该方式（见 note 288/289）。
