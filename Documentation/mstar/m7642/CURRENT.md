@@ -1,3 +1,5 @@
+> **2026-12-26 GetIntrStatus地址复核（note 404）：** HAL_XC_DIP_GetIntrStatus pipe0确为0x1f240664（data+d0d80+16=0x120332 → ×2）；Android active 0x1f242c30=0x7f8是另一个DIP pipe/status，不是轮询寄存器。mainline 0x240664=0、0x242c30=0，DIP仍未运行。TV #300 de=1，driver CMA/SetBase0/DWIN sw_db/1080p窗口已实现，dip_capture 0 0、CMA全0。缺口SetWinProperty/Init/VOP SC/DWIN输入路径。goal active rev11。当前 #300。
+
 > **2026-12-26 DIP时钟11f对照/EnableCLK反汇编（note 403）：** Hal_SC_EnableCLK_for_DIP(0x223778)只写0x1f201764 byte的bit0/1（enable OR2/OR1，disable清）；MDrv/MApi仅包装，无其它时钟寄存器。当前#300驱动+DWIN配置下把clock从11c改11f，dip_capture仍0 0；c40/44/cc0/cc4/DWIN值正确，CMA0x9c100000全0，de=1。剩余SetWinProperty/Init/VOP SC/DWIN输入路径。TV #300 de=1，goal active rev11。当前 #300。
 
 > **2026-12-26 DWIN 1080p状态对照（note 402）：** Android DWIN状态4K(0x988=f00,0x990=870)；Unicorn按mainline显示1920x1080重跑只改0x988=780,0x990=438；驱动提交8950c6b89a96，镜像md5 65dc0e24fc623f628fb43b7ddf1086d6 #300，preflight/boot-file安装成功。dip_capture仍0 0；c40/44/cc0/cc4正确；266988=780,990=438；CMA0x9c100000全0；de=1。4K/1080p皆无帧，缺口仍是SetWinProperty/Init/VOP SC/DWIN输入路径。当前 #300，goal active rev11。当前 #300。
