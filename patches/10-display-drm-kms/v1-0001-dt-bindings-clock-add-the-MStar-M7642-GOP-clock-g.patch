@@ -1,0 +1,49 @@
+From 8ce01248fc83fbcde8e7e7929c8138a830aad60c Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 19:44:48 +0800
+Subject: [PATCH v1 1/6] dt-bindings: clock: add the MStar M7642 GOP clock
+ gates
+
+Describe the GOP0/GOP1/GOP2 output IDs of the M7642 CLKGEN0 clock
+controller.  GOP0 and GOP1 share the 0x1f201700 gate register; GOP2 uses
+0x1f201704.
+---
+ .../bindings/clock/mstar,m7642-clkgen0.yaml           | 11 ++++++-----
+ include/dt-bindings/clock/mstar-m7642-clkgen0.h       |  3 +++
+ 2 files changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+index 2049b34bbc80..4367c4f4b22e 100644
+--- a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
++++ b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+@@ -13,11 +13,12 @@ description: |
+   The CLKGEN0 block on the MStar M7642 (sold by MediaTek as the MT9652)
+   contains source muxes and gates for peripheral clocks.
+ 
+-  This controller provides the eMMC controller clock.  Its source is selected
+-  by a mux in the CLKGEN0 eMMC register and gated by the same register.  The
+-  mux inputs described here are the 12 MHz crystal, the 1x/2x outputs of the
+-  eMMC PLL and its 300 kHz test clock.  The block's clock generator also
+-  provides fixed-rate sources; those are modeled internally by the driver.
++  This controller provides the eMMC controller clock and the GOP0/GOP1/GOP2
++  display clock gates.  The eMMC clock source is selected by a mux in the
++  CLKGEN0 eMMC register and gated by the same register.  The mux inputs
++  described here are the 12 MHz crystal, the 1x/2x outputs of the eMMC PLL and
++  its 300 kHz test clock.  The block's clock generator also provides
++  fixed-rate sources; those are modeled internally by the driver.
+ 
+ properties:
+   compatible:
+diff --git a/include/dt-bindings/clock/mstar-m7642-clkgen0.h b/include/dt-bindings/clock/mstar-m7642-clkgen0.h
+index eb6ddb9a6ae0..2549673ee14f 100644
+--- a/include/dt-bindings/clock/mstar-m7642-clkgen0.h
++++ b/include/dt-bindings/clock/mstar-m7642-clkgen0.h
+@@ -3,5 +3,8 @@
+ #define _DT_BINDINGS_CLOCK_MSTAR_M7642_CLKGEN0_H
+ 
+ #define MSTAR_M7642_CLKGEN0_FCIE	0
++#define MSTAR_M7642_CLKGEN0_GOP0	1
++#define MSTAR_M7642_CLKGEN0_GOP1	2
++#define MSTAR_M7642_CLKGEN0_GOP2	3
+ 
+ #endif

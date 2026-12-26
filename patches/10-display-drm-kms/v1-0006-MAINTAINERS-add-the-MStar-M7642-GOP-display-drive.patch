@@ -1,7 +1,7 @@
-From ca9b1466bb4ac432db88a3130d69c889fd6f7c94 Mon Sep 17 00:00:00 2001
+From c79e170b22caf63e65c82e20401c1bb1023d75df Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:15:34 +0800
-Subject: [PATCH v1 4/4] MAINTAINERS: add the MStar M7642 GOP display driver
+Date: Sat, 26 Dec 2026 19:44:49 +0800
+Subject: [PATCH v1 6/6] MAINTAINERS: add the MStar M7642 GOP display driver
 
 Add the GOP binding and the drm/mstar driver to the ARM/MSTAR ARM64 TV
 SoC SUPPORT entry.

@@ -1,23 +1,23 @@
-From 41b23ce8ee90793793a8b0750497fc4988c31621 Mon Sep 17 00:00:00 2001
+From 83ecb6018da317350e2993e109df340f66dfa764 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:15:34 +0800
-Subject: [PATCH v1 1/4] dt-bindings: display: add the MStar M7642 GOP display
- controller
+Date: Sat, 26 Dec 2026 19:40:15 +0800
+Subject: [PATCH v5 12/14] dt-bindings: display: add the MStar M7642 GOP
+ display controller
 
 Add a binding for the MStar M7642 GOP display controller.  The controller
-uses three register windows (GOP banks, OSD mixer and STGEN/scaler) and
-takes its fixed mode from the display-timings child.
+uses GOP, OSD and STGEN register windows, consumes the GOP0/GOP1/GOP2
+clock gates, and takes its fixed mode from display-timings.
 ---
- .../bindings/display/mstar,m7642-gop.yaml     | 71 +++++++++++++++++++
- 1 file changed, 71 insertions(+)
+ .../bindings/display/mstar,m7642-gop.yaml     | 87 +++++++++++++++++++
+ 1 file changed, 87 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
 
 diff --git a/Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml b/Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
 new file mode 100644
-index 000000000000..a0911044b4b4
+index 000000000000..c183bf093cf3
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,87 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -50,6 +50,18 @@ index 000000000000..a0911044b4b4
 +      - const: osd
 +      - const: stgen
 +
++  clocks:
++    items:
++      - description: GOP0 clock gate
++      - description: GOP1 clock gate
++      - description: GOP2 clock gate
++
++  clock-names:
++    items:
++      - const: gop0
++      - const: gop1
++      - const: gop2
++
 +  display-timings:
 +    $ref: /schemas/display/panel/display-timings.yaml#
 +    description:
@@ -59,6 +71,8 @@ index 000000000000..a0911044b4b4
 +  - compatible
 +  - reg
 +  - reg-names
++  - clocks
++  - clock-names
 +  - display-timings
 +
 +additionalProperties: false
@@ -70,6 +84,8 @@ index 000000000000..a0911044b4b4
 +        reg = <0x1f240000 0x3000>, <0x1f260000 0x1000>,
 +              <0x1f262000 0x1000>;
 +        reg-names = "gop", "osd", "stgen";
++        clocks = <&clkgen0 1>, <&clkgen0 2>, <&clkgen0 3>;
++        clock-names = "gop0", "gop1", "gop2";
 +        display-timings {
 +            native-mode = <&timing0>;
 +

@@ -8,6 +8,7 @@ v5-0007-dt-bindings-clock-add-the-MStar-M7642-GPU-clock.patch
 v5-0008-dt-bindings-gpu-arm-mali-bifrost-add-the-MStar-M7.patch
 v5-0009-arm64-dts-mstar-add-the-M7642-SoC.patch
 v5-0010-arm64-dts-mstar-add-the-FFALCON-65S535D-Pro.patch
-v5-0011-dt-bindings-display-add-the-MStar-M7642-GOP-displ.patch
-v5-0012-arm64-dts-mstar-add-M7642-GOP-and-timing-nodes.patch
-v5-0013-MAINTAINERS-add-MStar-M7642-bindings.patch
+v5-0011-dt-bindings-clock-add-MStar-M7642-GOP-clock-gates.patch
+v5-0012-dt-bindings-display-add-the-MStar-M7642-GOP-displ.patch
+v5-0013-arm64-dts-mstar-add-M7642-GOP-and-timing-nodes.patch
+v5-0014-MAINTAINERS-add-MStar-M7642-bindings.patch

@@ -5,16 +5,17 @@ is replaced by the GOP display controller and timing nodes.
 
 v5 changes relative to v4:
 
+- add GOP0/GOP1/GOP2 clock IDs to the CLKGEN0 binding/header;
 - drop the display memory reservation and simple-framebuffer nodes;
 - add the `mstar,m7642-gop` binding and board node with GOP/OSD/STGEN
-  register windows and 1920x1080 `display-timings`;
+  register windows, GOP clock gates and 1920x1080 `display-timings`;
 - update MAINTAINERS for the display binding and drm/mstar driver.
 
 Validation:
 
 ```text
 DTB build: PASS (mstar/m7642-ffalcon-65s535d-pro.dtb)
-dt-doc-validate: GOP binding PASS
+dt-doc-validate: CLKGEN0/GOP bindings PASS
 dt-validate: no display/GOP/timing errors
 ```
 

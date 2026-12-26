@@ -1,7 +1,7 @@
-From ca9b1466bb4ac432db88a3130d69c889fd6f7c94 Mon Sep 17 00:00:00 2001
+From c79e170b22caf63e65c82e20401c1bb1023d75df Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:15:41 +0800
-Subject: [PATCH v1 0/4] drm/mstar: add the M7642 GOP DRM/KMS driver
+Date: Sat, 26 Dec 2026 19:45:03 +0800
+Subject: [PATCH v1 0/6] drm/mstar: add the M7642 GOP DRM/KMS driver
 
 Add a DRM/KMS driver for the MStar M7642 GOP display controller.
 
@@ -11,14 +11,18 @@ takes the fixed mode from display-timings, and exposes standard GEM DMA
 primary/overlay planes, CRTC and connector.  Framebuffer allocation and
 fbdev emulation are handled by DRM.
 
+The CLKGEN0 clock controller gains the GOP0/GOP1/GOP2 gate clocks, and the
+GOP binding/DTS consume them.  The driver enables the gates through the
+clock framework before probing GOP.
+
 Validation:
+ - clock/DTS/display bindings pass dt-doc-validate
  - DTB builds and dt-validate reports no display/GOP/timing node errors
- - driver builds with DRM_MSTAR and VIDEOMODE_HELPERS
- - real hardware (disp6): GOP0/2 GWIN, scaler 1920x1080 to 3840x2160,
+ - real hardware (disp7): GOP0/2 GWIN, scaler 1920x1080 to 3840x2160,
    fb0 mstar-drmdrmfb, connector connected/enabled
  - register ownership verified: gop/osd/stgen windows are exclusive and do
    not overlap UART or CLKGEN0 children
- - tested without loading local gflip/pnl/simplefb fallbacks
+ - tested without local gflip/pnl/simplefb fallbacks
 
 Local-only gflip, pnl timing replay and Android MI_OSD patches are not part
 of this upstream series.
@@ -27,23 +31,28 @@ This series was prepared with AI assistance (DeepSeek coding assistant).
 The human submitter is responsible for reviewing the changes and adding
 their own Signed-off-by.
 
-Emfox Zhou (4):
+Emfox Zhou (6):
+  dt-bindings: clock: add the MStar M7642 GOP clock gates
+  clk: mstar: add the M7642 GOP clock gates
   dt-bindings: display: add the MStar M7642 GOP display controller
   arm64: dts: mstar: add M7642 GOP and timing nodes
   drm/mstar: add the M7642 GOP KMS driver
   MAINTAINERS: add the MStar M7642 GOP display driver
 
- .../bindings/display/mstar,m7642-gop.yaml     |  71 +++++
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   |  11 +-
+ .../bindings/display/mstar,m7642-gop.yaml     |  87 ++++++
  MAINTAINERS                                   |   2 +
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  37 ++-
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  41 ++-
+ drivers/clk/mstar/clk-m7642-clkgen0.c         |  43 ++-
  drivers/gpu/drm/Kconfig                       |   1 +
  drivers/gpu/drm/Makefile                      |   1 +
  drivers/gpu/drm/mstar/Kconfig                 |  12 +
  drivers/gpu/drm/mstar/Makefile                |   1 +
- drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c  | 276 ++++++------------
+ drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c  | 295 +++++++-----------
  drivers/gpu/drm/sysfb/Kconfig                 |  14 -
  drivers/gpu/drm/sysfb/Makefile                |   1 -
- 10 files changed, 210 insertions(+), 206 deletions(-)
+ .../dt-bindings/clock/mstar-m7642-clkgen0.h   |   3 +
+ 13 files changed, 298 insertions(+), 214 deletions(-)
  create mode 100644 Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
  create mode 100644 drivers/gpu/drm/mstar/Kconfig
  create mode 100644 drivers/gpu/drm/mstar/Makefile

@@ -1,3 +1,5 @@
+> **2026-12-26 Display GOP clock gate补齐（note 430）：** CLKGEN0新增GOP0/1/2 gate IDs与gate注册；GOP binding/DTS加clocks/clock-names；mstar_drm用devm_clk_get_enabled启用；gate source mux仍保留bootloader选择。disp7 md5 21a5a97847cc2ea2adbb675e83d625e2 实机：GOP0、scaler、fb0 mstar-drmdrmfb、connector connected，无clock/display error；UART/IR/RTC仍未建模clocks，未臆造。当前TV运行disp7。
+
 > **2026-12-26 Display共享RIU纠正（note 429）：** UART描述无误；是GOP reg过大覆盖整个RIU。最终拆成 gop 1f240000+3000/osd 1f260000+1000/stgen 1f262000+1000，`devm_platform_ioremap_resource_byname`独占；GOP clock gate在CLKGEN0，不再直接写；gflip=n。disp6 md5 bcf597f9b30f891037ffccf6d45e22a1 实机：/proc/iomem三窗口正确、GOP0、fb0 mstar-drmdrmfb、connector connected，无display error。当前TV运行disp6。共享 devm_ioremap 方案已废弃。
 
 > **2026-12-26 Display上游收尾（note 428）：** 产物=patches/09-dts-v5（clean v5，去simplefb/display memory，加GOP binding+timing）、patches/10-display-drm-kms（4 patches：binding/DTS/drm-mstar/MAINTAINERS）；本地=03-display gflip/pnl + 08-aosp。disp4镜像md5 bd4bd46b315b84559e17ed89449ad0a2，GOP0/2GWIN/scaler1920->3840/fb0 mstar-drmdrmfb/connector connected；无display error。共享RIU改用platform_get_resource+devm_ioremap避免与gflip EBUSY。checkpatch仅剩Signed-off-by与MAINTAINERS/cover提示。TV运行disp4。

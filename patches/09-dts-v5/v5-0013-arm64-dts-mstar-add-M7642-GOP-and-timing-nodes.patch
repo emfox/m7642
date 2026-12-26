@@ -1,20 +1,20 @@
-From aba1761929dcd9f7d16dcbf1a97efb43975a4976 Mon Sep 17 00:00:00 2001
+From 10273e4ff91465ef44c2d3fdf9cc29c83aea55aa Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:15:34 +0800
-Subject: [PATCH v1 2/4] arm64: dts: mstar: add M7642 GOP and timing nodes
+Date: Sat, 26 Dec 2026 19:40:15 +0800
+Subject: [PATCH v5 13/14] arm64: dts: mstar: add M7642 GOP and timing nodes
 
 Describe the M7642 GOP display controller with its GOP, OSD and STGEN
-register windows and its fixed 1920x1080 timing.  The GOP DRM/KMS driver
-owns scanout, so no simple-framebuffer fallback is needed.
+register windows, GOP clock gates and fixed 1920x1080 timing.  The GOP
+DRM/KMS driver owns scanout, so no simple-framebuffer fallback is needed.
 ---
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 37 +++++++++++++------
- 1 file changed, 26 insertions(+), 11 deletions(-)
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 30 +++++++++++++++++++
+ 1 file changed, 30 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
-index 34c6ed223fbb..7ef5ce903d5c 100644
+index 558512aa4669..5e346f2954ba 100644
 --- a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
 +++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
-@@ -24,20 +24,35 @@ aliases {
+@@ -21,6 +21,36 @@ aliases {
  		serial0 = &uart0;
  	};
  
@@ -24,6 +24,10 @@ index 34c6ed223fbb..7ef5ce903d5c 100644
 +		      <0x0 0x1f260000 0x0 0x1000>,
 +		      <0x0 0x1f262000 0x0 0x1000>;
 +		reg-names = "gop", "osd", "stgen";
++		clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_GOP0>,
++			 <&clkgen0 MSTAR_M7642_CLKGEN0_GOP1>,
++			 <&clkgen0 MSTAR_M7642_CLKGEN0_GOP2>;
++		clock-names = "gop0", "gop1", "gop2";
 +
 +		display-timings {
 +			native-mode = <&timing0>;
@@ -45,19 +49,5 @@ index 34c6ed223fbb..7ef5ce903d5c 100644
 +	};
 +
  	chosen {
- 		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon m7642_emac_late cma=32M";
  		stdout-path = "serial0:115200n8";
--		#address-cells = <2>;
--		#size-cells = <2>;
--
--		framebuffer@24e00000 {
--			compatible = "simple-framebuffer";
--			memory-region = <&bootlogo>;
--			width = <1920>;
--			height = <1080>;
--			stride = <7680>;
--			format = "a8r8g8b8";
--		};
  	};
- 
- 	memory@20200000 {
