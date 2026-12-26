@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 DIP buffer 不在 RIU（note 308）：** `0x1f133000`、`0x1f667000` 在 MI_CAP active/idle 下均 0 差异，候选寄存器全 0；此前 active 窗口仅有少量控制位。MI_CAP 的 buffer 很可能由 MI_SYS/IOMMU 管理，不在 DIP RIU。下一步转查 MI_SYS/IOMMU 与 MI_DISP/XC。当前 mainline #290 de=1，视频捕获未完成。
+
 > **2026-12-26 DIP SetBuffer 候选（note 307）：** `HAL_XC_DIP_SetBuffer` 写 `0x1f667038/03c/098/09c`（low16/high16）为 DIP buffer 候选；但 MI_CAP idle/active 的 `0x1f667000` 窗口 0 差异、候选寄存器均为 0，说明 MI_CAP 当前路径未用该函数，buffer 仍在 `SetDIPRProperty/SetWinProperty` 或 MI_DISP/XC 路径。当前 mainline #290 de=1。
 
 > **2026-12-26 DIP output-capture 寄存器（note 306）：** `HAL_XC_DIP_SetOutputCapture` 直接写 RIU：`0x1f261f5c` bit11；结合 note 303 的 `0x1f266c04/0x1f267604/0x1f267804`，确认 DIP HAL 可直接从 utpa2k 提取。尚未定位 buffer/窗口字段与 MI_DISP/XC 输入路由；mainline #290 de=1，视频捕获未完成。
