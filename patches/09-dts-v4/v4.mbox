@@ -22,7 +22,7 @@ The display support is a separate series and is not part of this base
 series.
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
-
+---
 Emfox Zhou (5):
   dt-bindings: vendor-prefixes: add FFalcon Technology
   dt-bindings: arm: mstar: add the M7642 and the FFALCON
