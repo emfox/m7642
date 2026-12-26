@@ -1,3 +1,5 @@
+> **2026-12-26 DIP CMA 缓冲区捕获测试（note 351）：** 加载 cma_probe.ko：CMA PA=0x9c100000/1MB，sysfs nonzero；SetBuffer 地址因子0x20，写 0x1f667038/3c/98/9c=0x8000/0x4E0。写入 clock0x11f、HDMI3 DVI/SC、DIP idle 343项、active9项、stream位、buffer、触发0x267c14=2：CMA nz32仍0、DIP状态0、de=1；恢复后de=1；模块保持加载。需完整模拟 CpatureOneFrame2/DIPIoctl cap 序列。当前 #290。
+
 > **2026-12-26 DIP 捕获/缓冲路径（note 350）：** HAL_XC_DIP_SetBuffer 写 0x1f667038/3c/98/9c；HAL_XC_DIP_CpatureOneFrame 调 CpatureOneFrame2 并轮询 GetIntrStatus 10x；CpatureOneFrame2 写 0x2669b8 bit0x800、0x266c0c bits0x100/0x200、0x242004 bit0x4000 等。mainline 0x1f242004 基线=0x800；置 0x4000+clock0x11f+0x2669b8=0x800 后 0x242c30.. 仍0、de=1；恢复0x800/0/clock0x121 de=1。下一步写安全缓冲区到0x667038..并执行触发序列读帧。当前 #290。
 
 > **2026-12-26 DIP stream 候选位（note 349）：** 从 HAL_XC_DIP_EnableCaptureStream 提取候选位 0x2669b8 bit0x800、0x266c0c/0x26780c bit0x100、0x267808 bits8..10、0x2669fc bit0 等；mainline 置 clock 0x11f + 0x2669b8=0x800 + 0x266c0c/26780c=0x110、写 0x267c14=2，DIP 状态仍0、de=1；恢复 clock0x121 后 de=1。需确认真实 DIP pipe 及窗口/缓冲区触发。当前 #290。
