@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 INFO_BUFFER 验证边界（note 321）：** `micap_server` Thumb 反汇编无显式 0xb0 store（可能 memset 后优化）；memset preload 无效果、最小 caller 在 LD_PRELOAD constructor 阶段崩溃。INFO_BUFFER 语义仍未验证；需 native NDK caller、server patch 或先验证 preload 是否生效。当前 mainline #290 de=1。
+
 > **2026-12-26 最小 INFO_BUFFER caller 崩溃（note 320）：** ARM32 `.so` constructor 直接调 MI_SYS_Init/MI_CAP_Init 后在 open 前崩溃、Android 重启；0x42300000 全 0。该方式不能验证 INFO_BUFFER；须改 micap_server binary 或 NDK native caller。当前 mainline #290 de=1。
 
 > **2026-12-26 INFO_BUFFER preload 失败（note 319）：** ARM32 `memset` preload 尝试在 info+0xb0 写 0x42300000，但 UAL 源码在 memset 后又 `put64(info+INFO_BUFFER,0)` 覆盖；MI_CAP 仍返回 kernel MMA frame 0x26b3a000，0x42300000 全 0。INFO_BUFFER 是否支持物理/BA 仍需改 server 或最小 caller。当前 mainline #290 de=1。
