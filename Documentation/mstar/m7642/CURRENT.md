@@ -1,3 +1,5 @@
+> **2026-12-26 SetBase0 内部 strh 断点未命中（note 368）：** perf 在 base+0x2090b8 设指令断点，opened 4 CPUs、samples=0；入口断点可命中（x1=0x26b3a000,x2=0x26bb8900,x3=0）。无法确认最终写寄存器/值；可能其他分支或内部指令断点不触发。TV 恢复 #290 de=1，cma_probe未加载，无帧。下一步 perf 抓 CpatureOneFrame2/CaptureOneFrame 入口参数。当前 #290。
+
 > **2026-12-26 MDrv_SetWindow 指针读取（note 367）：** perf x1=0xffffffc01bdaa084；memread 读前4qword：v0=0x753a725fffffffc0，v1..v3 ASCII "nlabTrustwave_Global_ECC"；不是直接几何/帧地址字段，x1可能名字字符串或结构带名。已确认 SetBase0 PA、SetMux 7/1c、SetWinProperty 480x270、SetOutputCapture enable。TV #290 de=1，cma_probe未加载，无帧。下一步 dump更多/抓SetWinProperty全部参数。当前 #290。
 
 > **2026-12-26 perf SetMux 参数（note 366）：** HAL_XC_DIP_SetMux x1=7(source)、x2=0x1c(dest)、x3=0；对应 0x1f205c08 高nibble=7、0x1f201764 bits2-5=0x1c，与 Android 0x77/0x11c 一致。汇总 SetBase0 x1=0x26b3a000 PA、SetWinProperty 480x270、SetOutputCapture enable; MDrv_SetWindow x1=window struct。SC mux/PA/窗口已确认，mainline 无帧仍需完整窗口寄存器/捕获序列。TV #290 de=1，cma_probe未加载。当前 #290。
