@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 MI_CAP MMA/MPool（note 311）：** `mi_os_AllocateMmaMemory` 实际调用 `MsOS_MMA_Alloc/MsOS_MPool_Mapping_v2`；`PutMmaBufFd/GetMmaBufFd` 调 `MsOS_MMA_*`。buffer 由 MMA/MPool 管理。下一步测试 DIP 物理 CMA 路径（0x1f667038/03c）并补 `HAL_XC_DIP_CpatureOneFrame2` 触发。当前 mainline #290 de=1，视频捕获未完成。
+
 > **2026-12-26 MI_CAP buffer 的 MMA/IOMMU（note 310）：** `MI_OS_IommuOperation` 使用 `mi_os_PutMmaBufFd`/`GetMmaBufFd`；`MI_OS_AllocateIommuMemory` 调 `mi_os_AllocateMmaMemory`。MI_CAP buffer 属于 MMA/IOMMU，DIP RIU 不存最终物理地址。下一步查 `mi_os_AllocateMmaMemory`/`PutMmaBufFd`，确认 DIP 能否用物理地址绕过 IOMMU。mainline #290 de=1，视频捕获未完成。
 
 > **2026-12-26 MI_SYS/IOMMU 路径（note 309）：** `mik.ko` 内含 `MI_SYS_AllocateMmapLayout`/`MI_OS_AllocateIommuMemory`/`MI_OS_IommuOperation`/`MI_OS_Pa2NonCachedVa`；MI_CAP_CaptureOne 使用这些接口管理帧 buffer，解释了 DIP RIU 无 buffer 地址。下一步反汇编 IOMMU/MMU 窗口，评估 mainline 复用/移植或改用物理地址 DIP 路径。当前 mainline #290 de=1。
