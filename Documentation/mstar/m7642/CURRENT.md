@@ -1,3 +1,5 @@
+> **2026-12-26 拆分+gate-only落地（note 440）：** 09-dts-v5=14 patches（bindings+DTS）；10-display-drm-kms=2 patches（clk gate+DRM driver）。GOP gate改root/unparented，source mux不建模；disp8实机通过，dtbs_check仅既有serial警告；TV恢复disp7。
+
 > **2026-12-27 OPPO源码MSTAR_CLKM检查（note 439）：** realme-tv-4.19无.gitmodules、drivers/mstar2空；kernel_mstar的drv/clkm只有Kconfig，无clkm.h/实现；仅mst_devid设备号/Makefile引用；mhal_gflip只有CKG_GOPGx source位。OPPO源码同样缺clock manager，goal保持blocked。
 
 > **2026-12-26 OPPO/Realme源码（note 438）：** 找到realme-tv-4.19.tar.gz（drivers/mstar2为空目录）和kernel_mstar.tar.gz（mstar2完整但drv/clkm只有Kconfig，MSTAR_CLKM无实现；mhal_gflip只有CKG_GOPGx source位）。plat-mstar/clock.c是通用CPU桩。仍无GOP parent/rate表；需clkm实现/datasheet/预编译clock manager。

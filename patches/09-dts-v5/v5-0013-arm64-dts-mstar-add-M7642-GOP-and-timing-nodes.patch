@@ -1,11 +1,8 @@
-From 10273e4ff91465ef44c2d3fdf9cc29c83aea55aa Mon Sep 17 00:00:00 2001
+From 351fa6120914c5144bd52259bfbcc4d37359c5f1 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:40:15 +0800
+Date: Sat, 26 Dec 2026 21:11:41 +0800
 Subject: [PATCH v5 13/14] arm64: dts: mstar: add M7642 GOP and timing nodes
 
-Describe the M7642 GOP display controller with its GOP, OSD and STGEN
-register windows, GOP clock gates and fixed 1920x1080 timing.  The GOP
-DRM/KMS driver owns scanout, so no simple-framebuffer fallback is needed.
 ---
  .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 30 +++++++++++++++++++
  1 file changed, 30 insertions(+)

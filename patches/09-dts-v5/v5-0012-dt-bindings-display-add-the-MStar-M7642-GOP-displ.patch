@@ -1,12 +1,9 @@
-From 83ecb6018da317350e2993e109df340f66dfa764 Mon Sep 17 00:00:00 2001
+From 83b49d032d9496e5ec6c74df8f7791ff1985a8fb Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:40:15 +0800
+Date: Sat, 26 Dec 2026 21:11:41 +0800
 Subject: [PATCH v5 12/14] dt-bindings: display: add the MStar M7642 GOP
  display controller
 
-Add a binding for the MStar M7642 GOP display controller.  The controller
-uses GOP, OSD and STGEN register windows, consumes the GOP0/GOP1/GOP2
-clock gates, and takes its fixed mode from display-timings.
 ---
  .../bindings/display/mstar,m7642-gop.yaml     | 87 +++++++++++++++++++
  1 file changed, 87 insertions(+)

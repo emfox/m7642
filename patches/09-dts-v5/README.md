@@ -9,7 +9,11 @@ v5 changes relative to v4:
 - drop the display memory reservation and simple-framebuffer nodes;
 - add the `mstar,m7642-gop` binding and board node with GOP/OSD/STGEN
   register windows, GOP clock gates and 1920x1080 `display-timings`;
-- update MAINTAINERS for the display binding and drm/mstar driver.
+- update MAINTAINERS for the bindings, DTS and MStar driver paths.
+
+The GOP0/GOP1/GOP2 clock gates are gate outputs of CLKGEN0.  The GOP source
+mux is firmware-selected and is not modeled; the DTS does not encode ODCLK
+or IDCLK parent clocks or rates.
 
 Validation:
 

@@ -1,11 +1,11 @@
-From ea21f962b1bd614ba8c10d8751a6c9315fb24ff6 Mon Sep 17 00:00:00 2001
+From d1b6910d78990f20975424d3a904cd41ee143961 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:44:49 +0800
-Subject: [PATCH v1 5/6] drm/mstar: add the M7642 GOP KMS driver
+Date: Sat, 26 Dec 2026 21:10:26 +0800
+Subject: [PATCH v1 2/2] drm/mstar: add the M7642 GOP KMS driver
 
 Move the GOP KMS driver out of drm/sysfb.  Bind it to the mstar,m7642-gop
-node, map the GOP, OSD and STGEN register windows, enable the GOP clock
-gates, take the mode from display-timings, and use standard GEM DMA planes
+node, map the GOP, OSD and STGEN register windows, enable the GOP gate
+clocks, take the mode from display-timings, and use standard GEM DMA planes
 with a standard CRTC, connector and DRM fbdev emulation.
 ---
  drivers/gpu/drm/Kconfig                      |   1 +

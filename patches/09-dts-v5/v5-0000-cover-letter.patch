@@ -1,32 +1,18 @@
-From 19343a0e88d724cc1eec899a1d97062415737d58 Mon Sep 17 00:00:00 2001
+From 7ffd2fdf0dac89df41a3ae9e4816300282309556 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:46:26 +0800
-Subject: [PATCH v5 00/14] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
+Date: Sat, 26 Dec 2026 21:12:50 +0800
+Subject: [PATCH v5 00/14] MStar M7642 TV SoC and FFALCON 65S535D Pro DTS
 
-This adds arm64 support for the MStar M7642 (MediaTek MT9652) and the
-FFALCON 65S535D Pro television built on it.
+This series adds the MStar M7642 (MediaTek MT9652) TV SoC and the
+FFALCON 65S535D Pro board.  The DTS includes the eMMC PLL/CLKGEN0 clock
+bindings, the GOP display controller binding and the board display timing.
 
-v5 replaces the v4 display memory/simple-framebuffer description with the
-MStar M7642 GOP display controller and its fixed 1920x1080 display-timing.
-The GOP DRM/KMS driver and CLKGEN0 GOP clock provider are sent in a separate
-sequence; the simple-framebuffer fallback is removed because the GOP driver
-owns scanout.  The bootloader ECAM, USB and logdump bring-up nodes and
-earlycon/cma bootargs remain excluded.
+The GOP0/GOP1/GOP2 clock gates are described as gate outputs of CLKGEN0.
+The GOP source mux is firmware-selected and is not modeled in this series;
+the display driver only enables the gates.
 
-Changes in v5:
- - add GOP clock IDs and the GOP display controller binding
- - describe GOP, OSD and STGEN register windows and GOP clock gates
- - drop the display memory/simple-framebuffer nodes
- - update MAINTAINERS for the display binding and drm/mstar driver
-
-Validation:
- - DTB builds with ARCH_MSTAR=y
- - dt-validate reports no display/GOP/clocks node errors
- - the clock and GOP bindings pass dt-doc-validate
-
-This series was prepared with AI assistance (DeepSeek coding assistant).
-The human submitter is responsible for reviewing the changes and adding
-their own Signed-off-by.
+The display driver/clock-provider changes are in the separate
+10-display-drm-kms series.
 
 Emfox Zhou (14):
   dt-bindings: vendor-prefixes: add FFalcon Technology
@@ -45,7 +31,7 @@ Emfox Zhou (14):
   MAINTAINERS: add MStar M7642 bindings
 
  .../devicetree/bindings/arm/mstar/mstar.yaml  |   6 +
- .../bindings/clock/mstar,m7642-clkgen0.yaml   |  67 ++++++
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   |  69 ++++++
  .../bindings/clock/mstar,m7642-emmc-pll.yaml  |  63 ++++++
  .../bindings/clock/mstar,m7642-gpu-clk.yaml   |  45 ++++
  .../bindings/display/mstar,m7642-gop.yaml     |  87 ++++++++
@@ -54,7 +40,7 @@ Emfox Zhou (14):
  .../devicetree/bindings/mmc/mstar,fcie.yaml   |  89 ++++++++
  .../bindings/rtc/mstar,m7642-rtc.yaml         |  62 +++++
  .../devicetree/bindings/vendor-prefixes.yaml  |   2 +
- MAINTAINERS                                   |  15 ++
+ MAINTAINERS                                   |  16 ++
  arch/arm64/Kconfig.platforms                  |  12 +
  arch/arm64/boot/dts/Makefile                  |   1 +
  arch/arm64/boot/dts/mstar/Makefile            |   2 +
@@ -62,7 +48,7 @@ Emfox Zhou (14):
  arch/arm64/boot/dts/mstar/m7642.dtsi          | 211 ++++++++++++++++++
  .../dt-bindings/clock/mstar-m7642-clkgen0.h   |  10 +
  .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |   8 +
- 18 files changed, 811 insertions(+)
+ 18 files changed, 814 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
  create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-gpu-clk.yaml

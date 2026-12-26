@@ -1,59 +1,30 @@
-From d781143dc228b15056501e5779bc1b874ada9445 Mon Sep 17 00:00:00 2001
+From d1b6910d78990f20975424d3a904cd41ee143961 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:52:14 +0800
-Subject: [PATCH v1 0/6] drm/mstar: add the M7642 GOP DRM/KMS driver
+Date: Sat, 26 Dec 2026 21:11:27 +0800
+Subject: [PATCH v1 0/2] MStar M7642 GOP gate clocks and DRM/KMS driver
 
-Add a DRM/KMS driver for the MStar M7642 GOP display controller.
+This driver-only series applies after the M7642 DTS/binding series.  It
+registers the GOP0/GOP1/GOP2 gate clocks in the CLKGEN0 provider and adds
+the GOP DRM/KMS driver.
 
-The driver moves out of drm/sysfb, binds to the mstar,m7642-gop DT node,
-maps the GOP bank, OSD mixer and STGEN/scaler register windows separately,
-takes the fixed mode from display-timings, and exposes standard GEM DMA
-primary/overlay planes, CRTC and connector.  Framebuffer allocation and
-fbdev emulation are handled by DRM.
+The GOP source mux is not modeled; the bootloader-selected source is
+preserved.  The gate clocks are root/unparented clocks so the display driver
+can enable them through the clock framework without claiming an unverified
+parent clock.  The driver was verified on the board with disp8.
 
-The CLKGEN0 clock controller gains the GOP0/GOP1/GOP2 gate clocks, and the
-GOP binding/DTS consume them.  The driver enables the gates through the
-clock framework before probing GOP.
-
-Validation:
- - clock/DTS/display bindings pass dt-doc-validate
- - DTB builds and dt-validate reports no display/GOP/timing node errors
- - real hardware (disp7): GOP0/2 GWIN, scaler 1920x1080 to 3840x2160,
-   fb0 mstar-drmdrmfb, connector connected/enabled
- - register ownership verified: gop/osd/stgen windows are exclusive and do
-   not overlap UART or CLKGEN0 children
- - tested without local gflip/pnl/simplefb fallbacks
-
-Local-only gflip, pnl timing replay and Android MI_OSD patches are not part
-of this upstream series.
-
-This series was prepared with AI assistance (DeepSeek coding assistant).
-The human submitter is responsible for reviewing the changes and adding
-their own Signed-off-by.
-
-Emfox Zhou (6):
-  dt-bindings: clock: add the MStar M7642 GOP clock gates
+Emfox Zhou (2):
   clk: mstar: add the M7642 GOP clock gates
-  dt-bindings: display: add the MStar M7642 GOP display controller
-  arm64: dts: mstar: add M7642 GOP and timing nodes
   drm/mstar: add the M7642 GOP KMS driver
-  MAINTAINERS: add the MStar M7642 GOP display driver
 
- .../bindings/clock/mstar,m7642-clkgen0.yaml   |  11 +-
- .../bindings/display/mstar,m7642-gop.yaml     |  87 ++++++
- MAINTAINERS                                   |   4 +
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  41 ++-
- drivers/clk/mstar/clk-m7642-clkgen0.c         |  43 ++-
- drivers/gpu/drm/Kconfig                       |   1 +
- drivers/gpu/drm/Makefile                      |   1 +
- drivers/gpu/drm/mstar/Kconfig                 |  12 +
- drivers/gpu/drm/mstar/Makefile                |   1 +
- drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c  | 295 +++++++-----------
- drivers/gpu/drm/sysfb/Kconfig                 |  14 -
- drivers/gpu/drm/sysfb/Makefile                |   1 -
- .../dt-bindings/clock/mstar-m7642-clkgen0.h   |   3 +
- 13 files changed, 300 insertions(+), 214 deletions(-)
- create mode 100644 Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
+ drivers/clk/mstar/clk-m7642-clkgen0.c        |  38 ++-
+ drivers/gpu/drm/Kconfig                      |   1 +
+ drivers/gpu/drm/Makefile                     |   1 +
+ drivers/gpu/drm/mstar/Kconfig                |  12 +
+ drivers/gpu/drm/mstar/Makefile               |   1 +
+ drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c | 295 ++++++++-----------
+ drivers/gpu/drm/sysfb/Kconfig                |  14 -
+ drivers/gpu/drm/sysfb/Makefile               |   1 -
+ 8 files changed, 165 insertions(+), 198 deletions(-)
  create mode 100644 drivers/gpu/drm/mstar/Kconfig
  create mode 100644 drivers/gpu/drm/mstar/Makefile
  rename drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c (81%)

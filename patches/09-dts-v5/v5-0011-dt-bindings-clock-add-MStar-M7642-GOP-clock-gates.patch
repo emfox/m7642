@@ -1,21 +1,18 @@
-From bed45ee495f9562bc32fd81bb457a5d368b90570 Mon Sep 17 00:00:00 2001
+From fb1fba0a440617d01e7d43a2319e9368bda11b2b Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 19:40:14 +0800
+Date: Sat, 26 Dec 2026 21:11:40 +0800
 Subject: [PATCH v5 11/14] dt-bindings: clock: add MStar M7642 GOP clock gates
 
-Describe the GOP0/GOP1/GOP2 output IDs of the M7642 CLKGEN0 clock
-controller.  GOP0 and GOP1 share the 0x1f201700 gate register; GOP2 uses
-0x1f201704.
 ---
- .../bindings/clock/mstar,m7642-clkgen0.yaml           | 11 ++++++-----
- include/dt-bindings/clock/mstar-m7642-clkgen0.h       |  3 +++
- 2 files changed, 9 insertions(+), 5 deletions(-)
+ .../bindings/clock/mstar,m7642-clkgen0.yaml         | 13 ++++++++-----
+ include/dt-bindings/clock/mstar-m7642-clkgen0.h     |  3 +++
+ 2 files changed, 11 insertions(+), 5 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
-index 2049b34bbc80..4367c4f4b22e 100644
+index 2049b34bbc80..61982ce0aa26 100644
 --- a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
 +++ b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
-@@ -13,11 +13,12 @@ description: |
+@@ -13,11 +13,14 @@ description: |
    The CLKGEN0 block on the MStar M7642 (sold by MediaTek as the MT9652)
    contains source muxes and gates for peripheral clocks.
  
@@ -25,7 +22,9 @@ index 2049b34bbc80..4367c4f4b22e 100644
 -  eMMC PLL and its 300 kHz test clock.  The block's clock generator also
 -  provides fixed-rate sources; those are modeled internally by the driver.
 +  This controller provides the eMMC controller clock and the GOP0/GOP1/GOP2
-+  display clock gates.  The eMMC clock source is selected by a mux in the
++  display clock gates.  The GOP source mux is not modeled; the bootloader-
++  selected source is preserved and the display driver only enables the
++  gates.  The eMMC clock source is selected by a mux in the
 +  CLKGEN0 eMMC register and gated by the same register.  The mux inputs
 +  described here are the 12 MHz crystal, the 1x/2x outputs of the eMMC PLL and
 +  its 300 kHz test clock.  The block's clock generator also provides
