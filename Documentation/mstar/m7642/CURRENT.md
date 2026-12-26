@@ -1,3 +1,5 @@
+> **2026-12-26 MVOP基址/c08时序（note 412）：** HAL_MVOP_Enable用global .bss+51da58，[global+8]=base；HAL_MVOP_RegSetBase只写传入基址；Android global=0xffffff80027f9a58,[+0]=0xffffff800ae01000(private),+8=0xffffff800a200000(ioremap VOP base)，mainline无MVOP上下文。0x266c08 Android idle/active=0x400，mainline驱动后0x90；vendor Cpature2也清0x700，trace EnableCaptureStream在Capture后设回，0x400非捕获前使能。TV #304 de=1，无帧，缺VOP/MVOP驱动。goal active rev11。当前 #304。
+
 > **2026-12-26 VOP/MVOP缺口（note 411）：** vendor utpa2k有MDrv_MVOP_Enable_V2/SubEnable_V2/HAL_MVOP_Enable/Init；反汇编显示操作MVOP私有状态(+1592/1596/2104/2108等)和OSAL互斥，不是直接RIU；mainline无VOP驱动。DIP idle 0x242c30=7fc/active7f8/mainline0，所有可写状态已试仍0；缺VOP/SC显示输入。TV #304 de=1，无帧，goal active rev11。当前 #304。
 
 > **2026-12-26 DIMode/PDNRMode性质（note 410）：** HAL_XC_DIP_SetDIMode(0x210530)/SetPDNRMode(0x2109d0)只改UtopiaResourceGetPrivate软件状态(+32/128/260/1584、855/856)，不写RIU硬件；MDrv_XC_DIP_Init链中DWIN函数为软件/信号量+sw_db，HAL Init硬件主要是SetOutputCapture（已实现）。故Init模式函数不会启动DIP引擎，缺VOP/SC显示输入。TV #304 de=1，goal active rev11。当前 #304。
