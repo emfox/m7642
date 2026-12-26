@@ -1,6 +1,6 @@
-From 81572711ad24aa805db8b66aeb123818886d50ee Mon Sep 17 00:00:00 2001
+From 64355677726a24694ad4fe4352cb7e2a180cff20 Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 21:53:22 +0800
+Date: Sat, 26 Dec 2026 22:06:58 +0800
 Subject: [PATCH v4 0/5] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
@@ -15,9 +15,8 @@ is added.  The watchdog Kconfig dependency is included so the driver can be
 built for ARCH_MSTAR.
 
 Changes in v4:
- - add the missing arm-soc maintainers to the recipients
  - add the watchdog Kconfig patch for ARCH_MSTAR
- - the first two binding patches are unchanged and retain Conor's Acked-by
+ - drop the misplaced UART0 register-stride comment from the SoC DTS
 
 The display support is a separate series and is not part of this base
 series.
@@ -37,10 +36,10 @@ Emfox Zhou (5):
  arch/arm64/Kconfig.platforms                  | 12 +++
  arch/arm64/boot/dts/Makefile                  |  1 +
  arch/arm64/boot/dts/mstar/Makefile            |  2 +
- .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 46 +++++++++
- arch/arm64/boot/dts/mstar/m7642.dtsi          | 94 +++++++++++++++++++
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 46 ++++++++++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 88 +++++++++++++++++++
  drivers/watchdog/Kconfig                      |  2 +-
- 9 files changed, 170 insertions(+), 1 deletion(-)
+ 9 files changed, 164 insertions(+), 1 deletion(-)
  create mode 100644 arch/arm64/boot/dts/mstar/Makefile
  create mode 100644 arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
  create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi

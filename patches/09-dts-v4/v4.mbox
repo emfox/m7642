@@ -1,0 +1,384 @@
+From 64355677726a24694ad4fe4352cb7e2a180cff20 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 22:06:58 +0800
+Subject: [PATCH v4 0/5] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
+
+This adds arm64 support for the MStar M7642, which MediaTek sells as the
+MT9652, and for the FFALCON 65S535D Pro television built on it.  The SoC
+describes four Cortex-A73 cores, the GIC-400, the architected timer, the
+8-byte-stride 8250 UART, the 12 MHz crystal and the watchdog; the board
+describes its three memory windows and the serial console.
+
+The watchdog is the existing MStar MSC313e block, so the existing
+"mstar,msc313e-wdt" compatible is used directly and no new watchdog binding
+is added.  The watchdog Kconfig dependency is included so the driver can be
+built for ARCH_MSTAR.
+
+Changes in v4:
+ - add the watchdog Kconfig patch for ARCH_MSTAR
+ - drop the misplaced UART0 register-stride comment from the SoC DTS
+
+The display support is a separate series and is not part of this base
+series.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+
+Emfox Zhou (5):
+  dt-bindings: vendor-prefixes: add FFalcon Technology
+  dt-bindings: arm: mstar: add the M7642 and the FFALCON
+  watchdog: msc313e: allow building on ARCH_MSTAR
+  arm64: dts: mstar: add the M7642 SoC
+  arm64: dts: mstar: add the FFALCON 65S535D Pro
+
+ .../devicetree/bindings/arm/mstar/mstar.yaml  |  6 ++
+ .../devicetree/bindings/vendor-prefixes.yaml  |  2 +
+ MAINTAINERS                                   |  6 ++
+ arch/arm64/Kconfig.platforms                  | 12 +++
+ arch/arm64/boot/dts/Makefile                  |  1 +
+ arch/arm64/boot/dts/mstar/Makefile            |  2 +
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 46 ++++++++++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 88 +++++++++++++++++++
+ drivers/watchdog/Kconfig                      |  2 +-
+ 9 files changed, 164 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm64/boot/dts/mstar/Makefile
+ create mode 100644 arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+ create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
+
+
+base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
+From 424353a48a321e2b6863e5e1ad7aa99ff44368e7 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 10 Dec 2026 20:44:18 +0800
+Subject: [PATCH v4 1/5] dt-bindings: vendor-prefixes: add FFalcon Technology
+
+FFalcon Technology is the company behind the FFALCON televisions, which
+are sold as TCL FFALCON. TCL is its largest shareholder but it is a
+separate company, and the "tcl" prefix is already taken by Toby
+Churchill Ltd.
+
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 5471a06f93f1..aad42b2e93f3 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -610,6 +610,8 @@ patternProperties:
+     description: Shenzhen Feixin Photoelectic Co., Ltd
+   "^feiyang,.*":
+     description: Shenzhen Fly Young Technology Co.,LTD.
++  "^ffalcon,.*":
++    description: FFalcon Technology
+   "^fii,.*":
+     description: Foxconn Industrial Internet
+   "^firefly,.*":
+From ec44e55a8f714523d324170baec92c21af405450 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 10 Dec 2026 20:44:19 +0800
+Subject: [PATCH v4 2/5] dt-bindings: arm: mstar: add the M7642 and the FFALCON
+
+The m7642 is a TV SoC that MediaTek markets as the MT9652. The 65S535D
+Pro is a 65 inch 4K television from FFALCON, the TCL FFALCON brand.
+
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ Documentation/devicetree/bindings/arm/mstar/mstar.yaml | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/arm/mstar/mstar.yaml b/Documentation/devicetree/bindings/arm/mstar/mstar.yaml
+index 937059fcc7b3..d9ec936ec66b 100644
+--- a/Documentation/devicetree/bindings/arm/mstar/mstar.yaml
++++ b/Documentation/devicetree/bindings/arm/mstar/mstar.yaml
+@@ -37,6 +37,12 @@ properties:
+               - thingyjp,breadbee # thingy.jp BreadBee
+           - const: mstar,infinity3
+ 
++      - description: m7642 boards (MediaTek MT9652)
++        items:
++          - enum:
++              - ffalcon,65s535d-pro # FFALCON 65S535D Pro
++          - const: mstar,m7642
++
+       - description: mercury5 boards
+         items:
+           - enum:
+From e17de6fe718c3c085d80d88ec3e462144618bd7a Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 21:53:14 +0800
+Subject: [PATCH v4 3/5] watchdog: msc313e: allow building on ARCH_MSTAR
+
+The M7642 uses ARCH_MSTAR while the MSC313e watchdog driver only allowed ARCH_MSTARV7. Allow ARCH_MSTAR so the existing M7642 watchdog node can bind.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/watchdog/Kconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index 9123f72b2fae..c56bba8d8329 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -1150,7 +1150,7 @@ config VISCONTI_WATCHDOG
+ 
+ config MSC313E_WATCHDOG
+ 	tristate "MStar MSC313e watchdog"
+-	depends on ARCH_MSTARV7 || COMPILE_TEST
++	depends on ARCH_MSTARV7 || ARCH_MSTAR || COMPILE_TEST
+ 	select WATCHDOG_CORE
+ 	help
+ 	  Say Y here to include support for the Watchdog timer embedded
+From 229f00e9c697de82d4c8166a2a8b10a37deda042 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 10 Dec 2026 20:44:19 +0800
+Subject: [PATCH v4 4/5] arm64: dts: mstar: add the M7642 SoC
+
+The MStar M7642 is a TV SoC that MediaTek markets as the MT9652: four
+Cortex-A73 cores, a GIC-400, the ARMv8 architected timer and an 8250
+UART with an eight-byte register stride, plus the 12 MHz crystal and
+the watchdog, which uses the existing mstar,msc313e-wdt compatible.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ MAINTAINERS                          |  6 ++
+ arch/arm64/Kconfig.platforms         | 12 ++++
+ arch/arm64/boot/dts/Makefile         |  1 +
+ arch/arm64/boot/dts/mstar/Makefile   |  1 +
+ arch/arm64/boot/dts/mstar/m7642.dtsi | 88 ++++++++++++++++++++++++++++
+ 5 files changed, 108 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/mstar/Makefile
+ create mode 100644 arch/arm64/boot/dts/mstar/m7642.dtsi
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 108f16c465a4..76a069bc5e2d 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -3340,6 +3340,12 @@ F:	drivers/watchdog/msc313e_wdt.c
+ F:	include/dt-bindings/clock/mstar-*
+ F:	include/dt-bindings/gpio/msc313-gpio.h
+ 
++ARM/MSTAR ARM64 TV SoC SUPPORT
++M:	Emfox Zhou <emfox@debian.org>
++L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
++S:	Maintained
++F:	arch/arm64/boot/dts/mstar/
++
+ ARM/NOMADIK/Ux500 ARCHITECTURES
+ M:	Linus Walleij <linusw@kernel.org>
+ L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
+diff --git a/arch/arm64/Kconfig.platforms b/arch/arm64/Kconfig.platforms
+index c52dc955df5f..31a7e6ae5c98 100644
+--- a/arch/arm64/Kconfig.platforms
++++ b/arch/arm64/Kconfig.platforms
+@@ -309,6 +309,18 @@ config ARCH_MA35
+ 	help
+ 	  This enables support for the ARMv8 based Nuvoton MA35 series SoCs.
+ 
++config ARCH_MSTAR
++	bool "MStar TV SoCs"
++	help
++	  This enables support for MStar TV SoCs, now part of MediaTek.
++
++	  These are arm64 television SoCs with Cortex-A73 cores and the usual
++	  ARM peripherals: a GIC-400, the architected timer and 8250 UARTs
++	  behind a register window with an eight-byte stride.
++
++	  Currently covers the m7642, which MediaTek markets as the MT9652,
++	  and the boards built on it.
++
+ config ARCH_NPCM
+ 	bool "Nuvoton NPCM Architecture"
+ 	select PINCTRL
+diff --git a/arch/arm64/boot/dts/Makefile b/arch/arm64/boot/dts/Makefile
+index f2d7cd6eb569..249fa47789f1 100644
+--- a/arch/arm64/boot/dts/Makefile
++++ b/arch/arm64/boot/dts/Makefile
+@@ -26,6 +26,7 @@ subdir-y += lg
+ subdir-y += marvell
+ subdir-y += mediatek
+ subdir-y += microchip
++subdir-y += mstar
+ subdir-y += nuvoton
+ subdir-y += nvidia
+ subdir-y += qcom
+diff --git a/arch/arm64/boot/dts/mstar/Makefile b/arch/arm64/boot/dts/mstar/Makefile
+new file mode 100644
+index 000000000000..f66554cd5c45
+--- /dev/null
++++ b/arch/arm64/boot/dts/mstar/Makefile
+@@ -0,0 +1 @@
++# SPDX-License-Identifier: GPL-2.0
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+new file mode 100644
+index 000000000000..fd37537bdf3b
+--- /dev/null
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++
++#include <dt-bindings/interrupt-controller/arm-gic.h>
++
++/ {
++	compatible = "mstar,m7642";
++	#address-cells = <2>;
++	#size-cells = <2>;
++	interrupt-parent = <&gic>;
++
++	psci {
++		compatible = "arm,psci-0.2";
++		method = "smc";
++	};
++
++	cpus {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		cpu0: cpu@0 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a73";
++			reg = <0x0>;
++			enable-method = "psci";
++		};
++
++		cpu1: cpu@1 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a73";
++			reg = <0x1>;
++			enable-method = "psci";
++		};
++
++		cpu2: cpu@2 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a73";
++			reg = <0x2>;
++			enable-method = "psci";
++		};
++
++		cpu3: cpu@3 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a73";
++			reg = <0x3>;
++			enable-method = "psci";
++		};
++	};
++
++	gic: interrupt-controller@16001000 {
++		compatible = "arm,gic-400";
++		reg = <0x0 0x16001000 0x0 0x1000>,	/* GICD */
++		      <0x0 0x16002000 0x0 0x2000>;	/* GICC */
++		interrupt-controller;
++		#interrupt-cells = <3>;
++	};
++
++	timer {
++		compatible = "arm,armv8-timer";
++		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
++			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
++			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>,
++			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_LOW)>;
++	};
++
++	/* The 12 MHz crystal. */
++	xtal: clock-12m {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <12000000>;
++		clock-output-names = "xtal";
++	};
++
++	watchdog: watchdog@1f006000 {
++		compatible = "mstar,msc313e-wdt";
++		reg = <0x0 0x1f006000 0x0 0x40>;
++		clocks = <&xtal>;
++	};
++
++	uart0: serial@1f201300 {
++		compatible = "ns16550a";
++		reg = <0x0 0x1f201300 0x0 0x100>;
++		clock-frequency = <123000000>;
++		reg-shift = <3>;
++		reg-io-width = <4>;
++		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
++		status = "disabled";
++	};
++};
+From 64355677726a24694ad4fe4352cb7e2a180cff20 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 10 Dec 2026 20:44:19 +0800
+Subject: [PATCH v4 5/5] arm64: dts: mstar: add the FFALCON 65S535D Pro
+
+A 65 inch 4K television from FFALCON, the TCL FFALCON brand, sold in
+2022. The retail box names it TCL FFALCON He6.
+
+The bootloader does not pass a memory description, and the three memory
+windows are discontiguous, so they are listed here.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ arch/arm64/boot/dts/mstar/Makefile            |  1 +
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   | 46 +++++++++++++++++++
+ 2 files changed, 47 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+
+diff --git a/arch/arm64/boot/dts/mstar/Makefile b/arch/arm64/boot/dts/mstar/Makefile
+index f66554cd5c45..ecf49c66a45c 100644
+--- a/arch/arm64/boot/dts/mstar/Makefile
++++ b/arch/arm64/boot/dts/mstar/Makefile
+@@ -1 +1,2 @@
+ # SPDX-License-Identifier: GPL-2.0
++dtb-$(CONFIG_ARCH_MSTAR) += m7642-ffalcon-65s535d-pro.dtb
+diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+new file mode 100644
+index 000000000000..89299d504250
+--- /dev/null
++++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * FFALCON 65S535D Pro, a 4K television built on the MStar m7642.
++ *
++ * The bootloader does not pass a memory description, and the three windows are
++ * discontiguous, so they are spelled out here.  The first window starts at
++ * 0x20200000 and is 0x21600000 bytes; the vendor command line gives that size
++ * as LX_MEM=0x21600000 (not a base), while LX_MEM2=0x54400000,0x49600000 and
++ * LX_MEM3=0x180000000,0x40000000 are the other two (base, size) windows.
++ */
++
++/dts-v1/;
++
++#include "m7642.dtsi"
++
++/ {
++	model = "FFALCON 65S535D Pro";
++	compatible = "ffalcon,65s535d-pro", "mstar,m7642";
++
++	aliases {
++		serial0 = &uart0;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	memory@20200000 {
++		device_type = "memory";
++		reg = <0x0 0x20200000 0x0 0x21600000>;
++	};
++
++	memory@54400000 {
++		device_type = "memory";
++		reg = <0x0 0x54400000 0x0 0x49600000>;
++	};
++
++	memory@180000000 {
++		device_type = "memory";
++		reg = <0x1 0x80000000 0x0 0x40000000>;
++	};
++};
++
++&uart0 {
++	status = "okay";
++};

@@ -1,3 +1,5 @@
+> **2026-12-26 DTS v4 changes清理（note 444）：** v3→v4原仅watchdog Kconfig；按意见删除m7642.dtsi文件头UART0注释，Changes只留watchdog Kconfig+UART注释清理两条；第4 patch变，第5/第1/2不变；Ack/Signoff保留。
+
 > **2026-12-26 v4收件人修正（note 443）：** v4主送改为arm-soc maintainers（Arnd/Krzysztof/Alexandre/Linus）；MStar Daniel/Romain、DT、arm64、watchdog和lists放Cc；watchdog patch若单独发则To Wim/Guenter。patch内容不变。
 
 > **2026-12-26 DTS v4 final（note 442）：** 按v3+watchdog Kconfig生成5-patch v4：两个Conor Acked binding+watchdog Kconfig+SoC/board DTS；cover/all patch含Emfox Signed-off；SEND.md含arm-soc/watchdog最终To/Cc。旧v4 base 11归档；未发送。

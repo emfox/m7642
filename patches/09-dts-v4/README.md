@@ -1,6 +1,6 @@
 # arm64 DTS v4 — final 5-patch base
 
-Base: Linux v7.4 final. v4 is v3 plus the watchdog Kconfig patch.
+Base: Linux v7.4 final. v4 is v3 plus the watchdog Kconfig patch and the UART0 comment cleanup.
 
 Patches:
 
@@ -14,9 +14,8 @@ Patches:
 
 Changes from v3:
 
-- add missing arm-soc recipients (recipient-only change);
 - add the watchdog Kconfig patch for ARCH_MSTAR;
-- first two binding patches unchanged, retaining Conor's Acked-by.
+- drop the misplaced UART0 register-stride comment from the SoC DTS.
 
 The SoC DTS keeps the existing `mstar,msc313e-wdt` watchdog node; the
 Kconfig patch is a separate driver patch.  Display is a separate series.
