@@ -1,3 +1,5 @@
+> **2026-12-26 mainline 无 DIP clock（note 343）：** mainline drm/mstar-4.9/mboot 均无 DIP clock 初始化；DIP 写 0x1f242c30/c50/c70/c90=0x7f8 回读0。DIP 使能入口：DIPIoctl→MDrv_XC_DIP_EnableCaptureStream→HAL_XC_DIP_EnableCaptureStream；MDrv_XC_DIP_ConfigPipe_U2(pipe2/3)→HAL_XC_DIP_Enable(w1=0/1)置DIP bit0x400；HAL_XC_DIP_SetPowerState是stub；MFD MVOPDIP_Enable非MI_CAP。需补 DIP clock/power、HAL enable、capture/缓冲区。当前 #290 de=1。
+
 > **2026-12-26 DIP 写入被忽略/使能入口（note 342）：** mainline 写 0x1f242c30/c50/c70/c90=0x7f8 后回读仍0，de=1；说明 DIP clock/power未开。DIPIoctl→MDrv_XC_DIP_EnableCaptureStream(0x172970)→HAL_XC_DIP_EnableCaptureStream(0x2135a8)；MDrv_XC_DIP_ConfigPipe_U2 对 w3=2/3 调 HAL_XC_DIP_Enable(0x210158,w1=0/1)，HAL_XC_DIP_Enable 置 DIP 寄存器 bit0x400；HAL_XC_DIP_SetPowerState 是 stub。HAL_MFD_MVOPDIP_Enable 属 MFD 路径。需查 DIP enable/clock 真实寄存器。当前 #290 de=1。
 
 > **2026-12-26 mainline DIP 未初始化（note 341）：** mainline #290 读 DIP 关键寄存器 0x1f266c04/267604/267804/261f5c/242c30..c90/667038.. 全 0，仅 DE 0x1f2e20c0=0x24；Android active 有 0x1f242c30..c90=0x7f8、667038 等 0。说明 mainline 无 DIP 初始化/时钟；需补 DIP init/clock 及捕获/缓冲区映射才能验证。当前 #290 de=1。
