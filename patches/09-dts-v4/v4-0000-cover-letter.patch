@@ -14,6 +14,10 @@ The watchdog is the existing MStar MSC313e block, so the existing
 is added.  The watchdog Kconfig dependency is included so the driver can be
 built for ARCH_MSTAR.
 
+The UART uses reg-shift = <3>; dtbs_check warns because the generic dtschema
+reg.yaml currently allows only 0..2.  The value is hardware confirmed and the
+8250 driver supports it.
+
 Changes in v4:
  - add the watchdog Kconfig patch for ARCH_MSTAR
  - drop the misplaced UART0 register-stride comment from the SoC DTS
