@@ -1,3 +1,5 @@
+> **2026-12-26 HDMI源切换缺口（note 417）：** 驱动mstar_hdmi_rx.c无任何SetInputSource/SetIP1SignalSource/HDMI3端口映射；只做init/HPD/EDID+DIP/SC/DWIN窗口/时钟/基址。Android MI_CAP帧因TV UI已切HDMI3；mainline测试脚本只抄Android HDMI3的0x1f260000 SCIP快照，驱动本身不切源。vendor入口MDrv_XC_SetIP1SignalSource(0x18fca8)->Hal_SC_ip_set_input_source；MApi_XC_SetInputSource(0x1c21f8)/MApi_XC_DIP_SetInputSource(0x11f5ec)/MDrv_XC_DWIN_SetInputSource(0x170bb0)/MDrv_HDMI_AssignSourceSelect(0x19a340)。HDMI3 source编码/port映射待确认。TV #304 de=1，goal active rev11。当前 #304。
+
 > **2026-12-26 DIP pipe0确认（note 416）：** HAL SetWinProperty pipe为栈参数w20，x1非pipe；perf抓MDrv_XC_DIP_SetWinProperty x2=0、MDrv_XC_DIP_CaptureOneFrame x1=0，确认MI_CAP用pipe0；pipe1 DWIN global+20全0、0x267000 active有282非零但本次未用。mainline pipe0正确；无pipe bug。TV #304 de=1，仍无状态/帧，缺VOP/SC。goal active rev11。当前 #304。
 
 > **2026-12-26 DIP时钟121/123（note 415）：** Android idle 0x1f201748=0（170MHz）、0x1f201764=0x121；mainline基线同0x121。此前配置写11c/11f改写bits2-4/5；按EnableCLK只OR bits0/1，测试0x123，dip_capture仍0 0；242c30=0,240664=0,0x1f201764=123,CMA全0,de=1，恢复。时钟值非缺口，仍缺VOP/SC/MVOP。TV #304 de=1，goal active rev11。当前 #304。
