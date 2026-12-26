@@ -1,6 +1,6 @@
-From c2af7072eaafac746e6a11bf612b86a1e599690f Mon Sep 17 00:00:00 2001
+From 62afbf904608e14503d72574982b54380653a02c Mon Sep 17 00:00:00 2001
 From: Emfox Zhou <emfox@debian.org>
-Date: Sat, 26 Dec 2026 22:24:15 +0800
+Date: Sat, 26 Dec 2026 22:27:34 +0800
 Subject: [PATCH v4 0/5] arm64: dts: mstar: add the M7642 SoC and the FFALCON 65S535D Pro
 
 This adds arm64 support for the MStar M7642, which MediaTek sells as the
@@ -17,7 +17,7 @@ built for ARCH_MSTAR.
 Changes in v4:
  - add the watchdog Kconfig patch for ARCH_MSTAR
  - drop the misplaced UART0 register-stride comment from the SoC DTS
- - add the arm/mstar binding path to MAINTAINERS
+ - narrow MAINTAINERS to the M7642 and FFALCON 65S DTS files
 
 The display support is a separate series and is not part of this base
 series.
