@@ -1,3 +1,5 @@
+> **2026-12-26 clock provider 剩余边阻塞（note 433）：** 连续3轮核对 vendor HAL/kernel/DTB/Android，GOP ODCLK/IDCLK父速率、CLKGEN2/1、reset/power资料缺失；UART0/RTC确认只有source mux无gate、IR无gate。GOP gates/COMMON_CLK/MAINTAINERS已补，disp7通过。goal将标blocked。
+
 > **2026-12-26 vendor时钟进一步核对（note 432）：** mstar-4.9源码：UART0只有TOP_CKG_UART_SRC源选择、无gate（UART1/2才有gate，mainline仅UART0）；RTC为PM_CKG_RTC source switch、无gate；IR用XTAL/divider、无gate；GOP source mux的ODCLK/IDCLK父/速率仍无定义。因此UART0/IR/RTC不加clocks，GOP mux仍留待vendor资料；COMMON_CLK/GOP gates/MAINTAINERS已完成，disp7通过。
 
 > **2026-12-26 Display剩余clock证据（note 432）：** vendor-runtime-fdt.dtb无clocks属性；utpa2k.ko只有ODCLK/IDCLK函数名无父/速率；Android clk_summary空；GOP source mux/UART/IR/RTC gate/CLKGEN2/reset/power无证据，保持未建模。已补GOP gates、COMMON_CLK、MAINTAINERS；disp7实机通过。
