@@ -1,3 +1,5 @@
+> **2026-12-26 HDMI 相关函数逆向第一阶段（note 325）：** 启动路线 3。`kdrv_xc-7.4.ko` HDMI 符号 65 条、`utpa2k.ko` HDMI/HDCP/DIP 清单 860 条；已反汇编 KDrv_HDMI_RX_Init/UpdateHDMIInfo/GetColorFormat/GetColorRange/GetColorDepth/QueryPacketReceiveStatus/GetEmPacket/CFD 等及 KHal/MHal 寄存器访问。确认 `mstar_pm_base=0x1f000000`，MHal_XC_R2BYTE(addr)=0x1f000000+2*addr；KHal_HDMI_RX_Init 写 6 个 XC 寄存器(bit15)，GetInputPort 读 0x1f67be60 bits[3:2]，GetHDMIVersion 端口基址表等。另有 TCL mt9653 公开 mdrv_hdmi.c（78 个 HDMI/HDCP 函数，MStar 版权）与 drvXC_HDMI_Internal.h 可作源码对照；`mdrv_hdmirx.h`/`drvXC_HDMI_if.h` 在公开树缺失。尚未完成全部逆向/主line 视频通路，goal active。
+
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
