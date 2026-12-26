@@ -1,3 +1,5 @@
+> **2026-12-26 HAL SetWinProperty after状态（note 406）：** Android perf得instance, xc_callwin调用HAL_XC_DIP_SetWinProperty(g_done=1)；与active对比266000 47差、242000 21差、260000 22差；代表值266810=1/814=8004/820=1/824=8002/980=3/984=1/9fc=6004/c08=488/c0c=800/c20=fe/242c30=7fc。把86个after差异写mainline后242c30仍0、240664=0、de=1，恢复。说明242c30是DIP硬件状态不是配置，DIP仍缺VOP/SC显示输入或Init/Enable启动。TV #302 de=1，goal active rev11。当前 #302。
+
 > **2026-12-26 4K DWIN+11f组合（note 405）：** 驱动恢复4K DWIN(0x988=f00,0x990=870)提交bb5b5692077e，镜像md5 c2fee62d86855e2c0ced700f4ceca587 #302；fcie wait/mount/bind/preflight/boot-file安装成功。配置clock=11f后dip_capture仍0 0；c40/44/cc0/cc4正确；266980=3等4K值；CMA0x9c100000全0；de=1。4K/1080p×11c/11f四组合均无帧。缺口SetWinProperty/Init/VOP SC/DWIN输入路径。TV #302 de=1，goal active rev11。当前 #302。
 
 > **2026-12-26 GetIntrStatus地址复核（note 404）：** HAL_XC_DIP_GetIntrStatus pipe0确为0x1f240664（data+d0d80+16=0x120332 → ×2）；Android active 0x1f242c30=0x7f8是另一个DIP pipe/status，不是轮询寄存器。mainline 0x240664=0、0x242c30=0，DIP仍未运行。TV #300 de=1，driver CMA/SetBase0/DWIN sw_db/1080p窗口已实现，dip_capture 0 0、CMA全0。缺口SetWinProperty/Init/VOP SC/DWIN输入路径。goal active rev11。当前 #300。
