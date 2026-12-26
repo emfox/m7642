@@ -1,3 +1,5 @@
+> **2026-12-26 DIP 可能依赖 MPool/IOMMU（note 358）：** mainline 无 MStar DIP/MPool/MMA 驱动；通用 IOMMU 仅默认 translated，/sys/class/iommu 空。MI_CAP 使用 MI_OS_AllocateIommuMemory/MPool，DIP 目标可能为 BA/IOMMU 地址，非 CMA PA；此前 0x667038/0x266c40 候选无效可能因此。cma_probe loaded PA=0x9c100000，TV #290 de=1，无帧。下一步反推 MPool/IOMMU 映射或 PA 模式。当前 #290。
+
 > **2026-12-26 DIP SetBase0 候选窗口测试（note 357）：** mainline/CMA PA0x9c100000；追加候选 1f266c40/44、1f266e40/e44、1f267040/44=0x8000/0x4e0，配合 DIP idle/active、HDMI3 DVI/SC、clock 和 0x267c14=2；CMA nz32仍0、DIP状态0、de=1；恢复后de=1。候选offset不适用或触发序列不完整。当前 #290 de=1，cma_probe loaded。
 
 > **2026-12-26 DIP SetBase0 运行时 offset（note 356）：** Android kptr_restrict=2/echo无效，/proc/kcore不存在；.bss VA=0xffffff80022dc000；kallsyms 可见 HAL_XC_DIP_SetBase0=0xffffff8001334ff8。_XC_Device_Offset/_XC_RIU_BASE 均为 BSS，运行时值；SetBase0 最终地址取决于它，候选 offset0→0x1f266c40/44（Android active 为0）。cma_probe 已重载 PA=0x9c100000，nz32=0，de=1。当前 #290。
