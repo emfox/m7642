@@ -13,6 +13,7 @@
 | `06-watchdog/` | 05-rtc | 复用 MSC313e watchdog，增加 `ARCH_MSTAR` Kconfig 依赖（1 patch） |
 | `07-gpu/` | 06-watchdog | M7642 Mali-G52 Panfrost clock/power + DTS + panfrost match（1 patch） |
 | `08-display-aosp/` | 07-gpu | 可选 Android TV/MI_OSD 对齐层（1 patch） |
+| `09-dts-v4/` | 01-dts v3 / 02-07 的 DTS+binding | 上游化 DTS v4：吸收 eMMC PLL/CLKGEN0/FCIE、display memory/framebuffer、IR/RTC/GPU binding 与节点；不含驱动/EMAC/USB/logdump/bootargs |
 
 每个目录都有 `series` 文件（仅列实际要应用的 patch，不含 cover letter）。
 
