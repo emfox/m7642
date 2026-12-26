@@ -26,6 +26,8 @@ Changes in v4:
 
 Signed-off-by: Emfox Zhou <emfox@debian.org>
 
+Link: https://lore.kernel.org/all/20261221175942.4-1-emfox@debian.org/
+---
 Emfox Zhou (5):
   dt-bindings: vendor-prefixes: add FFalcon Technology
   dt-bindings: arm: mstar: add the M7642 and the FFALCON

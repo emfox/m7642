@@ -19,4 +19,4 @@ Changes from v3:
 - narrow MAINTAINERS to the M7642 and FFALCON 65S DTS files.
 
 The SoC DTS keeps the existing `mstar,msc313e-wdt` watchdog node; the
-Kconfig patch is a separate driver patch.  Display is a separate series.
+Kconfig patch is a separate driver patch.
