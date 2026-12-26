@@ -1,3 +1,5 @@
+> **2026-12-26 DIP 写入被忽略/使能入口（note 342）：** mainline 写 0x1f242c30/c50/c70/c90=0x7f8 后回读仍0，de=1；说明 DIP clock/power未开。DIPIoctl→MDrv_XC_DIP_EnableCaptureStream(0x172970)→HAL_XC_DIP_EnableCaptureStream(0x2135a8)；MDrv_XC_DIP_ConfigPipe_U2 对 w3=2/3 调 HAL_XC_DIP_Enable(0x210158,w1=0/1)，HAL_XC_DIP_Enable 置 DIP 寄存器 bit0x400；HAL_XC_DIP_SetPowerState 是 stub。HAL_MFD_MVOPDIP_Enable 属 MFD 路径。需查 DIP enable/clock 真实寄存器。当前 #290 de=1。
+
 > **2026-12-26 mainline DIP 未初始化（note 341）：** mainline #290 读 DIP 关键寄存器 0x1f266c04/267604/267804/261f5c/242c30..c90/667038.. 全 0，仅 DE 0x1f2e20c0=0x24；Android active 有 0x1f242c30..c90=0x7f8、667038 等 0。说明 mainline 无 DIP 初始化/时钟；需补 DIP init/clock 及捕获/缓冲区映射才能验证。当前 #290 de=1。
 
 > **2026-12-26 mainline 完整 DVI/SC 写入（note 340）：** 写 0x1f2e7204=3040、7324=E505、7220=820、73a0=8400、205c04=610、205c08=77、201754=4、201764=11c；回读 7324=E606（硬件改写），其余一致；0x1f000210=640、de=1。恢复时先误写 DVI=0，立即按基线恢复：7204=3000、7324=C004（写C307回读C004）、7220=20、73a0=400、SC=0/0/0/121、de=1。无视觉/DIP确认。当前 #290 de=1。
