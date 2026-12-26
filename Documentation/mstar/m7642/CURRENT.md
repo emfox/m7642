@@ -1,3 +1,5 @@
+> **2026-12-26 HDMI source/port 路径（note 335）：** `MApi_XC_Mux_GetHDMIPort`→UtopiaIoctl cmd=0x62；`MDrv_XC_Mux_GetHDMIPort`(0x175bfc) 仅接受 source 0x1d..0x21 和 0x17..0x1b，调用 `MDrv_XC_Mux_GetPort`(0x1c5550) 从 resource private +0x3000+idx*28+1564/1568/1572 读 port。`MDrv_XC_mux_dispatch` 调用点位于内部函数 0x1c5628，循环把 GetPort 的 port/source 送入 Hal_SC_mux_dispatch。HDMI3 候选 source 0x20（若 HDMI0=0x1d，待确认）；Hal_SC_mux_dispatch 的 0x1e..0x2e 分支覆盖它。当前 #290 de=1。
+
 > **2026-12-26 mainline SC mux 写入实验（note 334）：** Android home/HDMI3 精确值：0x1f205c04=0x610、0x1f205c08=0x77、0x1f201754=0x4、0x1f201764=0x11c（note 333 已修正 0x1f201754 误读）。mainline 基线 0/0/0/0x121；写入上述 4 值回读一致、de=1、uptime 稳定；恢复基线后 de=1。无视觉/DIP 帧级确认，尚不能证明 HDMI 输入接通。当前 #290 de=1。
 
 > **2026-12-26 mainline 0x1f000210=0x65E（note 333）：** mainline #290 de=1 读 `0x1f000210=0x65E`；Android HDMI3=0x654、home=0x4874，支持其为 HDMI/SC 状态而非 SC mux。mainline `0x1f205c04=0`、`0x1f201754=0`（Android 均为 0x610/0x110），说明 mainline 未设置 SC mux。下一步定位 0x210 写入者并测试写入 Android HDMI3 mux 值。当前 #290 de=1。
