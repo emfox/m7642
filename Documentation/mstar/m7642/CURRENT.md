@@ -1,3 +1,5 @@
+> **2026-12-26 HDMI RX checkpoint（note 422）：** 当前#304，镜像md5 6da63e53949fb60063683689d2678d81，kernel git 690d917ef0db，TV de=1 port=0，无DIP帧；goal blocked rev12/roundsStarted137。已完成HPD/DDC/EDID、DIP函数层、CMA/SetBase0、DWIN sw_db、active/idle/after状态、pipe0确认、VOP基址、HDMI3 source/port分析。阻塞：mainline无VOP/MVOP显示输入驱动，vendor MVOP需board MMIO/OSAL/私有上下文；源选择未实现且单独写源寄存器不足。下一步确认HDMI1/HDMI3 source/port并继续VOP/MVOP。当前 #304。
+
 > **2026-12-26 源切换寄存器差异（note 421）：** HDMI1 vs HDMI3：SCIP 52差、VOP 0差、HDMI RX 2差(0x1f000210:62e→23ee,0x1f001830:11→10)。补写HDMI3 SCIP+0x210/0x1830+clock123后dip_capture仍0 0；242c30=0,240664=0,CMA全0,de=1恢复。源选择是驱动缺口但非唯一阻塞，仍缺VOP/DIP启动。TV #304，goal active rev11。当前 #304。
 
 > **2026-12-26 HDMI3 source/port（note 420）：** perf跟踪MDrv_XC_SetIP1SignalSource切源，采到x1=0xa,x2=2,x3=1（推测HDMI3 source=0xa,port2）；mainline port2+HPD de=0、port0 de=1；当前驱动无源选择，默认port0。需实现source0xa/port2的IP1/SCIP源选择并切HPD/EDID/de。已恢复port0 de=1。TV #304，goal active rev11。当前 #304。
