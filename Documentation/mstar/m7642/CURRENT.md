@@ -1,3 +1,5 @@
+> **2026-12-26 HDMI3 source/port（note 420）：** perf跟踪MDrv_XC_SetIP1SignalSource切源，采到x1=0xa,x2=2,x3=1（推测HDMI3 source=0xa,port2）；mainline port2+HPD de=0、port0 de=1；当前驱动无源选择，默认port0。需实现source0xa/port2的IP1/SCIP源选择并切HPD/EDID/de。已恢复port0 de=1。TV #304，goal active rev11。当前 #304。
+
 > **2026-12-26 VOP基址确认（note 419）：** REG_DE_STABLE0=0x2e20c0 + HDMI_RIU 0x1f000000 = 0x1f2e20c0，确认VOP基址0x1f2e0000（之前候选正确）；写0x1f2e2638/263c/2838/283c=0x200仍不足。DE port0=1,port1/2/3=0；源切换驱动仍缺，HDMI3 source/port待确认。TV #304 de=1，无帧，goal active rev11。当前 #304。
 
 > **2026-12-26 源/port状态（note 418）：** mainline hpd_port=0；DE: port0=1,port1/2/3=0；port sysfs只改HPD/EDID/de读取port，不设SCIP/IP1源。mainline下INPUT键4次DE不变，HDMI3 IR key not found；源切换需驱动实现。vendor入口MDrv_XC_SetIP1SignalSource(0x18fca8)->Hal_SC_ip_set_input_source、MApi_XC_SetInputSource(0x1c21f8)/MApi_XC_DIP_SetInputSource(0x11f5ec)/MDrv_XC_DWIN_SetInputSource(0x170bb0)/MDrv_HDMI_AssignSourceSelect(0x19a340)。HDMI3 source/port待确认。TV #304 de=1，无帧，goal active rev11。当前 #304。
