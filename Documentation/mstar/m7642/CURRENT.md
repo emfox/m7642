@@ -1,3 +1,5 @@
+> **2026-12-26 DIP SetBase0 运行时 offset（note 356）：** Android kptr_restrict=2/echo无效，/proc/kcore不存在；.bss VA=0xffffff80022dc000；kallsyms 可见 HAL_XC_DIP_SetBase0=0xffffff8001334ff8。_XC_Device_Offset/_XC_RIU_BASE 均为 BSS，运行时值；SetBase0 最终地址取决于它，候选 offset0→0x1f266c40/44（Android active 为0）。cma_probe 已重载 PA=0x9c100000，nz32=0，de=1。当前 #290。
+
 > **2026-12-26 DIP 捕获缓冲区地址纠正（note 355）：** MI_CAP ftrace 中无 HAL_XC_DIP_SetBuffer；Android 0x1f667038/3c/98/9c idle/active 均0；0x1f133/607/067 全0；帧地址未出现在 DIP 快照。故此前 CMA 地址写 0x667038 无效，非正确目标；捕获目标由 SetWindow→SetBase0 / SetDIPRProperty（+MPool/MMA）设置。需解析 SetBase0 实际 0x133xxx 窗口/SetDIPRProperty 地址寄存器。TV #290 de=1，cma_probe 已加载 PA=0x9c100000，无帧。当前 #290。
 
 > **2026-12-26 DIP 窗口/路由 HAL（note 354）：** HAL_XC_DIP_SetMux(w3=0) 写 0x1f205c08=(old&0xf)|(w1<<4)、0x1f201764=(old&0xffc3)|(w2&0x3c)；SetMiuSel 写 0x26fe44 bit0x800、清 0x266c08 bit0x2000、0x266c1c bit0x8000；SetBase0 将窗口基址/0x20 写 0x133xxx 窗口；SetY2R bit0x800、SetRGBSwap bit0x2000；IMI_ENABLE仅printk。cma_probe 已重载 PA=0x9c100000、nz32=0，de=1。下一步模拟 SetWindow/SetMux/CpatureOneFrame2 并轮询。当前 #290。
