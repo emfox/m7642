@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 MPool PA2BA 线性但 DIP BA 仍无写入（note 314）：** `HAL_MsOS_MPool_PA2BA=PA+0x20000000`/`BA2PA=BA-0x20000000`；把 DIP probe 目标改为 BA 0x62300000 后所有 API 仍返回 1，但 PA 0x42300000 读取 1024 words 全 0。DIP 仍需 MPool Mapping 表注册或 MI_DISP/XC 路径。当前 mainline #290 de=1。
+
 > **2026-12-26 DIP 物理 buffer 直接测试失败（note 313）：** Android + HDMI3 下运行历史 `probe_dip22.so`，MApi_XC_DIP 全部返回 1（含 CapOneFrameFast），但 0x42300000 目标仍全 0，RIU2 映射地址为负/无效。DIP 不能直接用普通物理 CMA 绕过 MMA/IOMMU；需 MMA/MPool 或 MI_DISP/XC 路径。当前 mainline #290 de=1。
 
 > **2026-12-26 MMA/MPool 在 utpa2k（note 312）：** Android kallsyms 确认 `MsOS_MMA_*` 与 `MsOS_MPool_*`（Mapping/PA2BA/BA2PA/VA2PA/PA2KSEG 等）全部实现在 utpa2k，vendor 源码树无实现。MI_CAP buffer 依赖 MMA/MPool；下一步验证 DIP 物理 CMA 路径（0x1f667038/03c）或提取 MPool 映射子集。当前 mainline #290 de=1。
