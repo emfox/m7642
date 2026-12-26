@@ -1,3 +1,5 @@
+> **2026-12-26 MBOOT反汇编（note 435）：** MBOOT 5MB、ARM32（0x2400向量/0x2460 reset）；0x1f201700/0x1f201600引用是eMMC/CLKGEN代码，无GOP ODCLK/IDCLK父速率表；MBOOT只有GOP函数名字符串。rates仍不可得。
+
 > **2026-12-26 在板二进制反汇编（note 434）：** utpa2k HAL_GOP_SetGOPClk只写source index/0xb80/0xb82；mik/misck/pm_kara无clock manager；Android kallsyms无MDrv_CKG/CLKM；vendor-boot.img提取19.7MB ARM64 kernel字符串无ODCLK/IDCLK表。结论同note433：rates在关闭源码/bootloader，无法从可见二进制恢复。
 
 > **2026-12-26 clock provider 剩余边阻塞（note 433）：** 连续3轮核对 vendor HAL/kernel/DTB/Android，GOP ODCLK/IDCLK父速率、CLKGEN2/1、reset/power资料缺失；UART0/RTC确认只有source mux无gate、IR无gate。GOP gates/COMMON_CLK/MAINTAINERS已补，disp7通过。goal将标blocked。
