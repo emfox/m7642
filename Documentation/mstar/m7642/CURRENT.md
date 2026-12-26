@@ -1,3 +1,5 @@
+> **2026-12-26 DVI 窗口实机对比（note 339）：** Android home→HDMI3 DVI 窗口仅 `0x1f2e7204 0x3000→0x3040(bit6)` 和 `0x1f2e7324 0xe707→0xe505` 变化；7218/7220/732c/73a0/6608/6c3808 不变。mainline 基线 7204=0x3000、7324=0xc307、7220=0x20、73a0=0x400（Android 0x820/0x8400）。mainline 写 7204=0x3040 成功、7324 不变、0x1f000210=0x640、de=1；恢复 0x3000 后 de=1。无视觉/DIP 帧确认。当前 #290 de=1。
+
 > **2026-12-26 DVI mux 真实寄存器（note 338；修正 note 330）：** Hal_SC_mux_set_dvi_mux 实际用 `_XC_RIU_BASE+0x2e7000/0x2e6000/0x6c3000`：寄存器 0x1f2e7204/7218/7220/732c/73a0/0x1f2e6608/0x1f6c3808。HDMI3 E_MUX_INPUTPORT 0x53→索引3，case3 置低2位=3、+0x73a0|=0x700、+0x7218|=0xc0、+0x6608/+0x6c3808 bit15 脉冲、清 +0x7204 bit14。MHal_XC_SetDviMux 对 EXT 0xdf30 RMW（w1、w1<<2，mask 3/0xc）。mainline #290 de=1。
 
 > **2026-12-26 SC mux HDMI 0x50..0x53 分支（note 337）：** Hal_SC_mux_dispatch(w1=input port,w2=output port)；0x50..0x53 分支令 w3=w22-0x50（HDMI3 port 0x53→索引3），调 MHal_XC_SetDviMux(w1=3)、Hal_SC_mux_set_dvi_mux(w1=3,w2=dest)，再按 dest=1/0xa/0x64/2 调 mainwin/subwin/dipwin/SC2 setter。部分路径经查表取 w2。mainwin setter 参数最终映射/编码需调用实证；当前 #290 de=1。
