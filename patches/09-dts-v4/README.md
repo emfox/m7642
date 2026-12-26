@@ -32,3 +32,8 @@ dt-doc-validate: new IR/RTC/GPU/Mali bindings PASS
 The series was prepared with AI assistance (DeepSeek coding assistant) from
 the earlier M7642 patch series.  The human submitter is responsible for
 reviewing the changes and adding their own Signed-off-by.
+
+
+> **2026-12-26 update:** Display parts of this v4 snapshot (display memory and
+> simple-framebuffer) are superseded by `09-dts-v5`, which adds the GOP
+> controller and timing and removes the simple-framebuffer fallback.

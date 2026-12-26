@@ -1,0 +1,26 @@
+From 55cc425be48f985b7355ccdbb1a9f4a13d1a55a1 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 18:39:43 +0800
+Subject: [PATCH v1 4/4] MAINTAINERS: add the MStar M7642 GOP display driver
+
+Add the GOP binding and the drm/mstar driver to the ARM/MSTAR ARM64 TV
+SoC SUPPORT entry.
+---
+ MAINTAINERS | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 2c1aaa66b7e0..b4ec41777bc5 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -3346,8 +3346,10 @@ ARM/MSTAR ARM64 TV SoC SUPPORT
+ M:	Emfox Zhou <emfox@debian.org>
+ L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
+ S:	Maintained
++F:	Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
+ F:	Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
+ F:	arch/arm64/boot/dts/mstar/
++F:	drivers/gpu/drm/mstar/
+ F:	drivers/mmc/host/mstar-fcie.c
+ 
+ ARM/NOMADIK/Ux500 ARCHITECTURES

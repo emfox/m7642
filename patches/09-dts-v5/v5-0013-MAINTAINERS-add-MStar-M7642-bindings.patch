@@ -1,0 +1,32 @@
+From df9acf9dd1e71775d6aecd15339cd23aee73e123 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 17:38:38 +0800
+Subject: [PATCH v5 13/13] MAINTAINERS: add MStar M7642 bindings
+
+Add the M7642 clock, MMC, input, RTC and GPU binding files to the
+ARM/MSTAR ARM64 TV SoC SUPPORT entry.
+---
+ MAINTAINERS | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 76a069bc5e2d..e4967f46b647 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -3344,7 +3344,16 @@ ARM/MSTAR ARM64 TV SoC SUPPORT
+ M:	Emfox Zhou <emfox@debian.org>
+ L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
+ S:	Maintained
++F:	Documentation/devicetree/bindings/arm/mstar/*
++F:	Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
++F:	Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
++F:	Documentation/devicetree/bindings/clock/mstar,m7642-gpu-clk.yaml
++F:	Documentation/devicetree/bindings/display/mstar,m7642-gop.yaml
++F:	Documentation/devicetree/bindings/input/mstar,m7642-ir.yaml
++F:	Documentation/devicetree/bindings/mmc/mstar,fcie.yaml
++F:	Documentation/devicetree/bindings/rtc/mstar,m7642-rtc.yaml
+ F:	arch/arm64/boot/dts/mstar/
++F:	drivers/gpu/drm/mstar/
+ 
+ ARM/NOMADIK/Ux500 ARCHITECTURES
+ M:	Linus Walleij <linusw@kernel.org>

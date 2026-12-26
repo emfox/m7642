@@ -1,0 +1,29 @@
+From 0a52b866e545f7eed799540016ebe138b595eae7 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 10 Dec 2026 20:44:18 +0800
+Subject: [PATCH v5 01/13] dt-bindings: vendor-prefixes: add FFalcon Technology
+
+FFalcon Technology is the company behind the FFALCON televisions, which
+are sold as TCL FFALCON. TCL is its largest shareholder but it is a
+separate company, and the "tcl" prefix is already taken by Toby
+Churchill Ltd.
+
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 5471a06f93f1..aad42b2e93f3 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -610,6 +610,8 @@ patternProperties:
+     description: Shenzhen Feixin Photoelectic Co., Ltd
+   "^feiyang,.*":
+     description: Shenzhen Fly Young Technology Co.,LTD.
++  "^ffalcon,.*":
++    description: FFalcon Technology
+   "^fii,.*":
+     description: Foxconn Industrial Internet
+   "^firefly,.*":

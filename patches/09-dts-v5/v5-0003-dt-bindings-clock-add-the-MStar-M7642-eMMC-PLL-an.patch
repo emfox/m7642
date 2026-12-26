@@ -1,0 +1,188 @@
+From 6697c669cb11c2ddf79c759dfbddfb5f17747416 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 17:38:36 +0800
+Subject: [PATCH v5 03/13] dt-bindings: clock: add the MStar M7642 eMMC PLL and
+ CLKGEN0
+
+Add bindings and clock IDs for the M7642 eMMC PLL and CLKGEN0
+controller.  CLKGEN0 owns the mux and gate feeding the eMMC
+controller.
+---
+ .../bindings/clock/mstar,m7642-clkgen0.yaml   | 66 +++++++++++++++++++
+ .../bindings/clock/mstar,m7642-emmc-pll.yaml  | 63 ++++++++++++++++++
+ .../dt-bindings/clock/mstar-m7642-clkgen0.h   |  7 ++
+ .../dt-bindings/clock/mstar-m7642-emmc-pll.h  |  8 +++
+ 4 files changed, 144 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+ create mode 100644 Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+ create mode 100644 include/dt-bindings/clock/mstar-m7642-clkgen0.h
+ create mode 100644 include/dt-bindings/clock/mstar-m7642-emmc-pll.h
+
+diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+new file mode 100644
+index 000000000000..2049b34bbc80
+--- /dev/null
++++ b/Documentation/devicetree/bindings/clock/mstar,m7642-clkgen0.yaml
+@@ -0,0 +1,66 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/clock/mstar,m7642-clkgen0.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MStar M7642 CLKGEN0 clock controller
++
++maintainers:
++  - Emfox Zhou <emfox@debian.org>
++
++description: |
++  The CLKGEN0 block on the MStar M7642 (sold by MediaTek as the MT9652)
++  contains source muxes and gates for peripheral clocks.
++
++  This controller provides the eMMC controller clock.  Its source is selected
++  by a mux in the CLKGEN0 eMMC register and gated by the same register.  The
++  mux inputs described here are the 12 MHz crystal, the 1x/2x outputs of the
++  eMMC PLL and its 300 kHz test clock.  The block's clock generator also
++  provides fixed-rate sources; those are modeled internally by the driver.
++
++properties:
++  compatible:
++    const: mstar,m7642-clkgen0
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    items:
++      - description: 12 MHz crystal
++      - description: eMMC PLL 1x output
++      - description: eMMC PLL 2x output
++      - description: eMMC PLL 300 kHz test clock
++
++  clock-names:
++    items:
++      - const: xtal
++      - const: emmc_pll_1x
++      - const: emmc_pll_2x
++      - const: emmc_pll_300k
++
++  "#clock-cells":
++    const: 1
++    description: See dt-bindings/clock/mstar-m7642-clkgen0.h for output IDs.
++
++required:
++  - compatible
++  - reg
++  - clocks
++  - clock-names
++  - "#clock-cells"
++
++additionalProperties: false
++
++examples:
++  - |
++    clock-controller@1f201600 {
++        compatible = "mstar,m7642-clkgen0";
++        reg = <0x1f201600 0x200>;
++        clocks = <&xtal>, <&emmc_pll 0>, <&emmc_pll 1>, <&emmc_pll 2>;
++        clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x",
++                      "emmc_pll_300k";
++        #clock-cells = <1>;
++    };
++...
+diff --git a/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+new file mode 100644
+index 000000000000..74aa97e127db
+--- /dev/null
++++ b/Documentation/devicetree/bindings/clock/mstar,m7642-emmc-pll.yaml
+@@ -0,0 +1,63 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/clock/mstar,m7642-emmc-pll.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MStar M7642 eMMC PLL and PHY
++
++maintainers:
++  - Emfox Zhou <emfox@debian.org>
++
++description: |
++  The eMMC PLL on the MStar M7642 (sold by MediaTek as the MT9652).
++
++  The block has no continuous frequency control: it is programmed from a
++  table of enumerated settings, each an integer part, a 16-bit fractional
++  part and a post divider.  Each setting yields a 1x clock and a 2x clock.
++
++  The mux that selects between those outputs and the gate that supplies the
++  eMMC controller are part of CLKGEN0, not of this block.  The same block also
++  contains ATOP/SDR pad-mode controls exposed through a generic PHY provider
++  for the eMMC controller.
++
++properties:
++  compatible:
++    const: mstar,m7642-emmc-pll
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    items:
++      - description: reference oscillator the PLL multiplies
++
++  "#clock-cells":
++    const: 1
++    description:
++      0 is the 1x output, 1 is the 2x output, and 2 is the 300 kHz test
++      clock used by CLKGEN0 for identification.
++
++  "#phy-cells":
++    const: 0
++    description: The eMMC ATOP/pad-mode PHY in this block.
++
++required:
++  - compatible
++  - reg
++  - clocks
++  - "#clock-cells"
++  - "#phy-cells"
++
++additionalProperties: false
++
++examples:
++  - |
++    clock-controller@1f247e00 {
++        compatible = "mstar,m7642-emmc-pll";
++        reg = <0x1f247e00 0x200>;
++        clocks = <&xtal>;
++        #clock-cells = <1>;
++        #phy-cells = <0>;
++    };
++...
+diff --git a/include/dt-bindings/clock/mstar-m7642-clkgen0.h b/include/dt-bindings/clock/mstar-m7642-clkgen0.h
+new file mode 100644
+index 000000000000..eb6ddb9a6ae0
+--- /dev/null
++++ b/include/dt-bindings/clock/mstar-m7642-clkgen0.h
+@@ -0,0 +1,7 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++#ifndef _DT_BINDINGS_CLOCK_MSTAR_M7642_CLKGEN0_H
++#define _DT_BINDINGS_CLOCK_MSTAR_M7642_CLKGEN0_H
++
++#define MSTAR_M7642_CLKGEN0_FCIE	0
++
++#endif
+diff --git a/include/dt-bindings/clock/mstar-m7642-emmc-pll.h b/include/dt-bindings/clock/mstar-m7642-emmc-pll.h
+new file mode 100644
+index 000000000000..0238f2bd20da
+--- /dev/null
++++ b/include/dt-bindings/clock/mstar-m7642-emmc-pll.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++#ifndef _DT_BINDINGS_CLOCK_MSTAR_M7642_EMMC_PLL_H
++#define _DT_BINDINGS_CLOCK_MSTAR_M7642_EMMC_PLL_H
++
++#define MSTAR_M7642_EMMC_PLL_1X	0
++#define MSTAR_M7642_EMMC_PLL_2X	1
++
++#endif
