@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 路线1 DIP 寄存器入口（note 303）：** `HAL_XC_DIP_SelectSourceScanType` 已确认直接写 RIU：`0x1f266c04`/`0x1f267604`/`0x1f267804` bit15；`MDrv_XC_DIP_CaptureOneFrame -> HAL_XC_DIP_CpatureOneFrame2` 不经 Utopia；下一步提取 `SetOutputCapture/SetDataFmt/SetWinProperty` 等 HAL 的寄存器序列，做 mainline DIP 测试模块。仍需 MI_DISP/XC 的 HDMI 输入路由；当前 mainline #290 de=1。
+
 > **2026-12-26 路线 1 逆向进展（note 302）：** 确认 Android `MI_CAP` 的底层是 `MApi_XC_DIP_*`；`MDrv_XC_DIP_CaptureOneFrame` 直接调用 `HAL_XC_DIP_*`（不经 Utopia/xcker），主要 DIP 寄存器/时序函数都在 `utpa2k`。因此 mainline 有可尝试的 **DIP HAL 子集移植** 入口；但仍需逆向 `MI_DISP`/XC 的 HDMI 输入路由，且 MI_CAP 是屏幕捕获语义。当前 TV mainline #290、de=1；路线 1 继续，不再用 Android 混合方案。
 
 > **2026-12-26 逐条核实（note 301）：** Android 侧 `libmtal`/VSS 符号齐全但 UAL `libmstar_vss_server` 运行会重启 Android；**`libmi3.so` 的 MI_CAP 路线成功**：UAL `micap_capture_server --once` 在 M7642 抓到 480×270 帧（29ms），IR `INPUT`→下×3→`OK` 选 HDMI3 后可抓到电视盒子画面；仍需 stock Android/`libmi3`/vendor kernel，**不是 mainline**。MST3367 为外置 I2C 子设备、TM9700 源码付费且非 Linux、Rockchip/Synopsys 不兼容。当前 TV 已恢复 mainline #290，de_stable=1。
