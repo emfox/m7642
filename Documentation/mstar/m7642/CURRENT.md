@@ -1,3 +1,5 @@
+> **2026-12-26 perf SetMux 参数（note 366）：** HAL_XC_DIP_SetMux x1=7(source)、x2=0x1c(dest)、x3=0；对应 0x1f205c08 高nibble=7、0x1f201764 bits2-5=0x1c，与 Android 0x77/0x11c 一致。汇总 SetBase0 x1=0x26b3a000 PA、SetWinProperty 480x270、SetOutputCapture enable; MDrv_SetWindow x1=window struct。SC mux/PA/窗口已确认，mainline 无帧仍需完整窗口寄存器/捕获序列。TV #290 de=1，cma_probe未加载。当前 #290。
+
 > **2026-12-26 perf DIP 窗口参数（note 365）：** 扩展perf采样x0-x7。SetWinProperty x1=1,x2/x3=0x1e0(480),x4=0x10e(270),x5=0x1fa40(129600),x6=6；SetOutputCapture x1=1,x2=0,x4=0xffffff8002701348；MDrv_SetWindow x1=0xffffffc064052804(struct),x2=0x3d,x6=...2841；SetBase0 x1=0x26b3a000 PA,x2=0x26bb8900。SetMux 参数未抓到（输出截断）。TV 已恢复 #290 de=1，cma_probe未加载，无帧。需单独抓SetMux及同boot读取window结构。当前 #290。
 
 > **2026-12-26 perf 断点抓到 SetBase0 参数（note 364）：** Android system-wide perf HW breakpoint 成功；HAL_XC_DIP_SetBase0 x0=0xffffffc04aaf3800, x1=0x26b3a000(帧PA), x2=0x26bb8900, x3=0；证明 x1 是帧物理地址，不是BA/IOMMU。perf_event_paranoid=3 root仍可开。TV已恢复 #290 de=1，cma_probe未加载，无帧。下一步用perf抓 SetMux/SetWinProperty/SetOutputCapture 参数。当前 #290。
