@@ -1,3 +1,5 @@
+> **2026-12-26 SC mux HDMI 0x50..0x53 分支（note 337）：** Hal_SC_mux_dispatch(w1=input port,w2=output port)；0x50..0x53 分支令 w3=w22-0x50（HDMI3 port 0x53→索引3），调 MHal_XC_SetDviMux(w1=3)、Hal_SC_mux_set_dvi_mux(w1=3,w2=dest)，再按 dest=1/0xa/0x64/2 调 mainwin/subwin/dipwin/SC2 setter。部分路径经查表取 w2。mainwin setter 参数最终映射/编码需调用实证；当前 #290 de=1。
+
 > **2026-12-26 E_MUX_INPUT/OUTPUT 枚举（note 336）：** `drvXC_IOPort.h` 确认 INPUT_PORT_DVI0..3=0x50..0x53（HDMI3=0x53），MVOP=0x64；OUTPUT_PORT_SCALER_MAIN_WINDOW=1、SUB_WINDOW1=0x0a、CVBS1/2=0x14/0x15、HDMI1=0x3c、OFFLINE_DETECT=0x50、DWIN=0x64。故 0x20 是 source id 候选，实际 HDMI3 port 为 0x53；DIP/DWIN 输出=0x64。需确认 setter 如何编码 0x53/端口索引 3。当前 #290 de=1。
 
 > **2026-12-26 HDMI source/port 路径（note 335）：** `MApi_XC_Mux_GetHDMIPort`→UtopiaIoctl cmd=0x62；`MDrv_XC_Mux_GetHDMIPort`(0x175bfc) 仅接受 source 0x1d..0x21 和 0x17..0x1b，调用 `MDrv_XC_Mux_GetPort`(0x1c5550) 从 resource private +0x3000+idx*28+1564/1568/1572 读 port。`MDrv_XC_mux_dispatch` 调用点位于内部函数 0x1c5628，循环把 GetPort 的 port/source 送入 Hal_SC_mux_dispatch。HDMI3 候选 source 0x20（若 HDMI0=0x1d，待确认）；Hal_SC_mux_dispatch 的 0x1e..0x2e 分支覆盖它。当前 #290 de=1。
