@@ -1,3 +1,5 @@
+> **2026-12-26 mainline 0x1f000210=0x65E（note 333）：** mainline #290 de=1 读 `0x1f000210=0x65E`；Android HDMI3=0x654、home=0x4874，支持其为 HDMI/SC 状态而非 SC mux。mainline `0x1f205c04=0`、`0x1f201754=0`（Android 均为 0x610/0x110），说明 mainline 未设置 SC mux。下一步定位 0x210 写入者并测试写入 Android HDMI3 mux 值。当前 #290 de=1。
+
 > **2026-12-26 0x210 线索纠正（note 332）：** `MDrv_HDMI_GetDEStableStatus` 的 0x210 是 `UtopiaIoctl` 命令字(cmd=0x210)，不是寄存器偏移；`Hal_HDMI_SCDCIsr` 的 +0x200/0x210 是 SCDC 状态路径偏移。Android home→HDMI3 唯一变化 `0x1f000210: 0x4874→0x0654` 的写入者/语义仍未定位；不能当成 SC 输入 mux。mainline #290 de=1。
 
 > **2026-12-26 SC mux home/HDMI3 实测（note 331）：** Android home vs 选择 HDMI3，读 0x1f205c00/0x1f201750/0x1f000200/320/3a0/600/800 块，仅 `0x1f000210` 由 0x4874→0x0654；0x1f205c04/08、0x1f201754/64、0x1f000204/218/220/32c/3a0/608/808 均无变化。`Hal_ADC_set_mux` 经 Hal_ADC_LoadTable 走 0x29fe58 写 0x204xxx，不是 0x210。`0x1f000210` 写入者待定位；mainline 视频捕获仍未实现。当前 #290 de=1。
