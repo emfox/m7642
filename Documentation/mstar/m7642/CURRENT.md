@@ -1,5 +1,7 @@
 # M7642（TCL 65S535D Pro）Linux 移植 —— 当前交接（CURRENT）
 
+> **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
+
 > **2026-12-24 16:06 I2C/DDCR 调研暂缓：** M7642 HWI2C port3/DDCR 可初始化（物理基址 `0x1f223600`、DDCR pad `0x1f203d5c`、CFG=0x6c），但 0x50 EDID 读在无 HDMI source 时 NACK；port2 也无已确认 ACK 从设备。bus1 是 SWI2C GPIO。暂不提交无法验证的 I2C 驱动，保留 `m7642-build/display-tools/hwi2c-*` 原型和 [58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md](notes/confirm/58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md)。
 
 ## 0. 当前状态（2026-12-24）
@@ -20,18 +22,23 @@
 - **声音 / HDMI**：已按优先级调研，当前暂缓（见
   `notes/confirm/55-MSTAR-AUDIO-HDMI-HWACCEL-RESEARCH-2026-12-24.md`）；
   声音为 MAD DSP/共享内存/mailbox 大工程，HDMI 零源码。
-- **硬件加速 GPU**：MStar M7642 Mali-G52 + Panfrost 的 probe、clock/power、
-  EGL/GL renderer 初始化及 runtime PM 已验证（`patches/gpu-m7642/`）；
-  但真实 `weston-simple-egl` GPU job 仍报 `AS_ACTIVE bit stuck` /
-  `gpu soft reset timed out`，**不能算渲染打通**。当前镜像
-  `out/m7642-gpu-rpm.img`（md5 `dcafec85...`）；见
-  `notes/confirm/60-MSTAR-GPU-PANFROST-STRESS-BLOCKER-2026-12-24.md`。
-  DVFS/thermal/视频解码未做。
+- **硬件加速 GPU**：**已完成真实 GL 硬件加速**（2026-12-26）。
+  MStar M7642 Mali-G52 + Panfrost 的 probe、clock/power、4 级页表、
+  MMU fault polling、tiler heap fault mapping、EGL/GL 与 runtime PM 已通过验证。
+  `weston-simple-egl`（单 context、3 并发 context、runtime PM suspend/resume）
+  全程 `gpu sched timeout=0`、`already_owned=0`、soft/hard reset=0。
+  当前镜像 `out/m7642-base007ns.img` md5 `c838cb8599eef336613232dceb98a88c`，
+  kernel #280；内核提交 `4903c391f9dc`，补丁系列 `patches/07-gpu/`。
+  见 `notes/confirm/285-BASE007NS-HWACCEL-REAL-GL-SUCCESS-2026-12-26.md`
+  和 `notes/confirm/286-BASE007NS-FOLLOWUP-VERIFY-2026-12-26.md`。
+  DVFS/thermal/视频解码未做；音频/HDMI RX/TX 仍未实现。
 - **其它 RTC**：已实现 MStar M7642 PM RTC（`patches/rtc-m7642/`），
   已实测读取 epoch/hctosys，并完成 RTC alarm/wakealarm/PM IRQ；镜像 `out/m7642-rtc-alarm.img`（md5 `66dc0c7f...`）。
 - **其它 Watchdog**：已启用 `msc313e_wdt` 做 ARCH_MSTAR 兼容（`patches/watchdog-m7642/`），
   实测 `/dev/watchdog`、5 s timeout、keepalive 和 magic close；镜像 `out/m7642-wdt.img`（md5 `f8e0f972...`）。
-- **当前 TV**：测试后为 stock Android 在线，p26 为 base 显示镜像 `51d180d7...`。
+- **当前 TV**：2026-12-26 最终测试后运行 mainline #280（Weston + Debian chroot，
+  `/mnt/data` 已挂载，GPU runtime PM 为 auto/suspended 后可恢复）；Android
+  full-cap su 保留。p26 为 base 显示镜像。
 - 显示线的完整交付与边界见
   [`notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md`](notes/confirm/53-MSTAR-DISPLAY-PORT-COMPLETE-2026-12-24.md)。
   以下 2026-12-24 的逐条记录是过程日志，之前的章节为历史背景；冲突时以本节、

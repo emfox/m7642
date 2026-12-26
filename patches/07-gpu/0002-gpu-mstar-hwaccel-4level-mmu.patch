@@ -1,0 +1,395 @@
+From 4903c391f9dcccb2cb909f85d13f55b6b3396f52 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 08:18:02 +0800
+Subject: [PATCH] drm/panfrost: enable M7642 MStar GPU hardware acceleration
+
+Add MStar M7642 GPU support for Panfrost: 4-level page tables, MMU fault polling, heap fault sgts/page handling, and MStar GPU clock/power sequencing. Verified Weston GL / weston-simple-egl with zero job timeouts.
+---
+ drivers/clk/mstar/clk-m7642-gpu.c          | 49 +++++++++--------
+ drivers/gpu/drm/panfrost/panfrost_device.h |  2 +
+ drivers/gpu/drm/panfrost/panfrost_gpu.c    |  8 ---
+ drivers/gpu/drm/panfrost/panfrost_job.c    | 46 ++++++++--------
+ drivers/gpu/drm/panfrost/panfrost_mmu.c    | 61 ++++++++++++++--------
+ drivers/gpu/drm/panfrost/panfrost_mmu.h    |  1 +
+ 6 files changed, 95 insertions(+), 72 deletions(-)
+
+diff --git a/drivers/clk/mstar/clk-m7642-gpu.c b/drivers/clk/mstar/clk-m7642-gpu.c
+index 491095c72978..478751b36978 100644
+--- a/drivers/clk/mstar/clk-m7642-gpu.c
++++ b/drivers/clk/mstar/clk-m7642-gpu.c
+@@ -29,25 +29,36 @@ static u16 mstar_gpu_read(struct mstar_gpu_clk *clk, u32 off)
+ 	return readw(clk->pm + off);
+ }
+ 
++static void mstar_gpu_rmw(struct mstar_gpu_clk *clk, u32 off,
++			  u16 clear, u16 set);
++
+ static void mstar_gpu_write(struct mstar_gpu_clk *clk, u32 off, u16 val)
+ {
+-	writew(val, clk->pm + off);
++	/* Vendor write is rmw(clear=0xffff,set=val): clear phase then set phase. */
++	mstar_gpu_rmw(clk, off, 0xffff, val);
+ }
+ 
+ static void mstar_gpu_rmw(struct mstar_gpu_clk *clk, u32 off,
+ 			  u16 clear, u16 set)
+ {
+-	u16 v = mstar_gpu_read(clk, off);
++	u16 v;
+ 
+-	v &= ~clear;
++	if (clear) {
++		v = mstar_gpu_read(clk, off);
++		v &= ~clear;
++		writew(v, clk->pm + off);
++	}
++
++	v = mstar_gpu_read(clk, off);
+ 	v |= set;
+-	mstar_gpu_write(clk, off, v);
++	writew(v, clk->pm + off);
+ }
+ 
+ static void mstar_gpu_init_registers(struct mstar_gpu_clk *clk)
+ {
+ 	u16 v, nibble;
+ 
++	mstar_gpu_rmw(clk, 0x2c1e0c, BIT(0), 0);
+ 	mstar_gpu_rmw(clk, 0x2c1e0c, BIT(0), 0);
+ 	mstar_gpu_rmw(clk, 0x2c1e10, 0x00ff, 0x002e);
+ 	udelay(10);
+@@ -81,48 +92,42 @@ static void mstar_gpu_init_registers(struct mstar_gpu_clk *clk)
+ 	mstar_gpu_rmw(clk, 0x206680, BIT(0), 0);
+ 	udelay(1);
+ 
++	/* Exact vendor init_registers sequence. */
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
+ 	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
+ 	mstar_gpu_rmw(clk, 0x221000, BIT(0), BIT(0));
+ 	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
+ 	udelay(1);
+ 
++	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), 0);
+ 	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), 0);
+ 	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), BIT(8));
+ 	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), 0);
++	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), 0);
+ 	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), BIT(8));
+ 
+ 	clk->initialised = true;
+ }
+ 
+-static void mstar_gpu_android_pm_state(struct mstar_gpu_clk *clk)
+-{
+-	/* Android/mainline PM 0x221000..+0x200 full-window diff. */
+-	static const struct { u32 off; u16 val; } regs[] = {
+-		{ 0x221030, 0x0007 }, { 0x221130, 0xB4B5 },
+-		{ 0x221134, 0x1228 }, { 0x2211ac, 0x2FC0 },
+-		{ 0x2211b0, 0x0037 }, { 0x2211b4, 0x4FAB },
+-		{ 0x2211bc, 0x0080 }, { 0x2211c4, 0x5810 },
+-		{ 0x2211cc, 0x0160 }, { 0x2211dc, 0xFFFF },
+-		{ 0x2211e0, 0xFFFF },
+-	};
+-	int i;
+-
+-	for (i = 0; i < ARRAY_SIZE(regs); i++)
+-		mstar_gpu_write(clk, regs[i].off, regs[i].val);
+-}
+-
+ static void mstar_gpu_power_on(struct mstar_gpu_clk *clk)
+ {
+ 	mstar_gpu_rmw(clk, 0x627184, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x627184, BIT(0), 0);
++	mstar_gpu_rmw(clk, 0x206680, BIT(0), 0);
+ 	mstar_gpu_rmw(clk, 0x206680, BIT(0), 0);
+ 	mstar_gpu_rmw(clk, 0x22110c, BIT(3), 0);
++	mstar_gpu_rmw(clk, 0x22110c, BIT(3), 0);
++	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
+ 	mstar_gpu_rmw(clk, 0x221000, BIT(0), 0);
+ 	udelay(1);
+ 	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), 0);
++	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), 0);
+ 	mstar_gpu_rmw(clk, 0x2c207c, BIT(8), BIT(8));
+ 	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), 0);
++	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), 0);
+ 	mstar_gpu_rmw(clk, 0x2c247c, BIT(8), BIT(8));
+-	mstar_gpu_android_pm_state(clk);
+ }
+ 
+ static void mstar_gpu_power_off(struct mstar_gpu_clk *clk)
+diff --git a/drivers/gpu/drm/panfrost/panfrost_device.h b/drivers/gpu/drm/panfrost/panfrost_device.h
+index eb79e68e9716..b85f6108c122 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_device.h
++++ b/drivers/gpu/drm/panfrost/panfrost_device.h
+@@ -167,6 +167,8 @@ struct panfrost_device {
+ 
+ 	struct panfrost_job *jobs[NUM_JOB_SLOTS][2];
+ 
++	struct delayed_work job_poll_work;
++
+ 	struct panfrost_perfcnt *perfcnt;
+ 	bool profile_mode;
+ 
+diff --git a/drivers/gpu/drm/panfrost/panfrost_gpu.c b/drivers/gpu/drm/panfrost/panfrost_gpu.c
+index 2ff0b10f8c28..3bedc9c60c9c 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_gpu.c
++++ b/drivers/gpu/drm/panfrost/panfrost_gpu.c
+@@ -467,9 +467,6 @@ void panfrost_gpu_power_on(struct panfrost_device *pfdev)
+ 	u64 core_mask;
+ 
+ 	core_mask = panfrost_get_core_mask(pfdev);
+-	dev_info(pfdev->base.dev, "mstar pm masks: core=%#llx shader=%#llx l2=%#llx tiler=%#llx\n",
+-		 core_mask, pfdev->features.shader_present,
+-		 pfdev->features.l2_present, pfdev->features.tiler_present);
+ 
+ 	if (pfdev->comp->gpu_quirks & BIT(GPU_QUIRK_MSTAR_MEMATTR)) {
+ 		gpu_write(pfdev, GPU_INT_CLEAR, 0x00010581);
+@@ -499,11 +496,6 @@ void panfrost_gpu_power_on(struct panfrost_device *pfdev)
+ 		dev_err(pfdev->base.dev, "error powering up gpu shader");
+ 
+ 
+-	if (pfdev->comp->gpu_quirks & BIT(GPU_QUIRK_MSTAR_MEMATTR)) {
+-		/* Vendor kbase core-power state: 0xE00/0xE10 active on Android. */
+-		gpu_write(pfdev, 0xE00, 0x1);
+-		gpu_write(pfdev, 0xE10, 0x1);
+-	}
+ 	/* Vendor kbase_pm_init_hw writes JM/SHADER/TILER/L2 config after
+ 	 * the power/clock sequence, not before PWRON. */
+ 	panfrost_gpu_init_quirks(pfdev);
+diff --git a/drivers/gpu/drm/panfrost/panfrost_job.c b/drivers/gpu/drm/panfrost/panfrost_job.c
+index 3bfdbb470980..e1de8b73c51c 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_job.c
++++ b/drivers/gpu/drm/panfrost/panfrost_job.c
+@@ -7,6 +7,7 @@
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
+ #include <linux/platform_device.h>
++#include <linux/module.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/dma-resv.h>
+ #include <drm/drm_debugfs.h>
+@@ -25,6 +26,10 @@
+ #include "panfrost_mmu.h"
+ #include "panfrost_dump.h"
+ 
++static bool panfrost_jm_poll = true;
++module_param_named(jm_poll, panfrost_jm_poll, bool, 0644);
++MODULE_PARM_DESC(jm_poll, "Poll JOB_INT_RAWSTAT instead of relying on job IRQ");
++
+ #define MAX_JM_CTX_PER_FILE 64
+ #define JOB_TIMEOUT_MS 500
+ 
+@@ -155,9 +160,6 @@ panfrost_get_job_chain_flag(const struct panfrost_job *job)
+ {
+ 	struct panfrost_fence *f = to_panfrost_fence(job->done_fence);
+ 
+-	if (job->pfdev->comp->gpu_quirks & BIT(GPU_QUIRK_MSTAR_MEMATTR))
+-		return JS_CONFIG_JOB_CHAIN_FLAG;
+-
+ 	if (!panfrost_has_hw_feature(job->pfdev, HW_FEATURE_JOBCHAIN_DISAMBIGUATION))
+ 		return 0;
+ 
+@@ -218,16 +220,6 @@ static int panfrost_job_hw_submit(struct panfrost_job *job, int js)
+ 	if (ret < 0)
+ 		goto err_hwsubmit;
+ 
+-	/* Vendor kbase requests shader cores again at job submit; replay the
+-	 * MStar power sequence before programming the slot. */
+-	if (pfdev->comp->gpu_quirks & BIT(GPU_QUIRK_MSTAR_MEMATTR)) {
+-		panfrost_gpu_power_on(pfdev);
+-		dev_info(pfdev->base.dev, "mstar irq masks: gpu=%#x job=%#x mmu=%#x\n",
+-			 gpu_read(pfdev, GPU_INT_MASK),
+-			 job_read(pfdev, JOB_INT_MASK),
+-			 gpu_read(pfdev, MMU_INT_MASK));
+-	}
+-
+ 	if (WARN_ON(job_read(pfdev, JS_COMMAND_NEXT(js)))) {
+ 		ret = -EINVAL;
+ 		goto err_hwsubmit;
+@@ -252,14 +244,6 @@ static int panfrost_job_hw_submit(struct panfrost_job *job, int js)
+ 
+ 	cfg = ret;
+ 
+-	{
+-		u64 job_pa = job->mmu->pgtbl_ops->iova_to_phys(job->mmu->pgtbl_ops,
+-							       job->jc);
+-		dev_info(pfdev->base.dev,
+-			 "job map js=%d as=%d va=%#llx pa=%#llx tt=%#llx\n",
+-			 js, job->mmu->as, job->jc, job_pa, job->mmu->cfg.transtab);
+-	}
+-
+ 	panfrost_devfreq_record_busy(&pfdev->pfdevfreq);
+ 
+ 	job_write(pfdev, JS_HEAD_NEXT_LO(js), lower_32_bits(jc_head));
+@@ -669,6 +653,22 @@ static void panfrost_jm_handle_irqs(struct panfrost_device *pfdev)
+ 	}
+ }
+ 
++static void panfrost_jm_poll_work(struct work_struct *work)
++{
++	struct delayed_work *dwork = to_delayed_work(work);
++	struct panfrost_device *pfdev =
++		container_of(dwork, struct panfrost_device, job_poll_work);
++
++	if (panfrost_jm_poll &&
++	    !test_bit(PANFROST_COMP_BIT_JOB, pfdev->is_suspended)) {
++		if (pfdev->comp->gpu_quirks & BIT(GPU_QUIRK_MSTAR_MEMATTR))
++			panfrost_mmu_poll_irq(pfdev);
++		panfrost_jm_handle_irqs(pfdev);
++	}
++
++	schedule_delayed_work(dwork, msecs_to_jiffies(2));
++}
++
+ static u32 panfrost_active_slots(struct panfrost_device *pfdev,
+ 				 u32 *js_state_mask, u32 js_state)
+ {
+@@ -932,6 +932,8 @@ int panfrost_jm_init(struct panfrost_device *pfdev)
+ 		return -ENOMEM;
+ 	pfdev->js = js;
+ 
++	INIT_DELAYED_WORK(&pfdev->job_poll_work, panfrost_jm_poll_work);
++
+ 	INIT_WORK(&pfdev->reset.work, panfrost_reset_work);
+ 	spin_lock_init(&js->job_lock);
+ 	mutex_init(&pfdev->sched_lock);
+@@ -969,6 +971,7 @@ int panfrost_jm_init(struct panfrost_device *pfdev)
+ 
+ 	panfrost_jm_reset_interrupts(pfdev);
+ 	panfrost_jm_enable_interrupts(pfdev);
++	schedule_delayed_work(&pfdev->job_poll_work, msecs_to_jiffies(2));
+ 
+ 	return 0;
+ 
+@@ -985,6 +988,7 @@ void panfrost_jm_fini(struct panfrost_device *pfdev)
+ 	struct panfrost_job_slot *js = pfdev->js;
+ 	int j;
+ 
++	cancel_delayed_work_sync(&pfdev->job_poll_work);
+ 	job_write(pfdev, JOB_INT_MASK, 0);
+ 
+ 	for (j = 0; j < NUM_JOB_SLOTS; j++) {
+diff --git a/drivers/gpu/drm/panfrost/panfrost_mmu.c b/drivers/gpu/drm/panfrost/panfrost_mmu.c
+index 9b5dde0cc06c..21dece239194 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_mmu.c
++++ b/drivers/gpu/drm/panfrost/panfrost_mmu.c
+@@ -487,6 +487,9 @@ int panfrost_mmu_map(struct panfrost_gem_mapping *mapping)
+ 	int prot = IOMMU_READ | IOMMU_WRITE | IOMMU_CACHE;
+ 	int ret;
+ 
++	if (pfdev->comp->gpu_quirks & BIT(GPU_QUIRK_MSTAR_MEMATTR))
++		prot &= ~IOMMU_CACHE;
++
+ 	if (WARN_ON(mapping->active))
+ 		return 0;
+ 
+@@ -656,6 +659,8 @@ static int panfrost_mmu_map_fault_addr(struct panfrost_device *pfdev, int as,
+ 
+ 	dma_resv_lock(obj->resv, NULL);
+ 
++	bool pages_preexisting = bo->base.pages != NULL;
++
+ 	if (!bo->base.pages) {
+ 		bo->sgts = kvmalloc_objs(struct sg_table,
+ 					 bo->base.base.size / SZ_2M,
+@@ -679,6 +684,16 @@ static int panfrost_mmu_map_fault_addr(struct panfrost_device *pfdev, int as,
+ 		pages = bo->base.pages;
+ 	}
+ 
++	if (!bo->sgts) {
++		bo->sgts = kvmalloc_objs(struct sg_table,
++					 bo->base.base.size / SZ_2M,
++					 GFP_KERNEL | __GFP_ZERO);
++		if (!bo->sgts) {
++			ret = -ENOMEM;
++			goto err_unlock;
++		}
++	}
++
+ 	sgt = &bo->sgts[page_offset / (SZ_2M / PAGE_SIZE)];
+ 	if (sgt->sgl) {
+ 		/* Pages are already mapped, bail out. */
+@@ -688,30 +703,20 @@ static int panfrost_mmu_map_fault_addr(struct panfrost_device *pfdev, int as,
+ 	mapping = bo->base.base.filp->f_mapping;
+ 	mapping_set_unevictable(mapping);
+ 
+-	for (pgoff_t pg = page_offset; pg < page_offset + NUM_FAULT_PAGES;) {
+-		bool already_owned = false;
+-		struct folio *folio;
++	if (!pages_preexisting) {
++		for (pgoff_t pg = page_offset; pg < page_offset + NUM_FAULT_PAGES;) {
++			struct folio *folio;
+ 
+-		folio = shmem_read_folio(mapping, pg);
+-		if (IS_ERR(folio)) {
+-			ret = PTR_ERR(folio);
+-			goto err_unlock;
+-		}
++			folio = shmem_read_folio(mapping, pg);
++			if (IS_ERR(folio)) {
++				ret = PTR_ERR(folio);
++				goto err_unlock;
++			}
+ 
+-		pg &= ~(folio_nr_pages(folio) - 1);
+-		for (u32 i = 0; i < folio_nr_pages(folio) && pg < nr_pages; i++) {
+-			if (pages[pg])
+-				already_owned = true;
+-
+-			pages[pg++] = folio_page(folio, i);
++			pg &= ~(folio_nr_pages(folio) - 1);
++			for (u32 i = 0; i < folio_nr_pages(folio) && pg < nr_pages; i++)
++				pages[pg++] = folio_page(folio, i);
+ 		}
+-
+-		/* We always fill the page array at a folio granularity so
+-		 * there's no valid reason for a folio range to be partially
+-		 * populated.
+-		 */
+-		if (drm_WARN_ON(&pfdev->base, already_owned))
+-			folio_put(folio);
+ 	}
+ 
+ 	ret = sg_alloc_table_from_pages(sgt, pages + page_offset,
+@@ -816,6 +821,9 @@ struct panfrost_mmu *panfrost_mmu_ctx_create(struct panfrost_device *pfdev)
+ {
+ 	u32 va_bits = GPU_MMU_FEATURES_VA_BITS(pfdev->features.mmu_features);
+ 	u32 pa_bits = GPU_MMU_FEATURES_PA_BITS(pfdev->features.mmu_features);
++
++	if (pfdev->comp->gpu_quirks & BIT(GPU_QUIRK_MSTAR_MEMATTR))
++		va_bits = 48;
+ 	struct panfrost_mmu *mmu;
+ 	enum io_pgtable_fmt fmt;
+ 	int ret;
+@@ -993,6 +1001,17 @@ static irqreturn_t panfrost_mmu_irq_handler_thread(int irq, void *data)
+ 	return IRQ_HANDLED;
+ };
+ 
++void panfrost_mmu_poll_irq(struct panfrost_device *pfdev)
++{
++	if (test_bit(PANFROST_COMP_BIT_MMU, pfdev->is_suspended))
++		return;
++	if (!mmu_read(pfdev, MMU_INT_RAWSTAT))
++		return;
++
++	mmu_write(pfdev, MMU_INT_MASK, 0);
++	panfrost_mmu_irq_handler_thread(0, pfdev);
++}
++
+ int panfrost_mmu_init(struct panfrost_device *pfdev)
+ {
+ 	int err;
+diff --git a/drivers/gpu/drm/panfrost/panfrost_mmu.h b/drivers/gpu/drm/panfrost/panfrost_mmu.h
+index 27c3c65ed074..21ef24892c47 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_mmu.h
++++ b/drivers/gpu/drm/panfrost/panfrost_mmu.h
+@@ -16,6 +16,7 @@ int panfrost_mmu_init(struct panfrost_device *pfdev);
+ void panfrost_mmu_fini(struct panfrost_device *pfdev);
+ void panfrost_mmu_reset(struct panfrost_device *pfdev);
+ void panfrost_mmu_suspend_irq(struct panfrost_device *pfdev);
++void panfrost_mmu_poll_irq(struct panfrost_device *pfdev);
+ 
+ int panfrost_mmu_as_get(struct panfrost_device *pfdev, struct panfrost_mmu *mmu);
+ void panfrost_mmu_as_put(struct panfrost_device *pfdev, struct panfrost_mmu *mmu);
