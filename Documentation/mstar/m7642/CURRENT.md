@@ -2,6 +2,8 @@
 
 > **2026-12-26 GPU 硬件加速完成：** 4 级页表 + MMU fault polling + tiler heap fault mapping 修复后，mainline #280 上 Weston headless GL 与 `weston-simple-egl`（单/多 context、runtime PM suspend/resume）均通过，`gpu sched timeout=0`、`already_owned=0`、reset=0。内核补丁已提交为 `4903c391f9dc`，见 `patches/07-gpu/0002-gpu-mstar-hwaccel-4level-mmu.patch` 与 `notes/confirm/285/286`。音频/HDMI 仍未实现（本轮实测无 `/proc/asound`/`/sys/class/sound`/HDMI 驱动日志；mstar-drm card0 显示正常）。
 
+> **2026-12-26 HDMI RX 视频路径定位：** Android kallsyms 确认 HDMI RX 视频输入捕获走 `dtv_driver` 模块的 `MTGVSS_*` / `MTGVDECEX_HDMI_*`，并依赖闭源 `MI_CAP`/`MI_DISP`/`mik`/`utpa2k` 栈；此前 `DIP OP_CAPTURE` 是 display-output capture，不能当 HDMI RX 捕获。Android `dumpsys tv_input` 当前 `mConnections`/`mHdmiDeviceList` 为空（无外接 HDMI source）。mainline 尚无 `dtv_driver`/MI_CAP 移植。详见 `notes/confirm/293`。**当前 TV mainline #282；HPD/EDID 树内原型可用。**
+
 > **2026-12-26 HDMI RX HPD/EDID 树内原型：** `mstar_hdmi_rx` 已进入 `drivers/misc`，提交 `c9d1f5b6aeb6`；#282 镜像 `3d58de84b96be3416cf0d332a30a5c1a` 启动后自动提供 `/sys/kernel/mstar_hdmi_rx/{hpd_enable,hpd,edid}`，HPD=1、EDID 256/256 md5 匹配，TV alive。详见 `notes/confirm/292`。**边界：** 视频捕获、PHY/MAC 状态机、真实 source DDC/HDCP 尚未实现；historical DIP OP_CAPTURE 不是已证实的 HDMI RX 捕获路径。**安全注意：** snapshot 全量恢复+写回曾导致失联，后续避免该方式（见 note 288/289）。
 
 > **2026-12-24 16:06 I2C/DDCR 调研暂缓：** M7642 HWI2C port3/DDCR 可初始化（物理基址 `0x1f223600`、DDCR pad `0x1f203d5c`、CFG=0x6c），但 0x50 EDID 读在无 HDMI source 时 NACK；port2 也无已确认 ACK 从设备。bus1 是 SWI2C GPIO。暂不提交无法验证的 I2C 驱动，保留 `m7642-build/display-tools/hwi2c-*` 原型和 [58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md](notes/confirm/58-MSTAR-I2C-HWI2C-RESEARCH-2026-12-24.md)。
