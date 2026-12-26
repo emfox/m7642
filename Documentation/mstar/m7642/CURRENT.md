@@ -1,3 +1,5 @@
+> **2026-12-26 全部可见在板二进制搜索（note 437）：** vendor 39 modules、/vendor/bin 264文件、/vendor/lib64、vendor kernel、MBOOT全部搜索；仅utpa2k有GOP名字/source，均无clock manager频率表。MBOOT 0x1f201600引用是PM/clock gate，0x1f201700是eMMC/FCIE；vendor kernel无绝对时钟地址。rates仍不可得。
+
 > **2026-12-26 Web搜索（note 436）：** 找到MST786同族datasheet确认CKG_GOPG0 source名字（odclk_p/idclk2_p_gate/idclk1_p_gate/XTAL），但无M7642/MT9652 parent/rate表；公开M7642资料只有eMMC PLL等补丁。不能用MST786表冒充M7642；GOP source mux仍不可安全建模。
 
 > **2026-12-26 MBOOT反汇编（note 435）：** MBOOT 5MB、ARM32（0x2400向量/0x2460 reset）；0x1f201700/0x1f201600引用是eMMC/CLKGEN代码，无GOP ODCLK/IDCLK父速率表；MBOOT只有GOP函数名字符串。rates仍不可得。
