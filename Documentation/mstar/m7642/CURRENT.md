@@ -1,3 +1,5 @@
+> **2026-12-26 OPPO/Realme源码（note 438）：** 找到realme-tv-4.19.tar.gz（drivers/mstar2为空目录）和kernel_mstar.tar.gz（mstar2完整但drv/clkm只有Kconfig，MSTAR_CLKM无实现；mhal_gflip只有CKG_GOPGx source位）。plat-mstar/clock.c是通用CPU桩。仍无GOP parent/rate表；需clkm实现/datasheet/预编译clock manager。
+
 > **2026-12-26 全部可见在板二进制搜索（note 437）：** vendor 39 modules、/vendor/bin 264文件、/vendor/lib64、vendor kernel、MBOOT全部搜索；仅utpa2k有GOP名字/source，均无clock manager频率表。MBOOT 0x1f201600引用是PM/clock gate，0x1f201700是eMMC/FCIE；vendor kernel无绝对时钟地址。rates仍不可得。
 
 > **2026-12-26 Web搜索（note 436）：** 找到MST786同族datasheet确认CKG_GOPG0 source名字（odclk_p/idclk2_p_gate/idclk1_p_gate/XTAL），但无M7642/MT9652 parent/rate表；公开M7642资料只有eMMC PLL等补丁。不能用MST786表冒充M7642；GOP source mux仍不可安全建模。
