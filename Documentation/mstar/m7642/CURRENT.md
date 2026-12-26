@@ -1,3 +1,5 @@
+> **2026-12-26 DWIN窗口瞬态（note 397）：** Android active/idle 的0x2660980/990/9a0/9b0/9c0皆0；Hal_SC_DWIN_sw_db pipe0路径会写2660980|=3等。mainline配置后单写2660980|=3再dip_capture仍0 0、de=1，恢复。证明必须完整执行SetWindow→DWIN sw_db(0xddc)窗口流，不能只补active或单个控制位。TV #296 de=1，driver CMA0x9c100000/SetBase0已验证，fcie未自动加载，无帧。下一步移植MDrv_XC_DIP_SetWindow/DWIN窗口结构。当前 #296。
+
 > **2026-12-26 DIP SetWindow/DWIN链（note 396）：** MDrv_XC_DIP_SetWindow调用HAL_XC_DIP_2P_Width_Check、DWIN set_prescaling_ratio(0x514)/set_fetch_number_limit(0xc8)/set_capture_window(0x140)/sw_db(0x74)；sw_db→Hal_SC_DWIN_sw_db(0xddc)为实际DB硬件更新。HAL_XC_DIP_SetWinProperty(0x6fa0)仍未执行；仅DIP端函数不足，DIP状态0。当前TV #296 de=1，driver CMA0x9c100000/SetBase0已验证，fcie未自动加载，无帧。下一步移植DWIN/SC窗口链再接入SetWindow/SetWinProperty。当前 #296。
 
 > **2026-12-26 SetBase0偏移修正/驱动CMA实机验证（note 395）：** SetBase0错写0x2660c40改为0x266c40，内核提交a5532737d4b7；构建md5 73fdfc90f7ea9c779815617c78179f1f #296。boot-file.sh新增Debian ssh-cat fallback(16e1de3)，preflight PASS，标准boot-file安装成功（BCB/电源循环，无sysrq），30s回Debian；dmesg DIP CMA pa=0x9c100000，de=1。dip_capture(不加载cma_probe)返回0 0，driver写入c40/c44=8000/04e0、cc0/cc4=bf48/84e0，恢复后de2=1，无帧。当前 #296；Init/SetWindow/SetWinProperty仍未接入。当前 #296。
