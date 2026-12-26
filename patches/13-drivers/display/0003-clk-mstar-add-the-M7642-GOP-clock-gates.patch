@@ -1,0 +1,86 @@
+From d7781791e383595ac642c58c83a6bfbefd161a0a Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 21:10:26 +0800
+Subject: [PATCH v1 1/2] clk: mstar: add the M7642 GOP clock gates
+
+Register the GOP0/GOP1/GOP2 gate clocks in the M7642 CLKGEN0 provider.
+The gate clocks are root/unparented because the source mux is firmware
+selected; the display driver only enables the gates.
+---
+ drivers/clk/mstar/clk-m7642-clkgen0.c | 38 ++++++++++++++++++++++++---
+ 1 file changed, 35 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
+index 9350c84f45e9..68975112e48e 100644
+--- a/drivers/clk/mstar/clk-m7642-clkgen0.c
++++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
+@@ -18,6 +18,8 @@
+ 
+ /* CLKGEN0 index 0x64, byte offset in the CLKGEN0 register bank. */
+ #define M7642_CKG_FCIE_REG	0x190
++#define M7642_CKG_GOP0_REG	0x100
++#define M7642_CKG_GOP2_REG	0x104
+ #define M7642_CKG_FCIE_SRC_MASK	GENMASK(5, 2)
+ #define M7642_CKG_FCIE_GFSW	BIT(6) /* 0: xtal, 1: nfie_p source */
+ 
+@@ -140,6 +142,8 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	struct clk_parent_data *parent_data;
+ 	struct clk_hw *gate;
+ 	char *mux_name, *gate_name;
++	char *gop0_name, *gop1_name, *gop2_name;
++	struct clk_hw *gop0, *gop1, *gop2;
+ 	void __iomem *base;
+ 	unsigned int i;
+ 	int ret;
+@@ -181,7 +185,10 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 
+ 	mux_name = devm_kasprintf(dev, GFP_KERNEL, "%s-mux", dev_name(dev));
+ 	gate_name = devm_kasprintf(dev, GFP_KERNEL, "%s-fcie", dev_name(dev));
+-	if (!mux_name || !gate_name)
++	gop0_name = devm_kasprintf(dev, GFP_KERNEL, "%s-gop0", dev_name(dev));
++	gop1_name = devm_kasprintf(dev, GFP_KERNEL, "%s-gop1", dev_name(dev));
++	gop2_name = devm_kasprintf(dev, GFP_KERNEL, "%s-gop2", dev_name(dev));
++	if (!mux_name || !gate_name || !gop0_name || !gop1_name || !gop2_name)
+ 		return -ENOMEM;
+ 
+ 	init.name = mux_name;
+@@ -202,12 +209,37 @@ static int m7642_clkgen0_probe(struct platform_device *pdev)
+ 	if (IS_ERR(gate))
+ 		return PTR_ERR(gate);
+ 
+-	clk_data = devm_kzalloc_flex(dev, *clk_data, hws, 1);
++	/*
++	 * The GOP source mux is not modeled; the bootloader-selected source
++	 * is left untouched.  Expose the gate as a root gate so the display
++	 * driver can enable it through the clock framework without claiming
++	 * an unverified parent clock.  GOP0 and GOP1 share the gate register.
++	 */
++	gop0 = devm_clk_hw_register_gate(dev, gop0_name, NULL, 0,
++					 base + M7642_CKG_GOP0_REG,
++					 0, CLK_GATE_SET_TO_DISABLE, NULL);
++	if (IS_ERR(gop0))
++		return PTR_ERR(gop0);
++	gop1 = devm_clk_hw_register_gate(dev, gop1_name, NULL, 0,
++					 base + M7642_CKG_GOP0_REG,
++					 8, CLK_GATE_SET_TO_DISABLE, NULL);
++	if (IS_ERR(gop1))
++		return PTR_ERR(gop1);
++	gop2 = devm_clk_hw_register_gate(dev, gop2_name, NULL, 0,
++					 base + M7642_CKG_GOP2_REG,
++					 0, CLK_GATE_SET_TO_DISABLE, NULL);
++	if (IS_ERR(gop2))
++		return PTR_ERR(gop2);
++
++	clk_data = devm_kzalloc_flex(dev, *clk_data, hws, 4);
+ 	if (!clk_data)
+ 		return -ENOMEM;
+ 
+-	clk_data->num = 1;
++	clk_data->num = 4;
+ 	clk_data->hws[0] = gate;
++	clk_data->hws[1] = gop0;
++	clk_data->hws[2] = gop1;
++	clk_data->hws[3] = gop2;
+ 
+ 	return devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, clk_data);
+ }

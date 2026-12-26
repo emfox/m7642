@@ -1,0 +1,908 @@
+From 0f18f6328f6ed824f04fb22f9aa42f0fa86438ac Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Tue, 22 Dec 2026 15:57:24 +0800
+Subject: [PATCH 3/7] clk: mstar: add the MStar M7642 eMMC PLL and CLKGEN0
+
+Add the M7642 eMMC PLL/ATOP driver and the CLKGEN0 eMMC clock
+controller.  The PLL driver provides the 1x, 2x and 300 kHz clocks and
+registers a generic PHY provider for the ATOP/pad controls.  CLKGEN0
+selects the source and gates the eMMC card clock.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ drivers/clk/mstar/Kconfig              |  22 +
+ drivers/clk/mstar/Makefile             |   2 +
+ drivers/clk/mstar/clk-m7642-clkgen0.c  | 232 ++++++++++
+ drivers/clk/mstar/clk-m7642-emmc-pll.c | 604 +++++++++++++++++++++++++
+ 4 files changed, 860 insertions(+)
+ create mode 100644 drivers/clk/mstar/clk-m7642-clkgen0.c
+ create mode 100644 drivers/clk/mstar/clk-m7642-emmc-pll.c
+
+diff --git a/drivers/clk/mstar/Kconfig b/drivers/clk/mstar/Kconfig
+index b9bcb5e02814..fc245aa66ecc 100644
+--- a/drivers/clk/mstar/Kconfig
++++ b/drivers/clk/mstar/Kconfig
+@@ -14,3 +14,25 @@ config MSTAR_MSC313_MPLL
+ 	help
+ 	  Support for the MPLL PLL and dividers block present on
+ 	  MStar/Sigmastar SoCs.
++
++config MSTAR_M7642_EMMC_PLL
++	tristate "MStar M7642 eMMC PLL and PHY driver"
++	depends on ARCH_MSTAR || COMPILE_TEST
++	select GENERIC_PHY
++	help
++	  Support for the eMMC PLL on the MStar M7642 SoC.  The block has no
++	  continuous frequency control: it is programmed from a table of
++	  enumerated settings.
++
++	  Say M here if you have an M7642 based board.
++
++config MSTAR_M7642_CLKGEN0
++	tristate "MStar M7642 CLKGEN0 clock controller"
++	depends on ARCH_MSTAR || COMPILE_TEST
++	help
++	  Support for the CLKGEN0 clock controller on the MStar M7642 SoC.
++	  It provides the source mux and gate for the eMMC controller clock.
++
++	  Without it the eMMC controller has no clock on this SoC.
++
++	  Say M or Y here if you have an M7642 based board.
+diff --git a/drivers/clk/mstar/Makefile b/drivers/clk/mstar/Makefile
+index 17d97eedcd36..b17c5e87f28e 100644
+--- a/drivers/clk/mstar/Makefile
++++ b/drivers/clk/mstar/Makefile
+@@ -5,3 +5,5 @@
+ 
+ obj-$(CONFIG_MSTAR_MSC313_CPUPLL) += clk-msc313-cpupll.o
+ obj-$(CONFIG_MSTAR_MSC313_MPLL) += clk-msc313-mpll.o
++obj-$(CONFIG_MSTAR_M7642_EMMC_PLL) += clk-m7642-emmc-pll.o
++obj-$(CONFIG_MSTAR_M7642_CLKGEN0) += clk-m7642-clkgen0.o
+diff --git a/drivers/clk/mstar/clk-m7642-clkgen0.c b/drivers/clk/mstar/clk-m7642-clkgen0.c
+new file mode 100644
+index 000000000000..9350c84f45e9
+--- /dev/null
++++ b/drivers/clk/mstar/clk-m7642-clkgen0.c
+@@ -0,0 +1,232 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar M7642 CLKGEN0 clock controller.
++ *
++ * CLKGEN0 contains source muxes and gates for peripheral clocks.  This driver
++ * describes the eMMC controller clock: its source mux and gate share the
++ * CLKGEN0 eMMC register.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/clk-provider.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++
++/* CLKGEN0 index 0x64, byte offset in the CLKGEN0 register bank. */
++#define M7642_CKG_FCIE_REG	0x190
++#define M7642_CKG_FCIE_SRC_MASK	GENMASK(5, 2)
++#define M7642_CKG_FCIE_GFSW	BIT(6) /* 0: xtal, 1: nfie_p source */
++
++struct m7642_clkgen0_mux {
++	struct device		*dev;
++	void __iomem		*reg;
++	struct clk_hw		hw;
++};
++
++static inline struct m7642_clkgen0_mux *
++to_m7642_clkgen0_mux(struct clk_hw *hw)
++{
++	return container_of(hw, struct m7642_clkgen0_mux, hw);
++}
++
++/*
++ * Source values and rates come from the vendor eMMC_linux.h
++ * BIT_FCIE_CLK_* definitions and eMMC_platform.c:eMMC_clock_setting().
++ * Sources 0x0, 0xb, 0xc and 0xd are clock-provider parents; the others
++ * are fixed clock-generator sources.  Source 0xa is unused on this
++ * generation.
++ */
++struct m7642_clkgen0_parent {
++	u8	source;
++	u32	rate;
++	const char *fw_name;
++};
++
++static const struct m7642_clkgen0_parent m7642_clkgen0_parent_table[] = {
++	{ 0x0,          0, "xtal" },
++	{ 0xb,          0, "emmc_pll_1x" },
++	{ 0xc,          0, "emmc_pll_2x" },
++	{ 0x1,   20000000, NULL },
++	{ 0x2,   32000000, NULL },
++	{ 0x3,   36000000, NULL },
++	{ 0x4,   40000000, NULL },
++	{ 0x5,   43200000, NULL },
++	{ 0x6,   54000000, NULL },
++	{ 0x7,   62000000, NULL },
++	{ 0x8,   72000000, NULL },
++	{ 0x9,   86000000, NULL },
++	{ 0xd,          0, "emmc_pll_300k" },
++	{ 0xe,   24000000, NULL },
++	{ 0xf,   48000000, NULL },
++};
++
++static u8 m7642_clkgen0_get_parent(struct clk_hw *hw)
++{
++	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
++	u32 reg = readl(mux->reg);
++	u32 val;
++	unsigned int i;
++
++	/* Bit 6 clear selects the 12 MHz xtal instead of the nfie_p source. */
++	if (!(reg & M7642_CKG_FCIE_GFSW))
++		return 0;
++
++	val = FIELD_GET(M7642_CKG_FCIE_SRC_MASK, reg);
++	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_parent_table); i++)
++		if (m7642_clkgen0_parent_table[i].source == val)
++			return i;
++
++	dev_warn_once(mux->dev, "unmodelled clock source %u\n", val);
++	return 0;
++}
++
++static int m7642_clkgen0_set_parent(struct clk_hw *hw, u8 index)
++{
++	struct m7642_clkgen0_mux *mux = to_m7642_clkgen0_mux(hw);
++	u32 val;
++	u32 src;
++
++	if (index >= ARRAY_SIZE(m7642_clkgen0_parent_table))
++		return -EINVAL;
++	src = m7642_clkgen0_parent_table[index].source;
++
++	/*
++	 * Match the vendor source-change sequence.  Bit 6 is named
++	 * BIT_FCIE_CLK_SRC_SEL in the vendor header; the MStar clock manager
++	 * model has it select between the 12 MHz xtal and the nfie_p source
++	 * (the MStar register description calls it the glitch-free enable).
++	 * Clear it to pass xtal, wait a reference cycle, change the source
++	 * field and set it to pass the selected source again.
++	 */
++	val = readl(mux->reg);
++	writel(val & ~M7642_CKG_FCIE_GFSW, mux->reg);
++	readl(mux->reg);
++	udelay(7);
++
++	val = readl(mux->reg);
++	writel((val & ~M7642_CKG_FCIE_SRC_MASK) |
++	       FIELD_PREP(M7642_CKG_FCIE_SRC_MASK, src), mux->reg);
++	readl(mux->reg);
++
++	val = readl(mux->reg);
++	writel(val | M7642_CKG_FCIE_GFSW, mux->reg);
++	readl(mux->reg);
++
++	return 0;
++}
++
++static int m7642_clkgen0_determine_rate(struct clk_hw *hw,
++					struct clk_rate_request *req)
++{
++	return clk_mux_determine_rate_flags(hw, req, 0);
++}
++
++static const struct clk_ops m7642_clkgen0_mux_ops = {
++	.get_parent	= m7642_clkgen0_get_parent,
++	.set_parent	= m7642_clkgen0_set_parent,
++	.determine_rate	= m7642_clkgen0_determine_rate,
++};
++
++static int m7642_clkgen0_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct clk_hw_onecell_data *clk_data;
++	struct m7642_clkgen0_mux *mux;
++	struct clk_init_data init = { };
++	struct clk_parent_data *parent_data;
++	struct clk_hw *gate;
++	char *mux_name, *gate_name;
++	void __iomem *base;
++	unsigned int i;
++	int ret;
++
++	base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(base))
++		return PTR_ERR(base);
++
++	mux = devm_kzalloc(dev, sizeof(*mux), GFP_KERNEL);
++	if (!mux)
++		return -ENOMEM;
++
++	mux->dev = dev;
++	mux->reg = base + M7642_CKG_FCIE_REG;
++
++	parent_data = devm_kcalloc(dev, ARRAY_SIZE(m7642_clkgen0_parent_table),
++				   sizeof(*parent_data), GFP_KERNEL);
++	if (!parent_data)
++		return -ENOMEM;
++	for (i = 0; i < ARRAY_SIZE(m7642_clkgen0_parent_table); i++) {
++		const struct m7642_clkgen0_parent *parent = &m7642_clkgen0_parent_table[i];
++		struct clk_hw *fixed;
++		char *fixed_name;
++
++		if (parent->fw_name) {
++			parent_data[i].fw_name = parent->fw_name;
++			continue;
++		}
++		fixed_name = devm_kasprintf(dev, GFP_KERNEL, "%s-cg-%u",
++					    dev_name(dev), parent->rate);
++		if (!fixed_name)
++			return -ENOMEM;
++		fixed = devm_clk_hw_register_fixed_rate(dev, fixed_name, NULL,
++							0, parent->rate);
++		if (IS_ERR(fixed))
++			return PTR_ERR(fixed);
++		parent_data[i].hw = fixed;
++	}
++
++	mux_name = devm_kasprintf(dev, GFP_KERNEL, "%s-mux", dev_name(dev));
++	gate_name = devm_kasprintf(dev, GFP_KERNEL, "%s-fcie", dev_name(dev));
++	if (!mux_name || !gate_name)
++		return -ENOMEM;
++
++	init.name = mux_name;
++	init.ops = &m7642_clkgen0_mux_ops;
++	init.flags = CLK_SET_RATE_PARENT;
++	init.parent_data = parent_data;
++	init.num_parents = ARRAY_SIZE(m7642_clkgen0_parent_table);
++	mux->hw.init = &init;
++
++	ret = devm_clk_hw_register(dev, &mux->hw);
++	if (ret)
++		return ret;
++
++	gate = devm_clk_hw_register_gate_parent_hw(dev, gate_name, &mux->hw,
++						   CLK_SET_RATE_PARENT,
++						   mux->reg, 0,
++						   CLK_GATE_SET_TO_DISABLE, NULL);
++	if (IS_ERR(gate))
++		return PTR_ERR(gate);
++
++	clk_data = devm_kzalloc_flex(dev, *clk_data, hws, 1);
++	if (!clk_data)
++		return -ENOMEM;
++
++	clk_data->num = 1;
++	clk_data->hws[0] = gate;
++
++	return devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, clk_data);
++}
++
++static const struct of_device_id m7642_clkgen0_of_match[] = {
++	{ .compatible = "mstar,m7642-clkgen0" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, m7642_clkgen0_of_match);
++
++static struct platform_driver m7642_clkgen0_driver = {
++	.probe	= m7642_clkgen0_probe,
++	.driver	= {
++		.name		= "mstar-m7642-clkgen0",
++		.of_match_table	= m7642_clkgen0_of_match,
++	},
++};
++module_platform_driver(m7642_clkgen0_driver);
++
++MODULE_AUTHOR("Emfox Zhou <emfox@debian.org>");
++MODULE_DESCRIPTION("MStar M7642 CLKGEN0 clock controller");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/clk/mstar/clk-m7642-emmc-pll.c b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+new file mode 100644
+index 000000000000..0987c602680e
+--- /dev/null
++++ b/drivers/clk/mstar/clk-m7642-emmc-pll.c
+@@ -0,0 +1,604 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar M7642 eMMC PLL clock.
++ *
++ * The PLL offers discrete frequencies, not a continuous divider: it is
++ * programmed from a table of sixteen settings, each an integer part, a 16-bit
++ * fractional part and a post divider.  The table rate is the 1x output; the
++ * 2x output is a fixed factor of it.
++ *
++ * Byte offsets in the PLL bank: 0x10 feedback divider, 0x14 post divider,
++ * 0x18 reset, 0x1c test, 0x60 fractional part, 0x64 integer part.  The
++ * upper ATOP/SDR pad-control registers are part of this block and are
++ * exposed through the PHY provider registered by this driver.  The PLL
++ * test register also provides the 300 kHz test clock selected by CLKGEN0.
++ *
++ * The mux that selects this PLL and the gate that supplies the eMMC controller
++ * are in CLKGEN0.  They are separate clocks and are not part of this driver.
++ */
++
++#include <linux/clk-provider.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/io.h>
++#include <linux/mmc/host.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/phy/phy.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++
++#define M7642_PLL_FBDIV		0x10
++#define M7642_PLL_PDIV		0x14
++#define M7642_PLL_RESET		0x18
++#define M7642_PLL_TEST		0x1c
++#define M7642_PLL_DDFSET_LO	0x60
++#define M7642_PLL_DDFSET_HI	0x64
++
++#define M7642_PLL_FBDIV_MASK	GENMASK(15, 0)
++#define M7642_PLL_PDIV_MASK	GENMASK(2, 0)
++#define M7642_PLL_DDFSET_LO_MASK GENMASK(15, 0)
++#define M7642_PLL_DDFSET_HI_MASK GENMASK(7, 0)
++
++#define M7642_PLL_FBDIV_VAL	6
++#define M7642_PLL_RESET_BIT	BIT(0)
++#define M7642_PLL_TEST_BIT	BIT(10)
++#define M7642_PLL_RESET_US	1
++#define M7642_PLL_SETTLE_US	100
++#define M7642_PLL_TEST_SLOW	0x74
++#define M7642_PLL_TEST_CLK_RATE	300000
++
++/* ATOP/pad-control registers in the same eMMC PLL window. */
++#define M7642_PLL_DLY_LATCH	0x024
++#define M7642_PLL_EMTEST	0x068
++#define M7642_PLL_MODE_1C	0x070
++#define M7642_PLL_MODE_20	0x080
++#define M7642_PLL_USE_RXDLL	0x18c
++#define M7642_PLL_EMMC_EN	0x1a0
++#define M7642_PLL_TUNE		0x1a4
++#define M7642_PLL_IO_BUS	0x1a8
++#define M7642_PLL_DQS_PAGE	0x1ac
++#define M7642_PLL_DDR_IO	0x1b4
++#define M7642_PLL_MACRO_RST	0x1bc
++#define M7642_PLL_SEL_FLASH	0x1c0
++#define M7642_PLL_TX_BPS	0x1c4
++#define M7642_PLL_RX_BPS	0x1cc
++#define M7642_PLL_AFIFO		0x1fc
++#define M7642_PLL_PAD_1V8	0x114
++
++#define M7642_PLL_PAD_1V8_MASK	GENMASK(11, 0)
++#define M7642_PLL_PAD_1V8_VAL	0x000f
++
++struct m7642_pll_setting {
++	unsigned long	rate;
++	u8		ddfset_hi;
++	u16		ddfset_lo;
++	u8		pdiv;
++};
++
++/*
++ * The vendor names the 0x24/0x03d8 row "200 MHz", but the MStar DDFSET
++ * formula applied to this setting gives 191.92 MHz; the commented-out
++ * 0x22/0x8f5c alternative is the 200 MHz setting.  Use the nominal 192 MHz
++ * row and let the eMMC host request that rate.
++ */
++static const struct m7642_pll_setting m7642_pll_table[] = {
++	{ 192000000, 0x24, 0x03d8, 1 },
++	{ 160000000, 0x2b, 0x3333, 1 },
++	{ 140000000, 0x31, 0x5f15, 1 },
++	{ 120000000, 0x39, 0x9999, 1 },
++	{ 100000000, 0x45, 0x1eb8, 1 },
++	{  86000000, 0x28, 0x2fa0, 2 },
++	{  80000000, 0x2b, 0x3333, 2 },
++	{  72000000, 0x30, 0x0000, 2 },
++	{  62000000, 0x37, 0xbdef, 2 },
++	{  52000000, 0x42, 0x7627, 2 },
++	{  48000000, 0x48, 0x0000, 2 },
++	{  40000000, 0x2b, 0x3333, 4 },
++	{  36000000, 0x30, 0x0000, 4 },
++	{  32000000, 0x36, 0x0000, 4 },
++	{  27000000, 0x40, 0x0000, 4 },
++	{  20000000, 0x2b, 0x3333, 7 },
++};
++
++struct m7642_pll {
++	void __iomem			*base;
++	struct regmap			*regmap;
++	struct clk_hw			hw;
++	struct clk_hw			test_hw;
++};
++
++static const struct regmap_config m7642_pll_regmap_config = {
++	.name		= "m7642-emmc-pll",
++	.reg_bits	= 32,
++	.val_bits	= 32,
++	.reg_stride	= 4,
++	.max_register	= 0x1fc,
++	.fast_io	= true,
++};
++
++static inline struct m7642_pll *to_m7642_pll(struct clk_hw *hw)
++{
++	return container_of(hw, struct m7642_pll, hw);
++}
++
++static unsigned long m7642_pll_test_recalc_rate(struct clk_hw *hw,
++						unsigned long parent_rate)
++{
++	return M7642_PLL_TEST_CLK_RATE;
++}
++
++static int m7642_pll_test_enable(struct clk_hw *hw)
++{
++	struct m7642_pll *pll = container_of(hw, struct m7642_pll, test_hw);
++
++	return regmap_update_bits(pll->regmap, M7642_PLL_TEST_SLOW,
++				  BIT(0), BIT(0));
++}
++
++static void m7642_pll_test_disable(struct clk_hw *hw)
++{
++	struct m7642_pll *pll = container_of(hw, struct m7642_pll, test_hw);
++
++	regmap_update_bits(pll->regmap, M7642_PLL_TEST_SLOW, BIT(0), 0);
++}
++
++static const struct clk_ops m7642_pll_test_ops = {
++	.recalc_rate	= m7642_pll_test_recalc_rate,
++	.enable		= m7642_pll_test_enable,
++	.disable	= m7642_pll_test_disable,
++};
++
++static int mstar_pll_phy_setup(struct m7642_pll *pll)
++{
++	u32 emmc_test;
++	int ret;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_DLY_LATCH,
++				 GENMASK(7, 4) | BIT(1),
++				 (3 << 4) | BIT(1));
++	if (ret)
++		return ret;
++
++	ret = regmap_read(pll->regmap, M7642_PLL_EMTEST, &emmc_test);
++	if (ret)
++		return ret;
++
++	/*
++	 * The vendor eMMC_PlatformInit() only changes the 1.8V/ATOP bits
++	 * when bit 0 is not already set.
++	 */
++	if (emmc_test & BIT(0))
++		return 0;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST,
++				 BIT(0) | BIT(2), BIT(0) | BIT(2));
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_PAD_1V8,
++				  M7642_PLL_PAD_1V8_MASK,
++				  M7642_PLL_PAD_1V8_VAL);
++}
++
++static int mstar_pll_phy_common_clear(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_DLY_LATCH, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST,
++				 BIT(10) | BIT(5) | BIT(4), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_1C,
++				 BIT(8) | BIT(9), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_20,
++				 BIT(9) | BIT(10), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_USE_RXDLL, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMMC_EN,
++				 BIT(0) | BIT(1), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_TUNE, GENMASK(7, 4), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_IO_BUS,
++				 GENMASK(1, 0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_write(pll->regmap, M7642_PLL_DQS_PAGE, 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_DDR_IO, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_SEL_FLASH,
++				 BIT(8) | BIT(10) | BIT(11), 0);
++	if (ret)
++		return ret;
++	ret = regmap_write(pll->regmap, M7642_PLL_TX_BPS, 0xffff);
++	if (ret)
++		return ret;
++	ret = regmap_write(pll->regmap, M7642_PLL_RX_BPS, 0xffff);
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_AFIFO,
++				  BIT(1) | BIT(2) | BIT(3) | BIT(8) |
++				  BIT(9) | BIT(10), 0);
++}
++
++static int mstar_pll_phy_bypass(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST,
++				 BIT(10), BIT(10));
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_1C, BIT(9), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMMC_EN, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				 BIT(0) | BIT(1), 0);
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				  BIT(0) | BIT(1), BIT(0) | BIT(1));
++}
++
++static int mstar_pll_phy_set_bypass(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = mstar_pll_phy_common_clear(pll);
++	if (ret)
++		return ret;
++	return mstar_pll_phy_bypass(pll);
++}
++
++static int mstar_pll_phy_set_sdr(struct m7642_pll *pll)
++{
++	int ret;
++
++	ret = mstar_pll_phy_common_clear(pll);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMTEST, BIT(10), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MODE_1C,
++				 BIT(9), BIT(9));
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_EMMC_EN,
++				 BIT(0), BIT(0));
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				 BIT(0) | BIT(1), 0);
++	if (ret)
++		return ret;
++	return regmap_update_bits(pll->regmap, M7642_PLL_MACRO_RST,
++				  BIT(0) | BIT(1), BIT(0) | BIT(1));
++}
++
++static int mstar_pll_phy_set_mode(struct phy *phy, enum phy_mode mode,
++				  int submode)
++{
++	struct m7642_pll *pll = phy_get_drvdata(phy);
++
++	if (mode != PHY_MODE_MMC)
++		return -EINVAL;
++	if (submode == MMC_TIMING_MMC_HS)
++		return mstar_pll_phy_set_sdr(pll);
++	return mstar_pll_phy_set_bypass(pll);
++}
++
++static int mstar_pll_phy_init(struct phy *phy)
++{
++	struct m7642_pll *pll = phy_get_drvdata(phy);
++
++	return mstar_pll_phy_setup(pll);
++}
++
++static int mstar_pll_phy_power_on(struct phy *phy)
++{
++	struct m7642_pll *pll = phy_get_drvdata(phy);
++	int ret;
++
++	ret = mstar_pll_phy_setup(pll);
++	if (ret)
++		return ret;
++	return mstar_pll_phy_set_bypass(pll);
++}
++
++static int mstar_pll_phy_power_off(struct phy *phy)
++{
++	return 0;
++}
++
++static int mstar_pll_phy_exit(struct phy *phy)
++{
++	return 0;
++}
++
++static const struct phy_ops mstar_pll_phy_ops = {
++	.init		= mstar_pll_phy_init,
++	.exit		= mstar_pll_phy_exit,
++	.power_on	= mstar_pll_phy_power_on,
++	.power_off	= mstar_pll_phy_power_off,
++	.set_mode	= mstar_pll_phy_set_mode,
++	.owner		= THIS_MODULE,
++};
++
++/* NULL when the PLL cannot produce that rate. */
++static const struct m7642_pll_setting *m7642_pll_find(unsigned long rate)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(m7642_pll_table); i++)
++		if (m7642_pll_table[i].rate == rate)
++			return &m7642_pll_table[i];
++	return NULL;
++}
++
++/**
++ * m7642_pll_recalc_rate - Report the rate the block is programmed to
++ * @hw: clock whose rate is wanted
++ * @parent_rate: crystal rate, unused because the rows are absolute
++ *
++ * The row is recovered from the fractional and post divider registers, so
++ * this only reads the block.  A row the table does not describe -- the
++ * bootloader may have left one -- is reported as 0 as the clk_ops contract
++ * requires.
++ *
++ * Context: Any context.
++ * Return: the rate in Hz, or 0 for a row the table does not describe.
++ */
++static unsigned long m7642_pll_recalc_rate(struct clk_hw *hw,
++					   unsigned long parent_rate)
++{
++	struct m7642_pll *pll = to_m7642_pll(hw);
++	u32 lo = readl(pll->base + M7642_PLL_DDFSET_LO);
++	u32 hi = readl(pll->base + M7642_PLL_DDFSET_HI);
++	u32 pdiv = readl(pll->base + M7642_PLL_PDIV) & M7642_PLL_PDIV_MASK;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(m7642_pll_table); i++) {
++		const struct m7642_pll_setting *s = &m7642_pll_table[i];
++
++		if (s->ddfset_hi == (hi & 0xff) && s->ddfset_lo == (lo & 0xffff) &&
++		    s->pdiv == pdiv)
++			return s->rate;
++	}
++
++	return 0;
++}
++
++/**
++ * m7642_pll_determine_rate - Confirm a rate is one the block can produce
++ * @hw: clock being asked
++ * @req: request whose rate is checked, left unchanged when accepted
++ *
++ * Only exact table matches are accepted.  Answering with the nearest supported
++ * rate instead would change the timing of whoever asked, and this clock drives
++ * an eMMC card.
++ *
++ * Return: 0 if @req->rate names a table row, -EINVAL otherwise.
++ */
++static int m7642_pll_determine_rate(struct clk_hw *hw,
++				    struct clk_rate_request *req)
++{
++	const struct m7642_pll_setting *s = m7642_pll_find(req->rate);
++
++	if (!s)
++		return -EINVAL;
++
++	req->rate = s->rate;
++	return 0;
++}
++
++/**
++ * m7642_pll_set_rate - Program one table row into the PLL
++ * @hw: clock being changed
++ * @rate: row to program, must be one m7642_pll_find() accepts
++ * @parent_rate: crystal rate, unused because the rows are absolute
++ *
++ * The PLL is registered with CLK_SET_RATE_GATE, so a rate change is refused
++ * while the clock has prepared users.  The source mux and gate in CLKGEN0 are
++ * owned by that block's clock controller; it has to switch the eMMC clock away
++ * from this PLL before asking for a new rate.  The reset pulse and settle
++ * delay are part of the row change.
++ *
++ * Context: Any context.
++ * Return: 0 on success, -EINVAL if @rate is not a table row.
++ */
++static int m7642_pll_set_rate(struct clk_hw *hw, unsigned long rate,
++			      unsigned long parent_rate)
++{
++	struct m7642_pll *pll = to_m7642_pll(hw);
++	const struct m7642_pll_setting *s = m7642_pll_find(rate);
++	u32 val;
++
++	if (!s)
++		return -EINVAL;
++
++	/*
++	 * Pulse the reset before programming, as the vendor sequence does.
++	 * Read back after each write so the pulse is not just two posted
++	 * stores arriving nanoseconds apart.
++	 */
++	val = readl(pll->base + M7642_PLL_RESET);
++	writel(val | M7642_PLL_RESET_BIT, pll->base + M7642_PLL_RESET);
++	readl(pll->base + M7642_PLL_RESET);
++	udelay(M7642_PLL_RESET_US);
++	writel(val & ~M7642_PLL_RESET_BIT, pll->base + M7642_PLL_RESET);
++	readl(pll->base + M7642_PLL_RESET);
++
++	/* Read-modify-write: the 16-bit RIU registers may carry other fields. */
++	val = readl(pll->base + M7642_PLL_DDFSET_HI);
++	writel((val & ~M7642_PLL_DDFSET_HI_MASK) |
++	       (s->ddfset_hi & M7642_PLL_DDFSET_HI_MASK),
++	       pll->base + M7642_PLL_DDFSET_HI);
++
++	val = readl(pll->base + M7642_PLL_DDFSET_LO);
++	writel((val & ~M7642_PLL_DDFSET_LO_MASK) |
++	       (s->ddfset_lo & M7642_PLL_DDFSET_LO_MASK),
++	       pll->base + M7642_PLL_DDFSET_LO);
++
++	val = readl(pll->base + M7642_PLL_FBDIV);
++	writel((val & ~M7642_PLL_FBDIV_MASK) |
++	       (M7642_PLL_FBDIV_VAL & M7642_PLL_FBDIV_MASK),
++	       pll->base + M7642_PLL_FBDIV);
++
++	val = readl(pll->base + M7642_PLL_PDIV);
++	writel((val & ~M7642_PLL_PDIV_MASK) |
++	       (s->pdiv & M7642_PLL_PDIV_MASK),
++	       pll->base + M7642_PLL_PDIV);
++
++	/*
++	 * Only the 20 MHz row needs the test bit; every other row clears it, so
++	 * the bit is derived from the row rather than remembered in the table.
++	 */
++	val = readl(pll->base + M7642_PLL_TEST);
++	if (s->rate == 20000000)
++		val |= M7642_PLL_TEST_BIT;
++	else
++		val &= ~M7642_PLL_TEST_BIT;
++	writel(val, pll->base + M7642_PLL_TEST);
++
++	/* Order the writes before the settle delay on arm64. */
++	readl(pll->base + M7642_PLL_TEST);
++	udelay(M7642_PLL_SETTLE_US);
++
++	return 0;
++}
++
++/* The crystal the rows are derived from, resolved from the clocks property. */
++static const struct clk_parent_data m7642_pll_parent = { .index = 0 };
++
++static const struct clk_ops m7642_pll_ops = {
++	.recalc_rate	= m7642_pll_recalc_rate,
++	.determine_rate	= m7642_pll_determine_rate,
++	.set_rate	= m7642_pll_set_rate,
++};
++
++static int m7642_pll_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct clk_init_data init = { };
++	struct clk_hw_onecell_data *clk_data;
++	struct clk_hw *clk_2x;
++	struct m7642_pll *pll;
++	struct phy *phy;
++	struct clk_init_data test_init = { };
++	char *name_2x, *name_300k;
++	int ret;
++
++	pll = devm_kzalloc(dev, sizeof(*pll), GFP_KERNEL);
++	if (!pll)
++		return -ENOMEM;
++
++	pll->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(pll->base))
++		return PTR_ERR(pll->base);
++
++	pll->regmap = devm_regmap_init_mmio(dev, pll->base,
++					    &m7642_pll_regmap_config);
++	if (IS_ERR(pll->regmap))
++		return PTR_ERR(pll->regmap);
++
++	init.name = dev_name(dev);
++	init.ops = &m7642_pll_ops;
++	/*
++	 * Do not reprogram the PLL while a consumer has prepared it.  The
++	 * hardware gate is in CLKGEN0 and belongs to the clock controller for
++	 * that block; this driver never touches it.
++	 */
++	init.flags = CLK_SET_RATE_GATE;
++	init.parent_data = &m7642_pll_parent;
++	init.num_parents = 1;
++	pll->hw.init = &init;
++
++	ret = devm_clk_hw_register(dev, &pll->hw);
++	if (ret)
++		return ret;
++
++	clk_data = devm_kzalloc_flex(dev, *clk_data, hws, 3);
++	if (!clk_data)
++		return -ENOMEM;
++
++	clk_data->num = 3;
++	clk_data->hws[0] = &pll->hw;
++
++	name_2x = devm_kasprintf(dev, GFP_KERNEL, "%s-2x", init.name);
++	if (!name_2x)
++		return -ENOMEM;
++
++	/* The 2x output follows the 1x table rate. */
++	clk_2x = devm_clk_hw_register_fixed_factor(dev, name_2x, init.name,
++						   CLK_SET_RATE_PARENT, 2, 1);
++	if (IS_ERR(clk_2x))
++		return PTR_ERR(clk_2x);
++
++	clk_data->hws[1] = clk_2x;
++
++	name_300k = devm_kasprintf(dev, GFP_KERNEL, "%s-300k", init.name);
++	if (!name_300k)
++		return -ENOMEM;
++
++	test_init.name = name_300k;
++	test_init.ops = &m7642_pll_test_ops;
++	pll->test_hw.init = &test_init;
++
++	ret = devm_clk_hw_register(dev, &pll->test_hw);
++	if (ret)
++		return ret;
++
++	clk_data->hws[2] = &pll->test_hw;
++
++	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, clk_data);
++	if (ret)
++		return ret;
++
++	phy = devm_phy_create(dev, NULL, &mstar_pll_phy_ops);
++	if (IS_ERR(phy))
++		return dev_err_probe(dev, PTR_ERR(phy), "cannot create eMMC PHY\n");
++	phy_set_drvdata(phy, pll);
++
++	ret = PTR_ERR_OR_ZERO(devm_of_phy_provider_register(dev,
++							    of_phy_simple_xlate));
++	if (ret)
++		return ret;
++
++	return 0;
++}
++
++static const struct of_device_id m7642_pll_of_match[] = {
++	{ .compatible = "mstar,m7642-emmc-pll" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, m7642_pll_of_match);
++
++static struct platform_driver m7642_pll_driver = {
++	.probe	= m7642_pll_probe,
++	.driver	= {
++		.name		= "mstar-m7642-emmc-pll",
++		.of_match_table	= m7642_pll_of_match,
++	},
++};
++module_platform_driver(m7642_pll_driver);
++
++MODULE_AUTHOR("Emfox Zhou <emfox@debian.org>");
++MODULE_DESCRIPTION("MStar M7642 eMMC PLL and PHY");
++MODULE_LICENSE("GPL");

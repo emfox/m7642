@@ -1,0 +1,4 @@
+0001-dt-bindings-clock-add-MStar-M7642-GOP-clock-gates.patch
+0002-dt-bindings-display-add-the-MStar-M7642-GOP-displ.patch
+0003-clk-mstar-add-the-M7642-GOP-clock-gates.patch
+0004-drm-mstar-add-the-M7642-GOP-KMS-driver.patch

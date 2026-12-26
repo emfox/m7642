@@ -1,0 +1,4 @@
+0001-dt-bindings-clock-add-the-MStar-M7642-GPU-clock.patch
+0002-dt-bindings-gpu-arm-mali-bifrost-add-the-MStar-M7.patch
+0003-gpu-mstar-add-M7642-Mali-G52-Panfrost-support.patch
+0004-gpu-mstar-hwaccel-4level-mmu.patch

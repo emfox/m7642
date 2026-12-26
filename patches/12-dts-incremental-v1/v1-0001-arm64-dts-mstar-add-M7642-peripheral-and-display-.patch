@@ -1,0 +1,204 @@
+From 76e93f8bb19d01fb9bc703b6c5a7293ae262786d Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 23:07:04 +0800
+Subject: [PATCH v1] arm64: dts: mstar: add M7642 peripheral and display nodes
+
+Add the eMMC/FCIE, IR, RTC, GPU and display nodes on top of the sent v4 base DTS.  Bindings and drivers are in separate subsystem series; this patch contains only DTS.
+
+Signed-off-by: Emfox Zhou <emfox@debian.org>
+---
+ .../dts/mstar/m7642-ffalcon-65s535d-pro.dts   |  37 ++++++
+ arch/arm64/boot/dts/mstar/m7642.dtsi          | 117 ++++++++++++++++++
+ 2 files changed, 154 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+index 89299d504250..5e346f2954ba 100644
+--- a/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
++++ b/arch/arm64/boot/dts/mstar/m7642-ffalcon-65s535d-pro.dts
+@@ -21,6 +21,36 @@ aliases {
+ 		serial0 = &uart0;
+ 	};
+ 
++	display: display@1f200000 {
++		compatible = "mstar,m7642-gop";
++		reg = <0x0 0x1f240000 0x0 0x3000>,
++		      <0x0 0x1f260000 0x0 0x1000>,
++		      <0x0 0x1f262000 0x0 0x1000>;
++		reg-names = "gop", "osd", "stgen";
++		clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_GOP0>,
++			 <&clkgen0 MSTAR_M7642_CLKGEN0_GOP1>,
++			 <&clkgen0 MSTAR_M7642_CLKGEN0_GOP2>;
++		clock-names = "gop0", "gop1", "gop2";
++
++		display-timings {
++			native-mode = <&timing0>;
++
++			timing0: timing0 {
++				clock-frequency = <148500000>;
++				hactive = <1920>;
++				vactive = <1080>;
++				hfront-porch = <88>;
++				hsync-len = <44>;
++				hback-porch = <148>;
++				vfront-porch = <4>;
++				vsync-len = <5>;
++				vback-porch = <36>;
++				hsync-active = <1>;
++				vsync-active = <1>;
++			};
++		};
++	};
++
+ 	chosen {
+ 		stdout-path = "serial0:115200n8";
+ 	};
+@@ -44,3 +74,10 @@ memory@180000000 {
+ &uart0 {
+ 	status = "okay";
+ };
++
++&fcie {
++	bus-width = <8>;
++	non-removable;
++	max-frequency = <52000000>;
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mstar/m7642.dtsi b/arch/arm64/boot/dts/mstar/m7642.dtsi
+index fd37537bdf3b..2857d28e3d1e 100644
+--- a/arch/arm64/boot/dts/mstar/m7642.dtsi
++++ b/arch/arm64/boot/dts/mstar/m7642.dtsi
+@@ -1,5 +1,7 @@
+ // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+ 
++#include <dt-bindings/clock/mstar-m7642-clkgen0.h>
++#include <dt-bindings/clock/mstar-m7642-emmc-pll.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ 
+ / {
+@@ -70,6 +72,111 @@ xtal: clock-12m {
+ 		clock-output-names = "xtal";
+ 	};
+ 
++	/*
++	 * The eMMC PLL is programmed from a table of enumerated rates.  The mux
++	 * that selects it and the gate that feeds the eMMC controller are in
++	 * CLKGEN0 and belong to the M7642 clock controller, not to this block.
++	 */
++	emmc_pll: clock-controller@1f247e00 {
++		compatible = "mstar,m7642-emmc-pll";
++		reg = <0x0 0x1f247e00 0x0 0x200>;
++		clocks = <&xtal>;
++		#clock-cells = <1>;
++		#phy-cells = <0>;
++	};
++
++	/*
++	 * CLKGEN0 owns the mux and gate for the eMMC controller clock.  The
++	 * driver models the clock generator's fixed-rate sources internally.
++	 */
++	clkgen0: clock-controller@1f201600 {
++		compatible = "mstar,m7642-clkgen0";
++		reg = <0x0 0x1f201600 0x0 0x200>;
++		clocks = <&xtal>, <&emmc_pll MSTAR_M7642_EMMC_PLL_1X>,
++			 <&emmc_pll MSTAR_M7642_EMMC_PLL_2X>,
++			 <&emmc_pll 2>;
++		clock-names = "xtal", "emmc_pll_1x", "emmc_pll_2x",
++			      "emmc_pll_300k";
++		#clock-cells = <1>;
++	};
++
++	/*
++	 * Legacy interrupt gate between the peripherals and the GIC.  The child
++	 * lines are SPI numbers; mask registers are at 0x34 + spi/16.
++	 */
++	mst_intc: interrupt-controller@1f2032d0 {
++		compatible = "mstar,mst-intc";
++		interrupt-controller;
++		#interrupt-cells = <3>;
++		interrupt-parent = <&gic>;
++		reg = <0x0 0x1f2032d0 0x0 0x30>;
++		mstar,irqs-map-range = <0 63>;
++	};
++
++	/* FIQ expansion lines 32..63 use the +0x26 word mask window. */
++	mst_intc_fiq: interrupt-controller@1f203298 {
++		compatible = "mstar,mst-intc";
++		interrupt-controller;
++		#interrupt-cells = <3>;
++		interrupt-parent = <&gic>;
++		reg = <0x0 0x1f203298 0x0 0x30>;
++		mstar,irqs-map-range = <96 159>;
++	};
++
++	fcie_dma_window: fcie-dma-bus {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++		dma-ranges = <0x0 0x0 0x0 0x20000000 0x0 0x80000000>;
++
++		fcie: mmc@1f222600 {
++			compatible = "mstar,m7642-fcie";
++			reg = <0x0 0x1f222600 0x0 0x1000>;
++			interrupt-parent = <&mst_intc>;
++			interrupts = <0 5 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&clkgen0 MSTAR_M7642_CLKGEN0_FCIE>;
++			clock-names = "card";
++			phys = <&emmc_pll>;
++			phy-names = "emmc";
++			status = "disabled";
++		};
++	};
++
++	ir: ir@1f007b00 {
++		compatible = "mstar,m7642-ir";
++		reg = <0x0 0x1f007b00 0x0 0x100>;
++		interrupt-parent = <&mst_intc_fiq>;
++		interrupts = <0 2 IRQ_TYPE_LEVEL_HIGH>;
++	};
++
++	gpu_clk: gpu-clock@1f000000 {
++		compatible = "mstar,m7642-gpu-clock";
++		reg = <0x0 0x1f000000 0x0 0x800000>;
++		#clock-cells = <0>;
++		clock-output-names = "gpu";
++	};
++
++	gpu_reg: gpu-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "gpu";
++		regulator-min-microvolt = <800000>;
++		regulator-max-microvolt = <800000>;
++		regulator-always-on;
++	};
++
++	gpu: gpu@1f340000 {
++		compatible = "mstar,m7642-mali", "arm,mali-bifrost";
++		reg = <0x0 0x1f340000 0x0 0x4000>;
++		interrupt-parent = <&gic>;
++		interrupts = <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "job", "mmu", "gpu";
++		clocks = <&gpu_clk>;
++		mali-supply = <&gpu_reg>;
++	};
++
+ 	watchdog: watchdog@1f006000 {
+ 		compatible = "mstar,msc313e-wdt";
+ 		reg = <0x0 0x1f006000 0x0 0x40>;
+@@ -85,4 +192,14 @@ uart0: serial@1f201300 {
+ 		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
+ 		status = "disabled";
+ 	};
++
++	rtc: rtc@1f002400 {
++		compatible = "mstar,m7642-rtc";
++		reg = <0x0 0x1f002400 0x0 0x40>,
++		      <0x0 0x1f001c88 0x0 0x2>,
++		      <0x0 0x1f001c20 0x0 0x2>;
++		reg-names = "rtc", "pm-ckg", "pm-wk";
++		interrupt-parent = <&mst_intc>;
++		interrupts = <0 1 IRQ_TYPE_LEVEL_HIGH>;
++	};
+ };

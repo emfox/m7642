@@ -1,3 +1,5 @@
+> **2026-12-26 重组（note 449）：** 新增12-dts-incremental-v1（DTS-only：eMMC/FCIE/IR/RTC/GPU/display节点，基于v4）；13-drivers按subsystem含binding+driver、无DTS（emmc-fcie/input-ir/rtc/gpu/display）；watchdog已在v4不重复；local fallback排除；DTS增量需在driver series后应用。
+
 > **2026-12-26 DTS v4已发送（note 448）：** 6封（cover+5 patches）全部成功；Message-ID <20261226145004.5-1-emfox@debian.org>；To arm-soc，Cc MStar/DT/arm64/watchdog/lists；含watchdog Kconfig和UART warning说明。
 
 > **2026-12-26 UART0 reg-shift实测（note 447）：** 本板DT reg-shift=3/reg-io-width=4；8-bit LSR@0x1f201328/32c=0x60；IIR/MCR/MSR在+0x10/+0x20/+0x30；vendor uartclk=123MHz。v4保持reg-shift=3和123MHz；dtbs_check限制来自dtschema reg.yaml，需dtschema/UART绑定方案，不改事实。

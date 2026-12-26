@@ -1,0 +1,272 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Thu, 24 Dec 2026 23:38:45 +0800
+Subject: [PATCH] rtc: mstar: add M7642 PM RTC driver
+
+---
+ arch/arm64/boot/dts/mstar/m7642.dtsi |  10 ++
+ drivers/rtc/Kconfig                  |   8 +
+ drivers/rtc/Makefile                 |   1 +
+ drivers/rtc/rtc-mstar-m7642.c        | 227 +++++++++++++++++++++++++++
+ 4 files changed, 246 insertions(+)
+ create mode 100644 drivers/rtc/rtc-mstar-m7642.c
+
+diff --git a/drivers/rtc/Kconfig b/drivers/rtc/Kconfig
+index 73ec9230edfd..09309a72c8cf 100644
+--- a/drivers/rtc/Kconfig
++++ b/drivers/rtc/Kconfig
+@@ -2212,4 +2212,12 @@ config RTC_DRV_HID_SENSOR_TIME
+ 	  If this driver is compiled as a module, it will be named
+ 	  rtc-hid-sensor-time.
+ 
++config RTC_DRV_MSTAR_M7642
++	tristate "MStar M7642 PM RTC"
++	depends on OF && (ARCH_MSTAR || COMPILE_TEST)
++	help
++	  Say Y to enable the MStar M7642 PM-domain RTC driver.  The
++	  hardware is a 32-bit seconds counter clocked from the 12 MHz
++	  crystal and accessed through two 16-bit register halves.
++
+ endif # RTC_CLASS
+diff --git a/drivers/rtc/Makefile b/drivers/rtc/Makefile
+index 46f1a0fc2416..68d5076355c7 100644
+--- a/drivers/rtc/Makefile
++++ b/drivers/rtc/Makefile
+@@ -200,3 +200,4 @@ obj-$(CONFIG_RTC_DRV_WM8350)	+= rtc-wm8350.o
+ obj-$(CONFIG_RTC_DRV_X1205)	+= rtc-x1205.o
+ obj-$(CONFIG_RTC_DRV_XGENE)	+= rtc-xgene.o
+ obj-$(CONFIG_RTC_DRV_ZYNQMP)	+= rtc-zynqmp.o
++obj-$(CONFIG_RTC_DRV_MSTAR_M7642)	+= rtc-mstar-m7642.o
+diff --git a/drivers/rtc/rtc-mstar-m7642.c b/drivers/rtc/rtc-mstar-m7642.c
+new file mode 100644
+index 000000000000..d9fd498bc2c7
+--- /dev/null
++++ b/drivers/rtc/rtc-mstar-m7642.c
+@@ -0,0 +1,227 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MStar M7642 RTC (PM-domain counter)
++ *
++ * Register layout and sequence match the vendor PM RTC block:
++ *  - CTRL at +0x00, FREQ_CW at +0x02 (32-bit), LOAD at +0x06,
++ *    MATCH at +0x0e/+0x12, CNT at +0x16 (all 32-bit registers split
++ *    into two 16-bit accesses).
++ *  - PM_CKG_RTC bit 2 selects the 12 MHz RTC clock.
++ */
++#include <linux/io.h>
++#include <linux/interrupt.h>
++#include <linux/delay.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/rtc.h>
++
++#define MSTAR_RTC_CTRL		0x00
++#define MSTAR_RTC_FREQ_CW	0x04
++#define MSTAR_RTC_LOAD_VAL	0x0c
++#define MSTAR_RTC_CNT_VAL	0x2c
++#define MSTAR_RTC_MATCH_VAL_L	0x1c
++#define MSTAR_RTC_MATCH_VAL_H	0x24
++
++#define MSTAR_RTC_SOFT_RSTZ	BIT(0)
++#define MSTAR_RTC_CNT_EN	BIT(1)
++#define MSTAR_RTC_READ_EN	BIT(4)
++#define MSTAR_RTC_LOAD_EN	BIT(3)
++#define MSTAR_RTC_INT_MASK	BIT(5)
++#define MSTAR_RTC_INT_CLEAR	BIT(7)
++#define MSTAR_RTC_INT_STATUS	BIT(9)
++#define MSTAR_RTC_WK_BIT	BIT(7)
++
++#define MSTAR_RTC_XTAL_HZ	12000000
++
++struct mstar_m7642_rtc {
++	void __iomem *base;
++	void __iomem *pm_ckg;
++	void __iomem *pm_wk;
++	struct rtc_device *rtcdev;
++	int irq;
++};
++
++static u32 mstar_rtc_read32(struct mstar_m7642_rtc *rtc, u32 off)
++{
++	u32 lo = readw(rtc->base + off);
++	u32 hi = readw(rtc->base + off + 4);
++
++	return lo | (hi << 16);
++}
++
++static void mstar_rtc_write32(struct mstar_m7642_rtc *rtc, u32 off, u32 val)
++{
++	writew(val & 0xffff, rtc->base + off);
++	writew(val >> 16, rtc->base + off + 4);
++}
++
++static int mstar_rtc_read_time(struct device *dev, struct rtc_time *tm)
++{
++	struct mstar_m7642_rtc *rtc = dev_get_drvdata(dev);
++	u16 ctrl;
++	u32 sec;
++
++	ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++	if (!(ctrl & MSTAR_RTC_CNT_EN))
++		return -EINVAL;
++
++	writew(ctrl | MSTAR_RTC_READ_EN, rtc->base + MSTAR_RTC_CTRL);
++	/* Let the hardware latch the counter before reading it. */
++	udelay(20);
++	sec = mstar_rtc_read32(rtc, MSTAR_RTC_CNT_VAL);
++	rtc_time64_to_tm(sec, tm);
++	return 0;
++}
++
++static int mstar_rtc_set_time(struct device *dev, struct rtc_time *tm)
++{
++	struct mstar_m7642_rtc *rtc = dev_get_drvdata(dev);
++	u32 sec = rtc_tm_to_time64(tm);
++	u16 ctrl;
++
++	mstar_rtc_write32(rtc, MSTAR_RTC_LOAD_VAL, sec);
++	ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++	writew(ctrl | MSTAR_RTC_LOAD_EN, rtc->base + MSTAR_RTC_CTRL);
++	return 0;
++}
++
++static void mstar_rtc_alarm_enable(struct mstar_m7642_rtc *rtc, bool enable)
++{
++	u16 ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++	u16 wk = readw(rtc->pm_wk);
++
++	if (enable) {
++		writew(ctrl | MSTAR_RTC_INT_CLEAR, rtc->base + MSTAR_RTC_CTRL);
++		ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++		writew(ctrl & ~MSTAR_RTC_INT_MASK, rtc->base + MSTAR_RTC_CTRL);
++		writew(wk & ~MSTAR_RTC_WK_BIT, rtc->pm_wk);
++	} else {
++		writew(ctrl | MSTAR_RTC_INT_MASK, rtc->base + MSTAR_RTC_CTRL);
++		writew(wk | MSTAR_RTC_WK_BIT, rtc->pm_wk);
++	}
++}
++
++static int mstar_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *alarm)
++{
++	struct mstar_m7642_rtc *rtc = dev_get_drvdata(dev);
++	u32 sec = mstar_rtc_read32(rtc, MSTAR_RTC_MATCH_VAL_L);
++	u16 ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++
++	rtc_time64_to_tm(sec, &alarm->time);
++	alarm->enabled = !(ctrl & MSTAR_RTC_INT_MASK);
++	return 0;
++}
++
++static int mstar_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alarm)
++{
++	struct mstar_m7642_rtc *rtc = dev_get_drvdata(dev);
++	u32 sec = rtc_tm_to_time64(&alarm->time);
++
++	mstar_rtc_write32(rtc, MSTAR_RTC_MATCH_VAL_L, sec);
++	mstar_rtc_write32(rtc, MSTAR_RTC_MATCH_VAL_H, 0);
++	mstar_rtc_alarm_enable(rtc, alarm->enabled);
++	return 0;
++}
++
++static int mstar_rtc_alarm_irq_enable(struct device *dev, unsigned int enabled)
++{
++	struct mstar_m7642_rtc *rtc = dev_get_drvdata(dev);
++
++	mstar_rtc_alarm_enable(rtc, enabled);
++	return 0;
++}
++
++static irqreturn_t mstar_rtc_irq(int irq, void *data)
++{
++	struct mstar_m7642_rtc *rtc = data;
++	u16 ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++
++	if (!(ctrl & MSTAR_RTC_INT_STATUS))
++		return IRQ_NONE;
++	writew(ctrl | MSTAR_RTC_INT_CLEAR, rtc->base + MSTAR_RTC_CTRL);
++	rtc_update_irq(rtc->rtcdev, 1, RTC_IRQF | RTC_AF);
++	return IRQ_HANDLED;
++}
++
++static const struct rtc_class_ops mstar_rtc_ops = {
++	.read_time = mstar_rtc_read_time,
++	.set_time = mstar_rtc_set_time,
++	.read_alarm = mstar_rtc_read_alarm,
++	.set_alarm = mstar_rtc_set_alarm,
++	.alarm_irq_enable = mstar_rtc_alarm_irq_enable,
++};
++
++static int mstar_rtc_probe(struct platform_device *pdev)
++{
++	struct mstar_m7642_rtc *rtc;
++	struct rtc_device *rtcdev;
++	u16 ctrl, ckg;
++	int ret;
++
++	rtc = devm_kzalloc(&pdev->dev, sizeof(*rtc), GFP_KERNEL);
++	if (!rtc)
++		return -ENOMEM;
++	device_init_wakeup(&pdev->dev, true);
++
++	rtc->base = devm_platform_ioremap_resource_byname(pdev, "rtc");
++	if (IS_ERR(rtc->base))
++		return PTR_ERR(rtc->base);
++	rtc->pm_ckg = devm_platform_ioremap_resource_byname(pdev, "pm-ckg");
++	if (IS_ERR(rtc->pm_ckg))
++		return PTR_ERR(rtc->pm_ckg);
++	rtc->pm_wk = devm_platform_ioremap_resource_byname(pdev, "pm-wk");
++	if (IS_ERR(rtc->pm_wk))
++		return PTR_ERR(rtc->pm_wk);
++
++	/* Select the 12 MHz crystal for the RTC counter. */
++	ckg = readw(rtc->pm_ckg);
++	writew(ckg | BIT(2), rtc->pm_ckg);
++
++	ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++	writew(ctrl | MSTAR_RTC_SOFT_RSTZ, rtc->base + MSTAR_RTC_CTRL);
++	mstar_rtc_write32(rtc, MSTAR_RTC_FREQ_CW, MSTAR_RTC_XTAL_HZ);
++	ctrl = readw(rtc->base + MSTAR_RTC_CTRL);
++	writew(ctrl | MSTAR_RTC_CNT_EN, rtc->base + MSTAR_RTC_CTRL);
++
++	mstar_rtc_alarm_enable(rtc, false);
++
++	rtcdev = devm_rtc_allocate_device(&pdev->dev);
++	if (IS_ERR(rtcdev))
++		return PTR_ERR(rtcdev);
++	rtcdev->ops = &mstar_rtc_ops;
++	set_bit(RTC_FEATURE_ALARM, rtcdev->features);
++	rtc->rtcdev = rtcdev;
++
++	rtc->irq = platform_get_irq(pdev, 0);
++	if (rtc->irq < 0)
++		return rtc->irq;
++	ret = devm_request_irq(&pdev->dev, rtc->irq, mstar_rtc_irq,
++			       IRQF_SHARED, "mstar-rtc", rtc);
++	if (ret)
++		return ret;
++	platform_set_drvdata(pdev, rtc);
++	ret = devm_rtc_register_device(rtcdev);
++	if (ret)
++		return ret;
++
++	return 0;
++}
++
++static const struct of_device_id mstar_rtc_of_match[] = {
++	{ .compatible = "mstar,m7642-rtc" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mstar_rtc_of_match);
++
++static struct platform_driver mstar_rtc_driver = {
++	.probe = mstar_rtc_probe,
++	.driver = {
++		.name = "mstar-m7642-rtc",
++		.of_match_table = mstar_rtc_of_match,
++	},
++};
++module_platform_driver(mstar_rtc_driver);
++
++MODULE_DESCRIPTION("MStar M7642 PM RTC");
++MODULE_LICENSE("GPL");

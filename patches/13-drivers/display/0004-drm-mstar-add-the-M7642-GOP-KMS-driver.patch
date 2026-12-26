@@ -1,0 +1,652 @@
+From d1b6910d78990f20975424d3a904cd41ee143961 Mon Sep 17 00:00:00 2001
+From: Emfox Zhou <emfox@debian.org>
+Date: Sat, 26 Dec 2026 21:10:26 +0800
+Subject: [PATCH v1 2/2] drm/mstar: add the M7642 GOP KMS driver
+
+Move the GOP KMS driver out of drm/sysfb.  Bind it to the mstar,m7642-gop
+node, map the GOP, OSD and STGEN register windows, enable the GOP gate
+clocks, take the mode from display-timings, and use standard GEM DMA planes
+with a standard CRTC, connector and DRM fbdev emulation.
+---
+ drivers/gpu/drm/Kconfig                      |   1 +
+ drivers/gpu/drm/Makefile                     |   1 +
+ drivers/gpu/drm/mstar/Kconfig                |  12 +
+ drivers/gpu/drm/mstar/Makefile               |   1 +
+ drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c | 295 ++++++++-----------
+ drivers/gpu/drm/sysfb/Kconfig                |  14 -
+ drivers/gpu/drm/sysfb/Makefile               |   1 -
+ 7 files changed, 130 insertions(+), 195 deletions(-)
+ create mode 100644 drivers/gpu/drm/mstar/Kconfig
+ create mode 100644 drivers/gpu/drm/mstar/Makefile
+ rename drivers/gpu/drm/{sysfb => mstar}/mstar_drm.c (81%)
+
+diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
+index 61111d50b1c6..09193b96120f 100644
+--- a/drivers/gpu/drm/Kconfig
++++ b/drivers/gpu/drm/Kconfig
+@@ -350,6 +350,7 @@ source "drivers/gpu/drm/sti/Kconfig"
+ source "drivers/gpu/drm/stm/Kconfig"
+ source "drivers/gpu/drm/sun4i/Kconfig"
+ source "drivers/gpu/drm/sysfb/Kconfig"
++source "drivers/gpu/drm/mstar/Kconfig"
+ source "drivers/gpu/drm/tegra/Kconfig"
+ source "drivers/gpu/drm/tidss/Kconfig"
+ source "drivers/gpu/drm/tilcdc/Kconfig"
+diff --git a/drivers/gpu/drm/Makefile b/drivers/gpu/drm/Makefile
+index 2c6bc093a923..3335eb96ed84 100644
+--- a/drivers/gpu/drm/Makefile
++++ b/drivers/gpu/drm/Makefile
+@@ -216,6 +216,7 @@ obj-$(CONFIG_DRM_ETNAVIV) += etnaviv/
+ obj-y			+= hisilicon/
+ obj-y			+= mxsfb/
+ obj-y			+= sysfb/
++obj-$(CONFIG_DRM_MSTAR)	+= mstar/
+ obj-y			+= tiny/
+ obj-$(CONFIG_DRM_PL111) += pl111/
+ obj-$(CONFIG_DRM_TVE200) += tve200/
+diff --git a/drivers/gpu/drm/mstar/Kconfig b/drivers/gpu/drm/mstar/Kconfig
+new file mode 100644
+index 000000000000..3b30382a3f24
+--- /dev/null
++++ b/drivers/gpu/drm/mstar/Kconfig
+@@ -0,0 +1,12 @@
++config DRM_MSTAR
++	tristate "MStar M7642 GOP DRM display driver"
++	depends on DRM && MMU && OF && COMMON_CLK && (ARCH_MSTAR || COMPILE_TEST)
++	select DRM_CLIENT_SELECTION
++	select DRM_GEM_DMA_HELPER
++	select DRM_KMS_HELPER
++	select VIDEOMODE_HELPERS
++	help
++	  DRM/KMS driver for the MStar M7642 GOP display block.  It
++	  programs the boot-visible GOP instance to scan out contiguous
++	  GEM DMA buffers and uses the display timing described in the
++	  device tree.
+diff --git a/drivers/gpu/drm/mstar/Makefile b/drivers/gpu/drm/mstar/Makefile
+new file mode 100644
+index 000000000000..afb862ea9319
+--- /dev/null
++++ b/drivers/gpu/drm/mstar/Makefile
+@@ -0,0 +1 @@
++obj-$(CONFIG_DRM_MSTAR) += mstar_drm.o
+diff --git a/drivers/gpu/drm/sysfb/mstar_drm.c b/drivers/gpu/drm/mstar/mstar_drm.c
+similarity index 81%
+rename from drivers/gpu/drm/sysfb/mstar_drm.c
+rename to drivers/gpu/drm/mstar/mstar_drm.c
+index d153bc2a4de6..94cec4a5ab52 100644
+--- a/drivers/gpu/drm/sysfb/mstar_drm.c
++++ b/drivers/gpu/drm/mstar/mstar_drm.c
+@@ -1,35 +1,27 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * mstar_drm.c - MStar M7642 "GOP" DRM/KMS driver
++ * mstar_drm.c - MStar M7642 GOP DRM/KMS driver
+  *
+- * This is a first hardware-specific DRM driver for the M7642.  It follows
+- * the simple-framebuffer DRM pattern of simpledrm (GPL-2.0-only, see
+- * drivers/gpu/drm/sysfb/simpledrm.c) for the fixed firmware framebuffer and
+- * its software shadow plane, but it owns the real GOP output block instead
+- * of merely leaving the bootloader's settings alone.
++ * The GOP block fetches a GEM DMA framebuffer, scales it and sends it to the
++ * OSD mixer feeding the panel timing generator.  The driver binds to the
++ * mstar,m7642-gop node, takes the fixed panel mode from display-timings and
++ * exposes fbdev through DRM fbdev emulation.
+  *
+- * The GOP programming sequence is the one validated by mstar-gflip.c:
+- * recovery leaves GOP0 visible, the normal boot path leaves GOP2 visible, and
+- * the window address field takes a MIU bus address (CPU physical minus
+- * MIU0_BUS_BASE).  This file is the base KMS/DRM hardware driver used by
+- * standard Linux compositors (Debian/Wayland); Android TV/MI_OSD alignment
+- * lives in a separate, optional patch stack.
++ * The GOP programming sequence was validated against the bring-up mstar-gflip
++ * driver; Android TV/MI_OSD alignment remains in a separate local patch stack.
+  */
+ 
+-#include <linux/aperture.h>
+ #include <linux/bitops.h>
++#include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/io.h>
+-#include <linux/ioport.h>
+ #include <linux/kernel.h>
+ #include <linux/math.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+-#include <linux/of_reserved_mem.h>
+ #include <linux/hrtimer.h>
+-#include <linux/platform_data/simplefb.h>
+ #include <linux/platform_device.h>
+ #include <linux/slab.h>
+ #include <linux/string.h>
+@@ -51,6 +43,7 @@
+ #include <drm/drm_fbdev_dma.h>
+ #include <drm/drm_gem_dma_helper.h>
+ #include <drm/drm_managed.h>
++#include <drm/drm_modes.h>
+ #include <drm/drm_modeset_helper.h>
+ #include <drm/drm_modeset_helper_vtables.h>
+ #include <drm/drm_of.h>
+@@ -58,7 +51,6 @@
+ #include <drm/drm_probe_helper.h>
+ #include <drm/drm_vblank.h>
+ 
+-#include "drm_sysfb_helper.h"
+ 
+ #define DRIVER_NAME	"mstar-drm"
+ #define DRIVER_DESC	"MStar M7642 GOP DRM/KMS display driver"
+@@ -97,8 +89,6 @@
+ #define G_CTRL1_DST_OP0		0x2
+ #define G_INT_VS_EN		BIT(1)
+ 
+-#define G_GOP0CLK_OFF	0x1700
+-#define G_GOP2CLK_OFF	0x1704
+ #define G_G0_DISABLE_CLK	BIT(0)
+ #define G_G1_DISABLE_CLK	BIT(8)
+ #define G_G2_DISABLE_CLK	BIT(0)
+@@ -108,7 +98,6 @@
+ #define G_MUX_TRIGGER	BIT(14)
+ #define G_BANK_SEL_FWR	BIT(9)
+ 
+-#define R_OSD_ENABLE_OFF	0x60018
+ 
+ /* GOP window block */
+ #define GOP_WINDOW	0
+@@ -137,12 +126,13 @@
+  */
+ #define MIU0_BUS_BASE	0x20000000u
+ 
+-#define MDEV_RIU_BASE	0x1f200000u
+-#define MDEV_RIU_SIZE	0x80000u
+ 
+ struct mstar_gop {
+ 	struct device	*dev;
+-	void __iomem	*riu;
++	struct clk	*clks[3];
++	void __iomem	*gop;
++	void __iomem	*osd;
++	void __iomem	*stgen;
+ 	unsigned int	instance;
+ 	unsigned int	bank_global;
+ 	unsigned int	bank_window;
+@@ -153,20 +143,13 @@ struct mstar_gop {
+ };
+ 
+ struct mstar_drm_device {
+-	/*
+-	 * Must be the first member: the sysfb helpers use
+-	 * to_drm_sysfb_device() and container_of() back to this object.
+-	 */
+-	struct drm_sysfb_device sysfb;
++	struct drm_device drm;
+ 	struct mstar_gop gop;
+ 
+-	struct resource fb_mem;
+ 	unsigned int width;
+ 	unsigned int height;
+-	unsigned int stride;
+-	unsigned int bpp;
+-	u32 fb_phys;
+-	u32 fb_size;
++	struct drm_display_mode mode;
++	const struct drm_format_info *format;
+ 
+ 	struct drm_plane primary_plane;
+ 	struct drm_plane overlay_plane;
+@@ -178,7 +161,6 @@ struct mstar_drm_device {
+ 	struct hrtimer vblank_timer;
+ 	ktime_t vblank_interval;
+ 	bool vblank_running;
+-	u32 formats[DRM_SYSFB_PLANE_NFORMATS(1) + 3];
+ };
+ 
+ /*
+@@ -188,13 +170,13 @@ struct mstar_drm_device {
+ static inline void gop_write16(struct mstar_gop *g, unsigned int bank,
+ 			       unsigned int off, u16 val)
+ {
+-	writew(val, g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++	writew(val, g->gop + 0x400 + bank * 0x200 + off * 4);
+ }
+ 
+ static inline u16 gop_read16(struct mstar_gop *g, unsigned int bank,
+ 			     unsigned int off)
+ {
+-	return readw(g->riu + (0x20200 + bank * 0x100 + off * 2) * 2);
++	return readw(g->gop + 0x400 + bank * 0x200 + off * 4);
+ }
+ 
+ static inline void gop_set16(struct mstar_gop *g, unsigned int bank,
+@@ -281,9 +263,9 @@ static void mstar_gop_osd_mux_enable(struct mstar_gop *g)
+ 			continue;
+ 		bit = BIT(15 - mux);
+ 		{
+-			u16 v = readw(g->riu + R_OSD_ENABLE_OFF);
++			u16 v = readw(g->osd + 0x18);
+ 
+-			writew(v | bit, g->riu + R_OSD_ENABLE_OFF);
++			writew(v | bit, g->osd + 0x18);
+ 		}
+ 		dev_info(g->dev,
+ 			 "osd: gop%u serves mux%u, raised bit%u (0x1f260018 |= 0x%x)\n",
+@@ -414,8 +396,8 @@ static void mstar_gop_first_frame(struct mstar_gop *g, unsigned int win,
+ 
+ static void mstar_gop_scaler(struct mstar_gop *g, u32 width, u32 height)
+ {
+-	u16 h0 = readw(g->riu + 0x062010), h1 = readw(g->riu + 0x062014);
+-	u16 v0 = readw(g->riu + 0x062018), v1 = readw(g->riu + 0x06201c);
++	u16 h0 = readw(g->stgen + 0x10), h1 = readw(g->stgen + 0x14);
++	u16 v0 = readw(g->stgen + 0x18), v1 = readw(g->stgen + 0x1c);
+ 	u32 panel_w = ((u32)h1 + 1 - h0) & 0xffff;
+ 	u32 panel_h = ((u32)v1 + 1 - v0) & 0xffff;
+ 	u32 hr = panel_w ? DIV_ROUND_UP(width * 4096, panel_w) : 4096;
+@@ -433,8 +415,6 @@ static void mstar_gop_scaler(struct mstar_gop *g, u32 width, u32 height)
+ 
+ static void mstar_gop_init_gop_part(struct mstar_gop *g)
+ {
+-	u16 clk;
+-	void __iomem *clk_reg;
+ 
+ 	/*
+ 	 * Vendor MHal_GRAPHIC_InitGopPart only runs when IsInit() is false
+@@ -459,24 +439,7 @@ static void mstar_gop_init_gop_part(struct mstar_gop *g)
+ 	gop_set16(g, g->bank_global, G_BANK_FWR, G_PIXEL_BASE_EN,
+ 		  G_PIXEL_BASE_EN);
+ 
+-	switch (g->instance) {
+-	case 0:
+-		clk_reg = g->riu + G_GOP0CLK_OFF;
+-		clk = readw(clk_reg) & ~G_G0_DISABLE_CLK;
+-		break;
+-	case 1:
+-		clk_reg = g->riu + G_GOP0CLK_OFF;
+-		clk = readw(clk_reg) & ~G_G1_DISABLE_CLK;
+-		break;
+-	case 2:
+-		clk_reg = g->riu + G_GOP2CLK_OFF;
+-		clk = readw(clk_reg) & ~G_G2_DISABLE_CLK;
+-		break;
+-	default:
+-		return;
+-	}
+-	writew(clk, clk_reg);
+-	dev_info(g->dev, "InitGopPart: gop%u VDE, pixel-base, clock enabled\n",
++	dev_info(g->dev, "InitGopPart: gop%u VDE, pixel-base enabled\n",
+ 		 g->instance);
+ }
+ 
+@@ -573,76 +536,32 @@ static void mstar_gop_plane_disable(struct mstar_drm_device *mdev,
+  * DRM setup
+  */
+ 
+-static int mstar_get_format(struct drm_device *dev, const char *name,
+-			    const struct drm_format_info **format)
+-{
+-	static const struct simplefb_format formats[] = SIMPLEFB_FORMATS;
+-	const struct simplefb_format *fmt = formats;
+-	const struct simplefb_format *end = fmt + ARRAY_SIZE(formats);
+-
+-	while (fmt < end) {
+-		if (!strcmp(name, fmt->name)) {
+-			*format = drm_format_info(fmt->fourcc);
+-			if (!*format)
+-				return -EINVAL;
+-			return 0;
+-		}
+-		++fmt;
+-	}
+-	drm_err(dev, "mstar-drm: unknown simplefb format %s\n", name);
+-	return -EINVAL;
+-}
+-
+-static int mstar_parse_fb(struct mstar_drm_device *mdev,
+-			  struct device_node *np)
++static int mstar_parse_display(struct mstar_drm_device *mdev,
++			       struct device_node *np)
+ {
+-	struct drm_device *drm = &mdev->sysfb.dev;
++	struct drm_device *drm = &mdev->drm;
+ 	const struct drm_format_info *format;
+-	const char *format_name = "a8r8g8b8";
+-	u32 width, height, stride = 0;
++	struct drm_display_mode mode;
++	u32 bus_flags = 0;
+ 	int ret;
+ 
+-	if (of_property_read_u32(np, "width", &width)) {
+-		drm_err(drm, "mstar-drm: simplefb node has no width\n");
+-		return -EINVAL;
+-	}
+-	if (of_property_read_u32(np, "height", &height)) {
+-		drm_err(drm, "mstar-drm: simplefb node has no height\n");
+-		return -EINVAL;
+-	}
+-	of_property_read_u32(np, "stride", &stride);
+-	of_property_read_string(np, "format", &format_name);
+-
+-	ret = mstar_get_format(drm, format_name, &format);
+-	if (ret)
+-		return ret;
+-	if (!stride)
+-		stride = width * format->cpp[0];
+-
+-	ret = of_reserved_mem_region_to_resource(np, 0, &mdev->fb_mem);
++	ret = of_get_drm_display_mode(np, &mode, &bus_flags, 0);
+ 	if (ret) {
+-		drm_err(drm, "mstar-drm: cannot resolve simplefb memory-region\n");
++		drm_err(drm, "mstar-drm: GOP node has no display-timings: %d\n",
++			ret);
+ 		return ret;
+ 	}
+-	if (mdev->fb_mem.start < MIU0_BUS_BASE || mdev->fb_mem.start > U32_MAX) {
+-		drm_err(drm, "mstar-drm: framebuffer address out of GOP bus range\n");
+-		return -EINVAL;
+-	}
+-	if (resource_size(&mdev->fb_mem) < (resource_size_t)stride * height) {
+-		drm_err(drm, "mstar-drm: framebuffer memory too small\n");
++
++	format = drm_format_info(DRM_FORMAT_ARGB8888);
++	if (!format) {
++		drm_err(drm, "mstar-drm: ARGB8888 is not supported\n");
+ 		return -EINVAL;
+ 	}
+ 
+-	mdev->width = width;
+-	mdev->height = height;
+-	mdev->stride = stride;
+-	mdev->bpp = format->cpp[0] * 8;
+-	mdev->fb_phys = (u32)mdev->fb_mem.start;
+-	mdev->fb_size = stride * height;
+-
+-	mdev->sysfb.fb_mode = drm_sysfb_mode(width, height, 0, 0);
+-	mdev->sysfb.fb_format = format;
+-	mdev->sysfb.fb_pitch = stride;
++	mdev->width = mode.hdisplay;
++	mdev->height = mode.vdisplay;
++	mdev->mode = mode;
++	mdev->format = format;
+ 
+ 	return 0;
+ }
+@@ -885,8 +804,16 @@ static const struct drm_plane_helper_funcs mstar_overlay_plane_helper_funcs = {
+ 	.atomic_disable = mstar_overlay_plane_atomic_disable,
+ };
+ 
++static const u32 mstar_formats[] = {
++	DRM_FORMAT_ARGB8888,
++	DRM_FORMAT_XRGB8888,
++	DRM_FORMAT_RGB565,
++	DRM_FORMAT_YVYU,
++};
++
+ static const u64 mstar_primary_plane_format_modifiers[] = {
+-	DRM_SYSFB_PLANE_FORMAT_MODIFIERS,
++	DRM_FORMAT_MOD_LINEAR,
++	DRM_FORMAT_MOD_INVALID,
+ };
+ 
+ static const struct drm_plane_helper_funcs mstar_primary_plane_helper_funcs = {
+@@ -906,7 +833,6 @@ static const struct drm_plane_funcs mstar_primary_plane_funcs = {
+ };
+ 
+ static const struct drm_crtc_helper_funcs mstar_crtc_helper_funcs = {
+-	DRM_SYSFB_CRTC_HELPER_FUNCS,
+ 	.atomic_begin = mstar_drm_crtc_atomic_begin,
+ 	.atomic_flush = mstar_crtc_atomic_flush,
+ 	.atomic_enable = mstar_drm_crtc_atomic_enable,
+@@ -914,27 +840,49 @@ static const struct drm_crtc_helper_funcs mstar_crtc_helper_funcs = {
+ };
+ 
+ static const struct drm_crtc_funcs mstar_crtc_funcs = {
+-	DRM_SYSFB_CRTC_FUNCS,
+-	.enable_vblank = mstar_crtc_enable_vblank,
+-	.disable_vblank = mstar_crtc_disable_vblank,
+-	.destroy = drm_crtc_cleanup,
++	.atomic_create_state	= drm_atomic_helper_crtc_create_state,
++	.set_config		= drm_atomic_helper_set_config,
++	.page_flip		= drm_atomic_helper_page_flip,
++	.atomic_duplicate_state	= drm_atomic_helper_crtc_duplicate_state,
++	.atomic_destroy_state	= drm_atomic_helper_crtc_destroy_state,
++	.enable_vblank		= mstar_crtc_enable_vblank,
++	.disable_vblank		= mstar_crtc_disable_vblank,
++	.destroy		= drm_crtc_cleanup,
+ };
+ 
+ static const struct drm_encoder_funcs mstar_encoder_funcs = {
+ 	.destroy = drm_encoder_cleanup,
+ };
+ 
++static int mstar_connector_helper_get_modes(struct drm_connector *connector)
++{
++	struct mstar_drm_device *mdev =
++		container_of(connector, struct mstar_drm_device, connector);
++	struct drm_display_mode *mode;
++
++	mode = drm_mode_duplicate(connector->dev, &mdev->mode);
++	if (!mode)
++		return 0;
++	drm_mode_probed_add(connector, mode);
++	return 1;
++}
++
+ static const struct drm_connector_helper_funcs mstar_connector_helper_funcs = {
+-	DRM_SYSFB_CONNECTOR_HELPER_FUNCS,
++	.get_modes = mstar_connector_helper_get_modes,
+ };
+ 
+ static const struct drm_connector_funcs mstar_connector_funcs = {
+-	DRM_SYSFB_CONNECTOR_FUNCS,
++	.fill_modes = drm_helper_probe_single_connector_modes,
++	.reset = drm_atomic_helper_connector_reset,
++	.atomic_duplicate_state = drm_atomic_helper_connector_duplicate_state,
++	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
+ 	.destroy = drm_connector_cleanup,
+ };
+ 
+ static const struct drm_mode_config_funcs mstar_mode_config_funcs = {
+-	DRM_SYSFB_MODE_CONFIG_FUNCS,
++	.fb_create = drm_gem_fb_create_with_dirty,
++	.atomic_check = drm_atomic_helper_check,
++	.atomic_commit = drm_atomic_helper_commit,
+ };
+ 
+ static const struct drm_mode_config_helper_funcs mstar_mode_config_helper = {
+@@ -964,23 +912,21 @@ static int mstar_drm_probe(struct platform_device *pdev)
+ 	struct drm_crtc *crtc;
+ 	struct drm_encoder *encoder;
+ 	struct drm_connector *connector;
+-	void *screen_base;
+-	size_t nformats;
+ 	int ret, instance;
+ 	unsigned long max_width, max_height;
+ 
+ 	if (!of_machine_is_compatible("mstar,m7642"))
+ 		return -ENODEV;
+ 	if (!dev->of_node) {
+-		dev_err(dev, "mstar-drm: no simple-framebuffer node\n");
++		dev_err(dev, "mstar-drm: no GOP node\n");
+ 		return -ENODEV;
+ 	}
+ 
+ 	mdev = devm_drm_dev_alloc(dev, &mstar_drm_driver,
+-				  struct mstar_drm_device, sysfb.dev);
++				  struct mstar_drm_device, drm);
+ 	if (IS_ERR(mdev))
+ 		return PTR_ERR(mdev);
+-	drm = &mdev->sysfb.dev;
++	drm = &mdev->drm;
+ 	mdev->gop.dev = dev;
+ 
+ 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
+@@ -989,9 +935,32 @@ static int mstar_drm_probe(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 
+-	mdev->gop.riu = devm_ioremap(dev, MDEV_RIU_BASE, MDEV_RIU_SIZE);
+-	if (!mdev->gop.riu)
+-		return -ENOMEM;
++	mdev->gop.gop = devm_platform_ioremap_resource_byname(pdev, "gop");
++	if (IS_ERR(mdev->gop.gop))
++		return PTR_ERR(mdev->gop.gop);
++	mdev->gop.osd = devm_platform_ioremap_resource_byname(pdev, "osd");
++	if (IS_ERR(mdev->gop.osd))
++		return PTR_ERR(mdev->gop.osd);
++	mdev->gop.stgen = devm_platform_ioremap_resource_byname(pdev, "stgen");
++	if (IS_ERR(mdev->gop.stgen))
++		return PTR_ERR(mdev->gop.stgen);
++
++	{
++		static const char * const clk_names[] = {
++			"gop0", "gop1", "gop2",
++		};
++		unsigned int i;
++
++		for (i = 0; i < ARRAY_SIZE(clk_names); i++) {
++			mdev->gop.clks[i] = devm_clk_get_enabled(dev,
++								 clk_names[i]);
++			if (IS_ERR(mdev->gop.clks[i])) {
++				dev_err(dev, "mstar-drm: cannot enable %s: %ld\n",
++					clk_names[i], PTR_ERR(mdev->gop.clks[i]));
++				return PTR_ERR(mdev->gop.clks[i]);
++			}
++		}
++	}
+ 
+ 	instance = mstar_gop_detect_instance(&mdev->gop);
+ 	if (instance < 0) {
+@@ -1006,62 +975,28 @@ static int mstar_drm_probe(struct platform_device *pdev)
+ 	dev_info(dev, "mstar-drm: GOP instance %d%s\n", instance,
+ 		 mdev->has_overlay ? " (2 GWIN)" : " (1 GWIN)");
+ 
+-	ret = mstar_parse_fb(mdev, dev->of_node);
++	ret = mstar_parse_display(mdev, dev->of_node);
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = devm_aperture_acquire_for_platform_device(pdev,
+-							 mdev->fb_mem.start,
+-							 resource_size(&mdev->fb_mem));
+-	if (ret) {
+-		dev_err(dev, "mstar-drm: cannot acquire framebuffer aperture: %d\n", ret);
+-		return ret;
+-	}
+-
+-	screen_base = devm_memremap(dev, mdev->fb_mem.start,
+-				    resource_size(&mdev->fb_mem), MEMREMAP_WC);
+-	if (IS_ERR(screen_base))
+-		return PTR_ERR(screen_base);
+-	iosys_map_set_vaddr(&mdev->sysfb.fb_addr, screen_base);
+-
+ 	ret = drmm_mode_config_init(drm);
+ 	if (ret)
+ 		return ret;
+ 
+-	max_width = max_t(unsigned long, mdev->width,
+-			  DRM_SHADOW_PLANE_MAX_WIDTH);
+-	max_height = max_t(unsigned long, mdev->height,
+-			   DRM_SHADOW_PLANE_MAX_HEIGHT);
++	max_width = mdev->width;
++	max_height = mdev->height;
+ 	drm->mode_config.min_width = mdev->width;
+ 	drm->mode_config.max_width = max_width;
+ 	drm->mode_config.min_height = mdev->height;
+ 	drm->mode_config.max_height = max_height;
+-	drm->mode_config.preferred_depth = mdev->sysfb.fb_format->depth;
++	drm->mode_config.preferred_depth = mdev->format->depth;
+ 	drm->mode_config.funcs = &mstar_mode_config_funcs;
+ 	drm->mode_config.helper_private = &mstar_mode_config_helper;
+ 
+-	nformats = drm_sysfb_build_fourcc_list(drm,
+-					       &mdev->sysfb.fb_format->format,
+-					       1, mdev->formats,
+-					       ARRAY_SIZE(mdev->formats));
+-	/*
+-	 * sysfb replaces native alpha formats by non-alpha formats for the
+-	 * primary plane.  The GOP hardware always fetches ARGB8888, and the
+-	 * second GWIN needs the alpha channel for overlay blending.
+-	 */
+-	if (nformats < ARRAY_SIZE(mdev->formats))
+-		mdev->formats[nformats++] = DRM_FORMAT_ARGB8888;
+-	/* GOP window format 1 is RGB565 (bpp=16). */
+-	if (nformats < ARRAY_SIZE(mdev->formats))
+-		mdev->formats[nformats++] = DRM_FORMAT_RGB565;
+-	/* GOP format 9 is packed YUV422 in YVYU byte order. */
+-	if (nformats < ARRAY_SIZE(mdev->formats))
+-		mdev->formats[nformats++] = DRM_FORMAT_YVYU;
+-
+ 	primary_plane = &mdev->primary_plane;
+ 	ret = drm_universal_plane_init(drm, primary_plane, 0,
+ 				       &mstar_primary_plane_funcs,
+-				       mdev->formats, nformats,
++				       mstar_formats, ARRAY_SIZE(mstar_formats),
+ 				       mstar_primary_plane_format_modifiers,
+ 				       DRM_PLANE_TYPE_PRIMARY, NULL);
+ 	if (ret)
+@@ -1093,7 +1028,7 @@ static int mstar_drm_probe(struct platform_device *pdev)
+ 		ret = drm_universal_plane_init(drm, &mdev->overlay_plane,
+ 					       drm_crtc_mask(crtc),
+ 					       &mstar_primary_plane_funcs,
+-					       mdev->formats, nformats,
++					       mstar_formats, ARRAY_SIZE(mstar_formats),
+ 					       mstar_primary_plane_format_modifiers,
+ 					       DRM_PLANE_TYPE_OVERLAY, NULL);
+ 		if (ret)
+@@ -1136,7 +1071,7 @@ static int mstar_drm_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
+-	drm_client_setup(drm, mdev->sysfb.fb_format);
++	drm_client_setup(drm, mdev->format);
+ 	return 0;
+ }
+ 
+@@ -1144,11 +1079,11 @@ static void mstar_drm_remove(struct platform_device *pdev)
+ {
+ 	struct mstar_drm_device *mdev = platform_get_drvdata(pdev);
+ 
+-	drm_dev_unplug(&mdev->sysfb.dev);
++	drm_dev_unplug(&mdev->drm);
+ }
+ 
+ static const struct of_device_id mstar_drm_of_match[] = {
+-	{ .compatible = "simple-framebuffer" },
++	{ .compatible = "mstar,m7642-gop" },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, mstar_drm_of_match);
+diff --git a/drivers/gpu/drm/sysfb/Kconfig b/drivers/gpu/drm/sysfb/Kconfig
+index 133a50647e0c..f7e48178885e 100644
+--- a/drivers/gpu/drm/sysfb/Kconfig
++++ b/drivers/gpu/drm/sysfb/Kconfig
+@@ -70,20 +70,6 @@ config DRM_SIMPLEDRM
+ 	  buffer, size, and display format must be provided via device tree's
+ 	  simple-framebuffer node.
+ 
+-config DRM_MSTAR
+-	tristate "MStar M7642 GOP DRM display driver"
+-	depends on DRM && MMU && OF
+-	select APERTURE_HELPERS
+-	select DRM_CLIENT_SELECTION
+-	select DRM_GEM_DMA_HELPER
+-	select DRM_KMS_HELPER
+-	select DRM_SYSFB_HELPER
+-	help
+-	  DRM/KMS driver for the MStar M7642 GOP display block. It uses the
+-	  bootloader-provided simple-framebuffer only for the fixed mode and
+-	  programs the boot-visible GOP instance to scan out contiguous GEM DMA
+-	  buffers.
+-
+ config DRM_VESADRM
+ 	tristate "VESA framebuffer driver"
+ 	depends on DRM && MMU && X86 && (!SYSFB_SIMPLEFB || COMPILE_TEST)
+diff --git a/drivers/gpu/drm/sysfb/Makefile b/drivers/gpu/drm/sysfb/Makefile
+index 745b37b8f33e..85c9087ab03d 100644
+--- a/drivers/gpu/drm/sysfb/Makefile
++++ b/drivers/gpu/drm/sysfb/Makefile
+@@ -10,5 +10,4 @@ obj-$(CONFIG_DRM_COREBOOTDRM)	+= corebootdrm.o
+ obj-$(CONFIG_DRM_EFIDRM)	+= efidrm.o
+ obj-$(CONFIG_DRM_OFDRM)		+= ofdrm.o
+ obj-$(CONFIG_DRM_SIMPLEDRM)	+= simpledrm.o
+-obj-$(CONFIG_DRM_MSTAR)		+= mstar_drm.o
+ obj-$(CONFIG_DRM_VESADRM)	+= vesadrm.o

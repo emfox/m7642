@@ -16,6 +16,8 @@
 | `09-dts-v4/` | 01-dts v3 | **v4 final**：v3 4 patches + watchdog Kconfig；两个 Conor Acked board/vendor binding；不含 display/eMMC/FCIE/IR/RTC/GPU |
 | `11-display-dts-v1/` | old v4 base | display draft；当前基于已被取代的 v4 base，需在 clock 前置系列后重做 |
 | `10-display-drm-kms/` | 当前累积 MStar base | **driver-only**：CLKGEN0 GOP gate driver + drm/mstar GOP KMS driver；gate 为 root/unparented，source 不伪造；gflip/pnl/AOSP 保留本地 |
+| `12-dts-incremental-v1/` | 09-dts-v4 | DTS-only 增量：eMMC/FCIE、IR、RTC、GPU、display 节点；不含 binding/driver |
+| `13-drivers/` | v4 + bindings | 按 subsystem 分组，每组 binding+driver，不含 DTS：emmc-fcie、input-ir、rtc、gpu、display |
 | `09-dts-v4-superseded/`、`09-dts-v5-superseded/` | — | 内部历史快照，不再发送 |
 
 每个目录都有 `series` 文件（仅列实际要应用的 patch，不含 cover letter）。
