@@ -1,3 +1,5 @@
+> **2026-12-26 perf 断点抓到 SetBase0 参数（note 364）：** Android system-wide perf HW breakpoint 成功；HAL_XC_DIP_SetBase0 x0=0xffffffc04aaf3800, x1=0x26b3a000(帧PA), x2=0x26bb8900, x3=0；证明 x1 是帧物理地址，不是BA/IOMMU。perf_event_paranoid=3 root仍可开。TV已恢复 #290 de=1，cma_probe未加载，无帧。下一步用perf抓 SetMux/SetWinProperty/SetOutputCapture 参数。当前 #290。
+
 > **2026-12-26 模块 ftrace_ops 未触发（note 363）：** xc_ftrace/xc_ftrace2 通过 kallsyms 解析 register_ftrace_function/ftrace_set_filter_ip，err=0，hook SetBase0(base+0x208ff8)/CpatureOneFrame2(base+0x203550)，ftrace_enabled=1、current_tracer=function、MI_CAP成功，但两 hook count=0、x1/x2/x3=0。无法抓 args。TV 恢复 mainline #290 de=1，cma_probe 未加载。当前 #290。
 
 > **2026-12-26 DIP MPool BA 假设（note 362）：** CMA PA=0x9c100000，BA假设0xbc100000/0x20=0x5e08000（低8000高5e0）；写 1f667038/3c/98/9c、1f266c40/44、1f266e40/e44、1f267040/44 为 BA 值，配合 idle/active、DVI/SC、clock、触发0x267c14=2；CMA nz32仍0、DIP状态0、de=1；恢复 de=1。简单BA映射+候选寄存器不足。当前 #290，cma_probe loaded。
