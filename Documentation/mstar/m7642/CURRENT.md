@@ -1,3 +1,5 @@
+> **2026-12-26 utpa2k 运行基址与 literal（note 360）：** Android kptr=0，utpa2k text=0xffffff800112e000、.bss=0xffffff80022de000（随 boot 变化）。xc_read 用 base 读重定位 literal：text0=0x910003fda9ba7bfd，lit738=0xffffff8002701348，lit740=0xffffff8002701be8(_XC_Device_Offset)，lit748=0xffffff8002702ee0(_XC_RIU_BASE)。xc_read3 参数缺失未读到值；TV 已恢复 #290 de=1，cma_probe 未加载。下一步最小模块读这两个地址值。当前 #290。
+
 > **2026-12-26 Android 无 /dev/mem、无 kcore（note 359）：** Android /dev/mem 不存在；CONFIG_PROC_KCORE 未启用；CONFIG_STRICT_DEVMEM 未启用但无接口；kallsyms 目标地址0。无法读模块 BSS _XC_Device_Offset；需 perf breakpoint/Android内核模块/ftrace MPool。TV #290 de=1，cma_probe 已重载 PA=0x9c100000，nz32=0，无帧。当前 #290。
 
 > **2026-12-26 DIP 可能依赖 MPool/IOMMU（note 358）：** mainline 无 MStar DIP/MPool/MMA 驱动；通用 IOMMU 仅默认 translated，/sys/class/iommu 空。MI_CAP 使用 MI_OS_AllocateIommuMemory/MPool，DIP 目标可能为 BA/IOMMU 地址，非 CMA PA；此前 0x667038/0x266c40 候选无效可能因此。cma_probe loaded PA=0x9c100000，TV #290 de=1，无帧。下一步反推 MPool/IOMMU 映射或 PA 模式。当前 #290。
